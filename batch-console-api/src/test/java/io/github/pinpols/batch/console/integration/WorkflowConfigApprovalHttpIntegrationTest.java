@@ -1,13 +1,21 @@
 package io.github.pinpols.batch.console.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -210,6 +218,62 @@ class WorkflowConfigApprovalHttpIntegrationTest extends AbstractIntegrationTest 
                 .expectStatus()
                 .isNotFound();
         assertPendingWithoutRuntimeDefinition(releaseId, code);
+    }
+
+    @Test
+    @DisplayName("提交审批与发布清理交错时返回冲突，且不产生审批或提交审计")
+    void shouldReturnConflictWithoutApproval_whenReleaseDeletionCommitsDuringSubmit() throws Exception {
+        String code = workflowCode();
+        long releaseId = createRelease(code, "Concurrent release cleanup");
+        String deleteReleaseSql = """
+        delete from batch.config_release where tenant_id = ? and id = ?
+        returning pg_backend_pid()
+        """;
+        String blockedInsertSql = """
+        select count(*) from pg_stat_activity
+        where datname = current_database()
+          and wait_event_type = 'Lock'
+          and query ilike '%insert into batch.config_approval%'
+          and ? = any(pg_blocking_pids(pid))
+        """;
+
+        JsonNode conflict;
+        try (ExecutorService caller = Executors.newSingleThreadExecutor();
+                Connection cleanup = jdbc.getDataSource().getConnection()) {
+            cleanup.setAutoCommit(false);
+            int cleanupPid;
+            try (PreparedStatement delete = cleanup.prepareStatement(deleteReleaseSql)) {
+                delete.setString(1, TENANT);
+                delete.setLong(2, releaseId);
+                try (ResultSet deleted = delete.executeQuery()) {
+                    assertThat(deleted.next()).isTrue();
+                    cleanupPid = deleted.getInt(1);
+                }
+            }
+            Future<JsonNode> submission = caller.submit(() -> response(post(
+                            maker,
+                            "/api/console/config/releases/" + releaseId + "/submit-approval",
+                            Map.of("tenantId", TENANT, "reason", "concurrent cleanup"))
+                    .expectStatus()
+                    .isEqualTo(409)));
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+                Integer blocked = jdbc.queryForObject(blockedInsertSql, Integer.class, cleanupPid);
+                assertThat(blocked).as("审批已通过预检并等待发布记录").isOne();
+            });
+            cleanup.commit();
+            conflict = submission.get(20, TimeUnit.SECONDS);
+        }
+
+        String approvalCountSql = "select count(*) from batch.config_approval where tenant_id = ? and release_id = ?";
+        String auditCountSql = """
+        select count(*) from batch.config_change_log
+        where tenant_id = ? and config_type = 'WORKFLOW' and config_key = ? and change_action = 'SUBMIT_APPROVAL'
+        """;
+        Long approvals = jdbc.queryForObject(approvalCountSql, Long.class, TENANT, releaseId);
+        Long submissionAudits = jdbc.queryForObject(auditCountSql, Long.class, TENANT, code);
+        assertThat(conflict.path("code").asText()).isEqualTo("CONFLICT");
+        assertThat(approvals).isZero();
+        assertThat(submissionAudits).isZero();
     }
 
     private long createRelease(String code, String name) throws Exception {

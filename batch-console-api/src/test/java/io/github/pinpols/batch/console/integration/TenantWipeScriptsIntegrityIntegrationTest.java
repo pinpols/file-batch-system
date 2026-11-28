@@ -124,6 +124,8 @@ class TenantWipeScriptsIntegrityIntegrationTest {
         insertResourceTag("ta", "WORKFLOW", workflowCode);
         seedRuntimeReferences("ta", jobCode, workflowCode);
         ConfigBatchFixture configBatch = seedConfigBatchOperations(keepTenant, "ta");
+        seedReviewedApproval(keepTenant);
+        seedReviewedApproval("ta");
 
         ExecResult missing = runScript("wipe-tenants.sql");
         assertThat(missing.getExitCode()).isNotZero();
@@ -180,6 +182,7 @@ class TenantWipeScriptsIntegrityIntegrationTest {
         assertThat(count(SELECT_WORKFLOW_DEFINITION_FOR_TENANT_COUNT_SQL)).isZero();
         assertThat(count(SELECT_RESOURCE_TAG_FOR_TENANT_COUNT_SQL)).isZero();
         assertConfigBatchCleanup(configBatch, keepTenant, "ta");
+        assertApprovalCleanup(keepTenant, "ta");
     }
 
     @Test
@@ -200,6 +203,8 @@ class TenantWipeScriptsIntegrityIntegrationTest {
         insertResourceTag(disposableTenant, "WORKFLOW", wipeWorkflowCode);
         seedRuntimeReferences(disposableTenant, wipeJobCode, wipeWorkflowCode);
         ConfigBatchFixture configBatch = seedConfigBatchOperations("ta", disposableTenant);
+        seedReviewedApproval("ta");
+        seedReviewedApproval(disposableTenant);
         String orphanTenant = unique("orphan");
         String insertOrphanSql = """
         insert into batch.system_parameter (tenant_id, param_key, param_value)
@@ -247,6 +252,7 @@ class TenantWipeScriptsIntegrityIntegrationTest {
         assertThat(count(SELECT_WORKFLOW_DEFINITION_BY_TENANT_COUNT_SQL, disposableTenant))
                 .isZero();
         assertConfigBatchCleanup(configBatch, "ta", disposableTenant);
+        assertApprovalCleanup("ta", disposableTenant);
         assertThat(count(orphanCountSql, orphanTenant)).isOne();
         ExecResult repeated = runScript(
                 "wipe-non-system-tenants.sql",
@@ -256,6 +262,32 @@ class TenantWipeScriptsIntegrityIntegrationTest {
                 "confirm_backup=verified");
         assertThat(repeated.getExitCode()).as(repeated.getStderr()).isZero();
         assertThat(count(orphanCountSql, orphanTenant)).isOne();
+    }
+
+    private static void seedReviewedApproval(String tenantId) {
+        String seedSql = """
+        with release as (
+            insert into batch.config_release (tenant_id, config_type, config_key, config_name)
+            values (?, 'WORKFLOW', ?, 'Wipe approval fixture')
+            returning tenant_id, id
+        )
+        insert into batch.config_approval (tenant_id, release_id, approval_status, requested_by)
+        select tenant_id, id, 'REJECTED', 'wipe-fixture' from release
+        """;
+        jdbc.update(seedSql, tenantId, unique("wipe-approval"));
+    }
+
+    private static void assertApprovalCleanup(String keepTenant, String removedTenant) {
+        String releaseCountSql = "select count(*) from batch.config_release where tenant_id = ?";
+        String approvalCountSql = "select count(*) from batch.config_approval where tenant_id = ?";
+        long keptReleases = count(releaseCountSql, keepTenant);
+        long keptApprovals = count(approvalCountSql, keepTenant);
+        long removedReleases = count(releaseCountSql, removedTenant);
+        long removedApprovals = count(approvalCountSql, removedTenant);
+        assertThat(keptReleases).isOne();
+        assertThat(keptApprovals).isOne();
+        assertThat(removedReleases).isZero();
+        assertThat(removedApprovals).isZero();
     }
 
     @Test

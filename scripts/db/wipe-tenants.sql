@@ -151,8 +151,8 @@ DELETE FROM batch.console_push_job_delivery WHERE tenant_id IN :tenants;
 DELETE FROM batch.workflow_terminal_notification_receipt WHERE tenant_id IN :tenants;
 DELETE FROM batch.config_change_log         WHERE tenant_id IN :tenants;
 DELETE FROM batch.config_sync_log           WHERE tenant_id IN :tenants;
-DELETE FROM batch.config_release            WHERE tenant_id IN :tenants;
 DELETE FROM batch.config_approval           WHERE tenant_id IN :tenants;
+DELETE FROM batch.config_release            WHERE tenant_id IN :tenants;
 
 -- ── Workflow 配置（edge / node 无 tenant_id，走 workflow_definition 子查询） ──
 DELETE FROM batch.workflow_edge
