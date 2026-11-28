@@ -9,6 +9,7 @@ TRUNCATE TABLE
     batch.business_calendar,
     batch.calendar_holiday,
     batch.compensation_command,
+    batch.config_approval,
     batch.config_change_log,
     batch.config_release,
     batch.dead_letter_task,

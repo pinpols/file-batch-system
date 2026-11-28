@@ -21,7 +21,7 @@
 | 顺序 | 工作项 | 首批交付及继续条件 |
 |---|---|---|
 | 1 | Export 配置入口 P1 | ✅ 已本地实施并完成单元与真实 PG 验证（待 PR 合入）。统一模板保存、启用和配置包导入的分页校验，补齐错误定位和兼容回归。[Worker 方案](worker-design-remediation-plan-2026-11-22.md#console-配置入口补齐2026-11-28) |
-| 并行 | 数据库完整性与分区 | D0/D1（叶子 RLS 与归档 75/75）及 D3（Process staging 双库恢复 22/22，`deletion-enabled` 默认关闭）本地真实 PG 17 已验收；D2 同租户引用与目标环境试启按独立变更推进。[数据库总方案](database-integrity-index-partition-remediation-2026-10-18.md#2026-11-28-执行切分) |
+| 并行 | 数据库完整性与分区 | D0/D1（叶子 RLS 与归档 75/75）及 D3（Process staging 双库恢复 22/22，`deletion-enabled` 默认关闭）本地真实 PG 17 已验收。D2 首批 C01 配置审批与发布的同租户引用已本地实施并验收。其余关系按引用专项跟踪，目标环境试启按独立变更推进。[数据库总方案](database-integrity-index-partition-remediation-2026-10-18.md#2026-11-28-执行切分) |
 | 2 | Workflow 活跃运行上限 | ✅ W1 并发保护（V390 `FOR SHARE` 函数 + 全占槽路径）与 W2 后端 Console API / OpenAPI 及配对前端独立工作树（`feature/workflow-active-run-limit`）均已本地实施并验收；待 PR 合入与 W3 滚动发布。[Workflow 配置方案](workflow-active-run-limit-console-plan-2026-11-28.md) |
 
 ## 2026-11-03：全部开放事项统一索引
