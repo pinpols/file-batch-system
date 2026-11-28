@@ -1,20 +1,20 @@
 # 精简代码量统计 — 当前快照
 
-> 口径：git 跟踪文件；排除 `docs/`、构建产物、生成物、依赖目录和 Flyway migration；主指标为 **Lean logical LOC**，用语句/块/配置项计数削弱格式化换行带来的膨胀。生成来源：HEAD `484ce8383`。
+> 口径：git 跟踪文件；排除 `docs/`、构建产物、生成物、依赖目录和 Flyway migration；主指标为 **Lean logical LOC**，用语句/块/配置项计数削弱格式化换行带来的膨胀。生成来源：HEAD `22e4abe8b`。
 
 ## 总览
 
 | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---:|---:|---:|---:|
-| 6,407 | 828,942 | 438,947 | 53.0% |
+| 6,414 | 830,338 | 439,612 | 52.9% |
 
 ## 按用途
 
 | Group | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---|---:|---:|---:|---:|
-| test | 1,955 | 412,809 | 226,634 | 54.9% |
-| prod | 3,528 | 326,980 | 157,019 | 48.0% |
-| script | 744 | 70,027 | 42,850 | 61.2% |
+| test | 1,958 | 413,601 | 226,996 | 54.9% |
+| prod | 3,532 | 327,581 | 157,322 | 48.0% |
+| script | 744 | 70,030 | 42,850 | 61.2% |
 | config | 68 | 10,301 | 7,692 | 74.7% |
 | infra-config | 35 | 6,212 | 4,513 | 72.6% |
 | sql | 77 | 2,613 | 239 | 9.1% |
@@ -23,15 +23,15 @@
 
 | Language | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---|---:|---:|---:|---:|
-| Java | 4,827 | 640,055 | 344,058 | 53.8% |
+| Java | 4,834 | 641,386 | 344,702 | 53.7% |
 | Python | 357 | 54,467 | 29,865 | 54.8% |
 | Shell | 220 | 36,331 | 28,757 | 79.2% |
 | YAML | 110 | 15,074 | 11,648 | 77.3% |
-| XML | 225 | 31,918 | 9,498 | 29.8% |
+| XML | 225 | 31,968 | 9,507 | 29.7% |
 | TypeScript | 42 | 8,942 | 4,743 | 53.0% |
 | Rust | 24 | 10,096 | 3,621 | 35.9% |
-| Properties | 5 | 3,197 | 2,657 | 83.1% |
-| SQL | 552 | 19,795 | 2,206 | 11.1% |
+| Properties | 5 | 3,209 | 2,669 | 83.2% |
+| SQL | 552 | 19,798 | 2,206 | 11.1% |
 | Go | 37 | 8,714 | 1,662 | 19.1% |
 | TOML | 8 | 353 | 232 | 65.7% |
 
@@ -49,8 +49,8 @@
 | `helm/batch-platform/files/prometheus-batch-rules.yml` | infra-config | YAML | 1,635 | 1,373 |
 | `batch-console-api/src/test/java/io/github/pinpols/batch/console/integration/ConsoleTenantConfigPackageExcelUploadIntegrationTest.java` | test | Java | 2,984 | 1,346 |
 | `load-tests/scripts/run-p2-capacity-profile.sh` | script | Shell | 1,461 | 1,336 |
-| `batch-common/src/main/resources/messages.properties` | prod | Properties | 1,588 | 1,328 |
-| `batch-common/src/main/resources/messages_zh_CN.properties` | prod | Properties | 1,586 | 1,328 |
+| `batch-common/src/main/resources/messages.properties` | prod | Properties | 1,594 | 1,334 |
+| `batch-common/src/main/resources/messages_zh_CN.properties` | prod | Properties | 1,592 | 1,334 |
 | `batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/RetryExecutionClosureIntegrationTest.java` | test | Java | 2,129 | 1,170 |
 | `batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/infrastructure/sensor/WorkflowSensorApplicationContextRestartIntegrationTest.java` | test | Java | 2,474 | 1,081 |
 | `batch-e2e-tests/src/test/java/io/github/pinpols/batch/e2e/StaleWorkerReportFenceE2eIT.java` | test | Java | 2,009 | 1,014 |

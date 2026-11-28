@@ -92,6 +92,7 @@ class ImportEncryptTypeTemplateValidationTest {
     @Test
     @DisplayName("已配置显式预处理流水线的导入模板允许更新")
     void shouldAllowUpdate_whenExplicitPipelineExists() {
+        when(mapper.selectByIdForUpdate("t1", 1L)).thenReturn(existing(true, "PGP"));
         when(mapper.selectById("t1", 1L)).thenReturn(existing(true, "PGP"));
         when(mapper.hasPreprocessPipeline("t1", "test", 1)).thenReturn(true);
         FileTemplateUpdateRequest request = new FileTemplateUpdateRequest();
@@ -104,7 +105,7 @@ class ImportEncryptTypeTemplateValidationTest {
     @Test
     @DisplayName("没有显式流水线时更新为 PGP 被拒绝")
     void shouldRejectUpdate_whenSwitchingToPgpWithoutPipeline() {
-        when(mapper.selectById("t1", 1L)).thenReturn(existing(true, "NONE"));
+        when(mapper.selectByIdForUpdate("t1", 1L)).thenReturn(existing(true, "NONE"));
         FileTemplateUpdateRequest request = new FileTemplateUpdateRequest();
         request.setTenantId("t1");
         request.setEncryptType("PGP");

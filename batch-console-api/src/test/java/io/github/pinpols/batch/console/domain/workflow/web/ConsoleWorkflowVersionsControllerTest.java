@@ -37,6 +37,7 @@ import io.github.pinpols.batch.console.domain.workflow.application.contract.requ
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowDefinitionDetailResponse;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowDefinitionVersionSummaryResponse;
 import io.github.pinpols.batch.console.domain.workflow.validation.WorkflowDagValidator;
+import io.github.pinpols.batch.console.infrastructure.workflow.WorkflowActiveRunLimitApplicationService;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 import io.github.pinpols.batch.console.support.web.ConsoleApiExceptionHandler;
 import io.github.pinpols.batch.console.support.web.ConsoleRequestMetadataResolver;
@@ -70,7 +71,11 @@ class ConsoleWorkflowVersionsControllerTest {
                 .thenReturn(new ResponseMeta("req-1", "trace-1", BatchDateTimeSupport.utcNow()));
 
         mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleWorkflowDefinitionController(
-                        service, responseFactory, lockService, mock(ConsoleWorkflowTriggerService.class)))
+                        service,
+                        responseFactory,
+                        lockService,
+                        mock(ConsoleWorkflowTriggerService.class),
+                        mock(WorkflowActiveRunLimitApplicationService.class)))
                 .setControllerAdvice(exceptionHandler)
                 .build();
     }

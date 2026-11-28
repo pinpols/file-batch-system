@@ -4,9 +4,9 @@
 
 ## 调度快照的读写边界
 
-[#1471](https://github.com/pinpols/file-batch-system/security/code-scanning/1471) 标记 `GET /internal/scheduler/snapshot`。SARIF 关联了 PostgreSQL 配额状态的两个写入位置 `insert` 和 `updateWithCas`。实际的 `describe` 路径此前传入固定 `false`，两处写入都不可达。现在 `refreshState` 只计算窗口，配额预约与后台对账在各自事务内调用 `persist`。配额窗口到期后的读结果、预约和后台重置规则沿用原有口径。已加用例核对查询过期窗口时，只返回重置后的视图，Mapper 不执行插入或更新。告警是否自动关闭须由合入后的 `main` 复扫确认。
+[#1471](https://github.com/pinpols/file-batch-system/security/code-scanning/1471) 标记 `GET /internal/scheduler/snapshot`。SARIF 关联了 PostgreSQL 配额状态的两个写入位置 `insert` 和 `updateWithCas`。实际的 `describe` 路径此前传入固定 `false`，两处写入都不可达。现在 `refreshState` 只计算窗口，配额预约与后台对账在各自事务内调用 `persist`。配额窗口到期后的读结果、预约和后台重置规则沿用原有口径。已加用例核对查询过期窗口时，只返回重置后的视图，Mapper 不执行插入或更新。
 
-## 建议按编号标记误报的 12 条告警
+## 已按编号标记误报的 12 条告警
 
 | 告警 | 当前代码和扫描路径 |
 |---|---|
@@ -23,7 +23,13 @@
 | [#1476](https://github.com/pinpols/file-batch-system/security/code-scanning/1476) | Trigger API Key 只用于精确匹配的 method/path。路由不允许、Key 无效或租户不符时均不进入过滤器链，也不回退至内部共享密钥。 |
 | [#1477](https://github.com/pinpols/file-batch-system/security/code-scanning/1477) | Console Push 订阅入口要求身份认证。告警行校验订阅密钥字段，非法载荷被拒绝。有效载荷仍经租户守卫才可写入。 |
 
-上述 8 条 CSRF 告警的 SARIF 在 `RlsTenantContextHolder.runWithTenant` 的 `Supplier.get()` 处转入不相干的 Kafka 通知消费者等写路径。实际每个入口都传入自己的查询回调。事务内 `set_config('app.tenant_id', …, true)` 只设置当前事务的租户上下文。GitHub 上的告警处置尚未写入。
+上述 8 条 CSRF 告警的 SARIF 在 `RlsTenantContextHolder.runWithTenant` 的 `Supplier.get()` 处转入不相干的 Kafka 通知消费者等写路径。实际每个入口都传入自己的查询回调。事务内 `set_config('app.tenant_id', …, true)` 只设置当前事务的租户上下文。
+
+## 主干复扫与处置结果
+
+- [PR #1478](https://github.com/pinpols/file-batch-system/pull/1478) 合入提交 `dc6ca6e8585f7f587a54dfac22d637bd61730d7c`。同一提交的 CodeQL 2.27.6 分析 `2267922746` 在 2026-11-28 18:57（UTC+8）将 #1471 自动标记为 `fixed`，剩余 12 条结果与上表逐项对应。
+- 19:06–19:08（UTC+8）按编号调用 `PATCH /repos/{owner}/{repo}/code-scanning/alerts/{alert_number}`。复查确认上表 12 条均为 `dismissed`，理由均为 `false positive`，逐条附有处置说明。
+- 分页查询 `gh api --paginate 'repos/pinpols/file-batch-system/code-scanning/alerts?state=open&per_page=100'`，仓库开放的 Code Scanning 告警数为 0。相关入口、防护或 CodeQL 规则发生变化时重新检查相应判断。
 
 ## 本地验证
 
@@ -31,7 +37,7 @@
 - `git diff --check`、文档结构与日期策略、测试命名与配置来源、空值写法、术语同步、Java 可读性清单与 LOC 快照检查通过。
 - 首次关闭网络运行 Maven 时，本机缺少 Surefire 3.6.1 组件，未开始执行用例。依赖就绪后，工作区复跑集成测试又读到了 `OpenTelemetryLogbackBridge.class` 中的旧编译错误，Spring 上下文未启动。随后在只复制 Git 跟踪文件的隔离目录从源码重新编译，逐个对比三份修改后的 Java 文件，内容与工作区一致。
 - `QuotaRuntimeStateIntegrationTest` 在 PostgreSQL 17.11 上通过 12 项。新增断言确认已过期窗口的查询结果返回可用突发额度，数据库行完整保留原值。随后运行对账，回读确认峰值已持久化为零。
-- GitHub 复核仍显示同一 SHA 的 13 条开放告警。修订版的 CodeQL 复扫、GitHub CI 和目标环境验证未运行。
+- 本地验证完成时，原扫描提交仍显示 13 条开放告警。后续复扫与关闭状态见上文。目标环境验证未运行。
 
 在隔离源码副本使用 Temurin JDK 21 运行以下命令。260 项定向单测及 12 项 PostgreSQL 集成测试全部通过，无失败、错误或跳过。集成测试用 Testcontainers 创建隔离依赖。
 

@@ -45,6 +45,7 @@ import io.github.pinpols.batch.orchestrator.domain.param.UpdateNodeRunStatusPara
 import io.github.pinpols.batch.orchestrator.domain.param.UpdateWorkflowRunStatusParam;
 import io.github.pinpols.batch.orchestrator.domain.param.WorkflowRunResumeSlotParam;
 import io.github.pinpols.batch.orchestrator.mapper.JobExecutionLogMapper;
+import io.github.pinpols.batch.orchestrator.mapper.WorkflowDefinitionMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowNodeRunMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowRunMapper;
 
@@ -74,6 +75,7 @@ public class WorkflowRunManagementApplicationService {
     private static final int RESUME_SLOT_RETRY_MAX_ATTEMPTS = 3;
 
     private final WorkflowRunMapper workflowRunMapper;
+    private final WorkflowDefinitionMapper workflowDefinitionMapper;
     private final WorkflowNodeRunMapper workflowNodeRunMapper;
     private final WorkflowTerminalOutboxService workflowTerminalOutboxService;
     private final WorkflowDagService workflowDagService;
@@ -151,9 +153,12 @@ public class WorkflowRunManagementApplicationService {
      * 最多 {@value #RESUME_SLOT_RETRY_MAX_ATTEMPTS} 次；返回 {@code false} 表示没有空槽或前态已被并发修改。
      */
     private boolean resumeIntoFreeSlot(WorkflowRunEntity run) {
+        Integer configuredLimit =
+                workflowDefinitionMapper.lockMaxActiveRunsPerBizDate(run.getTenantId(), run.getWorkflowDefinitionId());
+        int maxActiveRuns = configuredLimit == null || configuredLimit < 1 ? 1 : configuredLimit;
         for (int attempt = 1; attempt <= RESUME_SLOT_RETRY_MAX_ATTEMPTS; attempt++) {
             try {
-                return updateResumeSlotInSavepoint(run) == 1;
+                return updateResumeSlotInSavepoint(run, maxActiveRuns) == 1;
             } catch (DuplicateKeyException conflict) {
                 // 保存点已回滚，下一次重选空槽；重试耗尽说明同组并发仍在抢占。
             }
@@ -161,7 +166,7 @@ public class WorkflowRunManagementApplicationService {
         throw BizException.of(ResultCode.STATE_CONFLICT, "error.common.concurrent_modification");
     }
 
-    private int updateResumeSlotInSavepoint(WorkflowRunEntity run) {
+    private int updateResumeSlotInSavepoint(WorkflowRunEntity run, int maxActiveRuns) {
         boolean dryRun = Boolean.TRUE.equals(run.getDryRun());
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             return workflowRunMapper.resumeIntoFreeSlot(WorkflowRunResumeSlotParam.builder()
@@ -171,6 +176,7 @@ public class WorkflowRunManagementApplicationService {
                     .bizDate(run.getBizDate())
                     .dryRun(dryRun)
                     .targetRunStatus(WorkflowRunStatus.RUNNING.code())
+                    .maxActiveRuns(maxActiveRuns)
                     .build());
         }
         TransactionStatus status = TransactionAspectSupport.currentTransactionStatus();
@@ -183,6 +189,7 @@ public class WorkflowRunManagementApplicationService {
                     .bizDate(run.getBizDate())
                     .dryRun(dryRun)
                     .targetRunStatus(WorkflowRunStatus.RUNNING.code())
+                    .maxActiveRuns(maxActiveRuns)
                     .build());
             status.releaseSavepoint(savepoint);
             return updated;

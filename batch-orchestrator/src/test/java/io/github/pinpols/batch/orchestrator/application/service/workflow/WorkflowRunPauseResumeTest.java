@@ -24,6 +24,7 @@ import io.github.pinpols.batch.orchestrator.application.service.task.Orchestrato
 import io.github.pinpols.batch.orchestrator.application.service.task.WorkflowRunResumeProgressor;
 import io.github.pinpols.batch.orchestrator.domain.param.UpdateWorkflowRunStatusParam;
 import io.github.pinpols.batch.orchestrator.mapper.JobExecutionLogMapper;
+import io.github.pinpols.batch.orchestrator.mapper.WorkflowDefinitionMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowNodeRunMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowRunMapper;
 
@@ -33,6 +34,9 @@ class WorkflowRunPauseResumeTest {
 
     @Mock
     private WorkflowRunMapper workflowRunMapper;
+
+    @Mock
+    private WorkflowDefinitionMapper workflowDefinitionMapper;
 
     @Mock
     private WorkflowNodeRunMapper workflowNodeRunMapper;
@@ -61,6 +65,7 @@ class WorkflowRunPauseResumeTest {
     private WorkflowRunManagementApplicationService service() {
         return new WorkflowRunManagementApplicationService(
                 workflowRunMapper,
+                workflowDefinitionMapper,
                 workflowNodeRunMapper,
                 workflowTerminalOutboxService,
                 workflowDagService,

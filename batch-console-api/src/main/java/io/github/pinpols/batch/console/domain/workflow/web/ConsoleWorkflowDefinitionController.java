@@ -32,6 +32,7 @@ import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDefin
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDesignLockService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDesignLockService.LockHolder;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.request.ScheduledOccurrenceCatchUpRequest;
+import io.github.pinpols.batch.console.domain.workflow.application.contract.request.WorkflowActiveRunLimitPatchRequest;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.request.WorkflowDefinitionFullUpdateRequest;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.request.WorkflowDefinitionSaveRequest;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.request.WorkflowScheduleUpdateRequest;
@@ -43,6 +44,7 @@ import io.github.pinpols.batch.console.domain.workflow.application.contract.resp
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowMermaidResponse;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowTriggerStatusResponse;
 import io.github.pinpols.batch.console.domain.workflow.web.support.WorkflowMermaidRenderer;
+import io.github.pinpols.batch.console.infrastructure.workflow.WorkflowActiveRunLimitApplicationService;
 import io.github.pinpols.batch.console.shared.command.EnabledPatchRequest;
 import io.github.pinpols.batch.console.shared.security.ConsolePrincipal;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
@@ -61,6 +63,7 @@ public class ConsoleWorkflowDefinitionController {
     private final ConsoleResponseFactory responseFactory;
     private final WorkflowDesignLockService designLockService;
     private final ConsoleWorkflowTriggerService triggerService;
+    private final WorkflowActiveRunLimitApplicationService activeRunLimitService;
 
     @GetMapping("/{id}")
     @PreAuthorize(ConsoleSecurityExpressions.ANY_CONSOLE_ROLE)
@@ -132,6 +135,16 @@ public class ConsoleWorkflowDefinitionController {
             @PathVariable Long id, @Valid @RequestBody WorkflowScheduleUpdateRequest request) {
         String operator = currentUsername();
         WorkflowDefinitionDetailResponse updated = workflowDefinitionService.updateSchedule(id, request, operator);
+        return responseFactory.success(updated);
+    }
+
+    /** 设置同业务日、同运行模式下的活跃运行上限（1..64）；降额时存在高于目标上限的活跃槽则返回 409。 */
+    @PatchMapping("/{id}/active-run-limit")
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN)
+    public CommonResponse<WorkflowDefinitionDetailResponse> patchActiveRunLimit(
+            @PathVariable Long id, @Valid @RequestBody WorkflowActiveRunLimitPatchRequest request) {
+        String operator = currentUsername();
+        WorkflowDefinitionDetailResponse updated = activeRunLimitService.updateActiveRunLimit(id, request, operator);
         return responseFactory.success(updated);
     }
 

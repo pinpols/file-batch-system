@@ -14,6 +14,16 @@
 | 6 · 工程维护 | 数据库持续治理、Java 可读性阶段 9。 | 数据库按专项证据和实际发布风险排期。可读性先从 Task 23 的核心流程首批入手，Task 18 已完成 R4 空值判断按 §1.8 统一。[数据库总方案](database-integrity-index-partition-remediation-2026-10-18.md) · [Java 可读性阶段 9](java-readability-phase-9-plan-2026-11-11.md) |
 | 按条件重评 | Worker 扩容、租户分片、积压自适应和业务触发项。 | 容量调整按同条件数据和既定触发条件重新评估。PGP 等能力按实际上线业务范围排期。[容量台账](#结构瓶颈需业务或容量决策) · [条件暂缓](#条件暂缓与范围护栏) |
 
+## 2026-11-28：三项后端整改
+
+三项均已完成当前代码基线的方案核对，待实施和验收。
+
+| 顺序 | 工作项 | 首批交付及继续条件 |
+|---|---|---|
+| 1 | Export 配置入口 P1 | ✅ 已本地实施并完成单元与真实 PG 验证（待 PR 合入）。统一模板保存、启用和配置包导入的分页校验，补齐错误定位和兼容回归。[Worker 方案](worker-design-remediation-plan-2026-11-22.md#console-配置入口补齐2026-11-28) |
+| 并行 | 数据库完整性与分区 | D0/D1（叶子 RLS 与归档 75/75）及 D3（Process staging 双库恢复 22/22，`deletion-enabled` 默认关闭）本地真实 PG 17 已验收；D2 同租户引用与目标环境试启按独立变更推进。[数据库总方案](database-integrity-index-partition-remediation-2026-10-18.md#2026-11-28-执行切分) |
+| 2 | Workflow 活跃运行上限 | ✅ W1 并发保护（V390 `FOR SHARE` 函数 + 全占槽路径）与 W2 后端 Console API / OpenAPI 及配对前端独立工作树（`feature/workflow-active-run-limit`）均已本地实施并验收；待 PR 合入与 W3 滚动发布。[Workflow 配置方案](workflow-active-run-limit-console-plan-2026-11-28.md) |
+
 ## 2026-11-03：全部开放事项统一索引
 
 2026-11-22 新增 Worker 数据正确性待办。**P1 Export**：修复 JDBC 映射和 SQL 模板单列游标在跨页同值时漏行，核对分片和续跑后的全部明细。**P2 Process**：修复增量空成功批次覆盖最近有效水位，核对后续增量、并发成功、部分失败与历史重放。两项已按整改方案实施：Export 增加可选唯一排序后缀、页边界同值与排序键 NULL 明确失败（真实 PG `ExportKeysetRangeIT` 12/12）；Process 启动水位跳过空 OUT、覆盖归档成功实例并排除重放/补跑（真实 PG `IncrementalWatermarkMapperIntegrationTest` 6/6，V388 索引）。Console 配置入口校验仍待补；Process 完整 HTTP E2E 与 Export 复合游标崩溃续跑对账已于 2026-11-22 补齐。第 3 批已盘点仓库默认启用场景（Report Outbox 默认关闭、五类插件与渠道清单），目标环境开关、接收端幂等证据和外部执行身份仍待取证；结果未知恢复沿用 ASSESS-20261102-01。[五类 Worker 复核](../audit/worker-design-review-2026-11-22.md) · [整改方案](worker-design-remediation-plan-2026-11-22.md)
@@ -43,7 +53,7 @@
 | 集群、合规与 IPv6 | Worker drain/接管/force-offline 集群验证、SBOM 条件项、IPv6 staging，见[外部环境阻塞](#九-本地不能做需-ops--staging--dba--业务方-配合)和[HE 路线](#m-ipv6-happy-eyeballs-渐进治理-p1)。 |
 | 批量账号开户 | staging/前台的冲突、预览过期、多副本、丢包恢复与凭据交付，以及真实后端 PG/Redis 并发、审计检索和安全验收，见[批量账号开户](#批量账号开户bulk-user-provisioning)、[后端设计](../design/bulk-user-provisioning.md)和[前端环境验收](../../../batch-console/docs/backlog/bulk-user-provisioning.md#已交付能力与剩余验收)。 |
 | 文档与配置缺口 | 文档站搜索预算波动与浏览器复核，见[文档站体积复核](#文档站体积复核docs-size-2026-10-24)。批量开关准入语义（DOC-BATCH-FLAG-1）已于 2026-11-05 关闭，见[当前配置缺口](#归档核对确认的当前配置缺口2026-10-25)。 |
-| 安全告警关闭 | 2026-11-28 `main` 的开放告警为 CodeQL 13 条、Dependabot 0 条、Secret Scanning 0 条。调度快照的纯计算与持久化已在本地拆分，#1471 待合入复扫。其余 12 条已按编号复核为误报，待维护者处置。见[本轮证据](../verifications/security-alert-remediation-2026-11-28.md)及[历史处置](../verifications/security-alert-remediation-2026-10-31.md)。 |
+| 安全告警关闭 | 2026-11-28 本轮已关闭。PR #1478 合入后，`main` 的 CodeQL 复扫自动将告警 #1471 标记为 `fixed`。其余 12 条已按编号标记为 `false positive` 并保留理由。复查确认仓库 Code Scanning 开放告警为 0。见[本轮证据](../verifications/security-alert-remediation-2026-11-28.md)及[历史处置](../verifications/security-alert-remediation-2026-10-31.md)。 |
 | launch 受理容量 | 2026-11-05 只读复核：本地 `ta` 压测积压已不存在（156 条请求全部 LAUNCHED、无 WAITING、运行全部终态），旧批次对账前置条件不再适用。仍开放：独立环境的小规模真实验证（成功链路与受控 429）、429 拒绝原因与排队耗时、画像业务键覆盖；按既定决定暂不在本地运行容量测试，见[本地容量压测](../verifications/load-test-local-capacity-2026-10-31.md#2026-11-05-积压只读复核)。租户准入 advisory 锁保持事务级（`#1405` 已把幂等查询与资源选择移出锁外）；压测采样新增 `advisory_lock_waiters` 与最长等待秒数，若等待抬升 launch p99 再评估原子配额预留。 |
 | 业务场景缺口（2026-11-13） | 对照[结算缺口路线图](settlement-gap-remediation-roadmap-2026-06-20.md)目前仍开放 BIZ-20261113-01：导入预处理只支持 AES，PGP 解密与出站 PGP 加密未实现；Console 已在保存、启用时拒绝无显式流水线的 PGP/CUSTOM 导入模板，避免运行时才失败。BIZ-20261113-02：2026-11-14 已关闭。复核发现命令已随 `job_task.effective_parameters` 持久化并归档，缺的是查询入口；已新增只读接口 `GET /api/console/tasks/{taskId}/execution-audit`（ADMIN、AUDITOR，脱敏），不另建审计表（路线图 3.2）。人工数据修正接口（路线图 3.4）需先按 ADR-021 由决策者定边界，不在本项内。 |
 | 后端安全与运行资源 | 2026-11-23 已审查。SDK 重定向凭据边界、Worker 非幂等接管与连接池饥饿已收口（Go/Rust 关闭自动跳转；接管与自动回收统一收口为结果不明；接管去外层事务、审计用量异步有界投影；探针候选只取到期渠道并设有界队列与单轮预算；Rust SDK/示例 `url` 已升到 2.5.9；API Key 节流状态改为有界过期；三个 SDK 响应读取设有 8 MiB 上限；执行凭据新增 `worker.ops`，运维入口与执行入口分离）。审查登记的 8 项整改均已完成，剩余目标环境/真实账号验收，见[审查及关闭条件](../audit/backend-security-resource-audit-2026-11-23.md#整改2026-11-23)。 |
@@ -76,7 +86,7 @@
 
 | 编号 | 项 | 现状与证据 |
 |---|---|---|
-| **BF-20261118-01** | 单 Workflow × 业务日仅一个活跃运行 | ✅ 2026-11-18 按 [ADR-050](../architecture/adr/ADR-050-multiple-active-runs-per-biz-date.md) 改为定义级 `max_active_runs_per_biz_date`（1..64，默认 1），用活跃槽位 + 唯一索引替代原唯一索引；默认值行为不变。剩余：Console/前端尚未暴露该字段，目前按 SQL 设置 |
+| **BF-20261118-01** | 单 Workflow × 业务日仅一个活跃运行 | ✅ 2026-11-18 按 [ADR-050](../architecture/adr/ADR-050-multiple-active-runs-per-biz-date.md) 改为定义级 `max_active_runs_per_biz_date`（1..64，默认 1），用活跃槽位 + 唯一索引替代原唯一索引；默认值行为不变。Console/前端尚未暴露该字段，目前按 SQL 设置，后续按 [配置方案](workflow-active-run-limit-console-plan-2026-11-28.md) 推进。 |
 | **BF-20261118-02** | 批次日结算 advisory 栅栏 | ✅ 2026-11-20 按[栅栏共享锁改造](batch-day-fence-shared-lock-2026-11-20.md)拆分：#1434 的 V387 新增共享读者锁，准入、节点派发与运行回报改为共享，开日/人工操作/结算保持独占；1w 验证 launch p95 2,408→457 ms、栅栏均值 417→2.5 ms、10,000/10,000 收敛，并发语义由 `BatchDayFenceLockModeIntegrationTest` 3/3 覆盖。第二批预期登记与 Bundle 到达已随 #1438 切换共享锁。文件驱动高峰容量仍待目标环境验收，结算窗口内读者排队是预期行为 |
 | **BF-20261118-03** | 派发 outbox 发布延迟 | ✅ 2026-11-21 关闭（业务接受当前 SLO）。归因：干净运行（600 @10 rps）事件 p50 190–221 ms / p95 436–590 ms，单轮 39.7 ms（DB select 7 ms、Kafka+回写 32.7 ms）；洪峰（10,000 @25 rps）p50 718–813 ms / p95 3.47–3.92 s，单轮 357 ms（select 46 ms）。p50 ≈ 等待下一轮的一半间隔 + 单轮处理，p95 尾部来自自适应轮询（200 ms 起、×1.5 退避至 5 s）叠加单轮成本；不是 DB 查询或 Kafka 吞吐。业务接受洪峰 p95 ≈4 s，不调整空闲退避与生产默认；若未来要求 <2 s，再评估“写入后触发一轮发布”或收紧退避上限。见[压测记录](../verifications/load-test-local-2026-11-15.md#2026-11-21-worker-claim-容量与-outbox-延迟归因) |
 | **BF-20261119-02** | 控制面按租户分片 | **No-Go（2026-11-20）**：Tier 0.5/0.6 显示 PG CPU < 70%、Worker 空闲，不收敛来自业务槽位与 launch 管线，不是单库容量；按租户组分片不改善单租户吞吐。方案（按租户组整库分片，约 8 人月）保留备查，重新评估条件：多租户总量使 PG CPU 持续 > 80%、存储/备份窗口成为约束，或压缩 launch 事务后单租户仍不足 12 run/s。见[分片评估](control-plane-sharding-assessment-2026-11-19.md) |

@@ -44,6 +44,7 @@ import io.github.pinpols.batch.console.domain.file.mapper.FileChannelConfigMappe
 import io.github.pinpols.batch.console.domain.file.mapper.FileTemplateConfigMapper;
 import io.github.pinpols.batch.console.domain.file.param.FileChannelConfigUpsertParam;
 import io.github.pinpols.batch.console.domain.file.param.FileTemplateConfigUpsertParam;
+import io.github.pinpols.batch.console.domain.file.support.ExportTemplatePagination;
 import io.github.pinpols.batch.console.domain.file.support.ImportEncryptTypeValidation;
 import io.github.pinpols.batch.console.domain.file.view.FileChannelConfigQueryView;
 import io.github.pinpols.batch.console.domain.file.view.FileTemplateConfigQueryView;
@@ -815,20 +816,44 @@ public class TenantConfigPackageExcelApplyService {
         int updated = 0;
         for (Map<String, String> row : rows) {
             List<String> issues = new ArrayList<>();
-            TemplateRow template = FileTemplateExcelRowParser.parseRow(ctx.tenantId(), 0, row, issues);
+            int rowNo = excelRowNo(row, 0);
+            TemplateRow template = FileTemplateExcelRowParser.parseRow(ctx.tenantId(), rowNo, row, issues);
             if (EmptyValues.isNotEmpty(issues)) {
                 throw BizException.of(
                         ResultCode.INVALID_ARGUMENT,
                         ResultCode.INVALID_ARGUMENT.detailKey(),
                         "invalid file_template_config row: " + issues);
             }
-            FileTemplateConfigQueryView existing = fileTemplateConfigMapper.selectByUniqueKey(
+            FileTemplateConfigQueryView existing = fileTemplateConfigMapper.selectByUniqueKeyForUpdate(
                     ctx.tenantId(), template.templateCode(), template.version());
             Map<String, String> values = mergeExistingValues(
                     row, existing == null ? null : existing.toMap(), ConfigPackageExcelSchema.FileTemplate.COLUMNS);
-            template = FileTemplateExcelRowParser.parseRow(ctx.tenantId(), 0, values, issues);
+            template = FileTemplateExcelRowParser.parseRow(ctx.tenantId(), rowNo, values, issues);
             FileTemplateConfigUpsertParam templateParam =
                     FileTemplateExcelRowParser.toUpsertParam(ctx.tenantId(), template, ctx.operatorId());
+            String exportRef = existing == null ? null : existing.exportDataRef();
+            if (existing != null) {
+                FileTemplateConfigUpsertParam.PluginRefs pluginRefs = new FileTemplateConfigUpsertParam.PluginRefs();
+                pluginRefs.setExportDataRef(exportRef);
+                pluginRefs.setLoadTargetRef(existing.loadTargetRef());
+                templateParam.setPluginRefs(pluginRefs);
+            }
+            ExportTemplatePagination.Issue issue = ExportTemplatePagination.issue(
+                    template.templateType(),
+                    exportRef,
+                    template.queryParamSchemaJson(),
+                    template.defaultQuerySql(),
+                    template.enabled(),
+                    existing);
+            if (issue != null) {
+                throw BizException.of(
+                        ResultCode.INVALID_ARGUMENT,
+                        "error.file_template.export_workbook_row",
+                        FILE_TEMPLATE_SHEET,
+                        rowNo,
+                        issue.column(),
+                        issue.workbookMessage());
+            }
             ImportEncryptTypeValidation.validate(fileTemplateConfigMapper, ctx.tenantId(), templateParam);
             fileTemplateConfigMapper.upsertFileTemplateConfig(templateParam);
             if (existing == null) {

@@ -82,4 +82,7 @@
          where tenant_id = #{tenantId}
            and id = #{id}
     </select>
+    <select id="lockMaxActiveRunsPerBizDate" resultType="java.lang.Integer">
+        select batch.lock_workflow_active_run_limit(#{tenantId}, #{id})
+    </select>
 </mapper>

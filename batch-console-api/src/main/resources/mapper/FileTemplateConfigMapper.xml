@@ -269,6 +269,17 @@
         limit 1
     </select>
 
+    <select id="selectByUniqueKeyForUpdate" resultMap="FileTemplateConfigQueryViewResultMap">
+        select
+        <include refid="fileTemplateFullColumns"/>
+        from batch.file_template_config
+        where tenant_id = #{tenantId}
+          and template_code = #{templateCode}
+          and version = #{version}
+          and is_deleted = false
+        for update
+    </select>
+
     <select id="selectById" resultMap="FileTemplateConfigQueryViewResultMap">
         select
         <include refid="fileTemplateFullColumns"/>
@@ -291,6 +302,15 @@
         )
     </select>
 
+    <select id="selectByIdForUpdate" resultMap="FileTemplateConfigQueryViewResultMap">
+        select
+        <include refid="fileTemplateFullColumns"/>
+        from batch.file_template_config
+        where tenant_id = #{tenantId} and id = #{id}
+          and is_deleted = false
+        for update
+    </select>
+
     <update id="toggleEnabled">
         update batch.file_template_config
         set enabled = #{enabled}, updated_at = current_timestamp
@@ -304,6 +324,9 @@
           and template_type is not distinct from #{p.templateType,jdbcType=VARCHAR}
           and file_format_type is not distinct from #{p.fileFormatType,jdbcType=VARCHAR}
           and field_mappings is not distinct from #{p.fieldMappingsJson,jdbcType=VARCHAR}::jsonb
+          and export_data_ref is not distinct from #{p.exportDataRef,jdbcType=VARCHAR}
+          and default_query_sql is not distinct from #{p.defaultQuerySql,jdbcType=VARCHAR}
+          and query_param_schema is not distinct from #{p.queryParamSchemaJson,jdbcType=VARCHAR}::jsonb
     </update>
 
     <!--

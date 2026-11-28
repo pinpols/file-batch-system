@@ -495,6 +495,54 @@ class ConfigPackageExcelValidatorTest {
     }
 
     @Test
+    @DisplayName("导出配置包预览拒绝只出现在过滤条件中的分页列")
+    void shouldFlagMissingCursorProjection_whenPreviewingSqlExport() {
+        Map<String, String> row = fileTemplateRow("EXPORT-TPL", "1");
+        row.put("template_type", "EXPORT");
+        row.put("default_query_sql", "select order_no from biz.orders where id > 0");
+        row.put("query_param_schema", """
+                {"export_data_ref":"sql_template_export"}
+                """);
+
+        var result = validator().validate(session(List.of(row)));
+
+        assertThat(result.validFileTemplates()).isEmpty();
+        assertThat(result.allIssues()).anySatisfy(issue -> {
+            assertThat(issue.rowNo()).isEqualTo(2);
+            assertThat(issue.columnName()).isEqualTo("default_query_sql");
+            assertThat(issue.message()).contains("default_query_sql", "id");
+        });
+    }
+
+    @Test
+    @DisplayName("导出配置包预览定位 JDBC 缺失排序列与主次列同名错误，并放行合法复合游标")
+    void shouldLocateJdbcPaginationIssuesAndAllowValidCompositeCursor_whenPreviewingExcel() {
+        Map<String, String> missingOrder = fileTemplateRow("EXPORT-JDBC-BAD", "1");
+        missingOrder.put("template_type", "EXPORT");
+        missingOrder.put("query_param_schema", """
+                {"export_data_ref":"jdbc_mapped_export","jdbcMappedExport":{"batchTable":"orders","detailTable":"order_lines"}}
+                """);
+
+        Map<String, String> validComposite = fileTemplateRow("EXPORT-SQL-OK", "1");
+        validComposite.put("template_type", "EXPORT");
+        validComposite.put(
+                "default_query_sql", "select event_time, seq_id, order_no from biz.orders where tenant_id = :tenantId");
+        validComposite.put("query_param_schema", """
+                {"export_data_ref":"sql_template_export","sqlTemplateExport":{"cursorColumn":"event_time","cursorTiebreakerColumn":"seq_id"}}
+                """);
+
+        var result = validator().validate(session(List.of(missingOrder, validComposite)));
+
+        assertThat(result.validFileTemplates()).hasSize(1);
+        assertThat(result.allIssues()).anySatisfy(issue -> {
+            assertThat(issue.sheetName()).isEqualTo(ConfigPackageExcelValidator.FILE_TEMPLATE_SHEET);
+            assertThat(issue.rowNo()).isEqualTo(2);
+            assertThat(issue.columnName()).isEqualTo("query_param_schema");
+            assertThat(issue.message()).contains("detailOrderByColumn");
+        });
+    }
+
+    @Test
     @DisplayName("JDBC 映射导入:缺少目标表配置时被标记为问题")
     void shouldFlagMissingTable_whenJdbcMappedImportConfigured() {
         Map<String, String> row = new LinkedHashMap<>(fileTemplateRow("TPL", "1"));

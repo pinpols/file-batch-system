@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Locale;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -31,6 +32,7 @@ import io.github.pinpols.batch.console.domain.file.mapper.FileTemplateConfigMapp
 import io.github.pinpols.batch.console.domain.file.param.FileTemplateConfigUpsertParam;
 import io.github.pinpols.batch.console.domain.file.param.FileTemplateEnableFence;
 import io.github.pinpols.batch.console.domain.file.query.FileTemplateConfigQuery;
+import io.github.pinpols.batch.console.domain.file.support.ExportTemplatePagination;
 import io.github.pinpols.batch.console.domain.file.support.FixedWidthMappingValidation;
 import io.github.pinpols.batch.console.domain.file.support.ImportEncryptTypeValidation;
 import io.github.pinpols.batch.console.domain.file.view.FileTemplateConfigQueryView;
@@ -113,6 +115,7 @@ public class DefaultConsoleFileTemplateApplicationService implements ConsoleFile
         String operator = requestMetadataResolver.current().operatorId();
         FileTemplateConfigUpsertParam param = buildCreateParam(tenantId, version, operator, request);
         validateFixedWidthMappings(param.getBasicInfo(), param.getFormat());
+        ExportTemplatePagination.validate(param, null);
         ImportEncryptTypeValidation.validate(mapper, tenantId, param);
         mapper.upsertFileTemplateConfig(param);
         String templateCode = request.getTemplateCode();
@@ -121,10 +124,11 @@ public class DefaultConsoleFileTemplateApplicationService implements ConsoleFile
     }
 
     @Override
+    @Transactional
     public ConsoleFileTemplateResponse update(Long id, FileTemplateUpdateRequest request) {
         String tenantId = tenantGuard.resolveTenant(request.getTenantId());
         FileTemplateConfigQueryView existing =
-                Preconditions.requireFound(mapper.selectById(tenantId, id), "file template not found: " + id);
+                Preconditions.requireFound(mapper.selectByIdForUpdate(tenantId, id), "file template not found: " + id);
         String operator = requestMetadataResolver.current().operatorId();
         String templateCode = existing.templateCode();
         // #9 (adv-review 2026-07-13)：update 不得改 version —— upsert 的 on conflict 键含 version，
@@ -134,6 +138,7 @@ public class DefaultConsoleFileTemplateApplicationService implements ConsoleFile
         FileTemplateConfigUpsertParam param =
                 buildUpdateParam(tenantId, templateCode, version, operator, request, existing);
         validateFixedWidthMappings(param.getBasicInfo(), param.getFormat());
+        ExportTemplatePagination.validate(param, existing);
         ImportEncryptTypeValidation.validate(mapper, tenantId, param);
         mapper.upsertFileTemplateConfig(param);
         FileTemplateConfigQueryView updatedTemplateRow = mapper.selectById(tenantId, id);
@@ -152,13 +157,17 @@ public class DefaultConsoleFileTemplateApplicationService implements ConsoleFile
                     existing.templateType(),
                     existing.fileFormatType(),
                     stringValue(existing.fieldMappings()));
+            ExportTemplatePagination.validateEnabling(existing);
             ImportEncryptTypeValidation.validateEnabling(mapper, resolved, existing);
             FileTemplateEnableFence fence = new FileTemplateEnableFence(
                     resolved,
                     id,
                     existing.templateType(),
                     existing.fileFormatType(),
-                    stringValue(existing.fieldMappings()));
+                    stringValue(existing.fieldMappings()),
+                    existing.exportDataRef(),
+                    existing.defaultQuerySql(),
+                    stringValue(existing.queryParamSchema()));
             if (mapper.toggleEnabledIfUnchanged(fence) == 0) {
                 throw BizException.of(
                         ResultCode.STATE_CONFLICT,

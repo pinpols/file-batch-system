@@ -1039,6 +1039,7 @@
             "batch-console-api/src/main/resources/mapper/DailyProgressMapper.xml",
             "batch-console-api/src/main/resources/mapper/JobExecutionMapper.xml",
             "batch-console-api/src/main/resources/mapper/JobInstanceMapper.xml",
+            "batch-console-api/src/main/resources/mapper/WorkflowDefinitionMapper.xml",
             "batch-console-api/src/main/resources/mapper/WorkflowExecutionMapper.xml",
             "batch-console-api/src/main/resources/mapper/WorkflowNodeRunMapper.xml",
             "batch-console-api/src/main/resources/mapper/WorkflowRunMapper.xml"
@@ -2817,7 +2818,6 @@
             "batch-orchestrator/src/main/resources/mapper/WorkflowDefinitionMapper.xml",
             "batch-orchestrator/src/main/resources/mapper/WorkflowLaunchWaitMapper.xml",
             "batch-orchestrator/src/main/resources/mapper/WorkflowMonitoringMapper.xml",
-            "batch-orchestrator/src/main/resources/mapper/WorkflowRunMapper.xml",
             "trigger on batch.trigger_request"
           ]
         },
@@ -2931,7 +2931,9 @@
         }
       },
       "excluded_non_platform": [],
-      "functions": []
+      "functions": [
+        "batch.lock_workflow_active_run_limit"
+      ]
     }
   }
 }

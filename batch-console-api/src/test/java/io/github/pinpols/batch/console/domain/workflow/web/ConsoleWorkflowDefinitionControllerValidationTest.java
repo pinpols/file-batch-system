@@ -28,6 +28,7 @@ import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.domain.workflow.application.ConsoleWorkflowTriggerService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDefinitionService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDesignLockService;
+import io.github.pinpols.batch.console.infrastructure.workflow.WorkflowActiveRunLimitApplicationService;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 import io.github.pinpols.batch.console.support.web.ConsoleApiExceptionHandler;
 import io.github.pinpols.batch.console.support.web.ConsoleRequestMetadataResolver;
@@ -65,7 +66,11 @@ class ConsoleWorkflowDefinitionControllerValidationTest {
         validator.afterPropertiesSet();
 
         mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleWorkflowDefinitionController(
-                        service, responseFactory, lockService, mock(ConsoleWorkflowTriggerService.class)))
+                        service,
+                        responseFactory,
+                        lockService,
+                        mock(ConsoleWorkflowTriggerService.class),
+                        mock(WorkflowActiveRunLimitApplicationService.class)))
                 .setControllerAdvice(exceptionHandler)
                 .setValidator(validator)
                 .build();

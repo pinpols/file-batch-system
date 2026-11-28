@@ -22,6 +22,7 @@ public class WorkflowDefinitionEntity {
     private Integer version;
     private Boolean enabled;
     private Boolean scheduleEnabled;
+    private Integer maxActiveRunsPerBizDate;
     private String description;
     private Instant createdAt;
     private Instant updatedAt;

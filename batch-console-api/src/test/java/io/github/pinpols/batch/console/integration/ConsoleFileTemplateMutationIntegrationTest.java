@@ -138,4 +138,101 @@ class ConsoleFileTemplateMutationIntegrationTest extends AbstractMutationIntegra
     """;
         jdbcTemplate.update(deleteFileTemplateConfigSql, code);
     }
+
+    @Test
+    @DisplayName("导出模板分页校验: 缺失游标投影拒绝落库,合法复合游标写入成功且非法更新不覆盖原行")
+    void shouldValidateExportPaginationOnCreateAndUpdateOverHttp() {
+        String badCode = "int_ft_exp_bad_" + System.currentTimeMillis();
+        String badBody = """
+        {
+          "tenantId": "int-ft-ta",
+          "templateCode": "%s",
+          "templateName": "bad sql export",
+          "templateType": "EXPORT",
+          "bizType": "settlement",
+          "fileFormatType": "DELIMITED",
+          "charset": "UTF-8",
+          "delimiter": ",",
+          "encryptType": "NONE",
+          "checksumType": "NONE",
+          "compressType": "NONE",
+          "exportDataRef": "sql_template_export",
+          "defaultQuerySql": "select order_no from biz.orders where id > 0",
+          "queryParamSchemaJson": "{}",
+          "streamingEnabled": true,
+          "enabled": true,
+          "version": 1
+        }
+        """.formatted(badCode);
+
+        client.post()
+                .uri("/api/console/file-templates")
+                .header(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, "idem-exp-bad-" + badCode)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(badBody)
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        Long badCount = jdbcTemplate.queryForObject(
+                "select count(*) from batch.file_template_config where template_code = ?", Long.class, badCode);
+        assertThat(badCount).isZero();
+
+        String okCode = "int_ft_exp_ok_" + System.currentTimeMillis();
+        String okBody = """
+        {
+          "tenantId": "int-ft-ta",
+          "templateCode": "%s",
+          "templateName": "good sql export",
+          "templateType": "EXPORT",
+          "bizType": "settlement",
+          "fileFormatType": "DELIMITED",
+          "charset": "UTF-8",
+          "delimiter": ",",
+          "encryptType": "NONE",
+          "checksumType": "NONE",
+          "compressType": "NONE",
+          "exportDataRef": "sql_template_export",
+          "defaultQuerySql": "select event_time, seq_id, order_no from biz.orders where tenant_id = :tenantId",
+          "queryParamSchemaJson": "{\\"sqlTemplateExport\\":{\\"cursorColumn\\":\\"event_time\\",\\"cursorTiebreakerColumn\\":\\"seq_id\\"}}",
+          "streamingEnabled": true,
+          "enabled": true,
+          "version": 1
+        }
+        """.formatted(okCode);
+
+        client.post()
+                .uri("/api/console/file-templates")
+                .header(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, "idem-exp-ok-" + okCode)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(okBody)
+                .exchange()
+                .expectStatus()
+                .isOk();
+
+        Long okId = jdbcTemplate.queryForObject(
+                "select id from batch.file_template_config where template_code = ?", Long.class, okCode);
+        assertThat(okId).isNotNull();
+
+        String invalidUpdate = """
+        {
+          "tenantId": "int-ft-ta",
+          "queryParamSchemaJson": "{\\"sqlTemplateExport\\":{\\"cursorColumn\\":\\"event_time\\",\\"cursorTiebreakerColumn\\":\\"EVENT_TIME\\"}}"
+        }
+        """;
+        client.put()
+                .uri("/api/console/file-templates/" + okId)
+                .header(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, "idem-exp-upd-bad-" + okCode)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(invalidUpdate)
+                .exchange()
+                .expectStatus()
+                .isBadRequest();
+
+        String persistedSchema = jdbcTemplate.queryForObject(
+                "select query_param_schema::text from batch.file_template_config where id = ?", String.class, okId);
+        assertThat(persistedSchema).contains("seq_id");
+
+        jdbcTemplate.update("delete from batch.file_template_config where template_code = ?", okCode);
+    }
 }
