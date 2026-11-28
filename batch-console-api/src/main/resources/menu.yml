@@ -39,7 +39,6 @@ batch:
             - { title: 作业运行, path: /monitor/job-instances, icon: Aim, minRole: VIEWER }
             - { title: 作业步骤, path: /monitor/job-steps, icon: Timer, minRole: VIEWER }
             - { title: 工作流运行, path: /monitor/workflow-runs, icon: Promotion, minRole: VIEWER }
-            - { title: 全部运行, path: /runs, icon: List, minRole: VIEWER }
             - { title: 综合查询, path: /observability/queries, icon: Reading, minRole: VIEWER }
             - { title: 链路诊断, path: /observability/trace, icon: Search, minRole: VIEWER }
             - { title: 使用统计, path: /observability/usage, icon: DataAnalysis, minRole: VIEWER, authorities: [ROLE_ADMIN, ROLE_AUDITOR, ROLE_TENANT_ADMIN] }
@@ -51,12 +50,12 @@ batch:
           minRole: VIEWER
           children:
             - { title: 告警事件, path: /observability/alerts, icon: WarningFilled, minRole: VIEWER }
-            - { title: 监控策略, path: /observability/job-monitoring-policies, icon: Timer, minRole: TENANT_ADMIN }
+            - { title: 告警策略, path: /observability/job-monitoring-policies, icon: Timer, minRole: TENANT_ADMIN }
             - { title: 告警路由（预留）, path: /observability/alert-routings, icon: Promotion, minRole: TENANT_ADMIN }
             - { title: 通知投递, path: /system/notifications, icon: Bell, minRole: TENANT_ADMIN }
             - { title: Outbox, path: /observability/outbox, icon: Box, minRole: TENANT_ADMIN }
         - key: definitions
-          title: 准备作业
+          title: 作业编排
           icon: Management
           minRole: VIEWER
           children:
@@ -99,12 +98,8 @@ batch:
           children:
             - { title: 租户实例, path: /system/tenants, icon: Briefcase, minRole: TENANT_ADMIN }
             - { title: 登录账户, path: /system/user-accounts, icon: Tickets, minRole: ADMIN, authorities: [ROLE_ADMIN, ROLE_TENANT_ADMIN] }
-            - { title: 权限自查, path: /system/users, icon: Tickets, minRole: VIEWER, authorities: [ROLE_ADMIN, ROLE_AUDITOR, ROLE_TENANT_ADMIN, ROLE_TENANT_USER] }
             - { title: 发布管理, path: /config/releases, icon: DocumentChecked, minRole: TENANT_ADMIN, authorities: [ROLE_ADMIN, ROLE_TENANT_ADMIN, ROLE_AUDITOR] }
             - { title: 变更与同步, path: /config/management, icon: Memo, minRole: TENANT_ADMIN, authorities: [ROLE_ADMIN, ROLE_TENANT_ADMIN, ROLE_AUDITOR] }
-            - { title: 审计日志, path: /observability/audits, icon: Memo, minRole: VIEWER, authorities: [ROLE_ADMIN, ROLE_TENANT_ADMIN, ROLE_AUDITOR] }
-            - { title: 操作审计, path: /observability/operation-audits, icon: Document, minRole: VIEWER, authorities: [ROLE_ADMIN, ROLE_TENANT_ADMIN, ROLE_AUDITOR] }
-            # 合并后的审计页。上面两条旧路径保留到前端重定向完成，这次不删。
             - { title: 审计, path: /observability/audit, icon: Memo, minRole: VIEWER, authorities: [ROLE_ADMIN, ROLE_TENANT_ADMIN, ROLE_AUDITOR] }
             - { title: 事件目录, path: /system/event-catalog, icon: Collection, minRole: VIEWER }
             - { title: 标签管理, path: /system/tags, icon: PriceTag, minRole: TENANT_ADMIN }
