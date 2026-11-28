@@ -11656,18 +11656,6 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
-    RequestIdHeader:
-      name: X-Request-Id
-      in: header
-      required: false
-      schema:
-        type: string
-    TraceIdHeader:
-      name: X-Trace-Id
-      in: header
-      required: false
-      schema:
-        type: string
     TenantIdHeader:
       name: X-Tenant-Id
       in: header
@@ -11781,13 +11769,6 @@ components:
       schema:
         type: integer
         format: int64
-    AcknowledgedFilter:
-      name: acknowledged
-      in: query
-      required: false
-      description: Filter by acknowledged state (true = non-OPEN, false = OPEN)
-      schema:
-        type: boolean
     OperationTypeFilter:
       name: operationType
       in: query
@@ -11893,12 +11874,6 @@ components:
       schema:
         type: integer
         format: int64
-    OperatorIdHeader:
-      name: X-Operator-Id
-      in: header
-      required: false
-      schema:
-        type: string
     IdempotencyKeyHeader:
       name: Idempotency-Key
       in: header
@@ -14353,6 +14328,9 @@ components:
         pageSize:
           type: integer
           format: int32
+        cursor:
+          type: string
+          maxLength: 256
       required: [calendarCode]
     BatchDayWindowQueryRequest:
       type: object
@@ -14756,6 +14734,12 @@ components:
         targetId:
           type: integer
           format: int64
+        targetInstanceNo:
+          type: string
+        jobCode:
+          type: string
+        channelCode:
+          type: string
         workflowCode:
           type: string
         bizDate:
@@ -15186,6 +15170,14 @@ components:
           description: 旧客户端兼容字段；服务端会转换为 JSON 字符串并使用相同加密流程。
         secretStatus:
           type: string
+        rotationWindowStartAt:
+          type: string
+        rotationWindowEndAt:
+          type: string
+        effectiveFromAt:
+          type: string
+        effectiveToAt:
+          type: string
         reason:
           type: string
       required: [tenantId, secretRef, secretName]
@@ -15368,6 +15360,9 @@ components:
         fileId:
           type: integer
           format: int64
+        channelCode:
+          type: string
+          maxLength: 128
         reason:
           type: string
       required: [tenantId, fileId]
@@ -15379,6 +15374,9 @@ components:
         fileId:
           type: integer
           format: int64
+        approvalId:
+          type: string
+          maxLength: 64
         reason:
           type: string
       required: [tenantId, fileId]
@@ -15393,6 +15391,9 @@ components:
           type: string
         reason:
           type: string
+        extendWaitSeconds:
+          type: integer
+          format: int64
       required: [tenantId, fileGroupCode, action]
     AiChatRequest:
       type: object
@@ -17921,6 +17922,15 @@ components:
           type: string
         password:
           type: string
+        encryptedKey:
+          type: string
+          description: Optional RSA-OAEP-SHA256 wrapped AES-256-GCM key for encrypted login payloads.
+        iv:
+          type: string
+          description: Optional AES-GCM initialization vector for encrypted login payloads.
+        ciphertext:
+          type: string
+          description: Optional AES-GCM encrypted JSON credential payload.
         captchaToken:
           type: string
           nullable: true
@@ -19687,6 +19697,10 @@ components:
         dryRun:
           type: boolean
           default: false
+        strict:
+          type: boolean
+          default: false
+          description: 严格事务模式：true 时任一 spec apply 失败即整体回滚；默认 false 保留部分成功语义。
         jobDefinitions:
           type: array
           items:

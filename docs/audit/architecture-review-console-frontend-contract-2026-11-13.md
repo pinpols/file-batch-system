@@ -30,6 +30,7 @@
 - CI 有路径同步检查（`check-console-openapi-paths.py`）和相对基线的破坏性变更检查（`check-openapi-breaking.sh`，比对范围未核对）。把 Java 响应类与文档逐字段比对的测试只找到 `WorkflowSchedulingOpenApiContractTest`。
 - 前端生成类型 `src/types/api.generated.ts` 约 2.6 万行，652 个源文件中 56 个引用；`src/api` 与 `src/types` 另有 351 个手写类型声明。
 - 已出现的症状：告警 `detailJson` 被 HTML 转义导致前端解析失败（#1322）；协议文档把 `X-Operator-Id` 写反（#1361），OpenAPI 仍保留没有路径引用的 `OperatorIdHeader`。
+- **2026-11-29 后端整改（已实施）**：新增全量字段级守护 `ConsoleOpenApiFieldContractTest`（自动扫描 `batch-console-api` 与 OpenAPI 同名的 200+ 请求/响应 DTO，按 Jackson 反序列化/序列化属性比对字段并拦截未引用 `components.parameters`）；已补齐 8 个 Request DTO 缺失字段、清理 4 个未引用参数（`RequestIdHeader`/`TraceIdHeader`/`AcknowledgedFilter`/`OperatorIdHeader`），5 处删减会触发 `oasdiff` breaking check 的历史遗留差异冻结于精确白名单。前端手写类型向 `api.generated.ts` 收敛仍随前端改动渐进推进。
 
 ### ARCH-20261113-03 / P2 / 有当前证据：Console 直接读 Orchestrator 的运行表
 
