@@ -85,8 +85,13 @@ class ConsoleMenuRegistryTest {
         assertThat(registry.filterByAuthorities(Set.of("ROLE_ADMIN")))
                 .flatExtracting(ConsoleMenuRegistry.MenuGroup::children)
                 .extracting(ConsoleMenuRegistry.MenuItem::path)
-                .contains("/governance/queues", "/governance/windows")
-                .doesNotContain("/jobs/pipelines");
+                .contains("/governance/queues", "/governance/windows", "/observability/audit", "/system/settings")
+                .doesNotContain(
+                        "/jobs/pipelines",
+                        "/runs",
+                        "/system/users",
+                        "/observability/audits",
+                        "/observability/operation-audits");
     }
 
     @Test
@@ -106,7 +111,7 @@ class ConsoleMenuRegistryTest {
                 .collect(Collectors.toMap(ConsoleMenuRegistry.MenuItem::path, ConsoleMenuRegistry.MenuItem::title));
 
         Map<String, String> expectedGroupTitles = Map.of(
-                "alerting", "告警投递", "definitions", "准备作业", "files", "文件管理", "scheduling", "调度资源", "system", "平台管理");
+                "alerting", "告警投递", "definitions", "作业编排", "files", "文件管理", "scheduling", "调度资源", "system", "平台管理");
         Map<String, String> expectedItemTitles = Map.ofEntries(
                 Map.entry("/ops/summary", "控制面板"),
                 Map.entry("/reports", "报表中心"),
@@ -116,7 +121,7 @@ class ConsoleMenuRegistryTest {
                 Map.entry("/monitor/workflow-runs", "工作流运行"),
                 Map.entry("/observability/trace", "链路诊断"),
                 Map.entry("/observability/alerts", "告警事件"),
-                Map.entry("/observability/job-monitoring-policies", "监控策略"),
+                Map.entry("/observability/job-monitoring-policies", "告警策略"),
                 Map.entry("/observability/alert-routings", "告警路由（预留）"),
                 Map.entry("/system/notifications", "通知投递"),
                 Map.entry("/jobs/definitions", "作业定义"),
@@ -130,7 +135,7 @@ class ConsoleMenuRegistryTest {
                 Map.entry("/system/user-accounts", "登录账户"),
                 Map.entry("/config/releases", "发布管理"),
                 Map.entry("/config/management", "变更与同步"),
-                Map.entry("/observability/audits", "审计日志"));
+                Map.entry("/observability/audit", "审计"));
         assertThat(groupTitles).containsAllEntriesOf(expectedGroupTitles);
         assertThat(itemTitles).containsAllEntriesOf(expectedItemTitles);
     }
