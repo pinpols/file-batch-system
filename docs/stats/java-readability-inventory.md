@@ -7,7 +7,7 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3129 |
+| 生产 Java 源文件 | 3130 |
 | CGLIB 自注入类 | 0 |
 | `Map<String, Object>` 出现次数 | 2112 |
 | 含 Map 的源文件 | 419 |
@@ -34,7 +34,7 @@
 | 模块 | 生产 Java 文件 |
 |---|---:|
 | `batch-common` | 368 |
-| `batch-console-api` | 1265 |
+| `batch-console-api` | 1266 |
 | `batch-orchestrator` | 798 |
 | `batch-trigger` | 135 |
 | `batch-worker` | 458 |
