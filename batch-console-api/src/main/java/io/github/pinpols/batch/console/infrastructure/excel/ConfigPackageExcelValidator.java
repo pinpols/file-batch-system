@@ -33,6 +33,8 @@ import io.github.pinpols.batch.common.utils.CodeNormalizer;
 import io.github.pinpols.batch.common.utils.ConsoleTextSanitizer;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.domain.file.mapper.FileTemplateConfigMapper;
+import io.github.pinpols.batch.console.domain.file.support.ExportTemplatePagination;
+import io.github.pinpols.batch.console.domain.file.view.FileTemplateConfigQueryView;
 import io.github.pinpols.batch.console.domain.job.mapper.BatchWindowMapper;
 import io.github.pinpols.batch.console.domain.job.mapper.BusinessCalendarMapper;
 import io.github.pinpols.batch.console.domain.job.mapper.JobDefinitionMapper;
@@ -710,7 +712,7 @@ public class ConfigPackageExcelValidator {
 
     private SheetResult validateFileTemplateRows(String tenantId, List<Map<String, String>> rows) {
         Set<String> seen = new LinkedHashSet<>();
-        return validateRows(FILE_TEMPLATE_SHEET, rows, (row, rowNo, ri) -> {
+        SheetResult structural = validateRows(FILE_TEMPLATE_SHEET, rows, (row, rowNo, ri) -> {
             TemplateRow template = FileTemplateExcelRowParser.parseRow(tenantId, rowNo, row, ri);
             ConfigPackageExcelRowValidators.validateFormatConditionals(row, ri);
             ConfigPackageExcelRowValidators.validateExportSql(row, ri);
@@ -720,6 +722,44 @@ public class ConfigPackageExcelValidator {
                 ri.add("duplicate template_code + version in excel: " + key);
             }
         });
+        List<Map<String, String>> accepted = new ArrayList<>();
+        List<WorkbookIssue> issues = new ArrayList<>(structural.issues());
+        for (Map<String, String> row : structural.validRows()) {
+            ExportTemplatePagination.Issue issue = fileTemplatePaginationIssue(tenantId, row);
+            if (issue == null) {
+                accepted.add(row);
+            } else {
+                issues.add(new WorkbookIssue(
+                        FILE_TEMPLATE_SHEET, excelRowNo(row, 2), issue.column(), issue.workbookMessage()));
+            }
+        }
+        return new SheetResult(FILE_TEMPLATE_SHEET, structural.total(), accepted, issues);
+    }
+
+    private ExportTemplatePagination.Issue fileTemplatePaginationIssue(String tenantId, Map<String, String> row) {
+        int rowNo = excelRowNo(row, 2);
+        TemplateRow template = FileTemplateExcelRowParser.parseRow(tenantId, rowNo, row, new ArrayList<>());
+        FileTemplateConfigQueryView existing =
+                fileTemplateConfigMapper.selectByUniqueKey(tenantId, template.templateCode(), template.version());
+        String rowType = normalizeEnum(row.get(ConfigPackageExcelSchema.FileTemplate.COL_TEMPLATE_TYPE));
+        String effectiveType = hasText(rowType) ? rowType : (existing == null ? null : existing.templateType());
+        if (!ExportTemplatePagination.isExportTemplate(effectiveType)) {
+            return null;
+        }
+        if (existing == null) {
+            return ExportTemplatePagination.issue(
+                    effectiveType,
+                    null,
+                    template.queryParamSchemaJson(),
+                    template.defaultQuerySql(),
+                    template.enabled(),
+                    null);
+        }
+        Object schema =
+                template.queryParamSchemaJson() != null ? template.queryParamSchemaJson() : existing.queryParamSchema();
+        String sql = template.defaultQuerySql() != null ? template.defaultQuerySql() : existing.defaultQuerySql();
+        Boolean enabled = hasText(row.get(COL_ENABLED)) ? template.enabled() : existing.enabled();
+        return ExportTemplatePagination.issue(effectiveType, existing.exportDataRef(), schema, sql, enabled, existing);
     }
 
     private SheetResult validateWfDefRows(String tenantId, List<Map<String, String>> rows) {
@@ -1082,7 +1122,7 @@ public class ConfigPackageExcelValidator {
         return copy;
     }
 
-    static int excelRowNo(Map<String, String> row, int fallbackRowNo) {
+    public static int excelRowNo(Map<String, String> row, int fallbackRowNo) {
         String raw = row.get(INTERNAL_ROW_NO);
         if (!EmptyValues.hasText(raw)) {
             return fallbackRowNo;

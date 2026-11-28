@@ -18,6 +18,9 @@ public interface WorkflowDefinitionMapper {
     /** ADR-050：同一业务日允许的活跃根运行上限；定义为空时按 1 处理。 */
     Integer selectMaxActiveRunsPerBizDate(@Param("tenantId") String tenantId, @Param("id") Long id);
 
+    /** 在当前事务内按 (tenant_id, id) 对定义行加 FOR SHARE 锁并返回活跃运行上限。 */
+    Integer lockMaxActiveRunsPerBizDate(@Param("tenantId") String tenantId, @Param("id") Long id);
+
     /** 按 (tenantId, workflowCode, enabled) 取首条；用于 cache 服务回源。 */
     WorkflowDefinitionView selectFirstByTenantAndCodeAndEnabled(
             @Param("tenantId") String tenantId,

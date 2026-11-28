@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.springframework.stereotype.Component;
 
+import io.github.pinpols.batch.common.utils.Nullables;
 import io.github.pinpols.batch.common.utils.SecretMasking;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.ConsoleWorkflowEdgeResponse;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.ConsoleWorkflowNodeResponse;
@@ -66,6 +67,7 @@ public final class WorkflowDefinitionResponseAssembler {
                 .updatedAt(updatedAt)
                 .nodes(nodeResponses)
                 .edges(edgeResponses)
+                .maxActiveRunsPerBizDate(Nullables.coalesce(definition.getMaxActiveRunsPerBizDate(), 1))
                 .build();
     }
 
@@ -89,6 +91,7 @@ public final class WorkflowDefinitionResponseAssembler {
         historicalDefinition.setDependsOnJobCode(snapshot.getDependsOnJobCode());
         historicalDefinition.setVersion(snapshot.getVersion());
         historicalDefinition.setEnabled(snapshot.getEnabled());
+        historicalDefinition.setMaxActiveRunsPerBizDate(currentDefinition.getMaxActiveRunsPerBizDate());
         historicalDefinition.setDescription(currentDefinition.getDescription());
         historicalDefinition.setCreatedAt(currentDefinition.getCreatedAt());
         historicalDefinition.setUpdatedAt(snapshot.getSavedAt());

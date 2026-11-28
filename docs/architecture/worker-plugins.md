@@ -32,12 +32,12 @@
 - **通用 JDBC**：`jdbc_mapped_export` → `GenericJdbcMappedExportDataPlugin`  
   - 模板 **`query_param_schema.jdbcMappedExport`**（或 **`jdbc_mapped_export`**）：`batchTable`、`batchTenantColumn`、`batchNoColumn`、`batchSelectColumns`（须含 **`id`**）、`detailTable`、`detailFkColumn`、`detailOrderByColumn`、`detailSelectColumns`。  
   - 明细分页通过 **`detailOrderByColumn` keyset/cursor** 推进，不再依赖 `LIMIT/OFFSET`。  
-  - **分页必须唯一且非空**：单列排序只接受能证明唯一的列（如主键）。排序值可能重复时配置 **`detailTiebreakerColumn`**（非空唯一列，例如主键），分页与续跑位点改用 `(detailOrderByColumn, detailTiebreakerColumn)` 复合游标。未配置且页边界出现同值时，插件返回 `EXPORT_GENERATE_CONFIG_INVALID` 并阻断文件登记，不会产出静默缺行的文件。首屏还会检查排序键 NULL：NULL 行会被 keyset/哈希分片谓词过滤，故明确失败。
+  - **分页必须唯一且非空**：单列排序只接受能证明唯一的列（如主键）。排序值可能重复时配置 **`detailTiebreakerColumn`**（非空唯一列，例如主键），分页与续跑位点改用 `(detailOrderByColumn, detailTiebreakerColumn)` 复合游标。Console 在模板保存、启用和配置包预览/导入阶段静态校验必填主列、标识符及主次列大小写无关互异性；唯一性、NULL 与页边界同值继续由插件按真实结果校验，未通过时返回 `EXPORT_GENERATE_CONFIG_INVALID` 并阻断文件登记，不会产出静默缺行的文件。首屏还会检查排序键 NULL：NULL 行会被 keyset/哈希分片谓词过滤，故明确失败。
   - DELIMITED 时默认表头为 `detailSelectColumns` 顺序；也可由模板 `csv_columns` / `csvColumns` 或插件 `describeDelimitedColumns()` 提供布局。模板还能配置 `delimiter`、`quote_policy`、`escape_policy`、`quote_char`、`header_rows`；JSON 仍为 snapshot+batch+details。  
   - **schema 白名单**：`batch.worker.export.jdbc-mapped.allowed-schemas`（默认 `biz`）。
 - **SQL 模板（更灵活，需治理）**：`sql_template_export` → `SqlTemplateExportDataPlugin`
   - SQL 来源：模板 `default_query_sql`（命名参数：`:tenantId`、`:batchNo` 等）
-  - 游标分页：`query_param_schema.sqlTemplateExport.cursorColumn`（默认 `id`）；结果集排序值可能重复时配置 **`cursorTiebreakerColumn`**，两列都必须出现在 SELECT 列表中。校验与失败语义同 JDBC 映射插件（页边界同值 → 配置错误；排序键 NULL → 配置错误）。
+  - 游标分页：`query_param_schema.sqlTemplateExport.cursorColumn`（默认 `id`）；结果集排序值可能重复时配置 **`cursorTiebreakerColumn`**，两列都必须出现在 SELECT 列表中。Console 在模板保存、启用和配置包预览/导入阶段静态校验 `default_query_sql` 必填、游标标识符、主次列互异性及可静态判定的缺失投影；其余复杂投影、JOIN 展开重复、页边界同值与排序键 NULL 继续由插件按真实结果校验并阻断。
   - 可变表用 `updated_at` 排序时必须配唯一后缀（例如主键），否则同值跨页会失败；分区表只要排序键与后缀出现在结果集中即可跨分区翻页，分页谓词由数据库裁剪到相关分区。
   - SQL 治理（JSqlParser AST）：仅允许 `SELECT/WITH`；禁止 `SELECT *`（`forbidSelectStar=true`）；schema 白名单（`allowedSchemas`）；必须包含 `:tenantId` / `:batchNo` 等命名参数
   - EXPLAIN 前置检查（`explainCheckEnabled=true`）：首页前执行 `EXPLAIN (FORMAT JSON)`，超过 `maxEstimatedRows` / `maxPlanCost` 则拒绝执行

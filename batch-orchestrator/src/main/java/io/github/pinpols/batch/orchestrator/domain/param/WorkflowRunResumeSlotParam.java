@@ -12,4 +12,5 @@ public record WorkflowRunResumeSlotParam(
         Long workflowDefinitionId,
         LocalDate bizDate,
         boolean dryRun,
-        String targetRunStatus) {}
+        String targetRunStatus,
+        int maxActiveRuns) {}

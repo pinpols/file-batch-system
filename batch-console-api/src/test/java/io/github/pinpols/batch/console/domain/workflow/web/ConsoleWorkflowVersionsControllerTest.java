@@ -31,6 +31,7 @@ import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.domain.workflow.application.ConsoleWorkflowTriggerService;
+import io.github.pinpols.batch.console.domain.workflow.application.WorkflowActiveRunLimitService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDefinitionService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDesignLockService;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.request.WorkflowDefinitionSaveRequest;
@@ -70,7 +71,11 @@ class ConsoleWorkflowVersionsControllerTest {
                 .thenReturn(new ResponseMeta("req-1", "trace-1", BatchDateTimeSupport.utcNow()));
 
         mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleWorkflowDefinitionController(
-                        service, responseFactory, lockService, mock(ConsoleWorkflowTriggerService.class)))
+                        service,
+                        responseFactory,
+                        lockService,
+                        mock(ConsoleWorkflowTriggerService.class),
+                        mock(WorkflowActiveRunLimitService.class)))
                 .setControllerAdvice(exceptionHandler)
                 .build();
     }

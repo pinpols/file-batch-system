@@ -36,6 +36,13 @@ public interface FileTemplateConfigMapper {
 
     FileTemplateConfigQueryView selectById(@Param("tenantId") String tenantId, @Param("id") Long id);
 
+    FileTemplateConfigQueryView selectByIdForUpdate(@Param("tenantId") String tenantId, @Param("id") Long id);
+
+    FileTemplateConfigQueryView selectByUniqueKeyForUpdate(
+            @Param("tenantId") String tenantId,
+            @Param("templateCode") String templateCode,
+            @Param("version") Integer version);
+
     int toggleEnabled(@Param("tenantId") String tenantId, @Param("id") Long id, @Param("enabled") Boolean enabled);
 
     int toggleEnabledIfUnchanged(@Param("p") FileTemplateEnableFence p);

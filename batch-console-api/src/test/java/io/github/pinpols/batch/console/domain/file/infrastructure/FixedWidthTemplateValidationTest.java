@@ -71,7 +71,7 @@ class FixedWidthTemplateValidationTest {
     @Test
     @DisplayName("更新启用模板时在写入前拒绝小数映射")
     void shouldRejectFractionalMapping_whenUpdatingEnabledTemplate() {
-        when(mapper.selectById("t1", 1L)).thenReturn(existing(true, null));
+        when(mapper.selectByIdForUpdate("t1", 1L)).thenReturn(existing(true, null));
         FileTemplateUpdateRequest request = new FileTemplateUpdateRequest();
         request.setTenantId("t1");
         request.setFieldMappingsJson(INVALID);

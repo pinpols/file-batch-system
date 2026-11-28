@@ -123,11 +123,8 @@
             updated_at = current_timestamp
         from (
             select candidate.slot
-            from batch.workflow_definition definition
-            cross join lateral generate_series(
-                1, definition.max_active_runs_per_biz_date) as candidate(slot)
-            where definition.id = #{workflowDefinitionId}
-              and not exists (
+            from generate_series(1, #{maxActiveRuns}) as candidate(slot)
+            where not exists (
                   select 1 from batch.workflow_run active
                   where active.tenant_id = #{tenantId}
                     and active.workflow_definition_id = #{workflowDefinitionId}

@@ -480,7 +480,7 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
      */
     private void insertWithActiveSlot(
             WorkflowRunEntity created, RunPreparation preparation, WorkflowLaunchWaitSnapshot snapshotForWait) {
-        Integer configuredLimit = workflowDefinitionMapper.selectMaxActiveRunsPerBizDate(
+        Integer configuredLimit = workflowDefinitionMapper.lockMaxActiveRunsPerBizDate(
                 created.getTenantId(), created.getWorkflowDefinitionId());
         int maxActiveRuns = configuredLimit == null || configuredLimit < 1 ? 1 : configuredLimit;
         if (maxActiveRuns > 1 && workflowRunMapper.insertAtFirstVisibleFreeSlot(created, maxActiveRuns) == 1) {

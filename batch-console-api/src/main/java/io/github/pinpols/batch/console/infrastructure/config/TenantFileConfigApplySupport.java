@@ -13,6 +13,7 @@ import io.github.pinpols.batch.console.domain.file.mapper.FileChannelConfigMappe
 import io.github.pinpols.batch.console.domain.file.mapper.FileTemplateConfigMapper;
 import io.github.pinpols.batch.console.domain.file.param.FileChannelConfigUpsertParam;
 import io.github.pinpols.batch.console.domain.file.param.FileTemplateConfigUpsertParam;
+import io.github.pinpols.batch.console.domain.file.support.ExportTemplatePagination;
 import io.github.pinpols.batch.console.domain.file.support.FixedWidthMappingValidation;
 import io.github.pinpols.batch.console.domain.file.support.ImportEncryptTypeValidation;
 import io.github.pinpols.batch.console.domain.file.view.FileChannelConfigQueryView;
@@ -34,6 +35,13 @@ final class TenantFileConfigApplySupport {
                 spec.getTemplateType(),
                 spec.getFileFormatType(),
                 spec.getFieldMappingsJson());
+        ExportTemplatePagination.validate(
+                spec.getTemplateType(),
+                null,
+                spec.getQueryParamSchemaJson(),
+                spec.getDefaultQuerySql(),
+                spec.getEnabled(),
+                null);
     }
 
     FileChannelConfigQueryView findChannel(String tenantId, FileChannelSpec spec) {

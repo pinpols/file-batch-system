@@ -15,6 +15,7 @@ import io.github.pinpols.batch.common.i18n.LocalizedErrorRenderer;
 import io.github.pinpols.batch.common.model.PageRequest;
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.persistence.entity.WorkflowRunEntity;
+import io.github.pinpols.batch.common.utils.Nullables;
 import io.github.pinpols.batch.common.utils.SecretMasking;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.query.WorkflowDefinitionQueryRequest;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.query.WorkflowEdgeQueryRequest;
@@ -247,6 +248,7 @@ public class ConsoleWorkflowQueryService {
                 .version(entity.getVersion())
                 .enabled(entity.getEnabled())
                 .scheduleEnabled(entity.getScheduleEnabled())
+                .maxActiveRunsPerBizDate(Nullables.coalesce(entity.getMaxActiveRunsPerBizDate(), 1))
                 .description(display(entity.getDescription()))
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())

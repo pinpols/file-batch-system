@@ -33,6 +33,7 @@ import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.domain.workflow.application.ConsoleWorkflowTriggerService;
+import io.github.pinpols.batch.console.domain.workflow.application.WorkflowActiveRunLimitService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDefinitionService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDesignLockService;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.request.WorkflowDefinitionFullUpdateRequest;
@@ -75,7 +76,11 @@ class ConsoleWorkflowFullUpdateControllerTest {
         validator.afterPropertiesSet();
 
         mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleWorkflowDefinitionController(
-                        service, responseFactory, lockService, mock(ConsoleWorkflowTriggerService.class)))
+                        service,
+                        responseFactory,
+                        lockService,
+                        mock(ConsoleWorkflowTriggerService.class),
+                        mock(WorkflowActiveRunLimitService.class)))
                 .setControllerAdvice(exceptionHandler)
                 .setValidator(validator)
                 .build();

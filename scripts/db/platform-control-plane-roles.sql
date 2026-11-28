@@ -1261,6 +1261,9 @@ SELECT (:{?console_role} OR :{?trigger_role} OR :{?orchestrator_role}) AS has_an
              WHERE attrelid = 'batch.workflow_run'::regclass AND attnum > 0 AND NOT attisdropped) sequences
      WHERE sequence_name IS NOT NULL \gexec
     SELECT format('GRANT SELECT ON batch.workflow_terminal_notification_receipt TO %I', :'orchestrator_role') \gexec
+    SELECT format('GRANT EXECUTE ON FUNCTION %s TO %I', p.oid::regprocedure, :'orchestrator_role')
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'batch' AND p.proname = 'lock_workflow_active_run_limit' \gexec
   \endif
 \endif
 

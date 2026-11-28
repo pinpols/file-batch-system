@@ -20,6 +20,7 @@ public record ConsoleWorkflowDefinitionResponse(
         Integer version,
         Boolean enabled,
         Boolean scheduleEnabled,
+        Integer maxActiveRunsPerBizDate,
         String description,
         Instant createdAt,
         Instant updatedAt,

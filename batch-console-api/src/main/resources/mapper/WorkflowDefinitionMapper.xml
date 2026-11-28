@@ -17,6 +17,7 @@
         <result column="version" property="version"/>
         <result column="enabled" property="enabled"/>
         <result column="schedule_enabled" property="scheduleEnabled"/>
+        <result column="max_active_runs_per_biz_date" property="maxActiveRunsPerBizDate"/>
         <result column="description" property="description"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
@@ -254,6 +255,32 @@
         where tenant_id = #{tenantId}
           and id = #{id}
           and version = #{expectedVersion}
+    </update>
+
+    <select id="selectByIdForNoKeyUpdate" resultMap="WorkflowDefinitionResultMap">
+        select *
+        from batch.workflow_definition
+        where tenant_id = #{tenantId}
+          and id = #{id}
+        for no key update
+    </select>
+
+    <select id="selectMaxOccupiedActiveSlotAbove" resultType="java.lang.Integer">
+        select max(active_slot)
+        from batch.workflow_run
+        where tenant_id = #{tenantId}
+          and workflow_definition_id = #{id}
+          and run_status in ('CREATED', 'RUNNING')
+          and active_slot &gt; #{targetLimit}
+    </select>
+
+    <update id="updateActiveRunLimit">
+        update batch.workflow_definition
+        set max_active_runs_per_biz_date = #{maxActiveRunsPerBizDate},
+            updated_by = #{updatedBy},
+            updated_at = current_timestamp
+        where tenant_id = #{tenantId}
+          and id = #{id}
     </update>
 
     <insert id="upsertWorkflowDefinition">

@@ -6360,6 +6360,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/CommonResponseWorkflowDefinitionDetailResponse'
 
+  /api/console/workflow-definitions/{id}/active-run-limit:
+    patch:
+      tags: [WorkflowDefinitions]
+      summary: Update Workflow active run limit per business date
+      description: Updates max_active_runs_per_biz_date (1..64). Returns 409 when lowering the limit while any active run occupies a slot above the requested limit.
+      operationId: patchWorkflowActiveRunLimit
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkflowActiveRunLimitPatchRequest'
+      responses:
+        '200':
+          description: Updated Workflow definition detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseWorkflowDefinitionDetailResponse'
+        '409':
+          description: Active run occupies a slot above the requested limit
+
   /api/console/workflow-definitions/{id}/monitoring-policy:
     get:
       tags: [WorkflowDefinitions]
@@ -17006,6 +17037,12 @@ components:
           type: boolean
           nullable: true
           description: Whether scheduled fires are enabled, independent from workflow enabled state.
+        maxActiveRunsPerBizDate:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 64
+          description: Maximum concurrent active runs (CREATED/RUNNING) per tenant, workflow, business date and execution mode.
         description:
           type: string
         createdAt:
@@ -17507,7 +17544,24 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ConsoleWorkflowEdgeResponse'
+        maxActiveRunsPerBizDate:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 64
+          description: Maximum concurrent active runs (CREATED/RUNNING) per tenant, workflow, business date and execution mode.
       required: [id, tenantId, workflowCode, workflowName, workflowType, version, enabled, nodes, edges]
+    WorkflowActiveRunLimitPatchRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+        maxActiveRunsPerBizDate:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 64
+      required: [tenantId, maxActiveRunsPerBizDate]
     ConsoleDeadLetterTaskResponse:
       type: object
       properties:

@@ -27,6 +27,19 @@ public interface WorkflowDefinitionMapper {
 
     WorkflowDefinitionEntity selectById(@Param("tenantId") String tenantId, @Param("id") Long id);
 
+    /** 在 READ COMMITTED 事务内以 FOR NO KEY UPDATE 锁定同租户定义行，与 Orchestrator FOR SHARE 串行化。 */
+    WorkflowDefinitionEntity selectByIdForNoKeyUpdate(@Param("tenantId") String tenantId, @Param("id") Long id);
+
+    /** 查询超过目标上限的最大活跃槽号（CREATED/RUNNING），覆盖槽位空洞。 */
+    Integer selectMaxOccupiedActiveSlotAbove(
+            @Param("tenantId") String tenantId, @Param("id") Long id, @Param("targetLimit") int targetLimit);
+
+    int updateActiveRunLimit(
+            @Param("tenantId") String tenantId,
+            @Param("id") Long id,
+            @Param("maxActiveRunsPerBizDate") int maxActiveRunsPerBizDate,
+            @Param("updatedBy") String updatedBy);
+
     /** 当 Workflow 日历变更会使周期性业务日预期脱离时返回 true。 */
     boolean hasCalendarScopedExpectations(@Param("tenantId") String tenantId, @Param("id") Long id);
 

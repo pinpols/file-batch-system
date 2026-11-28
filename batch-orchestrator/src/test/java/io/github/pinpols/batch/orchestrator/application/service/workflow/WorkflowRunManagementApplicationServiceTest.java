@@ -32,6 +32,7 @@ import io.github.pinpols.batch.orchestrator.domain.entity.JobExecutionLogEntity;
 import io.github.pinpols.batch.orchestrator.domain.entity.WorkflowNodeRunEntity;
 import io.github.pinpols.batch.orchestrator.domain.param.UpdateNodeRunStatusParam;
 import io.github.pinpols.batch.orchestrator.mapper.JobExecutionLogMapper;
+import io.github.pinpols.batch.orchestrator.mapper.WorkflowDefinitionMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowNodeRunMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowRunMapper;
 
@@ -57,6 +58,7 @@ class WorkflowRunManagementApplicationServiceTest {
 
         WorkflowRunManagementApplicationService service = new WorkflowRunManagementApplicationService(
                 workflowRunMapper,
+                mock(WorkflowDefinitionMapper.class),
                 workflowNodeRunMapper,
                 mock(WorkflowTerminalOutboxService.class),
                 mock(WorkflowDagService.class),
@@ -104,6 +106,7 @@ class WorkflowRunManagementApplicationServiceTest {
 
         WorkflowRunManagementApplicationService service = new WorkflowRunManagementApplicationService(
                 workflowRunMapper,
+                mock(WorkflowDefinitionMapper.class),
                 workflowNodeRunMapper,
                 mock(WorkflowTerminalOutboxService.class),
                 dagService,
@@ -166,6 +169,7 @@ class WorkflowRunManagementApplicationServiceTest {
 
         WorkflowRunManagementApplicationService service = new WorkflowRunManagementApplicationService(
                 workflowRunMapper,
+                mock(WorkflowDefinitionMapper.class),
                 workflowNodeRunMapper,
                 mock(WorkflowTerminalOutboxService.class),
                 dagService,

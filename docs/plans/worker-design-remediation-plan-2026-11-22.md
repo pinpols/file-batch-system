@@ -4,7 +4,7 @@
 
 | 顺序 | 范围与责任 | 验收结果 | 状态 |
 |---|---|---|---|
-| 1 · P1 | Export Worker 修复两种内置插件的分页，Console 配置入口同步校验 | 合法模板逐条对账；有问题的配置明确失败并阻断文件发布 | 已实施并完成真库验证；Console 现将 `query_param_schema` 原样透传，无字段级分页校验，运行期显式失败即入口守卫 |
+| 1 · P1 | Export Worker 修复两种内置插件的分页，Console 配置入口同步校验 | 合法模板逐条对账；静态可判定的坏配置在写入前被拒绝，数据相关错误在发布前被拦截 | Worker 已实施并完成真库验证，Console 入口待实施 |
 | 2 · P2 | Orchestrator 修复增量启动水位，Process Worker 验证业务发布和回报 | 空批、并发完成和归档之后延续有效水位；补跑与正式增量互不污染 | 已实施并完成 Mapper 级真库验证；Process 端到端用例待补 |
 | 3 · 恢复专项 | Worker Core 和 Orchestrator 复用现有租约、回报与重放合同，各插件负责人提供业务证据 | 已确认的动作补交原结果，能安全重试的动作按幂等合同恢复，结果未知的动作有人工核对入口 | 仓库默认场景已盘点；目标环境开关与外部证据待补 |
 
@@ -18,6 +18,20 @@
 4. 恢复位点与排序、分片和模板快照绑定。原单列位点仅在此次运行身份、排序语义和残文件均可证明一致时继续使用。切换为复合排序、位点来源无法证明或跨 Pod 丢失临时文件时，隔离原半成品，从该分片起点重建。上线前排空受影响的旧生成任务，回退前同样排空新游标任务并保留原文件与登记记录。已登记并分发的历史文件按租户、作业和版本只读对账，需要补发时另走审批。
 
 验收用现有 `ExportKeysetRangeIntegrationTest` 和生成恢复测试夹具扩展，覆盖页大小 1、边界同值、NULL、JOIN 重复、旧配置、哈希多分片、写入临时文件后崩溃以及位点不兼容。用固定或有版本的输入比较源明细和成品业务键，要求差集为零且每键次数一致。文件哈希和非空只能证明传输或产物存在。跨页或跨分片的源数据若可变，需提供稳定输入版本，单靠 keyset 无法保证一致快照。
+
+### Console 配置入口补齐（2026-11-28）
+
+状态为已本地实施并完成单元与真实 PostgreSQL 集成验证，基线为后端 `main` 的 `dbc03ab14`。目标是模板保存、启用和配置包导入使用同一套分页校验，并保持运行时的数据校验。
+
+- 已抽取纯字段规则 `batch-common` `ExportCursorColumns`，由 `JdbcMappedExportSpec`、`SqlTemplateExportSpec` 与 Console `ExportTemplatePagination` 共用。
+- 已覆盖 `DefaultConsoleFileTemplateApplicationService`（创建、行锁合并更新、启用栅栏 `FileTemplateEnableFence`）、`ConfigPackageExcelValidator`（工作表/行/列定位与稀疏更新回退）、`TenantConfigPackageExcelApplyService`（行锁合并后带工作表和行号报错）及 `TenantFileConfigApplySupport`（JSON 批量初始化）。
+- 已同步 [worker-plugins.md](../architecture/worker-plugins.md) 与中英文错误翻译 `messages*.properties`。
+- 验证证据（2026-11-28）：`ExportCursorColumnsTest` 3/3、`DefaultConsoleFileTemplateApplicationServiceTest` 9/9、`FixedWidthTemplateValidationTest` 16/16、`ImportEncryptTypeTemplateValidationTest` 10/10、`ConfigPackageExcelValidatorTest` 34/34；真实 PostgreSQL `ConsoleFileTemplateMutationIntegrationTest` 5/5、`ExportKeysetRangeIT` 通过。
+
+1. 按 `GenerateStep` 的有效 `export_data_ref` 解析内置插件，顶层非空配置优先于 `query_param_schema` 回退。按 `JdbcMappedExportSpec` 和 `SqlTemplateExportSpec` 的现有优先级识别配置形状、字段别名和默认值。JDBC 要求 `detailOrderByColumn`，SQL 模板主游标可默认 `id`，两种插件都允许省略次游标。校验标识符与主次列大小写无关的互异性。自定义插件走现有契约。优先提取两端可用的纯字段规则到 `batch-common`，Console 不引入 Worker 模块依赖。
+2. `DefaultConsoleFileTemplateApplicationService` 在新建、修改有效分页配置和启用时校验合并后的模板。配置包 Preview 对能确定有效配置的行使用同一规则，错误定位到工作表、行、字段。Excel Apply 先和同租户同编码/版本的配置合并再校验、写入；同样核对 `TenantFileConfigApplySupport` 及其 JSON、配置同步和作业包调用方，确保实际写入使用相同规则。保留原有事务、严格模式和逐目标错误回执。历史无效模板可关闭，可改无关属性，修正后才允许重新启用。
+3. SQL 模板复用现有静态解析能力，拒绝明确缺少主游标或次游标的输出投影。各入口沿用已有 SQL 准入规则，包括 Excel 对 `SELECT *` 的限制。现有规则允许但静态无法确认的投影由 Worker 检查。保存和导入阶段只做静态分析，唯一性、NULL、JOIN 展开和有效查询范围的完整性继续由 Worker 按真实结果校验。
+4. 先用 `DefaultConsoleFileTemplateApplicationServiceTest`、`ConfigPackageExcelValidatorTest` 与 Console Excel 导入集成测试固定坏配置的失败行为，再扩展兼容矩阵。覆盖 JDBC 必填主游标缺失、主次列同名、配置列未投影、非法标识符、CamelCase/下划线别名及优先级、旧单游标和 `id` 默认、稀疏更新、自定义插件、预览与应用错误定位以及失败后的事务回执。用现有 Worker 分页和崩溃续跑用例复跑兼容模板，并同步插件说明、配置包样例及错误翻译。
 
 ## 2. Process 增量水位
 
@@ -67,7 +81,7 @@ Orchestrator 在启动时读取成功实例的 OUT。空输入批次没有新 OU
 - `./mvnw -o -pl batch-worker/export -Dtest=ExportKeysetRangeIT test` → 12/12 通过（107s）。新增 7 例：`10、10、20` 每页 1 条时无后缀明确失败；有后缀逐条导出且每键一次；NULL 排序值失败；复合排序 4 分片无重漏。
 - `GenerateCursorCodecTest` 与既有 SQL 构造/分片单测共 6 个类通过。
 
-Console 入口：配置包校验只检查 `jdbcMappedExport` 的 batchTable/detailTable 等浅层结构，模板保存路径原样透传 `query_param_schema`，因此新增的可选键无需 Console 改动；不安全配置由运行期明确失败兜底。
+当批 Console 可透传新增的可选键。配置包只检查 `jdbcMappedExport` 的 `batchTable`、`detailTable` 等浅层结构，无效分页配置在 Worker 运行时失败。写入前字段校验见 [Console 配置入口补齐](#console-配置入口补齐2026-11-28)。
 
 未覆盖：JOIN 展开重复行与页大小 1 以外的边界组合；崩溃续跑切换游标；滚动升级时旧配置的行为；开销实测——边界校验每页多取 1 行，首屏 NULL 预检对每个分片各执行一次 `IS NULL LIMIT 1` 探测，大结果集上尚未测量扫描成本。
 

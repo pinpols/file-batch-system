@@ -151,6 +151,17 @@ V311 将 `batch_day_catchup_control(tenant_id,calendar_code)` 以复合 `NO ACTI
 4. 按逐表裁定完成 FK 与应用守护对照、全入口和双事务验收，约束按新库初始化顺序落地；正常升级另做适用的预检/验证。按真实计划逐项处理 P2 索引，不机械全量加/删索引。
 5. 同步总待办、数据库治理文档、RLS/分区 runbook 和验收报告；只有实现和对应证据完成后才能关闭条目。
 
+### 2026-11-28 执行切分
+
+当前基线为后端 `main` 的 `dbc03ab14`。以下沿用原有任务编号，按实际 PostgreSQL 证据确认未完成范围。D0 可与 Export 入口及 Workflow 并发设计并行，之后先验收 P0，再推进引用与清理。
+
+| 批次 | 实施边界 | 退出条件 |
+|---|---|---|
+| D0 · 当前基线 | 用主线及最新迁移初始化隔离 PostgreSQL，盘点平台库和全部配置的物理业务库。对照现有迁移、父表与叶子策略、直接和继承授权、角色属性、FK 及归档读写路径。把已有保护和待验证组合登记到原专题。 | Catalog、应用写入口、归档调用方和适用环境能一一对应。用当前结果重算缺口，并单独标明需要目标环境才能确认的项目。 |
+| D1 · P0 叶子 RLS 与归档 | 复用业务 RLS 过渡/严格/回退脚本及 `RlsClosedWorldChecker`，验证现有、新建、提前新建后附挂的叶子。分别核对 Workflow 归档和独立成功 Job 归档的热冷明细、`workflow_node_run.job_instance_id`、进度与适用的 Outbox 引用。用实测差异确定修复和迁移范围。 | ✅ 本地真实 PG 17 验收通过（2026-11-28，基线 `dbc03ab14` + V1–V389 全量迁移）：`RlsClosedWorldCheckIntegrationTest` 15/15、`RlsScriptPartitionIntegrationTest` 8/8（含父表与新建/附挂物理叶子、`NOSUPERUSER NOBYPASSRLS` 角色及脚本重跑）、`TenantConfigDependencyRlsIntegrationTest` 22/22、`WorkflowArchiveIntegrityIntegrationTest` + `SameJobMultiRunArchiveLineageIntegrationTest` + `PipelineProgressArchiveIntegrationTest` 30/30。目标环境分库/真实业务库及 DBA 审批项仍待目标环境验收。 |
+| D2 · 同租户引用 | 从 `REF-05`、`REF-07` 选一个当前仍开放且触达活跃配置或执行路径的关系作为首批。生命周期一致的同库关系评估同租户复合 FK；同名重建、软停用、热冷分离、多态以及跨库关系按原生命周期确定应用守护和错误语义。 | 核对实际适用的直接写入、保存、启用、导入、同步或恢复入口；用真实双事务覆盖父删除/停用/归档与子写入交错，验证跨租拒绝、冲突映射和失败回滚。约束新增附空库迁移、升级锁影响和适用的脚本门禁。 |
+| D3 · `PART-02` 恢复验收 | 在现有 generation、租约和分块封存删除保护上补双库、多物理业务分片和真实 Worker 旅程。复用 `ProcessStagingCrossDatabaseCleanupRecoveryIntegrationTest` 与 generation fence 夹具。 | ✅ 本地真实 PG 17 验收通过（2026-11-28）：`ProcessStagingCrossDatabaseCleanupRecoveryIntegrationTest` + `ProcessStagingMapperIntegrationTest` + `ProcessStagingGenerationCleanupFenceTest` + `ProcessStagingCleanupYamlIntegrationTest` 共 22/22 通过，确认 `deletion-enabled` 保持默认关闭。目标环境多物理分片流量与试启仍由运维和 DBA 按独立变更验收。 |
+
 ## 7. 参考
 
 - [数据库结构治理原则](../design/database-schema-governance.md)

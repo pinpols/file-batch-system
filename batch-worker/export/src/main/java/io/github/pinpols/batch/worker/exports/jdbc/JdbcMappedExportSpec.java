@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.github.pinpols.batch.common.file.ExportCursorColumns;
 import io.github.pinpols.batch.common.jdbc.JdbcMappedSqlValidator;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.utils.EmptyValues;
@@ -48,12 +49,8 @@ public record JdbcMappedExportSpec(
         List<String> batchCols = parseStringList(root.get("batchSelectColumns"));
         String detailTable = required(root, "detailTable");
         String detailFk = required(root, "detailFkColumn");
-        String orderCol = required(root, "detailOrderByColumn");
-        String tiebreakerCol = optional(root.get("detailTiebreakerColumn"), root.get("detail_tiebreaker_column"));
-        if (tiebreakerCol != null && tiebreakerCol.equalsIgnoreCase(orderCol)) {
-            throw new IllegalArgumentException(
-                    "jdbc_mapped_export.detailTiebreakerColumn must differ from detailOrderByColumn");
-        }
+        ExportCursorColumns cursor = ExportCursorColumns.jdbc(root);
+        cursor.validateJdbc();
         // detailSelectColumns 缺省(不写 / 空 [])时,从模板 field_mappings[*].sourceColumn 去重推断,
         // 避免把"导出哪些列"在 field_mappings 与 detailSelectColumns 里写两遍。这是去重而非自动默认:
         // 列归属仍是 SQL 投影,batchSelectColumns 等结构连接列保持显式必填。
@@ -72,8 +69,8 @@ public record JdbcMappedExportSpec(
                 batchCols,
                 detailTable,
                 detailFk,
-                orderCol,
-                tiebreakerCol,
+                cursor.primary(),
+                cursor.tiebreaker(),
                 detailCols);
     }
 
@@ -108,19 +105,6 @@ public record JdbcMappedExportSpec(
     /** 是否配置了唯一排序后缀；配置后分页使用 (排序列, 后缀列) 复合游标。 */
     public boolean tiebreakerColumnIsConfigured() {
         return EmptyValues.isNotEmpty(detailTiebreakerColumn);
-    }
-
-    private static String optional(Object... values) {
-        for (Object value : values) {
-            if (value == null) {
-                continue;
-            }
-            String rawValue = String.valueOf(value);
-            if (EmptyValues.hasText(rawValue)) {
-                return rawValue.trim();
-            }
-        }
-        return null;
     }
 
     private static String required(Map<String, Object> root, String key) {

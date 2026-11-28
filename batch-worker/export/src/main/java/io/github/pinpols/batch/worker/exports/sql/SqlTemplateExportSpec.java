@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.github.pinpols.batch.common.exception.WorkerConfigException;
-import io.github.pinpols.batch.common.jdbc.JdbcMappedSqlValidator;
+import io.github.pinpols.batch.common.file.ExportCursorColumns;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.worker.exports.config.ExportConfigValueSupport;
 
@@ -50,22 +50,9 @@ public record SqlTemplateExportSpec(String detailSql, String cursorColumn, Strin
                 templateConfig.get("sqlTemplateExport"));
         Map<String, Object> spec = ExportConfigValueSupport.toMap(rawSpec, objectMapper, SqlTemplateExportSpec.class);
 
-        Object rawCursorColumn = firstNonNull(spec.get("cursorColumn"), spec.get("cursor_column"));
-        String cursorColumn = textValue(rawCursorColumn);
-        if (!EmptyValues.hasText(cursorColumn)) {
-            cursorColumn = "id";
-        }
-        cursorColumn = JdbcMappedSqlValidator.requireIdentifier(cursorColumn, "cursorColumn");
-
-        String tiebreakerColumn =
-                textValue(firstNonNull(spec.get("cursorTiebreakerColumn"), spec.get("cursor_tiebreaker_column")));
-        if (tiebreakerColumn != null) {
-            tiebreakerColumn = JdbcMappedSqlValidator.requireIdentifier(tiebreakerColumn, "cursorTiebreakerColumn");
-            if (tiebreakerColumn.equalsIgnoreCase(cursorColumn)) {
-                throw new IllegalArgumentException(
-                        "sqlTemplateExport.cursorTiebreakerColumn must differ from cursorColumn");
-            }
-        }
+        ExportCursorColumns cursor = ExportCursorColumns.sql(spec).validatedSql();
+        String cursorColumn = cursor.primary();
+        String tiebreakerColumn = cursor.tiebreaker();
 
         // 早校验：包装层 SQL 会附加 `ORDER BY base."<cursorColumn>" ASC`，base 是用户 SQL 的 CTE。
         // 如果用户 SELECT 里没出这列，运行期才会失败 PostgreSQL `bad SQL grammar`，debug 成本极高。
