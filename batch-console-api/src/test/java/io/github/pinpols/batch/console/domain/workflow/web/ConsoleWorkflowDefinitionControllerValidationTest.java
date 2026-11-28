@@ -26,9 +26,9 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import io.github.pinpols.batch.common.dto.ResponseMeta;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.domain.workflow.application.ConsoleWorkflowTriggerService;
+import io.github.pinpols.batch.console.domain.workflow.application.WorkflowActiveRunLimitService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDefinitionService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDesignLockService;
-import io.github.pinpols.batch.console.infrastructure.workflow.WorkflowActiveRunLimitApplicationService;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 import io.github.pinpols.batch.console.support.web.ConsoleApiExceptionHandler;
 import io.github.pinpols.batch.console.support.web.ConsoleRequestMetadataResolver;
@@ -70,7 +70,7 @@ class ConsoleWorkflowDefinitionControllerValidationTest {
                         responseFactory,
                         lockService,
                         mock(ConsoleWorkflowTriggerService.class),
-                        mock(WorkflowActiveRunLimitApplicationService.class)))
+                        mock(WorkflowActiveRunLimitService.class)))
                 .setControllerAdvice(exceptionHandler)
                 .setValidator(validator)
                 .build();

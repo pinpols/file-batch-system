@@ -7,10 +7,10 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3125 |
+| 生产 Java 源文件 | 3129 |
 | CGLIB 自注入类 | 0 |
-| `Map<String, Object>` 出现次数 | 2111 |
-| 含 Map 的源文件 | 418 |
+| `Map<String, Object>` 出现次数 | 2112 |
+| 含 Map 的源文件 | 419 |
 | public Map 契约候选 | 60 |
 | public Map 契约候选文件 | 44 |
 | `@SuppressWarnings` | 237 |
@@ -23,18 +23,18 @@
 
 | 指标 | 数量 |
 |---|---:|
-| `try` 语句 | 1484 |
-| `catch` 子句 | 1387 |
+| `try` 语句 | 1488 |
+| `catch` 子句 | 1391 |
 | `catch (Exception/Throwable)` | 328 |
-| `else` 分支 | 412 |
+| `else` 分支 | 413 |
 | `else if` 分支 | 125 |
 
 ## 模块源文件
 
 | 模块 | 生产 Java 文件 |
 |---|---:|
-| `batch-common` | 367 |
-| `batch-console-api` | 1262 |
+| `batch-common` | 368 |
+| `batch-console-api` | 1265 |
 | `batch-orchestrator` | 798 |
 | `batch-trigger` | 135 |
 | `batch-worker` | 458 |
@@ -54,8 +54,8 @@
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageSheetSpecs.java` | 1449 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1281 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultCompensationService.java` | 1269 |
-| `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/config/TenantConfigPackageExcelApplyService.java` | 1230 |
-| `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageExcelValidator.java` | 1180 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/config/TenantConfigPackageExcelApplyService.java` | 1255 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageExcelValidator.java` | 1220 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/replay/BatchDayReplayService.java` | 1159 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/application/ops/infrastructure/DefaultConsoleOrchestratorProxyService.java` | 1067 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/config/DefaultConsoleTenantConfigCopyService.java` | 1037 |

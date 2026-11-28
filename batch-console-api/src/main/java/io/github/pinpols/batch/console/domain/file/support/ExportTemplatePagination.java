@@ -105,8 +105,9 @@ public final class ExportTemplatePagination {
             return false;
         }
         try {
-            return current.equals(
-                    selection(existing.exportDataRef(), existing.queryParamSchema(), existing.defaultQuerySql()));
+            Selection existingSelection =
+                    selection(existing.exportDataRef(), existing.queryParamSchema(), existing.defaultQuerySql());
+            return current.equals(existingSelection);
         } catch (IllegalArgumentException invalidExisting) {
             return false;
         }
@@ -121,11 +122,14 @@ public final class ExportTemplatePagination {
         if (WorkerPluginIds.EXPORT_DATA_JDBC_MAPPED.equalsIgnoreCase(resolved)) {
             Object rawOption = schema.get("jdbcMappedExport");
             Map<?, ?> options = rawOption instanceof Map<?, ?> map ? map : Map.of();
-            return new Selection("jdbcMappedExport", ExportCursorColumns.jdbc(options), null);
+            ExportCursorColumns cursor = ExportCursorColumns.jdbc(options);
+            return new Selection("jdbcMappedExport", cursor, null);
         }
         if (WorkerPluginIds.EXPORT_DATA_SQL_TEMPLATE.equalsIgnoreCase(resolved)) {
             Object rawOption = Nullables.coalesce(schema.get("sqlTemplateExport"), schema.get("sql_template_export"));
-            return new Selection("sqlTemplateExport", ExportCursorColumns.sql(asMap(rawOption)), sql);
+            Map<?, ?> sqlOptions = asMap(rawOption);
+            ExportCursorColumns cursor = ExportCursorColumns.sql(sqlOptions);
+            return new Selection("sqlTemplateExport", cursor, sql);
         }
         return null;
     }

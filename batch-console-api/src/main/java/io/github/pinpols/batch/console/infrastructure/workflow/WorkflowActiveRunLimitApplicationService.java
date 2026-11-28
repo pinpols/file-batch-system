@@ -20,6 +20,7 @@ import io.github.pinpols.batch.console.application.realtime.ConsoleRealtimeEvent
 import io.github.pinpols.batch.console.domain.audit.mapper.OperationAuditMapper;
 import io.github.pinpols.batch.console.domain.audit.support.OperationAuditEvent;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleTenantGuard;
+import io.github.pinpols.batch.console.domain.workflow.application.WorkflowActiveRunLimitService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDefinitionService;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.request.WorkflowActiveRunLimitPatchRequest;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowDefinitionDetailResponse;
@@ -34,7 +35,7 @@ import io.github.pinpols.batch.console.domain.workflow.mapper.WorkflowDefinition
  */
 @Service
 @RequiredArgsConstructor
-public class WorkflowActiveRunLimitApplicationService {
+public class WorkflowActiveRunLimitApplicationService implements WorkflowActiveRunLimitService {
 
     private static final String ERR_WORKFLOW_NOT_FOUND = "Workflow definition not found: ";
     private static final String REALTIME_TOPIC = "workflow-definitions";

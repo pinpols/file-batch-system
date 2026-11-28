@@ -27,6 +27,7 @@ import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleSecurityExpressions;
 import io.github.pinpols.batch.console.domain.workflow.application.ConsoleWorkflowTriggerService;
+import io.github.pinpols.batch.console.domain.workflow.application.WorkflowActiveRunLimitService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDefinitionService;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDefinitionService.DagValidationResult;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowDesignLockService;
@@ -44,7 +45,6 @@ import io.github.pinpols.batch.console.domain.workflow.application.contract.resp
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowMermaidResponse;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowTriggerStatusResponse;
 import io.github.pinpols.batch.console.domain.workflow.web.support.WorkflowMermaidRenderer;
-import io.github.pinpols.batch.console.infrastructure.workflow.WorkflowActiveRunLimitApplicationService;
 import io.github.pinpols.batch.console.shared.command.EnabledPatchRequest;
 import io.github.pinpols.batch.console.shared.security.ConsolePrincipal;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
@@ -63,7 +63,7 @@ public class ConsoleWorkflowDefinitionController {
     private final ConsoleResponseFactory responseFactory;
     private final WorkflowDesignLockService designLockService;
     private final ConsoleWorkflowTriggerService triggerService;
-    private final WorkflowActiveRunLimitApplicationService activeRunLimitService;
+    private final WorkflowActiveRunLimitService activeRunLimitService;
 
     @GetMapping("/{id}")
     @PreAuthorize(ConsoleSecurityExpressions.ANY_CONSOLE_ROLE)
