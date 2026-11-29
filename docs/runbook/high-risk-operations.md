@@ -50,7 +50,7 @@
 - `scripts/local/coverage-harness.py` 与配套 SQL 默认在本机 Console、选定 Docker 容器和数据库中做覆盖验收前后清理。目标仅限 ta/tb/tc 的 `*_COV_*` 运行记录、`COV-%` 客户、匹配覆盖命名的 SFTP 文件和 MinIO 对象；先注销已注册的覆盖 Trigger，并仅对覆盖活跃实例请求 terminate、等待终态，拒绝直接删除在途运行；数据库在事务中按临时 ID 集合及外键顺序删除，对象逐个精确删除并复核；覆盖 Outbox 的 PUBLISHING 在途请求先排空，Worker 回报按 task_id 认领。租户、定义、模板、渠道、`data_asset` 主数据目录、其它业务数据和仓库外验收 JSON 均保留；失败返回非零，可通过重跑 harness 重建运行产物，不能用清库、删卷或整租户清理替代。
 - `scripts/local/pre-commit-checks.sh` 将本次门禁错误汇总写入由 `mktemp` 创建的独立临时文件，并仅在退出时删除该文件；路径由脚本创建，不接受调用方覆盖，清理不触碰仓库或服务数据。
 - `scripts/local/audit-runtime-warnings.sh` 的应用日志清单和单文件 WARN 缓冲分别由 `mktemp` 创建，创建成功后即登记退出清理；输入日志和策略文件不在清理范围内。盘点/读取失败返回输入错误，已有告警分类保持阻断。
-- `scripts/local/pre-push-sdk-checks.sh` 的 Java 治理与增量编译共用 `mktemp -d` 创建的一次性 detached worktree。成功注册后由 `git worktree remove` 清理，注册失败时只对本次创建且仍为空的临时目录执行 `rmdir`。目标由脚本创建，失败后可直接重跑。
+- `scripts/local/pre-push-sdk-checks.sh` 仅通过 Git 移除同仓库、已登记、干净并带有钩子所有权标记的 detached 缓存。不同提交重建工作树。缓存有未提交内容、归属未知或锁已持有时，回退到独立临时工作树。临时目录只有在本次注册失败且为空时才由 `rmdir` 清理。
 - `scripts/ci/check-destructive-ops-governance.py` 盘点普通及强制 `rm`、PG `DROP`/`TRUNCATE`/`DELETE`/`dropdb`/`pg_restore --clean`、S3 删除/同步删除、Kafka topic/group/record 删除、Redis/Valkey `DEL`/`UNLINK`/`FLUSH*`，以及 Docker/Kubernetes 清理操作；支持识别反斜杠续行和 `minio_mc` 包装器。扫描范围包含 `scripts/`、`load-tests/scripts/`、`db/`、`deploy/`、`.github/workflows/` 和 `docs/runbook/`。相对 `scripts/ci/baselines/destructive-ops-baseline.json` 新增或扩大时 PR/Full Gate 失败，审查后才更新基线。
 - `scripts/ci/install-upstream-modules.sh` 由 Maven 在瞬态传输失败后通过 `-U` 刷新依赖解析。共享 Maven 仓库的删除入口已移除，对应基线一并收紧。
 - 作业监控清理按实例保留期，仅删除即将清理的 `job_instance` 对应的 `job_monitoring_alert_claim`；其无外键是为适配按业务日分区的实例表，清理在删除实例前执行。V225/V228 只替换本功能先前版本创建的 CHECK 约束，先验证扩展约束再删除旧约束，不删除业务行或告警事件。以上新增操作已纳入增量基线。

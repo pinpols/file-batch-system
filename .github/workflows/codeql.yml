@@ -35,25 +35,38 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
-      docs-only: ${{ steps.scope.outputs.docs-only }}
+      analysis-required: ${{ steps.pr_scope.outputs.required }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - name: Detect changed scopes
-        id: scope
-        uses: ./.github/actions/detect-change-scope
-        with:
-          event-name: ${{ github.event_name }}
-          base-sha: ${{ github.event.pull_request.base.sha }}
-          head-sha: ${{ github.sha }}
+      - name: Check whether PR affects production or build inputs
+        id: pr_scope
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          changed=$(git diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA" --)
+          required=false
+          while IFS= read -r path; do
+            case "$path" in
+              */src/main/*|*/pom.xml|pom.xml|.mvn/*) required=true; break ;;
+              ''|docs/*|*/src/test/*|*.md|LICENSE|NOTICE) ;;
+              *) required=true; break ;;
+            esac
+          done <<< "$changed"
+          echo "required=$required" >> "$GITHUB_OUTPUT"
 
   analyze:
     name: CodeQL Java security analysis
     needs: scope
-    if: github.event_name != 'pull_request' || needs.scope.outputs.docs-only != 'true'
+    # 纯文档和测试目录内的变更可跳过重分析。未知路径、构建及安全配置保持覆盖。
+    if: github.event_name != 'pull_request' || needs.scope.outputs.analysis-required == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

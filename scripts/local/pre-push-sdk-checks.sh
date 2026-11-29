@@ -531,18 +531,71 @@ fi
 # ═════════════════════════════════════════════════════════
 # 检查 4：增量编译与架构/约定守卫
 # ═════════════════════════════════════════════════════════
-run_maven_checks() {
-  local worktree modules module pending governance_passed=0 standalone=0
-  worktree=$(mktemp -d) || { fail "无法创建 Maven 检查目录"; return; }
-  if ! git worktree add --detach "$worktree" HEAD; then
-    fail "Maven 检查隔离 worktree 创建失败：$worktree"
-    rmdir "$worktree" 2>/dev/null || true
-    return
+prepare_cached_maven_worktree() {
+  local worktree="$1" common_dir="$2" revision="$3" current_revision git_dir changes
+  if [[ -e "$worktree" || -L "$worktree" ]]; then
+    [[ ! -L "$worktree" && -f "$worktree/.git" ]] || return 1
+    [[ "$(git -C "$worktree" rev-parse --show-toplevel)" == "$worktree" ]] || return 1
+    [[ "$(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir)" == "$common_dir" ]] || return 1
+    git_dir=$(git -C "$worktree" rev-parse --absolute-git-dir) || return 1
+    [[ -f "$git_dir/pre-push-maven-cache" ]] || return 1
+    if git -C "$worktree" symbolic-ref -q HEAD >/dev/null; then
+      return 1
+    fi
+    changes=$(git -C "$worktree" status --porcelain) || return 1
+    [[ -z "$changes" ]] || return 1
+    current_revision=$(git -C "$worktree" rev-parse HEAD) || return 1
+    [[ "$current_revision" == "$revision" ]] && return 0
+    # 只通过 Git 移除同仓库已注册的干净缓存，换提交后必须从空 target 构建。
+    git worktree remove "$worktree" || return 1
   fi
+  git worktree add --detach "$worktree" "$revision" || return 1
+  git_dir=$(git -C "$worktree" rev-parse --absolute-git-dir) || return 1
+  touch "$git_dir/pre-push-maven-cache"
+}
+
+release_maven_cache_lock() {
+  rmdir "$1" 2>/dev/null || true
+}
+
+run_maven_checks() {
+  local common_dir cache_worktree lock_dir worktree="" revision cached_revision
+  local modules module pending governance_passed=0 standalone=0 governance_incremental=0
+  local mvn_compile_goals=(clean test-compile)
+
+  revision=$(git rev-parse HEAD) || { fail "无法读取待构建提交"; return; }
+  common_dir=$(git rev-parse --path-format=absolute --git-common-dir) || { fail "无法定位 Git 公共目录"; return; }
+  common_dir=$(cd "$common_dir" && pwd -P) || { fail "无法访问 Git 公共目录"; return; }
+  cache_worktree="$common_dir/pre-push-maven-worktree"
+  lock_dir="$common_dir/pre-push-maven-worktree.lock"
+
+  # 仅重推相同提交时复用增量产物。并发推送或缓存包含未提交内容时使用一次性 worktree。
+  if ! scope_has maven && [[ "${BATCH_PRE_PUSH_CLEAN:-0}" != "1" ]] && mkdir "$lock_dir" 2>/dev/null; then
+    cached_revision=$(git -C "$cache_worktree" rev-parse HEAD 2>/dev/null || true)
+    if prepare_cached_maven_worktree "$cache_worktree" "$common_dir" "$revision"; then
+      worktree="$cache_worktree"
+      if [[ "$cached_revision" == "$revision" ]]; then
+        mvn_compile_goals=(test-compile)
+        governance_incremental=1
+      fi
+    else
+      release_maven_cache_lock "$lock_dir"
+    fi
+  fi
+  if [[ -z "$worktree" ]]; then
+    worktree=$(mktemp -d) || { fail "无法创建 Maven 检查目录"; return; }
+    if ! git worktree add --detach "$worktree" "$revision"; then
+      fail "Maven 检查隔离 worktree 创建失败：$worktree"
+      rmdir "$worktree" 2>/dev/null || true
+      return
+    fi
+  fi
+
   if [[ -n "$CHANGED_JAVA_GOVERNANCE" ]]; then
-    if (cd "$worktree" && BATCH_GOVERNANCE_BASE_SHA="$BASE_REF" bash scripts/ci/run-java-governance-tests.sh); then
+    if (cd "$worktree" && BATCH_GOVERNANCE_BASE_SHA="$BASE_REF" BATCH_GOVERNANCE_INCREMENTAL="${governance_incremental}" \
+        bash scripts/ci/run-java-governance-tests.sh); then
       governance_passed=1
-      ok "Java 架构/约定守卫通过（隔离 worktree）"
+      ok "Java 架构/约定守卫通过（隔离 worktree，incremental=${governance_incremental}）"
     else
       fail "Java 架构/约定守卫失败"
     fi
@@ -551,13 +604,12 @@ run_maven_checks() {
   if ! modules=$(cd "$worktree" && "$PYTHON_BIN" scripts/ci/select-pre-push-maven-modules.py <<< "$CHANGED_FILES"); then
     fail "Maven 编译范围识别失败"
   elif [[ "$modules" == "." ]]; then
-    info "  根 reactor clean test-compile（公共 Maven 输入变更）"
-    (cd "$worktree" && ./mvnw -q clean test-compile) || fail "根 reactor clean test-compile 失败"
+    info "  根 reactor ${mvn_compile_goals[*]}（公共 Maven 输入变更）"
+    (cd "$worktree" && ./mvnw -q "${mvn_compile_goals[@]}") || fail "根 reactor ${mvn_compile_goals[*]} 失败"
     standalone=1
   elif [[ -n "$modules" ]]; then
     pending=""
     while IFS= read -r module; do
-      # 新 worktree 中的标记只能来自刚通过的 clean test。
       if ((governance_passed)) &&
          [[ -f "$worktree/$module/target/maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst" ]]; then
         info "  $module 已在架构守卫中编译"
@@ -566,16 +618,19 @@ run_maven_checks() {
       fi
     done <<< "$modules"
     if [[ -n "$pending" ]]; then
-      info "  clean test-compile -pl $pending（隔离 worktree）"
-      (cd "$worktree" && ./mvnw -q clean test-compile -pl "$pending" -am) || fail "增量 clean test-compile 失败"
+      info "  ${mvn_compile_goals[*]} -pl $pending（隔离 worktree）"
+      (cd "$worktree" && ./mvnw -q "${mvn_compile_goals[@]}" -pl "$pending" -am) || fail "增量 ${mvn_compile_goals[*]} 失败"
     fi
   fi
 
   if ((standalone)) || grep -qE '^load-tests/(pom\.xml$|src/.*\.java$)' <<< "$CHANGED_FILES"; then
-    info "  load-tests 独立 clean test-compile（隔离 worktree）"
-    (cd "$worktree" && ./mvnw -q -f load-tests/pom.xml clean test-compile) || fail "load-tests clean test-compile 失败"
+    info "  load-tests 独立 ${mvn_compile_goals[*]}（隔离 worktree）"
+    (cd "$worktree" && ./mvnw -q -f load-tests/pom.xml "${mvn_compile_goals[@]}") || fail "load-tests ${mvn_compile_goals[*]} 失败"
   fi
-  if ! git worktree remove "$worktree"; then
+
+  if [[ "$worktree" == "$cache_worktree" ]]; then
+    release_maven_cache_lock "$lock_dir"
+  elif ! git worktree remove "$worktree"; then
     fail "Maven 检查隔离 worktree 清理失败：$worktree"
   fi
 }

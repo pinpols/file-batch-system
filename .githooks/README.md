@@ -33,7 +33,7 @@ Maven 单测、Helm、Zizmor、镜像和依赖扫描保留在 pre-push / CI，�
 3. 应用层不得直接依赖基础设施适配器或 Redis/Kafka 等直连客户端
 4. readiness 文档、Trivy ignore、SDK 配置环境变量和 Java 可读性清单保持同步
 5. 一次性 detached worktree 先执行命中的完整架构/约定守卫。已由该构建编译的模块复用结果，其余以实际 POM 路径执行 `clean test-compile -am`。根 POM、Wrapper 或未知 Java 归属触发完整根 reactor，`load-tests` 独立编译。
-6. Java、POM 或相关 CI 路由变更从干净字节码执行全部 `*ArchTest` / `*ConventionTest`。
+6. Java、POM 或相关 CI 路由变更执行全部 `*ArchTest` / `*ConventionTest`。重推同一提交可复用专用工作树的编译产物，报告仍需重新生成。切换提交、变更 Maven 输入或设置 `BATCH_PRE_PUSH_CLEAN=1` 时执行完整清理和编译。
 
 pre-push 通过统一门禁执行器，分组为 `local-pre-push`，支持 `BATCH_GATE_MODE`、
 `BATCH_GATE_GROUP_MODES`、`BATCH_GATE_MODES` 和 `BATCH_GATE_ENABLED`。报告模式仍运行检查并输出实际退出码；忽略模式不执行检查；默认阻断。
