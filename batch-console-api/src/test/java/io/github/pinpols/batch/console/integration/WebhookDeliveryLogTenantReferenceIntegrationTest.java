@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -28,14 +29,16 @@ import io.github.pinpols.batch.console.BatchConsoleApiApplication;
 import io.github.pinpols.batch.testing.AbstractIntegrationTest;
 
 /**
- * C03（V392）：Webhook 投递日志的 {@code (tenant_id, subscription_id)} 复合外键绑定同租户订阅，
- * 拒绝跨租户关联、缺失订阅及物理删除/改租户仍被引用的订阅，并保留软停用后的历史日志。
+ * C03（V392/V393）：Webhook 投递日志只保留 {@code (tenant_id, subscription_id)} 复合外键。
+ * V393 删除 V45 的 {@code subscription_id} 单列外键，避免它先于同租户约束报错。
+ * 复合外键拒绝跨租户关联、缺失订阅及物理删除/改租户仍被引用的订阅，并保留软停用后的历史日志。
  */
 @SpringBootTest(classes = BatchConsoleApiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @DisplayName("Webhook 投递日志同租户订阅引用: 拒绝跨租户与物理删父, 保留软停用历史与双事务并发护栏")
 class WebhookDeliveryLogTenantReferenceIntegrationTest extends AbstractIntegrationTest {
 
     private static final String FK_NAME = "fk_webhook_delivery_log_subscription_tenant";
+    private static final String LEGACY_FK_NAME = "webhook_delivery_log_subscription_id_fkey";
 
     private final JdbcTemplate jdbcTemplate;
     private final DataSource dataSource;
@@ -44,6 +47,32 @@ class WebhookDeliveryLogTenantReferenceIntegrationTest extends AbstractIntegrati
     WebhookDeliveryLogTenantReferenceIntegrationTest(JdbcTemplate jdbcTemplate, DataSource dataSource) {
         this.jdbcTemplate = jdbcTemplate;
         this.dataSource = dataSource;
+    }
+
+    @Test
+    @DisplayName("只保留已验证的同租户复合外键，不再保留 subscription_id 单列外键")
+    void shouldKeepOnlyValidatedTenantSubscriptionForeignKey() {
+        Map<String, Object> constraint = jdbcTemplate.queryForMap("""
+                select c.convalidated, c.confdeltype::text as delete_action,
+                       pg_get_constraintdef(c.oid) as definition
+                  from pg_constraint c
+                 where c.conrelid = 'batch.webhook_delivery_log'::regclass
+                   and c.conname = ?
+                """, FK_NAME);
+        assertThat(constraint).containsEntry("convalidated", true).containsEntry("delete_action", "r");
+        assertThat(constraint.get("definition").toString())
+                .contains(
+                        "FOREIGN KEY (tenant_id, subscription_id)",
+                        "REFERENCES batch.webhook_subscription(tenant_id, id)",
+                        "ON DELETE RESTRICT");
+
+        Long legacyConstraints = jdbcTemplate.queryForObject("""
+                select count(*)
+                  from pg_constraint
+                 where conrelid = 'batch.webhook_delivery_log'::regclass
+                   and conname = ?
+                """, Long.class, LEGACY_FK_NAME);
+        assertThat(legacyConstraints).isZero();
     }
 
     @ParameterizedTest

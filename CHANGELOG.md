@@ -78,6 +78,7 @@
 - 集中更新 Maven 依赖和 GitHub Actions，并同步依赖物料清单；OpenTelemetry appender 暂保留与 Spring Boot 管理版本兼容的版本。
 
 ### Fixed
+- 删除 Webhook 投递日志上被取代的 `subscription_id` 单列外键。V392 已增加同租户复合外键，但 V45 的 `webhook_delivery_log_subscription_id_fkey` 仍在，缺失订阅、物理删除和并发插入会先报旧约束名。V393 只删除该单列外键；存在性、跨租户拒绝和 `ON DELETE RESTRICT` 仍由 `fk_webhook_delivery_log_subscription_tenant` 保证。
 - 配置审批必须引用同租户的发布版本。V391 保留已审核记录，并防止其发布版本被误删。租户清理先删除审批再删除发布版本。
 - Console 启动入口排除未使用的 OpenAI 决策模型，避免 Spring AI 2.1 默认装配要求额外凭据。Full Gate 和手动 Staging Gate 共用一次 E2E Maven 准备，降低并行分片触发 Central 限流的概率。
 - 修复 Spring AI 2.1 升级后的 Full CI E2E 启动失败：`OpenAiDecisionAutoConfiguration` 在未配置 `spring.ai.model.decision` 时默认装配 OpenAI 决策模型，E2E 应用只排除了 2.0 的聊天等自动装配，且没有 API key。九个 E2E 应用同时排除该自动装配。Console 在 API key 为空时仍走无认证启动，显式 key 仍创建决策模型。

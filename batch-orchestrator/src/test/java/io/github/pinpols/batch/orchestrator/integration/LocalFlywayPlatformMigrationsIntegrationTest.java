@@ -199,6 +199,45 @@ class LocalFlywayPlatformMigrationsIntegrationTest {
     }
 
     @Test
+    @DisplayName("V393 只删除投递日志的 subscription_id 单列外键")
+    void shouldDropOnlyLegacyWebhookSubscriptionForeignKey_whenMigratingV393() throws Exception {
+        Flyway flyway = newFlyway();
+        cleanTestDatabase(flyway);
+        Flyway.configure()
+                .configuration(flyway.getConfiguration())
+                .target("392")
+                .load()
+                .migrate();
+        try (SingleConnectionDataSource dataSource = new SingleConnectionDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true)) {
+            JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+            String query = readManifestQuery(SCHEMA_MANIFEST_RESOURCE, "platform catalog");
+            Set<String> before = new TreeSet<>(jdbc.query(query, (rs, row) -> rs.getString("canonical_object")));
+            Flyway version393 = Flyway.configure()
+                    .configuration(flyway.getConfiguration())
+                    .target("393")
+                    .load();
+            version393.migrate();
+            Set<String> after = new TreeSet<>(jdbc.query(query, (rs, row) -> rs.getString("canonical_object")));
+            Set<String> removed = new TreeSet<>(before);
+            removed.removeAll(after);
+            Set<String> added = new TreeSet<>(after);
+            added.removeAll(before);
+            assertThat(added).isEmpty();
+            // 清单的 object_identity 与 name 做 UNION，超过 63 字节会被截断，_fkey 后缀不出现在身份字符串中。
+            assertThat(removed)
+                    .singleElement()
+                    .asString()
+                    .contains(
+                            "CONSTRAINT",
+                            "batch.webhook_delivery_log.webhook_delivery_log_subscription_id",
+                            "FOREIGN KEY (subscription_id) REFERENCES batch.webhook_subscription(id)")
+                    .doesNotContain("tenant_id");
+            version393.validate();
+        }
+    }
+
+    @Test
     @DisplayName("V378 将并发提交前的历史文件与迁移后的新文件可靠区分")
     void shouldSeparateLegacyFilesAtMigrationBoundary() throws Exception {
         Flyway flyway = newFlyway();
