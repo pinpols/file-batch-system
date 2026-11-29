@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 新增对象存储不可用故障演练混沌回归 `ObjectStoreFaultDrillChaosIT` 及本地演练记录（`docs/verifications/object-store-fault-drill-2026-11-29.md`）：在 `AbstractChaosIntegrationTest` 补齐 `ProxyTarget.OBJECT_STORE`（Toxiproxy 代理 Testcontainers MinIO），实测停机与网络超时下的上传/下载/探针 fail-closed 行为及 Export `StoreStep → RegisterStep` 无脏登记与恢复重跑幂等收敛。
 - 收口 2026-11-13 架构与全面审查剩余本地项（`ARCH-20261113-03/-05/-10/-13/-14`）：在 `scripts/ci/check-production-overlay-safety.py` 增补 `worker-atomic` 入站 NetworkPolicy 覆盖与默认禁暴露可写 `loggers` 守卫（`-13`）；将 `batch-common` / `batch-console-api` / `batch-orchestrator` 中 7 处固定时序 `Thread.sleep` 替换为 `Awaitility` 条件等待（`-14`）；正式登记 `-03/-05/-10` 接受现状拍板结论并同步 `todo-master.md`、`hardening-backlog.md` 与 `java-readability-phase-9-plan-2026-11-11.md` 状态。
 - 新增数据库迁移 `V392__bind_webhook_delivery_log_to_tenant_subscription.sql`（数据库 D2 C03）：为 `batch.webhook_delivery_log` 增加 `(tenant_id, subscription_id)` → `batch.webhook_subscription(tenant_id, id) ON DELETE RESTRICT` 复合外键并补齐 `uq_webhook_subscription_tenant_id_id` 唯一索引，保留软停用历史日志并阻断跨租户关联与物理删改父订阅；同步更新空库结构清单并新增真实 PostgreSQL 17 单/双事务并发回归测试 `WebhookDeliveryLogTenantReferenceIntegrationTest`。
 - 新增 Orchestrator 定时任务分布式锁守护 `OrchestratorSchedulerLockContractTest`（ARCH-20261113-04）：全量扫描 `@Scheduled` 方法，守卫 49 个集群定时任务具备 `@SchedulerLock`（仅豁免 2 个每副本本地循环，并确认 `FileGovernanceScheduler` 5 个包装类与 `OutboxPollScheduler` 独立锁）；同步沉淀 `ARCH-20261113-12` Redis 故障模式表及 ShedLock JDBC 切换本地实容器演练记录（`docs/verifications/redis-fault-drill-2026-11-29.md`）。
@@ -79,6 +80,7 @@
 - 集中更新 Maven 依赖和 GitHub Actions，并同步依赖物料清单；OpenTelemetry appender 暂保留与 Spring Boot 管理版本兼容的版本。
 
 ### Fixed
+- 修复 Java 与 Python Worker SDK 周期续租漏判 HTTP `409 Conflict` 的对齐缺陷：`LeaseRenewalScheduler`（Java）与 `scheduler/_lease.py`（Python）此前仅在 `404/410` 时触发 `lease-revoked` 取消，现补齐 `409` 分支与单测回归，与 Go/Rust/TypeScript 保持一致避免分区任务双跑；同步补齐 Python `pausedTaskTypes` 检查的 `taskType` 回退，并按五语言源码逐文件刷新 `docs/sdk/sdk-parity-matrix.md`。
 - 删除 Webhook 投递日志上被取代的 `subscription_id` 单列外键。V392 已增加同租户复合外键，但 V45 的 `webhook_delivery_log_subscription_id_fkey` 仍在，缺失订阅、物理删除和并发插入会先报旧约束名。V393 只删除该单列外键；存在性、跨租户拒绝和 `ON DELETE RESTRICT` 仍由 `fk_webhook_delivery_log_subscription_tenant` 保证。
 - 配置审批必须引用同租户的发布版本。V391 保留已审核记录，并防止其发布版本被误删。租户清理先删除审批再删除发布版本。
 - Console 启动入口排除未使用的 OpenAI 决策模型，避免 Spring AI 2.1 默认装配要求额外凭据。Full Gate 和手动 Staging Gate 共用一次 E2E Maven 准备，降低并行分片触发 Central 限流的概率。

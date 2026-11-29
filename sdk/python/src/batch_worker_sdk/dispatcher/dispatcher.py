@@ -352,7 +352,7 @@ class TaskDispatcher:
         # 暂停集合 → withhold 且不提交 offset,后续 rebalance / worker 重启后重投。对齐
         # 决策核 decidePausedTaskType。早于 schema/tenant 校验:暂停期连解析都不必。
         if self._paused_task_types:
-            worker_type = msg.get("workerType")
+            worker_type = msg.get("workerType") or msg.get("taskType")
             if isinstance(worker_type, str) and worker_type in self._paused_task_types:
                 logger.info(
                     "workerType=%s paused, dropping taskId=%s without commit "
