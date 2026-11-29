@@ -73,10 +73,25 @@ final class WorkflowGraphTopologyValidator {
         return normalize(row.get(COL_WORKFLOW_CODE)) + KEY_SEP_COLON + v;
     }
 
-    // workflow graph 校验是一个完整 transaction:索引节点 -> 邻接表 -> 环/可达/终止 一气呵成,
-    // 拆方法会让中间状态(byCode/incoming/outgoing/startCodes/endCodes)散落到字段,牺牲可读性。
-    @SuppressWarnings("PMD.NcssCount")
+    private static final int FALLBACK_ROW_NO = 2;
+
+    private record IndexedWorkflowGraph(
+            Map<String, Map<String, String>> byCode,
+            Map<String, List<String>> outgoing,
+            Map<String, List<String>> incoming,
+            Set<String> startCodes,
+            Set<String> endCodes) {}
+
     private static void validateWorkflowGraph(WfGraphCtx g, List<WorkbookIssue> issues) {
+        IndexedWorkflowGraph graph = indexWorkflowGraph(g);
+        validateStartAndEndNodes(graph, issues);
+        validateNoSelfLoopsOrCycles(g, graph, issues);
+        validateReachability(graph, issues);
+        validateConditionEdges(g, issues);
+        validateDslUpstreamReferences(graph, issues);
+    }
+
+    private static IndexedWorkflowGraph indexWorkflowGraph(WfGraphCtx g) {
         // 索引:nodeCode -> row(取首个,duplicate 已在 validateWfNodeRow 报过)
         Map<String, Map<String, String>> byCode = new LinkedHashMap<>();
         for (Map<String, String> n : g.nodes) {
@@ -85,7 +100,6 @@ final class WorkflowGraphTopologyValidator {
                 byCode.putIfAbsent(code, n);
             }
         }
-        // 邻接表
         Map<String, List<String>> outgoing = new HashMap<>();
         Map<String, List<String>> incoming = new HashMap<>();
         for (Map<String, String> e : g.edges) {
@@ -97,7 +111,6 @@ final class WorkflowGraphTopologyValidator {
             outgoing.computeIfAbsent(f, k -> new ArrayList<>()).add(t);
             incoming.computeIfAbsent(t, k -> new ArrayList<>()).add(f);
         }
-        // START / END 集合
         Set<String> startCodes = new LinkedHashSet<>();
         Set<String> endCodes = new LinkedHashSet<>();
         for (Map.Entry<String, Map<String, String>> e : byCode.entrySet()) {
@@ -108,136 +121,186 @@ final class WorkflowGraphTopologyValidator {
                 endCodes.add(e.getKey());
             }
         }
-        int fallbackRowNo = 2;
-        // V11 — START 数量、END 数量、START 入边、END 出边
-        if (EmptyValues.isEmpty(startCodes) && EmptyValues.isNotEmpty(byCode)) {
+        return new IndexedWorkflowGraph(byCode, outgoing, incoming, startCodes, endCodes);
+    }
+
+    private static void addIssue(
+            List<WorkbookIssue> issues,
+            String sheet,
+            Map<String, String> row,
+            int fallbackRowNo,
+            String column,
+            String message) {
+        int issueRowNo = excelRowNo(row, fallbackRowNo);
+        issues.add(new WorkbookIssue(sheet, issueRowNo, column, message));
+    }
+
+    // V11 — START 数量、END 数量、START 入边、END 出边
+    private static void validateStartAndEndNodes(IndexedWorkflowGraph graph, List<WorkbookIssue> issues) {
+        Map<String, Map<String, String>> byCode = graph.byCode();
+        if (EmptyValues.isEmpty(graph.startCodes()) && EmptyValues.isNotEmpty(byCode)) {
             // 没有 START 节点,挑首节点定位
             Map<String, String> first = byCode.values().iterator().next();
-            int issueRowNo = excelRowNo(first, fallbackRowNo);
-            issues.add(
-                    new WorkbookIssue(WF_NODE_SHEET, issueRowNo, COL_NODE_TYPE, "workflow graph missing START node"));
+            addIssue(issues, WF_NODE_SHEET, first, FALLBACK_ROW_NO, COL_NODE_TYPE, "workflow graph missing START node");
         }
-        if (EmptyValues.isEmpty(endCodes) && EmptyValues.isNotEmpty(byCode)) {
+        if (EmptyValues.isEmpty(graph.endCodes()) && EmptyValues.isNotEmpty(byCode)) {
             Map<String, String> first = byCode.values().iterator().next();
-            int issueRowNo = excelRowNo(first, fallbackRowNo);
-            issues.add(new WorkbookIssue(
-                    WF_NODE_SHEET, issueRowNo, COL_NODE_TYPE, "workflow graph requires at least 1 END node"));
+            addIssue(
+                    issues,
+                    WF_NODE_SHEET,
+                    first,
+                    FALLBACK_ROW_NO,
+                    COL_NODE_TYPE,
+                    "workflow graph requires at least 1 END node");
         }
-        if (startCodes.size() > 1) {
-            for (String s : startCodes) {
-                Map<String, String> n = byCode.get(s);
-                int issueRowNo = excelRowNo(n, fallbackRowNo);
-                issues.add(new WorkbookIssue(
+        if (graph.startCodes().size() > 1) {
+            for (String s : graph.startCodes()) {
+                Map<String, String> row = byCode.get(s);
+                addIssue(
+                        issues,
                         WF_NODE_SHEET,
-                        issueRowNo,
+                        row,
+                        FALLBACK_ROW_NO,
                         COL_NODE_TYPE,
-                        "workflow graph has multiple START nodes: " + startCodes));
+                        "workflow graph has multiple START nodes: " + graph.startCodes());
             }
         }
-        for (String s : startCodes) {
-            if (EmptyValues.isNotEmpty(incoming.getOrDefault(s, List.of()))) {
-                Map<String, String> n = byCode.get(s);
-                int issueRowNo = excelRowNo(n, fallbackRowNo);
-                issues.add(new WorkbookIssue(
-                        WF_NODE_SHEET, issueRowNo, COL_NODE_TYPE, "START node cannot have incoming edges: " + s));
+        for (String s : graph.startCodes()) {
+            if (EmptyValues.isNotEmpty(graph.incoming().getOrDefault(s, List.of()))) {
+                Map<String, String> row = byCode.get(s);
+                addIssue(
+                        issues,
+                        WF_NODE_SHEET,
+                        row,
+                        FALLBACK_ROW_NO,
+                        COL_NODE_TYPE,
+                        "START node cannot have incoming edges: " + s);
             }
         }
-        for (String e : endCodes) {
-            if (EmptyValues.isNotEmpty(outgoing.getOrDefault(e, List.of()))) {
-                Map<String, String> n = byCode.get(e);
-                int issueRowNo = excelRowNo(n, fallbackRowNo);
-                issues.add(new WorkbookIssue(
-                        WF_NODE_SHEET, issueRowNo, COL_NODE_TYPE, "END node cannot have outgoing edges: " + e));
+        for (String e : graph.endCodes()) {
+            if (EmptyValues.isNotEmpty(graph.outgoing().getOrDefault(e, List.of()))) {
+                Map<String, String> row = byCode.get(e);
+                addIssue(
+                        issues,
+                        WF_NODE_SHEET,
+                        row,
+                        FALLBACK_ROW_NO,
+                        COL_NODE_TYPE,
+                        "END node cannot have outgoing edges: " + e);
             }
         }
-        // V1 — self-loop + cycle
-        int fallbackEdgeRow = 2;
+    }
+
+    // V1 — self-loop + cycle
+    private static void validateNoSelfLoopsOrCycles(
+            WfGraphCtx g, IndexedWorkflowGraph graph, List<WorkbookIssue> issues) {
+        int fallbackEdgeRow = FALLBACK_ROW_NO;
         for (Map<String, String> e : g.edges) {
             String f = normalize(e.get(COL_FROM_NODE_CODE));
             String t = normalize(e.get(COL_TO_NODE_CODE));
             if (EmptyValues.hasText(f) && f.equals(t)) {
-                int issueRowNo = excelRowNo(e, fallbackEdgeRow);
-                issues.add(
-                        new WorkbookIssue(WF_EDGE_SHEET, issueRowNo, COL_TO_NODE_CODE, "self-loop edge on node: " + f));
+                addIssue(issues, WF_EDGE_SHEET, e, fallbackEdgeRow, COL_TO_NODE_CODE, "self-loop edge on node: " + f);
             }
             fallbackEdgeRow++;
         }
         Map<String, Integer> color = new HashMap<>();
-        for (String n : byCode.keySet()) {
+        for (String n : graph.byCode().keySet()) {
             if (color.getOrDefault(n, 0) == 0) {
-                dfsCycle(n, outgoing, color, byCode, fallbackRowNo, issues);
+                dfsCycle(n, graph.outgoing(), color, graph.byCode(), FALLBACK_ROW_NO, issues);
             }
         }
-        // V2——从 START 状态不可达。
-        Set<String> reachFromStart = WorkflowGraphs.reachableFrom(startCodes, outgoing);
-        if (EmptyValues.isNotEmpty(startCodes)) {
+    }
+
+    // V2（从 START 不可达）+ V3（无法到达 END）
+    private static void validateReachability(IndexedWorkflowGraph graph, List<WorkbookIssue> issues) {
+        Map<String, Map<String, String>> byCode = graph.byCode();
+        Set<String> reachFromStart = WorkflowGraphs.reachableFrom(graph.startCodes(), graph.outgoing());
+        if (EmptyValues.isNotEmpty(graph.startCodes())) {
             for (String code : byCode.keySet()) {
                 if (!reachFromStart.contains(code)) {
-                    Map<String, String> n = byCode.get(code);
-                    int issueRowNo = excelRowNo(n, fallbackRowNo);
-                    issues.add(new WorkbookIssue(
-                            WF_NODE_SHEET, issueRowNo, COL_NODE_CODE, "node unreachable from START: " + code));
+                    Map<String, String> row = byCode.get(code);
+                    addIssue(
+                            issues,
+                            WF_NODE_SHEET,
+                            row,
+                            FALLBACK_ROW_NO,
+                            COL_NODE_CODE,
+                            "node unreachable from START: " + code);
                 }
             }
         }
-        // V3 — cannot reach END
-        Set<String> reachToEnd = WorkflowGraphs.reachableFrom(endCodes, incoming);
-        if (EmptyValues.isNotEmpty(endCodes)) {
+        Set<String> reachToEnd = WorkflowGraphs.reachableFrom(graph.endCodes(), graph.incoming());
+        if (EmptyValues.isNotEmpty(graph.endCodes())) {
             for (String code : byCode.keySet()) {
-                boolean nonEndNodeCannotReachAnyEnd = !reachToEnd.contains(code) && !endCodes.contains(code);
+                boolean nonEndNodeCannotReachAnyEnd =
+                        !reachToEnd.contains(code) && !graph.endCodes().contains(code);
                 if (nonEndNodeCannotReachAnyEnd) {
-                    Map<String, String> n = byCode.get(code);
-                    int issueRowNo = excelRowNo(n, fallbackRowNo);
-                    issues.add(new WorkbookIssue(
-                            WF_NODE_SHEET, issueRowNo, COL_NODE_CODE, "node cannot reach any END: " + code));
+                    Map<String, String> row = byCode.get(code);
+                    addIssue(
+                            issues,
+                            WF_NODE_SHEET,
+                            row,
+                            FALLBACK_ROW_NO,
+                            COL_NODE_CODE,
+                            "node cannot reach any END: " + code);
                 }
             }
         }
-        // V17 — CONDITION edge 必填 conditionExpr
-        int rowNo = 2;
+    }
+
+    // V17 — CONDITION edge 必填 conditionExpr
+    private static void validateConditionEdges(WfGraphCtx g, List<WorkbookIssue> issues) {
+        int rowNo = FALLBACK_ROW_NO;
         for (Map<String, String> e : g.edges) {
             String type = normalizeEnum(e.get(COL_EDGE_TYPE));
             String expr = normalize(e.get(COL_CONDITION_EXPR));
             if ("CONDITION".equals(type) && !EmptyValues.hasText(expr)) {
-                int issueRowNo = excelRowNo(e, rowNo);
-                issues.add(new WorkbookIssue(
+                addIssue(
+                        issues,
                         WF_EDGE_SHEET,
-                        issueRowNo,
+                        e,
+                        rowNo,
                         COL_CONDITION_EXPR,
-                        "CONDITION edge requires non-empty condition_expr"));
+                        "CONDITION edge requires non-empty condition_expr");
             }
             rowNo++;
         }
-        // V4 / V18 — DSL refs 必须存在 & 必须是拓扑序前(ancestor)
-        Map<String, Set<String>> ancestors = computeAncestors(byCode.keySet(), outgoing, startCodes);
+    }
+
+    // V4 / V18 — DSL refs 必须存在 & 必须是拓扑序前(ancestor)
+    private static void validateDslUpstreamReferences(IndexedWorkflowGraph graph, List<WorkbookIssue> issues) {
+        Map<String, Map<String, String>> byCode = graph.byCode();
+        Map<String, Set<String>> ancestors = computeAncestors(byCode.keySet(), graph.outgoing(), graph.startCodes());
         for (Map.Entry<String, Map<String, String>> e : byCode.entrySet()) {
             Map<String, String> n = e.getValue();
             String params = n.get(COL_NODE_PARAMS);
             if (!EmptyValues.hasText(params)) {
                 continue;
             }
+            Set<String> ancSet = ancestors.getOrDefault(e.getKey(), Set.of());
             for (String ref : WorkflowGraphs.dslNodeReferences(params)) {
                 if (!byCode.containsKey(ref)) {
-                    int issueRowNo = excelRowNo(n, fallbackRowNo);
-                    issues.add(new WorkbookIssue(
+                    addIssue(
+                            issues,
                             WF_NODE_SHEET,
-                            issueRowNo,
+                            n,
+                            FALLBACK_ROW_NO,
                             COL_NODE_PARAMS,
-                            "node_params DSL references missing node: " + ref));
+                            "node_params DSL references missing node: " + ref);
                     continue;
                 }
-                Set<String> ancSet = ancestors.getOrDefault(e.getKey(), Set.of());
                 if (!ancSet.contains(ref)) {
-                    int issueRowNo = excelRowNo(n, fallbackRowNo);
-                    issues.add(new WorkbookIssue(
+                    addIssue(
+                            issues,
                             WF_NODE_SHEET,
-                            issueRowNo,
+                            n,
+                            FALLBACK_ROW_NO,
                             COL_NODE_PARAMS,
                             "node_params DSL can only reference upstream nodes; '"
                                     + ref
                                     + "' is not an ancestor of '"
                                     + e.getKey()
-                                    + "'"));
+                                    + "'");
                 }
             }
         }
