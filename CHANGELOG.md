@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 新增 Console 写接口幂等覆盖契约守护 `ConsoleIdempotencyCoverageContractTest`（ARCH-20261113-01）：全量扫描 98 个 Console 控制器 206 个写接口，阻断新增写接口漏标 `@Idempotent`；同步在 `docs/api/console-api-protocol.md` 明确两级存储（Redis + PostgreSQL 持久化完成态）、`409 idempotentReplay:true` / `Retry-After` / `503 fail-closed` 与结果未知回查及崩溃窗口边界，并补齐拦截器边界单测。
 - 新增 Console OpenAPI 字段级契约守护 `ConsoleOpenApiFieldContractTest`（ARCH-20261113-02）：自动比对 200+ 同名请求/响应 DTO 的 Jackson 属性与 `docs/api/console-api.openapi.yaml` schema 字段，拦截未引用 `components.parameters` 与新增字段漂移；同步补齐 8 个请求 DTO 缺失字段并清理 `OperatorIdHeader` 等 4 个未引用参数。
 - Export 模板保存、启用与配置包预览/导入统一接入内置导出插件的分页游标静态校验（共用 `batch-common` `ExportCursorColumns`），错误定位到具体字段（Excel 导入带工作表与行号），保留旧单游标与历史无效模板兼容及 Worker 运行时数据校验。
 - 新增 Workflow 定义级活跃运行上限 Console 设置入口 `PATCH /api/console/workflow-definitions/{id}/active-run-limit`（1..64，默认 1）及列表/详情字段 `maxActiveRunsPerBizDate`，同步 OpenAPI 与配对前端；新增 `V390` `SECURITY DEFINER` 函数 `batch.lock_workflow_active_run_limit`（仅授权 `orchestrator_role`）为 Orchestrator 占槽加 `FOR SHARE` 锁，与 Console `FOR NO KEY UPDATE` 降额串行化，存在高号活跃槽（含槽位空洞）时返回 409。

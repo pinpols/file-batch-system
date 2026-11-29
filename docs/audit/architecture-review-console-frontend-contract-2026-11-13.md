@@ -23,6 +23,7 @@
 - 后果：请求超时后用户刷新重试会被当作新请求。只有配置批操作提供按原键回查。
 - 推断：业务已提交但进程在标记 `DONE` 前退出时，`PENDING` 约 30 秒后过期，重试可能重复执行。未复现。
 - 未核对：协议要求全部写接口带幂等键，实际覆盖面没有逐个接口确认。
+- **2026-11-29 后端定界与守护（已实施）**：核对确认拦截器已具备 Redis `PENDING` 续租 + PostgreSQL 持久化完成态兜底（`ConsoleDurableIdempotencyStore`），并在 `console-api-protocol.md` 明确 `409 idempotentReplay:true` / `409 Retry-After` / `503 fail-closed` / 非 2xx 释放占位及只读回查与 JVM 崩溃残余窗口边界；新增 `ConsoleIdempotencyCoverageContractTest` 自动扫描全部 98 个 Console 控制器 206 个写接口（180 个已声明 `@Idempotent`，26 个分类冻结豁免），阻断新增未声明写接口；补齐 `ConsoleIdempotencyInterceptorTest` 的 `PENDING`/竞态转 `DONE`/非 2xx 清理/持久化查询 503 回归。
 
 ### ARCH-20261113-02 / P1 / 有当前证据：接口契约手工维护，字段级漂移没有自动拦截
 

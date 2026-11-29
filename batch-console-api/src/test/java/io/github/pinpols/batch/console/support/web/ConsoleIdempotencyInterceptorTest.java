@@ -241,6 +241,85 @@ class ConsoleIdempotencyInterceptorTest {
         assertThat(response.getContentAsString()).contains("\"idempotentReplay\":true");
     }
 
+    @Test
+    @DisplayName("并发相同幂等键仍处于 PENDING 时返回 409 与 Retry-After 且不标 idempotentReplay")
+    void shouldReturnPendingConflictWithRetryAfter_whenKeyIsInFlight() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/console/jobs/demo");
+        request.addHeader("X-Tenant-Id", "tenant-a");
+        request.addHeader(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, "in-flight-key");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        String redisKey = "console:idempotency:tenant-a:POST:/api/console/jobs/demo:in-flight-key";
+        when(store.get(redisKey)).thenReturn(null, "PENDING:other-owner");
+        when(store.setIfAbsent(eq(redisKey), anyString(), eq(Duration.ofSeconds(30))))
+                .thenReturn(false);
+
+        boolean allowed = interceptor.preHandle(request, response, idempotentHandler);
+
+        assertThat(allowed).isFalse();
+        assertThat(response.getStatus()).isEqualTo(409);
+        assertThat(response.getHeader("Retry-After")).isEqualTo("30");
+        assertThat(response.getContentAsString())
+                .contains("currently being processed")
+                .doesNotContain("idempotentReplay");
+    }
+
+    @Test
+    @DisplayName("并发抢占失败但二次读取已转为 DONE 时返回 409 并标 idempotentReplay")
+    void shouldReturnDoneReplayConflict_whenKeyRacesToDoneDuringReservation() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/console/jobs/demo");
+        request.addHeader("X-Tenant-Id", "tenant-a");
+        request.addHeader(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, "race-done-key");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        String redisKey = "console:idempotency:tenant-a:POST:/api/console/jobs/demo:race-done-key";
+        when(store.get(redisKey)).thenReturn(null, "DONE");
+        when(store.setIfAbsent(eq(redisKey), anyString(), eq(Duration.ofSeconds(30))))
+                .thenReturn(false);
+
+        boolean allowed = interceptor.preHandle(request, response, idempotentHandler);
+
+        assertThat(allowed).isFalse();
+        assertThat(response.getStatus()).isEqualTo(409);
+        assertThat(response.getContentAsString()).contains("\"idempotentReplay\":true");
+    }
+
+    @Test
+    @DisplayName("业务响应非 2xx 失败时清理 PENDING 占位且不写持久化完成记录，允许原键重试")
+    void shouldReleasePendingMarkerAndSkipDurableWrite_whenResponseIsNot2xx() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/console/jobs/demo");
+        request.addHeader("X-Tenant-Id", "tenant-a");
+        request.addHeader(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, "failed-key");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(store.get(anyString())).thenReturn(null);
+        when(store.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
+        interceptor.preHandle(request, response, idempotentHandler);
+        String redisKey = (String) request.getAttribute("console.idempotency.redisKey");
+        String owner = (String) request.getAttribute("console.idempotency.owner");
+        response.setStatus(500);
+
+        interceptor.afterCompletion(request, response, idempotentHandler, null);
+
+        verify(store).deleteIfValue(redisKey, owner);
+        verify(durableStore, never()).markCompleted(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("持久化幂等完成态查询不可用时 fail-closed 返回 503 且不预留占位")
+    void shouldFailClosedWith503_whenDurableLookupThrowsDataAccessException() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/console/jobs/demo");
+        request.addHeader("X-Tenant-Id", "tenant-a");
+        request.addHeader(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, "durable-down-key");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(store.get(anyString())).thenReturn(null);
+        when(durableStore.isCompleted(eq("tenant-a"), anyString()))
+                .thenThrow(new DataAccessResourceFailureException("db down"));
+
+        boolean allowed = interceptor.preHandle(request, response, idempotentHandler);
+
+        assertThat(allowed).isFalse();
+        assertThat(response.getStatus()).isEqualTo(503);
+        verify(store, never()).setIfAbsent(anyString(), anyString(), any(Duration.class));
+    }
+
     static class SampleController {
         @Idempotent
         void mutate() {
