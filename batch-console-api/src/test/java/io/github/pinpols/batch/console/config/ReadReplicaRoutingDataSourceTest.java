@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.when;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.Map;
 
 import javax.sql.DataSource;
@@ -250,8 +252,9 @@ class ReadReplicaRoutingDataSourceTest {
         assertThat(ds.isReplicaQuarantined()).isTrue();
 
         // 等 quarantine 过期
-        Thread.sleep(1300);
-        assertThat(ds.isReplicaQuarantined()).isFalse();
+        await().atMost(Duration.ofSeconds(3))
+                .pollInterval(Duration.ofMillis(50))
+                .until(() -> !ds.isReplicaQuarantined());
 
         // 下一次请求重新尝试 replica，成功 → 触发 recovery 信号
         Connection actual = ds.getConnection();

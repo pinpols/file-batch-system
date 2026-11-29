@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.orchestrator.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -157,11 +158,13 @@ class ShedLockConfigurationIntegrationTest extends AbstractIntegrationTest {
         assertThat(first).isPresent();
 
         // 不主动解锁；依赖 lockAtMostFor 到期自动释放。
-        Thread.sleep(1_200);
-
-        Optional<SimpleLock> second = lockProvider.lock(
-                new LockConfiguration(BatchDateTimeSupport.utcNow(), lockName, Duration.ofSeconds(2), Duration.ZERO));
-        assertThat(second).isPresent();
-        second.ifPresent(SimpleLock::unlock);
+        await().atMost(Duration.ofSeconds(4))
+                .pollInterval(Duration.ofMillis(50))
+                .untilAsserted(() -> {
+                    Optional<SimpleLock> second = lockProvider.lock(new LockConfiguration(
+                            BatchDateTimeSupport.utcNow(), lockName, Duration.ofSeconds(2), Duration.ZERO));
+                    assertThat(second).isPresent();
+                    second.ifPresent(SimpleLock::unlock);
+                });
     }
 }
