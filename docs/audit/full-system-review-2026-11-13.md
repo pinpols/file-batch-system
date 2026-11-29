@@ -45,6 +45,7 @@ Console 内部与前后端接口契约的结论在[同日审查](architecture-re
 - Console 幂等拦截器在 Redis 不可达时 fail-closed，返回 503（见 ARCH-20261113-01）。
 - 推断：Redis 不可用期间，加锁的定时任务（outbox 投递、对账、超时治理等）无法获得锁而跳过，Console 带幂等键的写操作全部失败。未在真实环境验证，也没有找到 Redis 故障演练的记录。
 - 未覆盖：Kafka 和 PostgreSQL 主库不可用时各模块的行为。
+- **2026-11-29 本地实容器演练（已补充证据）**：已整理完整 Redis 故障模式表并完成实容器演练（`OutboxCircuitBreakerRedisDownIntegrationTest` + `ShedLockConfigurationIntegrationTest` + `ShedLockJdbcConfigurationIntegrationTest` 7/7 通过，`QuotaRedisFailureModeChaosIT` 1/1 通过），见[Redis 故障与 ShedLock JDBC 切换演练记录](../verifications/redis-fault-drill-2026-11-29.md)；目标环境多副本切换与 Kafka/PG 主库 HA 仍归 staging/运维验收。
 
 ### ARCH-20261113-13 / P2 / 有当前证据：内部端点依赖默认关闭的网络隔离
 

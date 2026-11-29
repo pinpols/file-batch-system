@@ -7,6 +7,7 @@
 
 | 文档 | 范围 |
 |---|---|
+| [redis-fault-drill-2026-11-29.md](redis-fault-drill-2026-11-29.md) | `ARCH-20261113-12` Redis 故障模式表、Outbox 停摆 / Quota 混沌 / ShedLock JDBC 切换实容器演练与 `ARCH-20261113-04` 调度锁全量守护 |
 | [config-approval-tenant-reference-2026-11-29.md](config-approval-tenant-reference-2026-11-29.md) | D2 C01 同租户引用、真实 HTTP 删除竞态、空库 Flyway 与租户清理回归 |
 | [full-ci-failure-recovery-2026-11-25.md](full-ci-failure-recovery-2026-11-25.md) | #1458、#1461、#1462 的失败根因、修复与定向证据 |
 | [backend-oss-reuse-acceptance-2026-11-22.md](backend-oss-reuse-acceptance-2026-11-22.md) | 1A Cron 缓存换 Caffeine 容量淘汰与回归；Alertmanager 契约 smoke、真实 AM 全链与租户分流、silence/inhibit；1B/2A 关闭、2B 暂缓；目标环境送达未验证 |
