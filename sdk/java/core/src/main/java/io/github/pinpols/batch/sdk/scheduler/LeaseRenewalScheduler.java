@@ -82,7 +82,7 @@ public class LeaseRenewalScheduler implements AutoCloseable {
      *
      * <ul>
      *   <li>{@code cancelRequested=true}(运维 cancel / ORCH-P4-2 超时)→ 翻转该 task 取消信号,handler 主动停。
-     *   <li>lease 被回收(404 / 410)→ task 已被平台回收重派,同样翻转取消信号让本地副本停,避免双跑。
+     *   <li>lease 被回收(404 / 409 / 410)→ task 已被平台回收重派或调用代次不匹配,同样翻转取消信号让本地副本停,避免双跑。
      *   <li>其它失败 → warn,下轮再试(或自然走完 dispatcher 流程)。
      * </ul>
      */
@@ -106,15 +106,20 @@ public class LeaseRenewalScheduler implements AutoCloseable {
                 dispatcher.markCancelled(taskId, "platform-cancel");
             }
         } catch (PlatformHttpException httpEx) {
-            if (httpEx.statusCode() == 404 || httpEx.statusCode() == 410) {
-                log.warn("lease revoked for taskId={} (HTTP {}), signalling stop", taskId, httpEx.statusCode());
+            int statusCode = httpEx.statusCode();
+            if (isLeaseRevokedStatus(statusCode)) {
+                log.warn("lease revoked for taskId={} (HTTP {}), signalling stop", taskId, statusCode);
                 dispatcher.markCancelled(taskId, "lease-revoked");
             } else {
-                log.warn("renew failed for taskId={} (HTTP {})", taskId, httpEx.statusCode());
+                log.warn("renew failed for taskId={} (HTTP {})", taskId, statusCode);
             }
         } catch (Exception t) {
             log.warn("renew failed for taskId={}: {}", taskId, ExceptionLogSummary.of(t));
         }
+    }
+
+    private static boolean isLeaseRevokedStatus(int statusCode) {
+        return statusCode == 404 || statusCode == 409 || statusCode == 410;
     }
 
     @Override

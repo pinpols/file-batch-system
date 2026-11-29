@@ -7,6 +7,7 @@
 
 | 文档 | 范围 |
 |---|---|
+| [object-store-fault-drill-2026-11-29.md](object-store-fault-drill-2026-11-29.md) | 对象存储不可用故障模式表、MinIO + Toxiproxy 停机/超时上传下载探针与 Export 产物登记恢复重跑演练 |
 | [local-recovery-acceptance-2026-11-29.md](local-recovery-acceptance-2026-11-29.md) | Import、Dispatch、Atomic 恢复，Workflow 复验，G07 与 Console AI、用量及维护过滤器的本地证据 |
 | [redis-fault-drill-2026-11-29.md](redis-fault-drill-2026-11-29.md) | `ARCH-20261113-12` Redis 故障模式表、Outbox 停摆 / Quota 混沌 / ShedLock JDBC 切换实容器演练与 `ARCH-20261113-04` 调度锁全量守护 |
 | [config-approval-tenant-reference-2026-11-29.md](config-approval-tenant-reference-2026-11-29.md) | D2 C01 同租户引用、真实 HTTP 删除竞态、空库 Flyway 与租户清理回归 |

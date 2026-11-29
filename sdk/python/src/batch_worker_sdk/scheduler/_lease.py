@@ -103,10 +103,10 @@ class LeaseRenewalScheduler:
         try:
             resp = await self._http.renew(task_id, body)
         except PlatformError as ex:
-            # ``_http.renew`` 把 404/410 转成 ConflictError/Persistent;
-            # 取 statusCode(若有)判断,否则仅 WARN。
+            # ``_http.renew`` 把 404/409/410 转成带 status_code 的 PlatformError;
+            # 409 代表租约已被平台回收或 partitionInvocationId 失配,同样翻转取消避免双跑。
             status = getattr(ex, "status_code", None)
-            if status in (404, 410):
+            if status in (404, 409, 410):
                 logger.warning(
                     "lease revoked for taskId=%s (HTTP %s) — signalling stop",
                     task_id,
