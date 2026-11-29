@@ -532,11 +532,11 @@ fi
 # 检查 4：增量编译与架构/约定守卫
 # ═════════════════════════════════════════════════════════
 run_maven_checks() {
-  local scratch worktree modules module pending governance_passed=0 standalone=0
-  scratch=$(mktemp -d) || { fail "无法创建 Maven 检查目录"; return; }
-  worktree="$scratch/checkout"
-  if ! git worktree add --detach "$worktree" HEAD >"$scratch/worktree.log" 2>&1; then
-    fail "Maven 检查隔离 worktree 创建失败，日志：$scratch/worktree.log"
+  local worktree modules module pending governance_passed=0 standalone=0
+  worktree=$(mktemp -d) || { fail "无法创建 Maven 检查目录"; return; }
+  if ! git worktree add --detach "$worktree" HEAD; then
+    fail "Maven 检查隔离 worktree 创建失败：$worktree"
+    rmdir "$worktree" 2>/dev/null || true
     return
   fi
   if [[ -n "$CHANGED_JAVA_GOVERNANCE" ]]; then
@@ -575,10 +575,7 @@ run_maven_checks() {
     info "  load-tests 独立 clean test-compile（隔离 worktree）"
     (cd "$worktree" && ./mvnw -q -f load-tests/pom.xml clean test-compile) || fail "load-tests clean test-compile 失败"
   fi
-  if git worktree remove "$worktree"; then
-    rm -f "$scratch/worktree.log"
-    rmdir "$scratch"
-  else
+  if ! git worktree remove "$worktree"; then
     fail "Maven 检查隔离 worktree 清理失败：$worktree"
   fi
 }
