@@ -4,7 +4,6 @@ CREATE UNIQUE INDEX uq_webhook_subscription_tenant_id_id
     ON batch.webhook_subscription (tenant_id, id);
 
 ALTER TABLE batch.webhook_delivery_log
-    DROP CONSTRAINT webhook_delivery_log_subscription_id_fkey,
     ADD CONSTRAINT fk_webhook_delivery_log_subscription_tenant
         FOREIGN KEY (tenant_id, subscription_id)
         REFERENCES batch.webhook_subscription (tenant_id, id)
