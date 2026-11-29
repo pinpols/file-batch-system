@@ -2,10 +2,14 @@ package io.github.pinpols.batch.console.support.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Locale;
 
 import org.junit.jupiter.api.DisplayName;
@@ -18,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -26,6 +31,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import io.github.pinpols.batch.common.dto.CommonResponse;
@@ -379,6 +385,29 @@ class ConsoleApiExceptionHandlerTest {
         } finally {
             LocaleContextHolder.setLocale(previous);
         }
+    }
+
+    @Test
+    @DisplayName("HandlerMethodValidationException 映射为 400 VALIDATION_ERROR，空消息回退通用校验文案")
+    void shouldMapHandlerMethodValidationExceptionToBadRequest() {
+        HandlerMethodValidationException withMessage = mock(HandlerMethodValidationException.class);
+        MessageSourceResolvable resolvable = mock(MessageSourceResolvable.class);
+        when(resolvable.getDefaultMessage()).thenReturn("tenantId invalid");
+        doReturn(List.of(resolvable)).when(withMessage).getAllErrors();
+
+        ResponseEntity<CommonResponse<Object>> response = handler().handleHandlerMethodValidationException(withMessage);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(bodyOf(response).code()).isEqualTo(ResultCode.VALIDATION_ERROR);
+        assertThat(bodyOf(response).message()).isEqualTo("tenantId invalid");
+
+        HandlerMethodValidationException emptyMessage = mock(HandlerMethodValidationException.class);
+        doReturn(List.of()).when(emptyMessage).getAllErrors();
+
+        ResponseEntity<CommonResponse<Object>> fallbackResponse =
+                handler().handleHandlerMethodValidationException(emptyMessage);
+        assertThat(fallbackResponse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(bodyOf(fallbackResponse).code()).isEqualTo(ResultCode.VALIDATION_ERROR);
+        assertThat(bodyOf(fallbackResponse).message()).isEqualTo(ResultCode.VALIDATION_ERROR.label());
     }
 
     private static RestClientResponseException restError(HttpStatus status, String body) {
