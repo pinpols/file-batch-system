@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 新增数据库迁移 `V392__bind_webhook_delivery_log_to_tenant_subscription.sql`（数据库 D2 C03）：为 `batch.webhook_delivery_log` 增加 `(tenant_id, subscription_id)` → `batch.webhook_subscription(tenant_id, id) ON DELETE RESTRICT` 复合外键并补齐 `uq_webhook_subscription_tenant_id_id` 唯一索引，保留软停用历史日志并阻断跨租户关联与物理删改父订阅；同步更新空库结构清单并新增真实 PostgreSQL 17 单/双事务并发回归测试 `WebhookDeliveryLogTenantReferenceIntegrationTest`。
 - 新增 Orchestrator 定时任务分布式锁守护 `OrchestratorSchedulerLockContractTest`（ARCH-20261113-04）：全量扫描 `@Scheduled` 方法，守卫 49 个集群定时任务具备 `@SchedulerLock`（仅豁免 2 个每副本本地循环，并确认 `FileGovernanceScheduler` 5 个包装类与 `OutboxPollScheduler` 独立锁）；同步沉淀 `ARCH-20261113-12` Redis 故障模式表及 ShedLock JDBC 切换本地实容器演练记录（`docs/verifications/redis-fault-drill-2026-11-29.md`）。
 - 新增 Console 写接口幂等覆盖契约守护 `ConsoleIdempotencyCoverageContractTest`（ARCH-20261113-01）：全量扫描 98 个 Console 控制器 206 个写接口，阻断新增写接口漏标 `@Idempotent`；同步在 `docs/api/console-api-protocol.md` 明确两级存储（Redis + PostgreSQL 持久化完成态）、`409 idempotentReplay:true` / `Retry-After` / `503 fail-closed` 与结果未知回查及崩溃窗口边界，并补齐拦截器边界单测。
 - 新增 Console OpenAPI 字段级契约守护 `ConsoleOpenApiFieldContractTest`（ARCH-20261113-02）：自动比对 200+ 同名请求/响应 DTO 的 Jackson 属性与 `docs/api/console-api.openapi.yaml` schema 字段，拦截未引用 `components.parameters` 与新增字段漂移；同步补齐 8 个请求 DTO 缺失字段并清理 `OperatorIdHeader` 等 4 个未引用参数。
