@@ -184,7 +184,7 @@ while [[ -d "$(git rev-parse --git-path rebase-merge)" || -d "$(git rev-parse --
       git add "$file"
     fi
   done <<< "$CONFLICTED"
-  GIT_EDITOR=true git rebase --continue
+  GIT_EDITOR=true git rebase --continue || true
 done
 
 echo "✅ rebase 及生成快照自动同步完成。"
