@@ -1,14 +1,21 @@
 package io.github.pinpols.batch.common.web;
 
+import java.util.Objects;
+import java.util.stream.Collectors;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -19,6 +26,8 @@ import io.github.pinpols.batch.common.exception.SystemException;
 import io.github.pinpols.batch.common.i18n.BizMessageResolver;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.utils.EmptyValues;
+
+import jakarta.validation.ConstraintViolationException;
 
 /**
  * 通用 API 异常处理基类：把 BizException / SystemException / 未预期异常的处理集中到一处， 子类只在 {@link #modulePrefix()}
@@ -162,6 +171,52 @@ public abstract class AbstractApiExceptionHandler {
         String message = resolveCommonCode(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.label());
         CommonResponse<Void> failureBody = CommonResponse.failure(ResultCode.NOT_FOUND, message);
         return response.body(failureBody);
+    }
+
+    /**
+     * 400 Bean Validation 校验失败（{@code @Valid @RequestBody} / {@code @Valid @ModelAttribute}）统一映射为 400 +
+     * {@link ResultCode#VALIDATION_ERROR}，避免 Orchestrator 等模块回退到 {@code Exception.class} 的 500。
+     */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<CommonResponse<Void>> handleMethodArgumentNotValid(
+            MethodArgumentNotValidException exception) {
+        log.warn("{} validation exception: {}", modulePrefix(), SwallowedExceptionLogger.summary(exception));
+        String message = exception.getBindingResult().getFieldErrors().stream()
+                .map(FieldError::getDefaultMessage)
+                .filter(EmptyValues::hasText)
+                .collect(Collectors.joining("; "));
+        return buildValidationFailureResponse(message);
+    }
+
+    /** 400 方法级 {@code @Validated} 约束违反统一映射为 400 + {@link ResultCode#VALIDATION_ERROR}。 */
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<CommonResponse<Void>> handleConstraintViolation(ConstraintViolationException exception) {
+        log.warn("{} constraint violation exception: {}", modulePrefix(), SwallowedExceptionLogger.summary(exception));
+        return buildValidationFailureResponse(exception.getMessage());
+    }
+
+    /** 400 Spring MVC 6 / Boot 4 控制器方法参数直接校验失败统一映射为 400 + {@link ResultCode#VALIDATION_ERROR}。 */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<CommonResponse<Void>> handleHandlerMethodValidation(
+            HandlerMethodValidationException exception) {
+        log.warn(
+                "{} handler method validation exception: {}",
+                modulePrefix(),
+                SwallowedExceptionLogger.summary(exception));
+        String message = exception.getAllErrors().stream()
+                .map(MessageSourceResolvable::getDefaultMessage)
+                .filter(Objects::nonNull)
+                .filter(EmptyValues::hasText)
+                .collect(Collectors.joining("; "));
+        return buildValidationFailureResponse(message);
+    }
+
+    private ResponseEntity<CommonResponse<Void>> buildValidationFailureResponse(String rawMessage) {
+        String message = EmptyValues.hasText(rawMessage)
+                ? rawMessage
+                : resolveCommonCode(ResultCode.VALIDATION_ERROR, ResultCode.VALIDATION_ERROR.label());
+        CommonResponse<Void> failureBody = CommonResponse.failure(ResultCode.VALIDATION_ERROR, message);
+        return ResponseEntity.badRequest().body(failureBody);
     }
 
     /**

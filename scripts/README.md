@@ -55,6 +55,7 @@
 - `scripts/local/refresh-fresh-schema-manifest.sh`：迁移变更后重生成平台 fresh schema 摘要并打印差异；pre-commit 在 `db/migration` 变更时自动调用
 - `scripts/local/run-tests.sh --e2e`：本地运行 E2E 测试（`batch-e2e-tests`）
 - `scripts/local/pre-commit-checks.sh`：由项目 Git hook 调用，按暂存文件域执行轻量提交门禁。Java / Shell / Mapper XML 文件级守护采用增量扫描；跨文件关系类守护（文档引用、配置默认值、功能开关、`.env` 安全、Maven 依赖边界、Helm 环境变量、LOC 快照、仓库卫生等）按域触发全局校验，边界见 [docs/runbook/ci.md](../docs/runbook/ci.md#本地-git-hook-门禁)
+- `scripts/local/pr-preflight-sync.sh`：PR 创建前自动盘点开放 PR 文件重叠，并支持 `--rebase` 自动同步 `origin/main` 与重生成快照冲突（源码语义冲突安全中止交由人工/智能体语义合并）。
 - `scripts/local/health-check-infra.sh`：基建健康检查(PG primary/replica / Kafka / Redis / MinIO),协议层探测 + env-var 驱动,本机 / staging / CI 通用。`make dev-health` 是别名
 - `scripts/local/pg-replica-failover-drill.sh`、`scripts/local/redis-sentinel-ha-drill.sh`：仅本机 Docker 的隔离 PG/Valkey HA 演练；使用唯一 Compose project，退出会清理专用数据卷。
 - `scripts/local/import-copy-worth-benchmark.sh`：IMPORT LOAD 写入微基准,判断 PG COPY 是否值得进入代码改造
