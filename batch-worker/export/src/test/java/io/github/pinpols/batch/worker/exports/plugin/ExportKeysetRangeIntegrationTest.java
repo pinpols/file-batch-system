@@ -641,7 +641,7 @@ class ExportKeysetRangeIT extends AbstractIntegrationTest {
                 sqlTemplateSpec);
 
         assertThatThrownBy(() -> collectIds(sqlTemplatePlugin, templateConfig, DUP_BATCH_ID, DUP_BATCH_NO, 1, 1, 2))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(WorkerConfigException.class)
                 .hasMessageContaining("sort_no");
     }
 
