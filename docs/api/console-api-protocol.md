@@ -297,12 +297,20 @@ API 契约发生变化时，请同步更新本文档与 [console-api.openapi.yam
 
 ### Idempotency Rules
 
-- All write APIs require `Idempotency-Key`.
+- All write APIs require `Idempotency-Key` (enforced fail-closed via `@Idempotent` and guarded by `ConsoleIdempotencyCoverageContractTest`; opt-in deduplication still applies to any `POST`/`PUT`/`PATCH`/`DELETE` request carrying the header).
 - The key must be stable for the same business action and unique across distinct actions.
 - `POST /api/console/auth/stream/ticket`每次独立发行一次性票据属于新动作，必须使用新幂等键；同一次HTTP传输重试仍保留该请求原键。不能由通用短时请求缓存把已消费票据的发行键套给下一次连接。
 - Workflow启动/重放的原请求重试仍保持原键并核对原回执；不能将票据发行的新键规则套到业务重试上。
 - Duplicate write requests must be safe to retry.
-- If idempotency handling is missing, the request should fail with `MISSING_IDEMPOTENCY_KEY`.
+- If idempotency handling is missing on an `@Idempotent` endpoint, the request fails with HTTP `400` and `MISSING_IDEMPOTENCY_KEY`.
+- **Two-tier storage & HTTP status contract (ARCH-20261113-01)**:
+  - `ConsoleIdempotencyInterceptor` binds `tenant + method + uri + Idempotency-Key`. `preHandle` reserves a Redis `PENDING` lease (`30s`, `600s` for `/api/console/ai/chat/stream`, renewed every `10s` via CAS). On 2xx completion, `afterCompletion` upgrades Redis to `DONE` (24h TTL) and persists a durable completion digest in PostgreSQL (`ConsoleDurableIdempotencyStore`). On non-2xx failure, `PENDING` is deleted so the caller can safely retry with the same key.
+  - `409 CONFLICT` with `"idempotentReplay": true`: the same key already completed 2xx (from Redis `DONE` or PostgreSQL durable completion). Callers must **not** mint a new key; read target resource state instead.
+  - `409 CONFLICT` with `Retry-After: 30` (or `600` for SSE) and without `idempotentReplay`: the original request is still in flight (`PENDING`).
+  - `503 SERVICE_UNAVAILABLE`: Redis or durable completion store is unreachable (fail-closed); safe to retry later with the same `Idempotency-Key`.
+- **Unknown-outcome recovery boundary**:
+  - When a write request times out or loses connection, callers should first verify outcome via read-only lookup endpoints where available (`GET /api/console/config/batch-operation` for `TENANT_COPY`/`JOB_BUNDLE_CREATE`/`JOB_BUNDLE_IMPORT`, `GET /api/console/config/sync/requests/status` for config sync, internal `GET /api/triggers/launch/status` for trigger launch), or retry with the **same** `Idempotency-Key` to observe `409 idempotentReplay:true` vs `409 PENDING`.
+  - Residual crash window: if the Console JVM crashes after a downstream/DB mutation commits but before `afterCompletion` writes `DONE` / durable completion, the Redis `PENDING` lease expires after `30s`. Before minting a new `Idempotency-Key` after an ambiguous crash/timeout on non-idempotent actions, operators/clients must check domain read-only state (e.g. job instance / workflow run / approval / audit list).
 
 ### Request And Response Rules
 
