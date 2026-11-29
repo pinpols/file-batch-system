@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.orchestrator.application.ratelimit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 
@@ -217,10 +218,10 @@ class TokenBucketRateLimiterIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     @DisplayName("桶被抽干后请求被拒绝, 等待补充间隔后重新放行")
-    void shouldReplenishTokens_whenRefillElapses() throws InterruptedException {
+    void shouldReplenishTokens_whenRefillElapses() {
         String tenant = uniqueTenant();
         // capacity=60/min → greedy 补充 1 token/s。先把桶抽干(容忍抽取期间的少量 greedy 回填),
-        // 再等待 ~1.5s 让 refill 至少补回 1 个令牌。
+        // 再通过条件等待确认 refill 至少补回 1 个令牌。
         long capacity = 60;
         boolean rejectedWhenDrained = false;
         for (int i = 0; i < capacity + 5; i++) {
@@ -231,11 +232,9 @@ class TokenBucketRateLimiterIntegrationTest extends AbstractIntegrationTest {
         }
         assertThat(rejectedWhenDrained).as("bucket should reject once drained").isTrue();
 
-        Thread.sleep(1_500L);
-
-        assertThat(limiter.tryConsume(tenant, "TASK_REPORT", capacity))
-                .as("greedy refill should replenish at least one token after ~1.5s")
-                .isTrue();
+        await().atMost(Duration.ofSeconds(5))
+                .pollInterval(Duration.ofMillis(100))
+                .until(() -> limiter.tryConsume(tenant, "TASK_REPORT", capacity));
     }
 
     @Test

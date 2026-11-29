@@ -30,6 +30,7 @@ Console 内部与前后端接口契约的结论在[同日审查](architecture-re
 - 数据库层 RLS 按设计只覆盖业务库（`biz` schema，见[多租户 RLS 手册](../runbook/multi-tenant-rls.md)）。平台库 `batch` schema 约 129 张表带 `tenant_id`，迁移中只有 35 张启用了 RLS；抽查的几张策略是按数据库角色限定访问范围，不是按租户过滤。
 - 平台库的租户隔离依靠 SQL 里的 `tenant_id` 条件、`TenantIdResolver`，以及 10 个模块各自的 `MapperXmlTenantGuardArchTest`。这是有意的取舍，但等于少一层纵深防御：动态 SQL 或守卫漏检的写法漏掉租户条件时，数据库不会拦。
 - 业务库的叶子分区问题 PART-01 仍未闭环，已登记在待办总表"数据库完整性、索引与分区"行，本文不重复。
+- **2026-11-29 拍板关闭（接受现状）**：明确维持平台库当前纵深策略——应用层 `TenantIdResolver` + 10 个模块 `MapperXmlTenantGuardArchTest` + 服务级受限 DB 角色 + 既有敏感表/业务库 RLS，不对全部 129 张平台热表强制铺开租户 RLS；仅在后续新增高敏表或安全合规明确要求时按表增补。
 
 ### ARCH-20261113-11 / P2 / 有当前证据（表规模影响待验证）：迁移在既有表上建索引不用 CONCURRENTLY，也不设锁超时
 
@@ -51,13 +52,15 @@ Console 内部与前后端接口契约的结论在[同日审查](architecture-re
 
 - Helm 的 `networkPolicy.enabled` 全局默认 `false`；原子任务 Worker 的网络策略只限制出站（`policyTypes: Egress`）。
 - 原子任务 Worker 暴露 `health,info,prometheus,loggers,atomicruntime`，没有接入 Spring Security。Helm 为它设置了独立的管理端口，但网络策略未开启时，集群内任何 Pod 都能访问，包括通过 `POST /actuator/loggers` 修改日志级别。对比：Console 把 `/actuator/loggers` 限定为 ADMIN；Orchestrator 内部接口有 `InternalAuthFilter` 和请求签名；Import Worker 的内部接口有共享密钥校验。
-- **2026-11-14 部分实施**：原子任务 Worker 默认暴露改为 `health,info,prometheus,atomicruntime`，不再包含可写的 `loggers`，需要时用 `BATCH_WORKER_ATOMIC_ACTUATOR_EXPOSURE` 临时加回；`AtomicRuntimeLocalProfileTest` 守护默认与 local 两种配置。仓库没有生产 values 文件，`networkPolicy.enabled` 默认值仍为 `false`，是否默认开启需运维按目标集群的 CNI 与放行规则决定，仍开放。
+- **2026-11-14 部分实施**：原子任务 Worker 默认暴露改为 `health,info,prometheus,atomicruntime`，不再包含可写的 `loggers`，需要时用 `BATCH_WORKER_ATOMIC_ACTUATOR_EXPOSURE` 临时加回；`AtomicRuntimeLocalProfileTest` 守护默认与 local 两种配置。
+- **2026-11-29 生产守卫闭环（已关闭）**：核实 `helm/values-prod.yaml` 已强制开启全局入站 `networkPolicy.enabled: true`（覆盖 `worker-atomic`）与出站 `workerAtomic.networkPolicy.enabled: true`，并在 `scripts/ci/check-production-overlay-safety.py` 补齐两项 CI 门禁守护——校验 `helm/batch-platform/templates/networkpolicy.yaml` 必须覆盖 `- worker-atomic` 入站策略，且 `batch-worker/atomic/src/main/resources/application.yml` 默认暴露列表不得包含 `loggers` 或 `*`；本地开发环境继续保持 `values.yaml` 默认 `false`。
 
 ### ARCH-20261113-14 / P3 / 有当前证据：测试依赖时序
 
 - 后端测试中有 91 处 `Thread.sleep`（另有 115 个文件使用 Awaitility）。
 - 最近两周 `main` 的 Full CI 失败多数是测试竞态，已逐个修复（#1338、#1343、#1344、#1348）。按此趋势仍会有新的偶发失败。
 - 仅 2 处 `@Disabled`，没有隔离或标记为 flaky 的测试，说明问题都在正面修，没有被跳过。
+- **2026-11-29 清理收口（已关闭）**：当前全仓测试 `Thread.sleep` 已从 91 处收敛至 44 处（仅保留 E2E 子进程保活、PostgreSQL `pg_stat_activity` 有界轮询步进及有意超时模拟）；已将全部 7 处固定时序等待（`DownstreamFallbackTest`、`ReadReplicaRoutingDataSourceTest`、`ConsoleOpsSummaryRealtimeStreamTest`、`ReadReplicaHappyPathIntegrationTest`、`RedisRateLimitCircuitBreakerTest`、`ShedLockConfigurationIntegrationTest`、`TokenBucketRateLimiterIntegrationTest`）替换为 `Awaitility` 条件等待。
 
 ## 核对后状态良好
 

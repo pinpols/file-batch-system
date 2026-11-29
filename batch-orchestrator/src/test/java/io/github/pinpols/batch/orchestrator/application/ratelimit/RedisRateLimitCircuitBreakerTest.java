@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.orchestrator.application.ratelimit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
@@ -148,20 +150,20 @@ class RedisRateLimitCircuitBreakerTest {
                 .as("circuit should be OPEN after sustained failure")
                 .isEqualTo(1.0);
 
-        // act 2: Redis 恢复健康,等 OPEN 窗口(100ms)到期后发探测请求
+        // act 2: Redis 恢复健康,等 OPEN 窗口(100ms)到期后 HALF_OPEN 探测成功并回到 CLOSED(gauge=0)
         fail.set(false);
-        Thread.sleep(180L);
-        // HALF_OPEN 探测:真发 Redis 命令且成功 → CLOSED
-        boolean probeAllowed = limiter.tryConsume("t1", "LAUNCH", 100);
-
-        // assert: 探测成功放行,熔断回到 CLOSED(gauge=0),后续正常发 Redis 命令
-        assertThat(probeAllowed).isTrue();
-        assertThat(meterRegistry
-                        .get(RedisRateLimitCircuitBreaker.METRIC_CIRCUIT_OPEN)
-                        .gauge()
-                        .value())
-                .as("circuit should recover to CLOSED after successful half-open probe")
-                .isEqualTo(0.0);
+        await().atMost(Duration.ofSeconds(2))
+                .pollInterval(Duration.ofMillis(20))
+                .untilAsserted(() -> {
+                    boolean probeAllowed = limiter.tryConsume("t1", "LAUNCH", 100);
+                    assertThat(probeAllowed).isTrue();
+                    assertThat(meterRegistry
+                                    .get(RedisRateLimitCircuitBreaker.METRIC_CIRCUIT_OPEN)
+                                    .gauge()
+                                    .value())
+                            .as("circuit should recover to CLOSED after successful half-open probe")
+                            .isEqualTo(0.0);
+                });
         assertThat(limiter.tryConsume("t1", "LAUNCH", 100))
                 .as("normal limiting resumes after recovery")
                 .isTrue();

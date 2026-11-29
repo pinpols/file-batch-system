@@ -2,9 +2,11 @@ package io.github.pinpols.batch.common.resilience;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -180,7 +182,7 @@ class DownstreamFallbackTest {
 
     @Test
     @DisplayName("等待窗口过后半开试探成功:熔断闭合,后续调用正常放行")
-    void shouldRecoverToClosed_whenHalfOpenProbeSucceeds() throws InterruptedException {
+    void shouldRecoverToClosed_whenHalfOpenProbeSucceeds() {
         DownstreamCircuitBreakerProperties props = tunedProps();
         props.setWaitDurationInOpenStateMillis(20L); // 短 wait-duration,便于测试 HALF_OPEN
         DownstreamFallback cb = new DownstreamFallback(providerOf(meterRegistry), emptyProvider(), props);
@@ -194,13 +196,14 @@ class DownstreamFallbackTest {
                     },
                     ex -> "fb");
         }
-        Thread.sleep(60); // 越过 20ms wait-duration
+        // 等待越过 20ms wait-duration 后完成首次 HALF_OPEN 试探（permittedCallsInHalfOpen=2）
+        await().atMost(Duration.ofSeconds(2))
+                .pollInterval(Duration.ofMillis(10))
+                .untilAsserted(() -> assertThat(cb.callOrFallback("recover", "op", () -> "ok", ex -> "fb"))
+                        .isEqualTo("ok"));
 
-        // HALF_OPEN 试探成功 → CLOSED;permittedCallsInHalfOpen=2,两次成功探测足以闭合
-        for (int i = 0; i < 2; i++) {
-            String r = cb.callOrFallback("recover", "op", () -> "ok", ex -> "fb");
-            assertThat(r).isEqualTo("ok");
-        }
+        // 第 2 次 HALF_OPEN 试探成功 → 熔断闭合
+        assertThat(cb.callOrFallback("recover", "op", () -> "ok", ex -> "fb")).isEqualTo("ok");
         // 已闭合,后续正常放行
         assertThat(cb.callOrFallback("recover", "op", () -> "ok-again", ex -> "fb"))
                 .isEqualTo("ok-again");

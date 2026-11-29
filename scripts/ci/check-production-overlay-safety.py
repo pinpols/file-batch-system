@@ -210,6 +210,21 @@ def main() -> int:
             if get(peer, "ipBlock", "cidr") in {"0.0.0.0/0", "::/0"}:
                 errors.append(f"workerAtomic.networkPolicy.egress.{kind} must not allow {get(peer, 'ipBlock', 'cidr')}")
 
+    # ARCH-20261113-13：原子任务 Worker 管理端点必须纳入入站 NetworkPolicy，且默认不暴露可写 loggers。
+    ingress_policy = (ROOT / "helm/batch-platform/templates/networkpolicy.yaml").read_text(encoding="utf-8")
+    if "- worker-atomic" not in ingress_policy or "- Ingress" not in ingress_policy:
+        errors.append("helm/batch-platform/templates/networkpolicy.yaml must cover worker-atomic under Ingress policy")
+    atomic_app_yml = (ROOT / "batch-worker/atomic/src/main/resources/application.yml").read_text(encoding="utf-8")
+    exposure_match = re.search(r"BATCH_WORKER_ATOMIC_ACTUATOR_EXPOSURE:([^}\n]+)", atomic_app_yml)
+    if not exposure_match:
+        errors.append("batch-worker/atomic/src/main/resources/application.yml must define BATCH_WORKER_ATOMIC_ACTUATOR_EXPOSURE default")
+    else:
+        exposed_endpoints = {part.strip() for part in exposure_match.group(1).split(",") if part.strip()}
+        if "loggers" in exposed_endpoints or "*" in exposed_endpoints:
+            errors.append(
+                "batch-worker/atomic default actuator exposure must not include writable 'loggers' or '*'"
+            )
+
     if errors:
         print(f"❌ 不通过 | code={GATE_CODE} | gate={GATE_NAME} | exit_code=1")
         for error in errors:

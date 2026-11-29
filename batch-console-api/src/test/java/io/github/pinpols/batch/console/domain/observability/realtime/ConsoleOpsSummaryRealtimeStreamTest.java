@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.domain.observability.realtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -124,15 +126,13 @@ class ConsoleOpsSummaryRealtimeStreamTest {
 
         stream.publishRefresh("t1");
         stream.publishRefresh("t1");
-        try {
-            Thread.sleep(500L);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-        }
-
-        verify(opsApplicationService).summary("t1");
-        verify(realtimeEventHub).publish(any());
-        verify(redisPublisher).publish(any());
+        await().atMost(Duration.ofSeconds(3))
+                .pollInterval(Duration.ofMillis(25))
+                .untilAsserted(() -> {
+                    verify(opsApplicationService).summary("t1");
+                    verify(realtimeEventHub).publish(any());
+                    verify(redisPublisher).publish(any());
+                });
     }
 
     @Test

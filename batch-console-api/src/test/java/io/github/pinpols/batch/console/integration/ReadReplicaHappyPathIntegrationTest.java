@@ -1,7 +1,9 @@
 package io.github.pinpols.batch.console.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import java.time.Duration;
 import java.util.Collection;
 
 import javax.sql.DataSource;
@@ -179,11 +181,12 @@ class ReadReplicaHappyPathIntegrationTest extends AbstractIntegrationTest {
                     .exec();
         }
 
-        // 4. quarantine 2s 期满 + 一点缓冲后，下一次 readOnly 应自动回到 replica
-        Thread.sleep(2_500L);
-        assertThat(dbFromTransaction(true))
-                .as("quarantine 期满后 readOnly 应自动重新尝试 replica 并成功")
-                .isEqualTo(REPLICA_DB_NAME);
+        // 4. quarantine 2s 期满后，下一次 readOnly 应自动回到 replica
+        await().atMost(Duration.ofSeconds(6))
+                .pollInterval(Duration.ofMillis(100))
+                .untilAsserted(() -> assertThat(dbFromTransaction(true))
+                        .as("quarantine 期满后 readOnly 应自动重新尝试 replica 并成功")
+                        .isEqualTo(REPLICA_DB_NAME));
     }
 
     private String dbFromTransaction(boolean readOnly) {
