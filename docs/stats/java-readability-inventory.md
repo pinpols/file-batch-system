@@ -13,8 +13,8 @@
 | 含 Map 的源文件 | 419 |
 | public Map 契约候选 | 60 |
 | public Map 契约候选文件 | 44 |
-| `@SuppressWarnings` | 237 |
-| 含 suppression 的源文件 | 175 |
+| `@SuppressWarnings` | 236 |
+| 含 suppression 的源文件 | 174 |
 | `@Configuration` 类 | 53 |
 | 大于等于 700 行的源文件 | 31 |
 | `PMD.ExcessiveParameterList` 显式例外 | 29 |

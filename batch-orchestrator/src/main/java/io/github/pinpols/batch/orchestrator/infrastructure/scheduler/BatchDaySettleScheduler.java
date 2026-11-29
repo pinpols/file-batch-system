@@ -426,81 +426,120 @@ public class BatchDaySettleScheduler {
             return;
         }
         for (JobInstanceEntity candidate : candidates) {
-            if (candidate == null
-                    || candidate.getJobCode() == null
-                    || candidate.getJobCode().isBlank()) {
-                continue;
-            }
-            String dedupKey = buildCatchUpDedupKey(batchDay, candidate);
-            TriggerRequestEntity existing =
-                    triggerRequestMapper.selectCatchUpRootByDedupKey(batchDay.tenantId(), dedupKey);
-            TriggerRequestEntity request = existing;
-            if (request == null) {
-                JobDefinitionView jobDefinition =
-                        configCacheService.findEnabledJobDefinition(batchDay.tenantId(), candidate.getJobCode());
-                WorkflowDefinitionView workflow = jobDefinition == null || jobDefinition.id() == null
-                        ? null
-                        : workflowDefinitionMapper.selectFirstByTenantAndSingleJobDefinitionIdAndEnabled(
-                                batchDay.tenantId(), jobDefinition.id(), true);
-                if (workflow == null || workflow.id() == null) {
-                    if (persistUnlinkedCatchUpRequest(batchDay, candidate)) {
-                        log.error(
-                                "batch day catch-up rejected because managed single-job Workflow is missing:"
-                                        + " tenantId={}, calendarCode={}, bizDate={}, jobCode={}, jobDefinitionId={}",
-                                batchDay.tenantId(),
-                                batchDay.calendarCode(),
-                                batchDay.bizDate(),
-                                candidate.getJobCode(),
-                                jobDefinition == null ? null : jobDefinition.id());
-                    }
-                    continue;
-                }
-                request = new TriggerRequestEntity();
-                request.setTenantId(batchDay.tenantId());
-                request.setRequestId(IdGenerator.newBusinessNo("catchup"));
-                request.setTriggerType(TriggerType.CATCH_UP.code());
-                request.setWorkflowDefinitionId(workflow.id());
-                request.setBizDate(batchDay.bizDate());
-                request.setDedupKey(dedupKey);
-                request.setRequestStatus(TriggerRequestStatus.ACCEPTED.code());
-                request.setTraceId(IdGenerator.newTraceId());
-                Map<String, Object> params = buildCatchUpParams(batchDay, candidate, calendar, now);
-                params.put("workflowVersion", workflow.version());
-                LaunchRequest acceptedLaunch = LaunchRequest.builder()
-                        .tenantId(request.getTenantId())
-                        .workflowDefinitionId(request.getWorkflowDefinitionId())
-                        .bizDate(request.getBizDate())
-                        .triggerType(TriggerType.CATCH_UP)
-                        .requestId(request.getRequestId())
-                        .traceId(request.getTraceId())
-                        .dataIntervalStart(candidate.getDataIntervalStart())
-                        .dataIntervalEnd(candidate.getDataIntervalEnd())
-                        .params(params)
-                        .build();
-                request.setLaunchPayload(JsonUtils.toJson(acceptedLaunch));
-                if (triggerRequestMapper.insertBatchDayCatchUpIfAbsent(request) != 1) {
-                    // 另一执行器已接纳同键；其后续失败由失败日扫描恢复。
-                    continue;
-                }
-            }
-            if ("AUTO".equalsIgnoreCase(calendar.catchUpPolicy()) && isLaunchable(request)) {
-                // 重复扫描复用首次接受时冻结的快照，包括原始 interval。
-                LaunchRequest launchRequest = readCatchUpSnapshot(request);
-                if (launchRequest == null) {
-                    continue;
-                }
-                LaunchResponse response = launchApplicationService.launchFromTrustedQueue(launchRequest);
-                log.info(
-                        "batch day catch-up launched: tenantId={}, calendarCode={}, bizDate={},"
-                                + " jobCode={}, requestId={}, instanceNo={}",
+            driveCatchUpForCandidate(batchDay, calendar, candidate, now);
+        }
+    }
+
+    private void driveCatchUpForCandidate(
+            BatchDayInstanceEntity batchDay,
+            BusinessCalendarEntity calendar,
+            JobInstanceEntity candidate,
+            Instant now) {
+        if (candidate == null || !EmptyValues.hasText(candidate.getJobCode())) {
+            return;
+        }
+        String dedupKey = buildCatchUpDedupKey(batchDay, candidate);
+        TriggerRequestEntity request = resolveOrCreateCatchUpRequest(batchDay, calendar, candidate, dedupKey, now);
+        if (request == null) {
+            return;
+        }
+        launchAutoCatchUpIfEligible(batchDay, calendar, candidate, request);
+    }
+
+    private TriggerRequestEntity resolveOrCreateCatchUpRequest(
+            BatchDayInstanceEntity batchDay,
+            BusinessCalendarEntity calendar,
+            JobInstanceEntity candidate,
+            String dedupKey,
+            Instant now) {
+        TriggerRequestEntity existing = triggerRequestMapper.selectCatchUpRootByDedupKey(batchDay.tenantId(), dedupKey);
+        if (existing != null) {
+            return existing;
+        }
+        JobDefinitionView jobDefinition =
+                configCacheService.findEnabledJobDefinition(batchDay.tenantId(), candidate.getJobCode());
+        WorkflowDefinitionView workflow = jobDefinition == null || jobDefinition.id() == null
+                ? null
+                : workflowDefinitionMapper.selectFirstByTenantAndSingleJobDefinitionIdAndEnabled(
+                        batchDay.tenantId(), jobDefinition.id(), true);
+        if (workflow == null || workflow.id() == null) {
+            if (persistUnlinkedCatchUpRequest(batchDay, candidate)) {
+                log.error(
+                        "batch day catch-up rejected because managed single-job Workflow is missing:"
+                                + " tenantId={}, calendarCode={}, bizDate={}, jobCode={}, jobDefinitionId={}",
                         batchDay.tenantId(),
                         batchDay.calendarCode(),
                         batchDay.bizDate(),
                         candidate.getJobCode(),
-                        request.getRequestId(),
-                        response == null ? null : response.instanceNo());
+                        jobDefinition == null ? null : jobDefinition.id());
             }
+            return null;
         }
+        TriggerRequestEntity request =
+                buildAcceptedCatchUpRequest(batchDay, calendar, candidate, workflow, dedupKey, now);
+        if (triggerRequestMapper.insertBatchDayCatchUpIfAbsent(request) != 1) {
+            // 另一执行器已接纳同键；其后续失败由失败日扫描恢复。
+            return null;
+        }
+        return request;
+    }
+
+    private TriggerRequestEntity buildAcceptedCatchUpRequest(
+            BatchDayInstanceEntity batchDay,
+            BusinessCalendarEntity calendar,
+            JobInstanceEntity candidate,
+            WorkflowDefinitionView workflow,
+            String dedupKey,
+            Instant now) {
+        TriggerRequestEntity request = new TriggerRequestEntity();
+        request.setTenantId(batchDay.tenantId());
+        request.setRequestId(IdGenerator.newBusinessNo("catchup"));
+        request.setTriggerType(TriggerType.CATCH_UP.code());
+        request.setWorkflowDefinitionId(workflow.id());
+        request.setBizDate(batchDay.bizDate());
+        request.setDedupKey(dedupKey);
+        request.setRequestStatus(TriggerRequestStatus.ACCEPTED.code());
+        request.setTraceId(IdGenerator.newTraceId());
+        Map<String, Object> params = buildCatchUpParams(batchDay, candidate, calendar, now);
+        params.put("workflowVersion", workflow.version());
+        LaunchRequest acceptedLaunch = LaunchRequest.builder()
+                .tenantId(request.getTenantId())
+                .workflowDefinitionId(request.getWorkflowDefinitionId())
+                .bizDate(request.getBizDate())
+                .triggerType(TriggerType.CATCH_UP)
+                .requestId(request.getRequestId())
+                .traceId(request.getTraceId())
+                .dataIntervalStart(candidate.getDataIntervalStart())
+                .dataIntervalEnd(candidate.getDataIntervalEnd())
+                .params(params)
+                .build();
+        request.setLaunchPayload(JsonUtils.toJson(acceptedLaunch));
+        return request;
+    }
+
+    private void launchAutoCatchUpIfEligible(
+            BatchDayInstanceEntity batchDay,
+            BusinessCalendarEntity calendar,
+            JobInstanceEntity candidate,
+            TriggerRequestEntity request) {
+        if (!"AUTO".equalsIgnoreCase(calendar.catchUpPolicy()) || !isLaunchable(request)) {
+            return;
+        }
+        // 重复扫描复用首次接受时冻结的快照，包括原始 interval。
+        LaunchRequest launchRequest = readCatchUpSnapshot(request);
+        if (launchRequest == null) {
+            return;
+        }
+        LaunchResponse response = launchApplicationService.launchFromTrustedQueue(launchRequest);
+        log.info(
+                "batch day catch-up launched: tenantId={}, calendarCode={}, bizDate={},"
+                        + " jobCode={}, requestId={}, instanceNo={}",
+                batchDay.tenantId(),
+                batchDay.calendarCode(),
+                batchDay.bizDate(),
+                candidate.getJobCode(),
+                request.getRequestId(),
+                response == null ? null : response.instanceNo());
     }
 
     private LaunchRequest readCatchUpSnapshot(TriggerRequestEntity request) {
