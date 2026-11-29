@@ -37,7 +37,7 @@
 - 新增 `coverage-harness.sh`：初始化并执行 ta/tb/tc 全类型覆盖场景，统一运行配置、上下游容器、BUNDLE/WAIT 准备和触发矩阵；默认前后只清理 `*_COV_*` 运行产物并保留验收证据，支持本地重复验收。
 
 ### Changed
-- 优化本地 Git 钩子与 CodeQL PR 触发耗时：`scripts/local/pre-push-sdk-checks.sh` 改为复用持久化隔离 worktree（保留 `target/` 增量编译缓存，非 `pom.xml` 变更时默认跳过 `clean` 并向 `run-java-governance-tests.sh` 传递 `BATCH_GOVERNANCE_INCREMENTAL=1`）；`scripts/local/pre-commit-checks.sh` 仅在变更脚本/钩子时执行门禁自测；`.github/workflows/codeql.yml` 在 PR 仅修改非生产 Java（文档/测试/脚本/部署）时跳过 13 分钟 CodeQL 重分析（`main` push 与每周定时任务保持全量 `security-extended` 分析）。
+- 优化本地钩子与 CodeQL PR 触发范围。pre-push 重推同一提交时复用隔离工作树的编译产物，并核验本次治理测试报告。门禁脚本自测随脚本修改触发。CodeQL PR 仅在纯文档或测试目录变更时跳过重分析，主干与每周定时执行继续全量分析。
 - 本地 pre-push 根据实际 Maven 模块路径进行增量编译，复用同一隔离工作树的治理编译结果。CI 仅重试 Maven 瞬态传输异常，分开重试 E2E 安装、插件预热与依赖预取，保留永久错误的退出码。
 - Spotless 增加 `importOrder`（static → `java/javax/org/com/lombok/io`），全仓一次性重排 3 786 个文件的 import 顺序，无业务变更；PMD 启用 `AvoidThrowingRawExceptionTypes` 与 `IdenticalCatchBranches`，深层嵌套/圈复杂度/通用异常捕获因插件缺少 baseline 由增量门禁守护。可读性快照新增 try/catch/通用 catch/else/else-if 近似计数，仅作趋势。
 - CI 的 Maven 命令统一经 `run-maven-with-resolution-retry.sh`：仅对依赖/插件解析类瞬态失败（`Could not transfer artifact`、`Failed to read artifact descriptor`、`Could not resolve dependencies` 等）重试 3 次，编译错误与测试失败不重试；同时把 Sonar 门禁里硬编码的 `jacoco-maven-plugin:0.8.15` 改回项目管理的 `jacoco:report`，消除版本漂移导致的额外拉取。
@@ -82,6 +82,7 @@
 - 集中更新 Maven 依赖和 GitHub Actions，并同步依赖物料清单；OpenTelemetry appender 暂保留与 Spring Boot 管理版本兼容的版本。
 
 ### Fixed
+- 统一后端 Bean Validation 异常映射并补齐死约束守卫：将 `MethodArgumentNotValidException`、`ConstraintViolationException` 与 `HandlerMethodValidationException` 上提至 `AbstractApiExceptionHandler`（400 + `VALIDATION_ERROR`），修复 Orchestrator 内部 API（如 `WaitRelationshipInternalController`）校验失败退化为 500 的缺陷并去重 `TriggerApiExceptionHandler`、`ConsoleApiExceptionHandler` 同步补齐 `HandlerMethodValidationException`；为 `ConsoleReportExcelController` 4 处带校验注解的 `@ModelAttribute` 补齐 `@Valid`；新增 `BeanValidationContractVerifier` 跨模块死约束守卫（覆盖 `batch-common`、`batch-orchestrator`、`batch-console-api`、`batch-trigger`），并为 10 个高风险超时/连接池/限流/重试 `@ConfigurationProperties` 补齐 `@Validated` 与范围约束。
 - 修复 Java 与 Python Worker SDK 周期续租漏判 HTTP `409 Conflict` 的对齐缺陷：`LeaseRenewalScheduler`（Java）与 `scheduler/_lease.py`（Python）此前仅在 `404/410` 时触发 `lease-revoked` 取消，现补齐 `409` 分支与单测回归，与 Go/Rust/TypeScript 保持一致避免分区任务双跑；同步补齐 Python `pausedTaskTypes` 检查的 `taskType` 回退，并按五语言源码逐文件刷新 `docs/sdk/sdk-parity-matrix.md`。
 - 删除 Webhook 投递日志上被取代的 `subscription_id` 单列外键。V392 已增加同租户复合外键，但 V45 的 `webhook_delivery_log_subscription_id_fkey` 仍在，缺失订阅、物理删除和并发插入会先报旧约束名。V393 只删除该单列外键；存在性、跨租户拒绝和 `ON DELETE RESTRICT` 仍由 `fk_webhook_delivery_log_subscription_tenant` 保证。
 - 配置审批必须引用同租户的发布版本。V391 保留已审核记录，并防止其发布版本被误删。租户清理先删除审批再删除发布版本。

@@ -10,14 +10,15 @@ cd "$ROOT"
 MODULES="batch-test-support,batch-orchestrator,batch-trigger,batch-worker/core,batch-worker/import,batch-worker/export,batch-worker/process,batch-worker/dispatch,batch-worker/atomic,batch-console-api,batch-e2e-tests"
 
 python3 scripts/ci/check-java-governance-test-coverage.py
-# 本地 pre-push 复用持久化 worktree 时可通过 BATCH_GOVERNANCE_INCREMENTAL=1 跳过 clean，
-# 复用 target/ 增量编译缓存；CI 与默认调用保持完整 clean test。
+# 本地重推同一提交时复用编译产物，测试报告仍须由本轮生成。
 MVN_GOALS=(clean test)
+report_options=(--verify-reports)
 if [[ "${BATCH_GOVERNANCE_INCREMENTAL:-0}" == "1" ]]; then
   MVN_GOALS=(test)
+  report_options+=(--reports-after-ns "$(python3 -c 'import time; print(time.time_ns())')")
 fi
 bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw "${MVN_GOALS[@]}" -pl "$MODULES" -am \
   -Dtest='*ArchTest,*ConventionTest' \
   -Dsurefire.failIfNoSpecifiedTests=false \
   -Dspotless.check.skip=true -Dpmd.skip=true -fae -B
-python3 scripts/ci/check-java-governance-test-coverage.py --verify-reports
+python3 scripts/ci/check-java-governance-test-coverage.py "${report_options[@]}"

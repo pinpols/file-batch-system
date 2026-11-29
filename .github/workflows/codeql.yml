@@ -35,8 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
-      docs-only: ${{ steps.scope.outputs.docs-only }}
-      main-java-changed: ${{ steps.java_main.outputs.changed }}
+      analysis-required: ${{ steps.pr_scope.outputs.required }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -44,32 +43,30 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Detect changed scopes
-        id: scope
-        uses: ./.github/actions/detect-change-scope
-        with:
-          event-name: ${{ github.event_name }}
-          base-sha: ${{ github.event.pull_request.base.sha }}
-          head-sha: ${{ github.sha }}
-
-      - name: Detect production Java or Maven changes
-        id: java_main
+      - name: Check whether PR affects production or build inputs
+        id: pr_scope
         if: github.event_name == 'pull_request'
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
-          if git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.sha }}" \
-            | grep -qE '(^|/)src/main/java/.*\.java$|(^|/)pom\.xml$'; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          fi
+          changed=$(git diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA" --)
+          required=false
+          while IFS= read -r path; do
+            case "$path" in
+              */src/main/*|*/pom.xml|pom.xml|.mvn/*) required=true; break ;;
+              ''|docs/*|*/src/test/*|*.md|LICENSE|NOTICE) ;;
+              *) required=true; break ;;
+            esac
+          done <<< "$changed"
+          echo "required=$required" >> "$GITHUB_OUTPUT"
 
   analyze:
     name: CodeQL Java security analysis
     needs: scope
-    # PR 仅在涉及生产 Java 或 pom.xml 变更时运行 CodeQL；纯文档/测试/脚本/部署 PR 跳过重分析，
-    # main push 与每周定时任务继续保持全量 security-extended 分析。
-    if: github.event_name != 'pull_request' || (needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.main-java-changed == 'true')
+    # 纯文档和测试目录内的变更可跳过重分析。未知路径、构建及安全配置保持覆盖。
+    if: github.event_name != 'pull_request' || needs.scope.outputs.analysis-required == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

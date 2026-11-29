@@ -1,8 +1,11 @@
 package io.github.pinpols.batch.console.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
 
 import lombok.Data;
+
+import jakarta.validation.constraints.Min;
 
 /**
  * Console 反向访问 batch-worker-atomic Actuator 端点的客户端配置(Round-3 #8)。
@@ -15,6 +18,7 @@ import lombok.Data;
  * "未配置 atomic worker 反向地址"的友好响应,不抛 500。
  */
 @Data
+@Validated
 @ConfigurationProperties(prefix = "batch.console.atomic-worker")
 public class ConsoleAtomicWorkerClientProperties {
 
@@ -25,8 +29,10 @@ public class ConsoleAtomicWorkerClientProperties {
     private String baseUrl;
 
     /** 建立连接超时，单位毫秒。 */
+    @Min(1)
     private long connectTimeoutMillis = 5000L;
 
     /** 读取响应超时，单位毫秒。 */
+    @Min(1)
     private long readTimeoutMillis = 10000L;
 }

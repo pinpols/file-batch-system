@@ -3,6 +3,7 @@ package io.github.pinpols.batch.console.support.web;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
@@ -154,6 +156,22 @@ public class ConsoleApiExceptionHandler {
             ConstraintViolationException exception) {
         log.warn("console constraint violation exception: {}", SwallowedExceptionLogger.summary(exception));
         String message = exception.getMessage();
+        if (EmptyValues.isBlank(message)) {
+            message = resolveCommonCode(ResultCode.VALIDATION_ERROR);
+        }
+        CommonResponse<Object> failureBody = responseFactory.failure(ResultCode.VALIDATION_ERROR, message);
+        return ResponseEntity.badRequest().body(failureBody);
+    }
+
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<CommonResponse<Object>> handleHandlerMethodValidationException(
+            HandlerMethodValidationException exception) {
+        log.warn("console handler method validation exception: {}", SwallowedExceptionLogger.summary(exception));
+        String message = exception.getAllErrors().stream()
+                .map(MessageSourceResolvable::getDefaultMessage)
+                .filter(Objects::nonNull)
+                .filter(EmptyValues::hasText)
+                .collect(Collectors.joining("; "));
         if (EmptyValues.isBlank(message)) {
             message = resolveCommonCode(ResultCode.VALIDATION_ERROR);
         }

@@ -159,23 +159,6 @@ if ((${#java_files[@]} > 0)); then
   # 只对相对基线新增的缺口失败，口径见 docs/coding-conventions.md §14.5。
   gate_run PRE_COMMIT_TEST_CONVENTIONS "测试 @DisplayName 约定" \
     "$PYTHON_BIN" scripts/ci/check-test-conventions.py --check-baseline docs/governance/test-conventions-baseline.txt
-  # 门禁脚本自身单测仅在变更 scripts/ 或 .githooks/ 时执行，避免业务提交重复跑门禁自测。
-  if ((scripts_changed == 1)); then
-    gate_run PRE_COMMIT_JAVA_CONTRACT_TEST "Java 契约治理门禁测试" \
-      run_python_unit_tests scripts/ci/tests/test_check_java_contract_governance.py
-    gate_run PRE_COMMIT_JAVA_LOGGING_TEST "Java 日志治理门禁测试" \
-      run_python_unit_tests scripts/ci/tests/test_check_java_logging_governance.py
-    gate_run PRE_COMMIT_JAVA_LOMBOK_INJECTION_TEST "Java Lombok 与依赖注入门禁测试" \
-      run_python_unit_tests scripts/ci/tests/test_check_java_lombok_injection.py
-    gate_run PRE_COMMIT_JAVA_STRUCTURED_STRING_CONCAT_TEST "Java 结构化多行字符串门禁测试" \
-      run_python_unit_tests scripts/ci/tests/test_check_java_structured_string_concat.py
-    gate_run PRE_COMMIT_JAVA_SUPPRESSION_REGISTRY_TEST "Java 抑制项注册表门禁测试" \
-      run_python_unit_tests scripts/ci/tests/test_check_java_suppression_registry.py
-    gate_run PRE_COMMIT_PIPELINE_SUMMARY_KEYS_TEST "Pipeline 摘要键契约门禁测试" \
-      run_python_unit_tests scripts/ci/tests/test_check_pipeline_summary_keys.py
-    gate_run PRE_COMMIT_TEST_CONVENTIONS_TEST "测试 @DisplayName 约定门禁测试" \
-      run_python_unit_tests scripts/ci/tests/test_check_test_conventions.py
-  fi
   for file in "${java_files[@]}"; do
     [[ -f "$file" ]] && git add -- "$file"
   done
@@ -288,6 +271,20 @@ fi
 if ((scripts_changed == 1)); then
   gate_run PRE_COMMIT_UTF8_ENCODING_TEST "UTF-8 编码门禁测试" \
     run_python_unit_tests scripts/ci/tests/test_check_utf8_encoding.py
+  gate_run PRE_COMMIT_JAVA_CONTRACT_TEST "Java 契约治理门禁测试" \
+    run_python_unit_tests scripts/ci/tests/test_check_java_contract_governance.py
+  gate_run PRE_COMMIT_JAVA_LOGGING_TEST "Java 日志治理门禁测试" \
+    run_python_unit_tests scripts/ci/tests/test_check_java_logging_governance.py
+  gate_run PRE_COMMIT_JAVA_LOMBOK_INJECTION_TEST "Java Lombok 与依赖注入门禁测试" \
+    run_python_unit_tests scripts/ci/tests/test_check_java_lombok_injection.py
+  gate_run PRE_COMMIT_JAVA_STRUCTURED_STRING_CONCAT_TEST "Java 结构化多行字符串门禁测试" \
+    run_python_unit_tests scripts/ci/tests/test_check_java_structured_string_concat.py
+  gate_run PRE_COMMIT_JAVA_SUPPRESSION_REGISTRY_TEST "Java 抑制项注册表门禁测试" \
+    run_python_unit_tests scripts/ci/tests/test_check_java_suppression_registry.py
+  gate_run PRE_COMMIT_PIPELINE_SUMMARY_KEYS_TEST "Pipeline 摘要键契约门禁测试" \
+    run_python_unit_tests scripts/ci/tests/test_check_pipeline_summary_keys.py
+  gate_run PRE_COMMIT_TEST_CONVENTIONS_TEST "测试 @DisplayName 约定门禁测试" \
+    run_python_unit_tests scripts/ci/tests/test_check_test_conventions.py
   gate_run PRE_COMMIT_SCRIPT_GOVERNANCE "脚本治理" \
     "$PYTHON_BIN" scripts/ci/check-script-governance.py
   gate_run PRE_COMMIT_CI_QUALITY_GUARD_TESTS "CI 质量治理门禁测试" \

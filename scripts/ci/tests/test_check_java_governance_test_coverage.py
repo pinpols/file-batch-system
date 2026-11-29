@@ -3,6 +3,7 @@
 import contextlib
 import importlib.util
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -177,11 +178,26 @@ class JavaGovernanceTestCoverageCheckerTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no package declaration"):
                 MODULE.discover(root)
 
+    def test_incremental_verification_rejects_a_report_from_an_earlier_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._init_git(root)
+            self._write_test(root, "module-a", "example.arch", "BoundaryArchTest")
+            report = MODULE.discover(root)[0].report
+            report.parent.mkdir(parents=True)
+            report.write_text("<testsuite/>", encoding="utf-8")
+            os.utime(report, ns=(1_000_000_000, 1_000_000_000))
+
+            self.assertEqual(1, self._run_main(root, "--verify-reports", "--reports-after-ns", "2000000000")[0])
+
+            os.utime(report, ns=(3_000_000_000, 3_000_000_000))
+            self.assertEqual(0, self._run_main(root, "--verify-reports", "--reports-after-ns", "2000000000")[0])
+
     @staticmethod
-    def _run_main(root: Path):
+    def _run_main(root: Path, *arguments: str):
         output = io.StringIO()
         errors = io.StringIO()
-        with mock.patch.object(sys, "argv", [str(SCRIPT), "--root", str(root)]):
+        with mock.patch.object(sys, "argv", [str(SCRIPT), "--root", str(root), *arguments]):
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
                 exit_code = MODULE.main()
         return exit_code, output.getvalue(), errors.getvalue()

@@ -77,6 +77,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--verify-reports", action="store_true")
+    parser.add_argument("--reports-after-ns", type=int, default=0)
     args = parser.parse_args()
 
     root = args.root.resolve()
@@ -98,7 +99,10 @@ def main() -> int:
         return 1
 
     if args.verify_reports:
-        missing = [test for test in tests if not test.report.is_file()]
+        missing = [
+            test for test in tests
+            if not test.report.is_file() or test.report.stat().st_mtime_ns <= args.reports_after_ns
+        ]
         if missing:
             print("❌ 以下 Java 治理测试未产生 Surefire 报告:", file=sys.stderr)
             for test in missing:

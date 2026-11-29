@@ -23,6 +23,8 @@ import io.github.pinpols.batch.console.domain.observability.application.ConsoleR
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleSecurityExpressions;
 import io.github.pinpols.batch.console.support.web.ConsoleExcelDownloadResponse;
 
+import jakarta.validation.Valid;
+
 /** 控制台报表 Excel 导出 REST：配置、审计、调度快照、Worker、Outbox 等。 */
 @RestController
 @Validated
@@ -54,7 +56,7 @@ public class ConsoleReportExcelController {
 
     /** 导出审计日志 Excel。 */
     @GetMapping("/audits")
-    public ResponseEntity<StreamingResponseBody> audits(@ModelAttribute AuditLogQueryRequest request) {
+    public ResponseEntity<StreamingResponseBody> audits(@Valid @ModelAttribute AuditLogQueryRequest request) {
         return ConsoleExcelDownloadResponse.from(applicationService.exportAuditLogs(request));
     }
 
@@ -73,20 +75,21 @@ public class ConsoleReportExcelController {
 
     /** 导出 Worker 列表 Excel。 */
     @GetMapping("/workers")
-    public ResponseEntity<StreamingResponseBody> workers(@ModelAttribute WorkerRegistryQueryRequest request) {
+    public ResponseEntity<StreamingResponseBody> workers(@Valid @ModelAttribute WorkerRegistryQueryRequest request) {
         return ConsoleExcelDownloadResponse.from(applicationService.exportWorkers(request));
     }
 
     /** 导出 Outbox 重试日志 Excel。 */
     @GetMapping("/outbox-retries")
-    public ResponseEntity<StreamingResponseBody> outboxRetries(@ModelAttribute OutboxRetryLogQueryRequest request) {
+    public ResponseEntity<StreamingResponseBody> outboxRetries(
+            @Valid @ModelAttribute OutboxRetryLogQueryRequest request) {
         return ConsoleExcelDownloadResponse.from(applicationService.exportOutboxRetries(request));
     }
 
     /** 导出 Outbox 投递日志 Excel。 */
     @GetMapping("/outbox-deliveries")
     public ResponseEntity<StreamingResponseBody> outboxDeliveries(
-            @ModelAttribute OutboxDeliveryLogQueryRequest request) {
+            @Valid @ModelAttribute OutboxDeliveryLogQueryRequest request) {
         return ConsoleExcelDownloadResponse.from(applicationService.exportOutboxDeliveries(request));
     }
 }
