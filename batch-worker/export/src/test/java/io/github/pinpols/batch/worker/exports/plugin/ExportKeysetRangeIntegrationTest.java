@@ -286,6 +286,23 @@ class ExportKeysetRangeIT extends AbstractIntegrationTest {
                             BATCH_ID_SEED,
                             PARTITIONED_BATCH_NO));
 
+            // 1:N 子表用于构造 JOIN 展开重复复合键（同一 (sort_no, id) 跨页重复）
+            stmt.execute("""
+          CREATE TABLE IF NOT EXISTS biz.keyset_join_child_demo (
+              child_id  BIGINT PRIMARY KEY,
+              parent_id BIGINT NOT NULL
+          )
+          """);
+            stmt.execute("TRUNCATE TABLE biz.keyset_join_child_demo");
+            stmt.execute("""
+          INSERT INTO biz.keyset_join_child_demo(child_id, parent_id) VALUES
+              (101, 1),
+              (102, 1),
+              (103, 1),
+              (201, 2),
+              (301, 3)
+          """);
+
             conn.commit();
         }
     }
@@ -590,6 +607,42 @@ class ExportKeysetRangeIT extends AbstractIntegrationTest {
             }
         }
         assertThat(union).containsExactlyInAnyOrder(1L, 2L, 3L);
+    }
+
+    @Test
+    @DisplayName("非 1 页大小组合（pageSize=2/3）下复合游标跨同值页边界无重漏")
+    void compositeCursor_nonUnitPageSizes_completeWithoutDuplicatesOrDrops() throws Exception {
+        Map<String, Object> spec =
+                jdbcMappedCursorSpec("keyset_updated_at_demo", "updated_at", "id", List.of("id", "updated_at"));
+        Map<String, Object> templateConfig = Map.of("jdbc_mapped_export", spec);
+
+        for (int pageSize : List.of(2, 3, 4)) {
+            List<Object> ids =
+                    collectIds(jdbcMappedPlugin, templateConfig, BATCH_ID_SEED, UPDATED_AT_BATCH_NO, 1, 1, pageSize);
+            assertThat(ids)
+                    .as("pageSize=%d 应覆盖全部 5 行且无重复", pageSize)
+                    .doesNotHaveDuplicates()
+                    .containsExactlyInAnyOrder(1L, 2L, 3L, 4L, 5L);
+        }
+    }
+
+    @Test
+    @DisplayName("SQL 模板 JOIN 展开导致复合游标跨页重复时，在 pageSize=2 下明确快速失败而非静默漏行")
+    void sqlTemplate_joinExpandedDuplicateCompositeKey_failsFastAcrossPageBoundary() {
+        Map<String, Object> sqlTemplateSpec = new LinkedHashMap<>();
+        sqlTemplateSpec.put("cursorColumn", "sort_no");
+        sqlTemplateSpec.put("cursorTiebreakerColumn", "id");
+        Map<String, Object> templateConfig = Map.of(
+                "default_query_sql",
+                "SELECT d.id, d.sort_no FROM biz.keyset_dup_demo d "
+                        + "JOIN biz.keyset_join_child_demo c ON c.parent_id = d.id "
+                        + "WHERE d.tenant_id = :tenantId AND d.batch_no = :batchNo",
+                "sql_template_export",
+                sqlTemplateSpec);
+
+        assertThatThrownBy(() -> collectIds(sqlTemplatePlugin, templateConfig, DUP_BATCH_ID, DUP_BATCH_NO, 1, 1, 2))
+                .isInstanceOf(WorkerConfigException.class)
+                .hasMessageContaining("sort_no");
     }
 
     private static Map<String, Object> jdbcMappedDupSpec(boolean withTiebreaker) {

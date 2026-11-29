@@ -63,7 +63,7 @@ class ConfigPackageWorkbookSupplementWriter {
 
     private static final String BASE_DICTIONARY_REASON = "基础字典，后续 job / workflow node 会引用。";
 
-    private static final String FILE_REFERENCE_REASON = "文件类作业和派发步骤会引用，建议先于 pipeline step 填。";
+    private static final String FILE_REFERENCE_REASON = "文件类作业与工作流节点会引用，建议先于作业和工作流定义填写。";
 
     private static final Map<String, FillGuide> FILL_GUIDES = Map.ofEntries(
             Map.entry(
@@ -77,7 +77,7 @@ class ConfigPackageWorkbookSupplementWriter {
                     new FillGuide("配置允许执行的时间窗口。", BASE_DICTIONARY_REASON)),
             Map.entry(
                     ConfigPackageExcelValidator.JOB_SHEET,
-                    new FillGuide("配置作业主定义，所有 Worker 共用。", "pipeline 和 workflow node 都会引用 job_code。")),
+                    new FillGuide("配置作业主定义，所有 Worker 共用。", "工作流节点（workflow_node）与作业监控策略都会引用 job_code。")),
             Map.entry(
                     ConfigPackageExcelValidator.JOB_MONITORING_POLICY_SHEET,
                     new FillGuide("配置作业运行时长、启动宽限与完成截止告警。", "按 job_code 关联作业，需在作业定义之后填写。")),

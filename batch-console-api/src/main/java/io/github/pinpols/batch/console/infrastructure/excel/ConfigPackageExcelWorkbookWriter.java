@@ -550,7 +550,7 @@ public class ConfigPackageExcelWorkbookWriter {
                     Map.of(
                             "default_query_sql", "EXPORT only（单条 SELECT）",
                             "query_param_schema", "IMPORT 用 jdbcMappedImport / EXPORT 用 jdbcMappedExport",
-                            "field_mappings", "IMPORT 用",
+                            "field_mappings", "IMPORT / EXPORT 用（结构不同，见填写示例）",
                             "naming_rule", "EXPORT 用",
                             "header_template", "EXPORT 用",
                             "trailer_template", "EXPORT 用")),
@@ -596,7 +596,12 @@ public class ConfigPackageExcelWorkbookWriter {
         if (EmptyValues.isBlank(guide.example())) {
             return "可留空；不覆盖现有可选配置。";
         }
-        return "可留空；建议值/常用值：" + guide.example() + "。";
+        String example = guide.example().trim();
+        if (example.indexOf('\n') >= 0 || example.indexOf('\r') >= 0 || example.length() > 60) {
+            return "可留空；需要时参考右侧「填写示例」列。";
+        }
+        String suffix = example.endsWith("。") ? EMPTY : "。";
+        return "可留空；建议值/常用值：" + example + suffix;
     }
 
     private record GuideStyles(CellStyle head, CellStyle body, CellStyle required, CellStyle optional) {}
