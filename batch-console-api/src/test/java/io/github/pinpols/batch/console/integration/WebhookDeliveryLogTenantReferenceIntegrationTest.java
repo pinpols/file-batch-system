@@ -38,7 +38,7 @@ import io.github.pinpols.batch.testing.AbstractIntegrationTest;
 class WebhookDeliveryLogTenantReferenceIntegrationTest extends AbstractIntegrationTest {
 
     private static final String FK_NAME = "fk_webhook_delivery_log_subscription_tenant";
-    /** V45 的单列外键仍存在；删除/缺失 ID 场景可能先由它报错，租户绑定由复合外键保证。 */
+    /** V393 删除的 V45 单列外键。目录断言确认它已不存在，拒绝路径只报同租户复合外键。 */
     private static final String LEGACY_FK_NAME = "webhook_delivery_log_subscription_id_fkey";
 
     private final JdbcTemplate jdbcTemplate;
@@ -84,10 +84,9 @@ class WebhookDeliveryLogTenantReferenceIntegrationTest extends AbstractIntegrati
         String otherTenant = "wh-other-" + UUID.randomUUID();
         long subscriptionId = foreignSubscription ? insertSubscription(ownerTenant) : Long.MAX_VALUE;
 
-        String expectedConstraint = foreignSubscription ? FK_NAME : LEGACY_FK_NAME;
         assertThatThrownBy(() -> insertDeliveryLog(otherTenant, subscriptionId))
                 .isInstanceOf(DataIntegrityViolationException.class)
-                .hasStackTraceContaining(expectedConstraint);
+                .hasStackTraceContaining(FK_NAME);
     }
 
     @Test
@@ -114,10 +113,9 @@ class WebhookDeliveryLogTenantReferenceIntegrationTest extends AbstractIntegrati
         // 物理删除或跨租户移动仍被引用的订阅必须被 RESTRICT 复合外键拒绝
         String deleteSub = "delete from batch.webhook_subscription where tenant_id = ? and id = ?";
         String moveSub = "update batch.webhook_subscription set tenant_id = ? where tenant_id = ? and id = ?";
-        // 两个外键都会拒绝对父订阅的物理删除；PostgreSQL 报出哪一个取决于检查顺序，二者都代表 RESTRICT 生效。
         assertThatThrownBy(() -> jdbcTemplate.update(deleteSub, tenantId, subscriptionId))
                 .isInstanceOf(DataIntegrityViolationException.class)
-                .satisfies(ex -> assertThat(ex.getMessage()).containsAnyOf(FK_NAME, LEGACY_FK_NAME));
+                .hasStackTraceContaining(FK_NAME);
         assertThatThrownBy(
                         () -> jdbcTemplate.update(moveSub, "wh-moved-" + UUID.randomUUID(), tenantId, subscriptionId))
                 .isInstanceOf(DataIntegrityViolationException.class)
@@ -173,7 +171,7 @@ class WebhookDeliveryLogTenantReferenceIntegrationTest extends AbstractIntegrati
             SQLException childError = childInsert.get(10, TimeUnit.SECONDS);
             assertThat((Throwable) childError).isNotNull();
             assertThat(childError.getSQLState()).isEqualTo("23503");
-            assertThat(childError.getMessage()).containsAnyOf(FK_NAME, LEGACY_FK_NAME);
+            assertThat(childError.getMessage()).contains(FK_NAME);
         }
     }
 
