@@ -8,7 +8,7 @@ Workflow 新根与系统 Pipeline 的实施范围见[整合方案](../plans/work
 
 ## 架构图导航
 
-文档站通过“后端 → 架构”进入本页。以下链接指向各领域的权威原文，图随文档站重新构建更新；图示描述设计和配置边界，不能据此推断目标环境实际部署或验收状态。
+文档站通过“后端 → 系统架构”进入本页。以下链接指向各领域的权威原文，图随文档站重新构建更新；图示描述设计和配置边界，不能据此推断目标环境实际部署或验收状态。
 
 | 查看内容 | 图与位置 | 说明 |
 |---|---|---|
@@ -18,7 +18,7 @@ Workflow 新根与系统 Pipeline 的实施范围见[整合方案](../plans/work
 | 执行与恢复 | [执行后回报丢失与租约恢复](../runbook/troubleshooting-decision-tree.md#执行后回报丢失与租约恢复) | 外部副作用结果未知、租约和回报恢复 |
 | 本地部署 | [本地 Compose 配置视图](../runbook/docker-deployment.md#本地-compose-配置视图) | 本地开发配置示意，不代表当前运行状态 |
 | 系统流程 | [系统流程总览](system-flow-overview.md) | 主链、观测、编排和各 Worker 流程 |
-| 部署规划 | [Compose CD → Kubernetes GitOps 路线](../runbook/compose-cd-roadmap.md)第 13 节 | 目标发布拓扑，属于规划而非当前部署证明 |
+| 部署规划 | [Compose CD → Kubernetes GitOps 路线](../runbook/compose-cd-roadmap.md) 第 11–14 节 | 当前两节点 Compose、目标 K8s/GitOps 拓扑与演进路径（属规划而非当前部署证明） |
 
 ### 图例
 

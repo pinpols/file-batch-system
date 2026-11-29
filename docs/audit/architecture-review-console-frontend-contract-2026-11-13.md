@@ -43,6 +43,7 @@
 - Orchestrator 有 63 个 `@Scheduled`、53 个 `@SchedulerLock`，其中 48 个是 `fixedDelay` 轮询；默认共用 `batch.scheduling.pool-size`（16）线程的调度池。慢任务可能挤占其他任务。
 - 与未处理的 ARCH-20261103-04（热路径与后台治理共用连接池）是同一类问题。
 - `FileGovernanceScheduler`、`OutboxPollScheduler` 所在文件未见 `@SchedulerLock`，需逐个确认是否另有防并发手段。
+- **2026-11-29 并发锁核实与守护（已实施）**：确认 `FileGovernanceScheduler` 仅作委托服务，其 5 个 `@Scheduled` 包装类均已声明 `@SchedulerLock`；`OutboxPollScheduler` 使用独立 `outboxPollScheduler` 线程池与编程式 `LockingTaskExecutor`。新增 `OrchestratorSchedulerLockContractTest` 自动扫描全部 Orchestrator `@Scheduled` 方法（49 个集群任务均具备 `@SchedulerLock`，仅 2 个按设计为每副本本地循环），阻断新增未加锁定时任务。调度池拆分仍按目标容量证据决策。
 
 ### ARCH-20261113-05 / P2 / 有当前证据：Console 规模最大，包结构迁移未完成
 
