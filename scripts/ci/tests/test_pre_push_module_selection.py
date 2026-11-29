@@ -1,63 +1,51 @@
-# 用途：验证预推送检查的模块名解析与去重。
+# 用途：验证预推送 Maven 编译范围。
 # 用法：在仓库根目录执行 python3 -m unittest scripts/ci/tests/test_pre_push_module_selection.py。
 from pathlib import Path
-import os
-import re
 import subprocess
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[3]
+SELECTOR = ROOT / "scripts/ci/select-pre-push-maven-modules.py"
 
 
 class PrePushModuleSelectionTest(unittest.TestCase):
-    def select_modules(self, paths: list[str]) -> list[str]:
-        script = (ROOT / "scripts/local/pre-push-sdk-checks.sh").read_text(encoding="utf-8")
-        selector = re.search(r"^  MODULES=\$\([\s\S]*?\)\n", script, re.MULTILINE)
-        self.assertIsNotNone(selector, "pre-push module selection must remain testable")
+    def select_modules(self, *paths: str) -> list[str]:
         result = subprocess.run(
-            ["bash", "-c", selector.group() + '\nprintf "%s\\n" "$MODULES"'],
-            cwd=ROOT,
-            env={**os.environ, "CHANGED_JAVA": "\n".join(paths)},
-            check=True,
-            capture_output=True,
-            text=True,
+            ["python3", str(SELECTOR)], cwd=ROOT, input="\n".join(paths),
+            check=True, capture_output=True, text=True,
         )
         return result.stdout.splitlines()
 
-    def test_e2e_module_name_is_not_truncated(self) -> None:
+    def test_worker_and_sdk_select_real_leaf_paths(self) -> None:
         self.assertEqual(
-            ["batch-e2e-tests"],
-            self.select_modules(["batch-e2e-tests/src/test/java/ImportPipelineE2eIT.java"]),
+            ["batch-worker/core", "batch-worker/import", "sdk/java/spring"],
+            self.select_modules(
+                "batch-worker/core/src/main/java/c/Utils.java",
+                "batch-worker/import/src/main/java/c/Import.java",
+                "batch-worker/import/src/main/java/c/batch-common/Other.java",
+                "sdk/java/spring/src/test/java/c/SpringTest.java",
+            ),
         )
 
-    def test_worker_aggregator_is_selected_once(self) -> None:
+    def test_module_pom_and_e2e_test_are_selected(self) -> None:
         self.assertEqual(
-            ["batch-worker"],
-            self.select_modules([
-                "batch-worker/core/src/main/java/Wrapper.java",
-                "batch-worker/import/src/main/java/ParseStep.java",
-            ]),
+            ["batch-e2e-tests", "batch-trigger"],
+            self.select_modules("batch-trigger/pom.xml", "batch-e2e-tests/src/test/java/Example.java"),
         )
 
-    def test_more_than_five_changed_modules_are_not_dropped(self) -> None:
-        modules = [
-            "batch-common", "batch-console-api", "batch-e2e-tests", "batch-orchestrator",
-            "batch-test-support", "batch-trigger", "batch-worker",
-        ]
-        self.assertEqual(
-            modules, self.select_modules([f"{module}/src/main/java/Example.java" for module in modules])
-        )
+    def test_root_or_wrapper_change_selects_full_reactor(self) -> None:
+        for path in ("pom.xml", ".mvn/jvm.config", "mvnw"):
+            with self.subTest(path=path):
+                self.assertEqual(["."], self.select_modules(path))
 
-    def test_fallback_uses_reactor_module_path_for_sdk(self) -> None:
-        script = (ROOT / "scripts/local/pre-push-sdk-checks.sh").read_text(encoding="utf-8")
-        self.assertIn(
-            'MODULES="batch-orchestrator,sdk/java/core,batch-console-api"',
-            script,
-        )
-        self.assertNotIn(
-            'MODULES="batch-orchestrator,batch-worker-sdk,batch-console-api"',
-            script,
+    def test_unknown_java_does_not_silently_narrow_the_reactor(self) -> None:
+        self.assertEqual(["."], self.select_modules("new-component/src/main/java/A.java"))
+
+    def test_docs_and_separately_built_load_tests_are_excluded(self) -> None:
+        self.assertEqual(
+            [],
+            self.select_modules("docs/README.md", "load-tests/pom.xml", "load-tests/src/test/java/A.java"),
         )
 
 

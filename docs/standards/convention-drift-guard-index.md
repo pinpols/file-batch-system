@@ -51,8 +51,8 @@ Nightly 验证顺序由 `scripts/ci/tests/test_daily_validation_workflow.py` 守
 接入 PR / Full 的 CI 质量守护组：SIM 失败或步骤超时后仍运行 strict（环境启动成功时），
 保留两项独立结果，任一失败阻断镜像构建；不把取消或环境不可用记为通过。
 
-预推送编译模块选择由 `scripts/ci/tests/test_pre_push_module_selection.py` 守护，
-保护数字模块名、聚合模块去重和完整改动集合，接入本地 pre-commit 及 PR / Full 同一守护组。
+预推送编译模块选择由 `scripts/ci/tests/test_pre_push_module_selection.py` 守护。覆盖 Maven 叶子路径、模块 POM 和全根 reactor 回退，接入本地 pre-commit 及 PR / Full 守护组。
+同组的 `scripts/ci/tests/test_run_maven_with_resolution_retry.py` 验证瞬态传输重试、永久失败的退出码和重试后的依赖刷新。
 
 本地提交/推送 hook 的变更分类与门禁模式由 `scripts/ci/detect-change-scope.py`、
 `scripts/lib/gate-result.sh` 和 `scripts/ci/run-gate.sh` 统一维护：pre-commit 对 staged 路径分类，

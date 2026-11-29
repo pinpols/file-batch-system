@@ -12,30 +12,41 @@ shift
 
 attempts="${MAVEN_RESOLUTION_RETRY_ATTEMPTS:-3}"
 backoff_seconds="${MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS:-30}"
+if [[ ! "$attempts" =~ ^[1-9][0-9]?$ || ! "$backoff_seconds" =~ ^(0|[1-9][0-9]{0,2})$ ]]; then
+    echo "Maven 重试参数无效：次数须为 1–99，退避须为 0–999 秒" >&2
+    exit 2
+fi
 
-# 只匹配依赖/插件解析失败与传输层中断；编译错误、测试失败与业务断言必须立刻失败，不能被重试掩盖。
-transient_pattern='Could not transfer artifact|Failed to read artifact descriptor|PluginResolutionException|Failed to collect dependencies|Could not resolve dependencies|Could not resolve artifact|Connection reset|Read timed out|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout'
+# Maven 的解析诊断同时包含传输对象和可恢复的 HTTP/网络原因。
+transfer_pattern='Could not transfer (artifact|metadata)|failed to transfer'
+transient_pattern='(status( code)?[:= ]+|HTTP[/0-9.]* +)(429|500|502|503|504)([^0-9]|$)|Too Many Requests|Bad Gateway|Service Unavailable|Gateway Timeout|Connection (reset|refused)|([Cc]onnect|[Rr]ead) timed out|UnknownHostException|Temporary failure in name resolution'
+build_failure_pattern='\[ERROR\].*(COMPILATION (ERROR|FAILURE)|There are test failures|Tests run:.*(Failures|Errors): [1-9][0-9]*)'
 
-log_file="$(mktemp)"
+log_file="$(mktemp)" || exit 2
 trap 'rm -f "$log_file"' EXIT
+maven_args="${MAVEN_ARGS:-}"
 
-for attempt in $(seq 1 "$attempts"); do
-    set +e
-    "$@" 2>&1 | tee "$log_file"
-    status="${PIPESTATUS[0]}"
-    set -e
+for ((attempt = 1; attempt <= attempts; attempt++)); do
+    MAVEN_ARGS="$maven_args" "$@" 2>&1 | tee "$log_file"
+    pipeline_status=("${PIPESTATUS[@]}")
+    status="${pipeline_status[0]}"
+    if [[ "${pipeline_status[1]}" -ne 0 ]]; then
+        exit "${pipeline_status[1]}"
+    fi
     if [[ "$status" -eq 0 ]]; then
         exit 0
     fi
-    if ! grep -Eq "$transient_pattern" "$log_file"; then
+    if grep -Eiq "$build_failure_pattern" "$log_file" ||
+       ! grep -Eiq "\[ERROR\].*($transfer_pattern).*($transient_pattern)" "$log_file"; then
         exit "$status"
     fi
-    : >"$log_file"
     if [[ "$attempt" -ge "$attempts" ]]; then
         echo "依赖解析在 ${attempts} 次尝试后仍失败，放弃重试" >&2
         exit "$status"
     fi
     wait_seconds=$((backoff_seconds * attempt))
     echo "依赖解析类瞬态失败（第 ${attempt}/${attempts} 次），${wait_seconds}s 后重试" >&2
-    sleep "$wait_seconds"
+    sleep "$wait_seconds" || exit "$status"
+    # 强制重新检查失配的 release 和快照，让 Maven 自己管理本地解析标记。
+    maven_args="${MAVEN_ARGS:+$MAVEN_ARGS }-U"
 done

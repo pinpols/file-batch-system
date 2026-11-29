@@ -3,42 +3,13 @@
 # 用法：在仓库根目录执行 bash scripts/ci/install-upstream-modules.sh；参数与前置环境见下方说明及所属 README。
 set -euo pipefail
 
-# Maven Central 的临时 5xx 不应让完整 E2E 门禁在依赖安装阶段直接失败。
-# 保持与 full/staging 原步骤相同的 reactor 范围，只对下载失败做有限重试。
-# 恢复用例离线打包 worker 前需预先解析 Spring Boot 插件依赖。
-# 解析失败会留下 *.lastUpdated 负缓存；不删掉的话下一轮会在本地否定缓存上立刻失败，不再访问 Central。
-attempts=4
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export MAVEN_RESOLUTION_RETRY_ATTEMPTS="${MAVEN_RESOLUTION_RETRY_ATTEMPTS:-4}"
+export MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS="${MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS:-15}"
 
-clear_negative_resolution_cache() {
-  local repository="${HOME}/.m2/repository"
-  [[ -d "$repository" ]] || return 0
-  # 失败解析会留下 *.lastUpdated 负缓存；即使同目录已有 pom、缺 jar 时也一样。
-  # Central 恢复后必须全部清掉，否则下一轮会直接命中负缓存、不再重新下载。
-  while IFS= read -r -d '' marker; do
-    rm -f -- "$marker"
-  done < <(find "$repository" -name '*.lastUpdated' -print0)
-}
+bash "$SCRIPT_DIR/run-maven-with-resolution-retry.sh" -- ./mvnw -B -ntp install \
+  -DskipTests -Dspring-boot.repackage.skip=true -pl '!batch-e2e-tests'
 
-for attempt in $(seq 1 "$attempts"); do
-  if [[ "$attempt" -gt 1 ]]; then
-    clear_negative_resolution_cache
-  fi
-  printf 'Install upstream Maven modules (attempt %s/%s)\n' "$attempt" "$attempts"
-  if ./mvnw -U install \
-      -DskipTests \
-      -Dspring-boot.repackage.skip=true \
-      -pl '!batch-e2e-tests' \
-      -B \
-      -Dmaven.wagon.http.retryHandler.count=5 \
-      -Dmaven.wagon.http.retryHandler.requestSentEnabled=true &&
-      ./mvnw -B -q -ntp -pl batch-worker/dispatch spring-boot:help; then
-    exit 0
-  fi
-
-  if [[ "$attempt" -lt "$attempts" ]]; then
-    sleep $((attempt * 15))
-  fi
-done
-
-echo "Failed to install upstream Maven modules after ${attempts} attempts." >&2
-exit 1
+# 恢复用例后续离线打包 worker，需要 Spring Boot 插件及其传递依赖。
+bash "$SCRIPT_DIR/run-maven-with-resolution-retry.sh" -- ./mvnw -B -q -ntp \
+  -pl batch-worker/dispatch spring-boot:help

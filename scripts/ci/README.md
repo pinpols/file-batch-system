@@ -178,8 +178,7 @@ strict-verify 的 Console 探活检查 Actuator 响应为有效 JSON 且包含�
 或缺少状态字段仍会按未启动处理。回归测试 `test_console_api_readiness.py` 在本地 pre-commit、PR 与 Full Gate 执行：
 `python3 -m unittest scripts/ci/tests/test_console_api_readiness.py`。
 
-预推送模块选择由 `tests/test_pre_push_module_selection.py` 守护：保留 `batch-e2e-tests`
-等带数字的完整模块名、同一 Worker 聚合模块去重，不再静默截断超过五个的改动模块。
+预推送模块选择由 `tests/test_pre_push_module_selection.py` 守护。根据根 POM 及子 POM 映射实际模块路径，覆盖 Worker 叶子、Java SDK、E2E 和模块 POM。根 POM、Wrapper 或未知 Java 归属触发完整根 reactor；`load-tests` 独立编译。
 此测试接入本地 pre-commit 和 PR / Full 的 CI 质量守护组。
 `test_daily_validation_workflow.py` 在 PR / Full 的 CI 质量守护组执行，
 防止 strict 改回隐式成功依赖或吞掉失败退出码。
@@ -364,7 +363,7 @@ bash scripts/ci/run-full-regression.sh --help
 
 ## `run-maven-with-resolution-retry.sh`
 
-为 CI 中的 Maven 命令增加「仅针对依赖/插件解析类瞬态失败」的重试：命中 `Could not transfer artifact`、`Failed to read artifact descriptor`、`Could not resolve dependencies` 等标记时最多重试 3 次（退避 30s、60s），编译错误与测试失败不重试，避免 Maven Central 抖动把分片判红。`MAVEN_RESOLUTION_RETRY_ATTEMPTS` / `MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS` 可覆盖次数与退避。
+Maven 的错误日志须同时报告依赖或插件传输失败及可恢复原因（429、指定 5xx 或连接中断）。默认最多尝试 3 次，退避 30s、60s。缺失坐标、编译失败和测试失败保留原退出码并立即结束。第二次起向 `MAVEN_ARGS` 追加 `-U`，让 Maven 重新检查解析，无需删除共享本地仓库标记。`MAVEN_RESOLUTION_RETRY_ATTEMPTS` 和 `MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS` 可覆盖默认值。
 
 ```bash
 bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw test -pl batch-common -B
@@ -719,7 +718,7 @@ python3 scripts/ci/check-java-governance-test-coverage.py --verify-reports
 
 将 E2E 所需的上游 Maven 模块安装到 `~/.m2`。保留 `batch-e2e-tests` 排除和 `-DskipTests`，
 跳过 Spring Boot repackage，并用 `spring-boot:help` 预取离线恢复测试需要的打包插件依赖。
-安装和插件预热最多尝试四次，重试前移除 Maven 解析失败产生的 `*.lastUpdated` 负缓存。
+安装和插件预热分别最多尝试四次。预热失败只重试预热线路，解析重试和缓存刷新使用统一 Maven 包装。
 `python3 -m unittest scripts.ci.tests.test_install_upstream_modules` 覆盖安装、预热及失败传播。
 
 全量门禁与手动 Staging Gate 共用 [E2E Maven 准备工作流](../../.github/workflows/e2e-maven-prepare.yml)。
@@ -1060,6 +1059,7 @@ Stage 5b 只启用具有专属名称 `[SIM:dispatch-stage5b]` 的 `tb/tb_api_fai
 | [security-scan.sh](security-scan.sh) | 编排密钥、依赖、代码、镜像与动态安全扫描。 |
 | [select-affected-tests.py](select-affected-tests.py) | Test Impact Analysis (TIA) POC — 测试类粒度；从 Git 跟踪及未忽略的未跟踪文件枚举当前源码，按实际顶层测试类名输出，正反例 `python3 -m unittest scripts/ci/tests/test_select_affected_tests.py`。变更范围仅比较指定 Git 提交且不覆盖配置、SQL 等变更，不作为完整回归或 PR 选测门禁。 |
 | [select-affected-tests.sh](select-affected-tests.sh) | Test Impact Analysis (TIA) POC — bash 入口,封装 python 实现。 |
+| [select-pre-push-maven-modules.py](select-pre-push-maven-modules.py) | 根据 POM 的模块声明计算本地推送前编译范围。 |
 | [sql/count-sdk-worker.sql](sql/count-sdk-worker.sql) | CI 门禁及运行验证的配套 SQL；由场景入口或参数化路径选择，执行边界见所属说明。 |
 | [sql/insert-sdk-api-key.sql](sql/insert-sdk-api-key.sql) | CI 门禁及运行验证的配套 SQL；由场景入口或参数化路径选择，执行边界见所属说明。 |
 | [sql/select-latest-sdk-job-status.sql](sql/select-latest-sdk-job-status.sql) | CI 门禁及运行验证的配套 SQL；由场景入口或参数化路径选择，执行边界见所属说明。 |

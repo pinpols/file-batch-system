@@ -280,6 +280,7 @@ jobs:
             scripts/ci/tests/test_report_ci_quality_trends.py \
             scripts/ci/tests/test_trim_codeql_sarif_related_locations.py \
             scripts/ci/tests/test_install_upstream_modules.py \
+            scripts/ci/tests/test_run_maven_with_resolution_retry.py \
             scripts/ci/tests/test_capture_sdk_test.py \
             scripts/ci/tests/test_report_sdk_test_summary.py
 
@@ -770,7 +771,7 @@ jobs:
       - name: PMD + Spotless + compile
         shell: bash
         # test-compile 必要(PMD 需要 class 文件分析),不跑 surefire。
-        run: bash scripts/ci/run-gate.sh PR_JAVA_STATIC_ANALYSIS "PMD、Spotless 与编译检查" -- ./mvnw -DskipTests test-compile pmd:check spotless:check -fae -B
+        run: bash scripts/ci/run-gate.sh PR_JAVA_STATIC_ANALYSIS "PMD、Spotless 与编译检查" -- bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw -DskipTests test-compile pmd:check spotless:check -fae -B
 
       - name: Verify control-flow readability
         shell: bash
