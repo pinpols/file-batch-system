@@ -260,6 +260,8 @@ flowchart LR
 
 最终目标不是“把 Compose 原样搬进 Kubernetes”，而是让无状态控制面和 Worker 由 Kubernetes 调度，有状态基础设施按各自 HA 模型运行，并由 GitOps 管理环境期望状态。
 
+**目标运行拓扑：Kubernetes 与 HA 数据平面**
+
 ```mermaid
 %%{init: {"flowchart":{"curve":"linear","nodeSpacing":32,"rankSpacing":48},"sequence":{"mirrorActors":false}}}%%
 flowchart TB
@@ -315,6 +317,8 @@ flowchart TB
 ```
 
 交付与观测链路单独成图：镜像与期望状态经 GitOps 同步到上面的 Kubernetes 工作负载，观测覆盖工作负载与数据平面。
+
+**目标交付链路：GitOps 与可观测体系**
 
 ```mermaid
 %%{init: {"flowchart":{"curve":"linear","nodeSpacing":32,"rankSpacing":48},"sequence":{"mirrorActors":false}}}%%
