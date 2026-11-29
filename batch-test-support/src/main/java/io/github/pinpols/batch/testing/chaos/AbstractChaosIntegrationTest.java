@@ -43,11 +43,12 @@ import eu.rekawek.toxiproxy.model.ToxicDirection;
  */
 public abstract class AbstractChaosIntegrationTest extends AbstractIntegrationTest {
 
-    /** Toxiproxy 容器内固定的代理监听端口 — proxy 在 8666(PG)/ 8667(Kafka)/ 8668(Redis)上 listen。 */
+    /** Toxiproxy 容器内固定的代理监听端口 — proxy 在 8666(PG)/ 8667(Kafka)/ 8668(Redis)/ 8669(ObjectStore)上 listen。 */
     private static final int PG_PROXY_PORT = 8666;
 
     private static final int KAFKA_PROXY_PORT = 8667;
     private static final int REDIS_PROXY_PORT = 8668;
+    private static final int OBJECT_STORE_PROXY_PORT = 8669;
     private static final int TOXIPROXY_CONTROL_PORT = 8474;
     // 2.5.0:与 testcontainers-toxiproxy 1.21.4 模块默认 tag 对齐,manifest 在 ghcr 上完整可拉取。
     // 2.12.0 在某些主机网络下 manifest 拉取偶发 404,故钉到 2.5.0。
@@ -55,7 +56,8 @@ public abstract class AbstractChaosIntegrationTest extends AbstractIntegrationTe
 
     @SuppressWarnings("resource")
     private static final GenericContainer<?> TOXIPROXY = new GenericContainer<>(DockerImageName.parse(TOXIPROXY_IMAGE))
-            .withExposedPorts(TOXIPROXY_CONTROL_PORT, PG_PROXY_PORT, KAFKA_PROXY_PORT, REDIS_PROXY_PORT)
+            .withExposedPorts(
+                    TOXIPROXY_CONTROL_PORT, PG_PROXY_PORT, KAFKA_PROXY_PORT, REDIS_PROXY_PORT, OBJECT_STORE_PROXY_PORT)
             .withLabel(TestContainerLabels.OWNER, TestContainerLabels.OWNER_VALUE)
             .waitingFor(Wait.forHttp("/version").forPort(TOXIPROXY_CONTROL_PORT));
 
@@ -63,9 +65,11 @@ public abstract class AbstractChaosIntegrationTest extends AbstractIntegrationTe
     private static Proxy pgProxy;
     private static Proxy kafkaProxy;
     private static Proxy redisProxy;
+    private static Proxy objectStoreProxy;
     private static int pgMappedPort;
     private static int kafkaMappedPort;
     private static int redisMappedPort;
+    private static int objectStoreMappedPort;
 
     protected AbstractChaosIntegrationTest() {}
 
@@ -78,8 +82,13 @@ public abstract class AbstractChaosIntegrationTest extends AbstractIntegrationTe
      */
     @BeforeAll
     static void startToxiproxyAndCreateProxies() throws IOException {
-        // 把宿主机上 PG/Kafka/Redis 的映射端口暴露给 toxiproxy 容器
-        Testcontainers.exposeHostPorts(extractPort(platformJdbcUrl()), extractKafkaPort(), redisPort());
+        // 把宿主机上 PG/Kafka/Redis(/ObjectStore) 的映射端口暴露给 toxiproxy 容器
+        if (s3BackendActive()) {
+            Testcontainers.exposeHostPorts(
+                    extractPort(platformJdbcUrl()), extractKafkaPort(), redisPort(), extractHttpPort(s3Endpoint()));
+        } else {
+            Testcontainers.exposeHostPorts(extractPort(platformJdbcUrl()), extractKafkaPort(), redisPort());
+        }
         if (!TOXIPROXY.isRunning()) {
             TOXIPROXY.start();
         }
@@ -93,6 +102,13 @@ public abstract class AbstractChaosIntegrationTest extends AbstractIntegrationTe
                 getOrCreate("pg_proxy", "0.0.0.0:" + PG_PROXY_PORT, hostBridge + ":" + extractPort(platformJdbcUrl()));
         kafkaProxy = getOrCreate("kafka_proxy", "0.0.0.0:" + KAFKA_PROXY_PORT, hostBridge + ":" + extractKafkaPort());
         redisProxy = getOrCreate("redis_proxy", "0.0.0.0:" + REDIS_PROXY_PORT, hostBridge + ":" + redisPort());
+        if (s3BackendActive()) {
+            objectStoreProxy = getOrCreate(
+                    "object_store_proxy",
+                    "0.0.0.0:" + OBJECT_STORE_PROXY_PORT,
+                    hostBridge + ":" + extractHttpPort(s3Endpoint()));
+            objectStoreMappedPort = TOXIPROXY.getMappedPort(OBJECT_STORE_PROXY_PORT);
+        }
 
         pgMappedPort = TOXIPROXY.getMappedPort(PG_PROXY_PORT);
         kafkaMappedPort = TOXIPROXY.getMappedPort(KAFKA_PROXY_PORT);
@@ -105,6 +121,7 @@ public abstract class AbstractChaosIntegrationTest extends AbstractIntegrationTe
         clearToxics(pgProxy);
         clearToxics(kafkaProxy);
         clearToxics(redisProxy);
+        clearToxics(objectStoreProxy);
     }
 
     private static Proxy getOrCreate(String name, String listen, String upstream) throws IOException {
@@ -126,11 +143,12 @@ public abstract class AbstractChaosIntegrationTest extends AbstractIntegrationTe
 
     // ─────────────────────────────  helper API  ─────────────────────────────
 
-    /** 故障注入目标(PG / Kafka / Redis)。 */
+    /** 故障注入目标(PG / Kafka / Redis / ObjectStore)。 */
     public enum ProxyTarget {
         PG,
         KAFKA,
-        REDIS
+        REDIS,
+        OBJECT_STORE
     }
 
     /**
@@ -190,6 +208,12 @@ public abstract class AbstractChaosIntegrationTest extends AbstractIntegrationTe
             case PG -> pgProxy;
             case KAFKA -> kafkaProxy;
             case REDIS -> redisProxy;
+            case OBJECT_STORE -> {
+                if (objectStoreProxy == null) {
+                    throw new IllegalStateException("OBJECT_STORE toxiproxy is not configured (S3 backend inactive)");
+                }
+                yield objectStoreProxy;
+            }
         };
     }
 
@@ -217,7 +241,27 @@ public abstract class AbstractChaosIntegrationTest extends AbstractIntegrationTe
         return redisMappedPort;
     }
 
+    protected static String s3ProxiedEndpoint() {
+        if (objectStoreProxy == null) {
+            throw new IllegalStateException("OBJECT_STORE toxiproxy is not configured (S3 backend inactive)");
+        }
+        return "http://" + TOXIPROXY.getHost() + ":" + objectStoreMappedPort;
+    }
+
     // ─────────────────────────────  helpers  ─────────────────────────────
+
+    private static int extractHttpPort(String endpointUrl) {
+        try {
+            URI uri = new URI(endpointUrl);
+            int port = uri.getPort();
+            if (port > 0) {
+                return port;
+            }
+            return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+        } catch (URISyntaxException e) {
+            throw new IllegalStateException("无法解析对象存储 Endpoint: " + endpointUrl, e);
+        }
+    }
 
     private static int extractPort(String jdbcUrl) {
         try {

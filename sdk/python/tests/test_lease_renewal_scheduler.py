@@ -125,6 +125,17 @@ async def test_404_treated_as_lease_revoked() -> None:
     assert dispatcher.cancel_calls == [(202, "lease-revoked")]
 
 
+async def test_409_treated_as_lease_revoked() -> None:
+    dispatcher = _Dispatcher({203})
+    http = _Http()
+    http.errors[203] = PersistentClientError("409 Conflict", status_code=409, attempts=1)
+    sched = LeaseRenewalScheduler(_cfg(), http, dispatcher)  # type: ignore[arg-type]
+
+    await sched.tick()
+
+    assert dispatcher.cancel_calls == [(203, "lease-revoked")]
+
+
 async def test_one_failure_does_not_block_other_tasks() -> None:
     dispatcher = _Dispatcher({1, 2, 3})
     http = _Http()

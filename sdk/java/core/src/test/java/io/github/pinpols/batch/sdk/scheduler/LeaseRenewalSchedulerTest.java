@@ -225,6 +225,20 @@ class LeaseRenewalSchedulerTest {
     }
 
     @Test
+    @DisplayName("租约冲突/被回收(409)时翻转取消标记,与 Go/Rust/TS 对齐避免双跑")
+    void shouldSignalCancellation_whenLeaseRevokedWith409() throws Exception {
+        PlatformHttpClient http = mock(PlatformHttpClient.class);
+        when(http.renew(eq(10L), any())).thenThrow(new PlatformHttpException(409, "conflict"));
+        TaskDispatcher dispatcher = mock(TaskDispatcher.class);
+        when(dispatcher.inFlightTaskIds()).thenReturn(Set.of(10L));
+        try (LeaseRenewalScheduler s = new LeaseRenewalScheduler(cfg, http, dispatcher)) {
+            s.tick();
+        }
+
+        verify(dispatcher).markCancelled(10L, "lease-revoked");
+    }
+
+    @Test
     @DisplayName("存在进度快照时续租请求附带明细")
     void shouldIncludeProgressDetails_whenSnapshotPresent() throws Exception {
         PlatformHttpClient http = mock(PlatformHttpClient.class);
