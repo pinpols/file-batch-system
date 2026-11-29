@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -38,12 +40,22 @@ GATE_CODE = "CONFIG_GOVERNANCE"
 GATE_NAME = "配置治理"
 
 
-def production_java_files() -> list[Path]:
-    return sorted(
-        path
-        for path in ROOT.glob("**/src/main/java/**/*.java")
-        if not {"build", "target"}.intersection(path.relative_to(ROOT).parts)
+def worktree_files(pattern: str) -> list[Path]:
+    # 使用当前工作树的文件清单，缓存工作树和忽略的源码副本不参与登记或依赖检查。
+    paths = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", pattern],
+        cwd=ROOT,
     )
+    candidates = {Path(os.fsdecode(path)) for path in paths.split(b"\0") if path}
+    return sorted(
+        ROOT / path
+        for path in candidates
+        if not {"build", "target"}.intersection(path.parts) and (ROOT / path).is_file()
+    )
+
+
+def production_java_files() -> list[Path]:
+    return worktree_files(":(glob)**/src/main/java/**/*.java")
 
 
 def inventory() -> list[dict[str, object]]:
@@ -132,9 +144,7 @@ def forbidden_usages() -> list[str]:
         for pattern in FORBIDDEN_SOURCE_PATTERNS:
             if pattern in source:
                 violations.append(f"{path.relative_to(ROOT)}: 禁止使用 {pattern}")
-    for path in sorted(ROOT.glob("**/pom.xml")):
-        if "/target/" in path.as_posix():
-            continue
+    for path in worktree_files(":(glob)**/pom.xml"):
         source = path.read_text(encoding="utf-8")
         for dependency in FORBIDDEN_DEPENDENCIES:
             if dependency in source:

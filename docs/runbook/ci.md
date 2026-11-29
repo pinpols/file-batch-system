@@ -342,6 +342,8 @@ pre-commit 分组为 `hygiene`、`quality`、`docs`、`config`、`supply-chain`�
 | Java readability inventory 自动刷新 | Java 变更时刷新全局清单 |
 | Shell 脚本检查 / Docker bake 配置解析 | 仅变更命中的文件或配置 |
 
+配置治理扫描范围的回归由本地 pre-commit、PR 与 Full CI 的现有质量守护组执行。测试覆盖当前工作树中的新增源码和 Maven 依赖，并验证预推送缓存副本不会参与检查。[配置治理检查](../../scripts/ci/README.md#check-config-governancepy)
+
 ### 增量与全量边界
 
 适合增量的检查：单文件语法、单文件可读性、单文件 Shell 可移植性、只依赖新增行的编码反例。

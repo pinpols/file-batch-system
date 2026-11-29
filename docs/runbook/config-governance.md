@@ -15,6 +15,7 @@
 机器登记源是 [config-governance-registry.yml](./config-governance-registry.yml)。生产
 `@ConfigurationProperties` 绑定点以登记表与源码校验结果为准；包含
 `@ConfigurationPropertiesScan`、测试启动类或注释的文本命中数不作为验收数字。
+登记表生成、只读校验及禁用依赖检查均使用 Git 当前工作树的文件清单。真实新增文件在未忽略时即可纳入检查，预推送缓存工作树及构建副本不计入。
 
 ## 2. 启动期配置
 
