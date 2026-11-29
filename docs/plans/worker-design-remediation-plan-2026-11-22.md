@@ -1,6 +1,6 @@
 # 五类 Worker 整改方案（2026-11-22）
 
-状态：第 1、2 批及 PR4 补充项已在工作树实施并完成本地真实 PostgreSQL 验证；第 3 批已形成仓库默认场景盘点，目标环境与外部接收端证据待取得。基线为后端 `main` 的 `51c82f49b` 和[五类 Worker 设计复核](../audit/worker-design-review-2026-11-22.md)。生产发布、历史数据修补、协议升级和跨 Pod 续跑分别决策。
+状态：第 1、2 批及 PR4 补充项已在工作树实施并完成本地真实 PostgreSQL 验证；第 3 批的本地合同证据已由当前 main 的定向/集成与 E2E 用例覆盖，剩余目标环境开关、真实接收端与外部执行身份证据待取得。基线为后端 `main` 的 `51c82f49b` 和[五类 Worker 设计复核](../audit/worker-design-review-2026-11-22.md)。生产发布、历史数据修补、协议升级和跨 Pod 续跑分别决策。
 
 | 顺序 | 范围与责任 | 验收结果 | 状态 |
 |---|---|---|---|
@@ -127,7 +127,17 @@ Orchestrator 在启动时读取成功实例的 OUT。空输入批次没有新 OU
 
 ### 第 3 批（恢复合同）
 
-未实施。Import 分块提交与位点推进窗口、Export 制品摘要确认、Process 暂存代回收、Dispatch 渠道确认、Atomic 外部执行身份，仍按第 3 批的证据矩阵逐项取证。
+本地合同证据已由当前 `main` 的定向/集成与 E2E 用例覆盖；剩余项全部依赖目标环境开关、真实接收端或外部执行系统的可查询证据，属于交接验收，不再是本地代码缺项。
+
+| 专项 | 本地合同证据（当前 main） | 仍需目标环境 / 外部证据 |
+|---|---|---|
+| Import | `LoadStepCheckpointCrashResumeIntegrationTest`：业务已 commit、位点未 advance 时重派靠 `ON CONFLICT` 不双写；非幂等插件 + 续跑开关拒绝启动且业务表零行；部分写入不推进位点；文件重排/截短拒绝旧位点（2026-11-29 复跑 7/7）。`ImportPipelineE2eIT` 覆盖完整链路 | 目标表实际幂等策略（upsert/唯一键）、自定义插件真实副作用确认、目标环境续跑开关与分区级策略 |
+| Dispatch | `HttpDispatchChannelIdempotencyTest`：响应超时重投复用同一幂等键；副作用后失败标记外部结果未知；显式声明接收端幂等后仅允许受限自动重试（2026-11-29 复跑 6/6）。`DispatchPipelineE2eIT` 覆盖代表路径 | 接收端是否真正兑现幂等键、SMTP 投递查询/回执、真实远端文件与回执核对 |
+| Atomic | `WorkerReportLostAfterBusinessCommitE2eIT`：SQL/Shell/Spark/StoredProc 在业务提交后中断与未知结果的围栏、重放与去重；当前 main Full CI 的 E2E 2/17 分片通过 | 外部系统可查询的执行身份（SQL 提交号、Spark application ID、Shell 副作用定位）与人工核对入口 |
+| Export | `ExportKeysetRangeIntegrationTest`：复合游标崩溃续跑后无重复、无漏行并与库行数对账 | 上传完成到登记中断窗口、`onRegistered` 业务副作用 |
+| Process | `ProcessPipelineE2eIT` 与水位/暂存用例 | 冻结范围补跑与目标环境证据 |
+
+关闭条件：上表第三列逐项取得证据后才可把第 3 批标为完成；本地合同证据以当前 `main` 的用例与 Full CI 为准，不在目标环境复用本地结论。
 
 #### 当前启用场景盘点（仓库默认，2026-11-22）
 
