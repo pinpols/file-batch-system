@@ -43,7 +43,7 @@ public class ConsoleCalendarDependencyWaitController {
     private final ConsoleRequestMetadataResolver metadataResolver;
 
     @GetMapping
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<List<ConsoleCalendarDependencyWaitResponse>> list(
             @RequestParam("tenantId") String tenantId,
             @RequestParam(value = "calendarCode", required = false) String calendarCode,

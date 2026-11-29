@@ -21,7 +21,7 @@ import jakarta.validation.Valid;
 @RestController
 @Validated
 @RequestMapping("/api/console/ops/wait-relationships")
-@PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+@PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
 @RequiredArgsConstructor
 public class ConsoleWaitRelationshipController {
     private final ConsoleOrchestratorPort orchestrator;

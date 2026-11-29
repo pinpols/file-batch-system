@@ -17,6 +17,6 @@ class ConsoleUsageSummaryControllerTest {
         PreAuthorize authorization = ConsoleUsageSummaryController.class.getAnnotation(PreAuthorize.class);
 
         assertThat(authorization).isNotNull();
-        assertThat(authorization.value()).isEqualTo(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN);
+        assertThat(authorization.value()).isEqualTo(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR);
     }
 }

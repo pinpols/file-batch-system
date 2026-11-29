@@ -22,6 +22,7 @@ import io.github.pinpols.batch.console.domain.rbac.application.contract.request.
 import io.github.pinpols.batch.console.domain.rbac.application.contract.response.ConsoleOidcIdentityResponse;
 import io.github.pinpols.batch.console.domain.rbac.application.contract.response.ConsoleOidcProviderResponse;
 import io.github.pinpols.batch.console.domain.rbac.service.ConsoleOidcIdentityService;
+import io.github.pinpols.batch.console.domain.rbac.support.ConsoleSecurityExpressions;
 import io.github.pinpols.batch.console.shared.audit.AuditAction;
 import io.github.pinpols.batch.console.shared.security.ConsolePrincipal;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
@@ -49,13 +50,13 @@ public class ConsoleOidcController {
     }
 
     @GetMapping("/identities")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_ONLY)
     public CommonResponse<List<ConsoleOidcIdentityResponse>> list(@RequestParam String tenantId) {
         return responseFactory.success(identityService.list(tenantId));
     }
 
     @PostMapping("/identities")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_ONLY)
     @AuditAction(
             action = "auth.oidc.identity.bind",
             aggregateType = "oidc_identity",
@@ -71,7 +72,7 @@ public class ConsoleOidcController {
     }
 
     @DeleteMapping("/identities/{id}")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_ONLY)
     @AuditAction(
             action = "auth.oidc.identity.unbind",
             aggregateType = "oidc_identity",

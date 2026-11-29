@@ -51,14 +51,14 @@ public class ConsoleBatchDayController {
     private final ConsoleRequestMetadataResolver metadataResolver;
 
     @GetMapping("/catch-up-preview")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<ConsoleBatchDayCatchupPreviewResponse> previewCatchup(
             @RequestParam String tenantId, @RequestParam String calendarCode) {
         return responseFactory.success(orchestratorProxyService.previewBatchDayCatchup(tenantId, calendarCode));
     }
 
     @GetMapping("/historical-gap-candidates")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<ConsoleBatchDayHistoricalGapInventoryResponse> historicalGapCandidates(
             @RequestParam @NotBlank @Size(max = 64) String tenantId,
             @RequestParam @NotBlank @Size(max = 128) String calendarCode,

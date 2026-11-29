@@ -35,7 +35,7 @@ public class ConsoleCalendarController {
     private final ConsoleResponseFactory responseFactory;
 
     @GetMapping
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<PageResponse<ConsoleCalendarResponse>> list(
             @RequestParam("tenantId") String tenantId,
             @RequestParam(value = "calendarCode", required = false) String calendarCode,
@@ -64,7 +64,7 @@ public class ConsoleCalendarController {
     }
 
     @GetMapping("/{id}/holidays")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<List<ConsoleHolidayResponse>> holidays(
             @PathVariable Long id, @RequestParam("tenantId") String tenantId) {
         return responseFactory.success(calendarApplicationService.holidays(id, tenantId));

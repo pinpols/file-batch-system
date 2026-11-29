@@ -13,6 +13,7 @@ import io.github.pinpols.batch.console.application.contract.response.CronPreview
 import io.github.pinpols.batch.console.application.contract.response.MaintenanceStatusResponse;
 import io.github.pinpols.batch.console.application.observability.ConsoleMaintenanceApplicationService;
 import io.github.pinpols.batch.console.domain.observability.application.CronPreviewService;
+import io.github.pinpols.batch.console.domain.rbac.support.ConsoleSecurityExpressions;
 
 /** Console 系统级接口：维护状态公开，其他工具遵循正式角色授权。 */
 @RestController
@@ -45,7 +46,7 @@ public class ConsoleSystemController {
      * @param count 返回时刻数,默认 3,上限 20
      */
     @GetMapping("/cron-preview")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_TENANT_ADMIN', 'ROLE_AUDITOR', 'ROLE_TENANT_USER')")
+    @PreAuthorize(ConsoleSecurityExpressions.ANY_CONSOLE_ROLE)
     public CommonResponse<CronPreviewResponse> cronPreview(
             @RequestParam("expr") String expr, @RequestParam(value = "count", required = false) Integer count) {
         return CommonResponse.success(cronPreviewService.preview(expr, count));

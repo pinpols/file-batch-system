@@ -41,7 +41,7 @@ public class ConsoleReportExcelController {
 
     /** 导出密钥版本 Excel。 */
     @GetMapping("/secrets")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public ResponseEntity<StreamingResponseBody> secrets(@ModelAttribute SecretVersionQueryRequest request) {
         return ConsoleExcelDownloadResponse.from(applicationService.exportSecretVersions(request));
     }
