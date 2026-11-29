@@ -554,6 +554,10 @@ prepare_cached_maven_worktree() {
   touch "$git_dir/pre-push-maven-cache"
 }
 
+release_maven_cache_lock() {
+  rmdir "$1" 2>/dev/null || true
+}
+
 run_maven_checks() {
   local common_dir cache_worktree lock_dir worktree="" revision cached_revision
   local modules module pending governance_passed=0 standalone=0 governance_incremental=0
@@ -575,7 +579,7 @@ run_maven_checks() {
         governance_incremental=1
       fi
     else
-      rmdir "$lock_dir" 2>/dev/null || true
+      release_maven_cache_lock "$lock_dir"
     fi
   fi
   if [[ -z "$worktree" ]]; then
@@ -625,7 +629,7 @@ run_maven_checks() {
   fi
 
   if [[ "$worktree" == "$cache_worktree" ]]; then
-    rmdir "$lock_dir" 2>/dev/null || true
+    release_maven_cache_lock "$lock_dir"
   elif ! git worktree remove "$worktree"; then
     fail "Maven 检查隔离 worktree 清理失败：$worktree"
   fi
