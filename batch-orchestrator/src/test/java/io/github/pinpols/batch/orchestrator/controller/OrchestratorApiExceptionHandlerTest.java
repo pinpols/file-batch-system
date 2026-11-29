@@ -1,6 +1,11 @@
 package io.github.pinpols.batch.orchestrator.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Map;
 
@@ -8,6 +13,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import org.springframework.web.server.ResponseStatusException;
 
 import io.github.pinpols.batch.common.dto.CommonResponse;
@@ -15,6 +23,7 @@ import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.orchestrator.application.error.OperationFailure;
 import io.github.pinpols.batch.orchestrator.application.error.OperationFailure.Kind;
+import io.github.pinpols.batch.orchestrator.application.service.WaitRelationshipReadService;
 
 @DisplayName("接口异常处理器: 各类响应状态异常到统一业务响应码的映射与兜底口径")
 class OrchestratorApiExceptionHandlerTest {
@@ -114,6 +123,28 @@ class OrchestratorApiExceptionHandlerTest {
         assertThat(response.getBody().code()).isEqualTo(ResultCode.NOT_FOUND);
         assertThat(handler.logBizExceptionAtInfo(unavailableClaim)).isTrue();
         assertThat(handler.logBizExceptionAtInfo(unrelatedNotFound)).isFalse();
+    }
+
+    @Test
+    @DisplayName("内部接口 @Valid @ModelAttribute 校验失败映射为 400 VALIDATION_ERROR，不再退化为 500")
+    void shouldMapWaitRelationshipModelAttributeValidationFailureToBadRequest() throws Exception {
+        WaitRelationshipReadService readService = mock(WaitRelationshipReadService.class);
+        LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
+        validator.afterPropertiesSet();
+        try {
+            MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new WaitRelationshipInternalController(readService))
+                    .setControllerAdvice(handler)
+                    .setValidator(validator)
+                    .build();
+
+            mockMvc.perform(get("/internal/ops/wait-relationships").param("limit", "0"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(ResultCode.VALIDATION_ERROR.code()));
+
+            verifyNoInteractions(readService);
+        } finally {
+            validator.close();
+        }
     }
 
     @Test

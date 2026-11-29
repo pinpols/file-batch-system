@@ -7,6 +7,7 @@ API 契约发生变化时，请同步更新本文档与 [console-api.openapi.yam
 
 | 日期       | 变更摘要                                                                                                                                      |
 |------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| 2026-11-29 | **修复** `ConsoleReportExcelController` 4 个 Excel 导出查询入口（`audits`/`workers`/`outbox-retries`/`outbox-deliveries`）补齐 `@Valid` 激活 `@ValidTenantId`/`@Size` 约束，`ConsoleApiExceptionHandler` 补齐 `HandlerMethodValidationException` → `400 VALIDATION_ERROR`；路径与响应结构不变。 |
 | 2026-11-28 | **新增** `PATCH /api/console/workflow-definitions/{id}/active-run-limit`（1..64，默认 1，仅 `ADMIN_OR_TENANT_ADMIN`），列表与详情响应新增 `maxActiveRunsPerBizDate`；降额遇高号活跃槽返回 409 可重试冲突，并记录操作审计。 |
 | 2026-11-14 | **新增** `GET /api/console/tasks/{taskId}/execution-audit`：返回任务派单期生效参数（含 shell 命令、SQL 文本）与执行结果，已脱敏；仅 ROLE_ADMIN、ROLE_AUDITOR（BIZ-20261113-02）。 |
 | 2026-11-14 | **权限收紧**：`GET /api/console/queries/outbox-retries`、`/outbox-deliveries`、`/catch-up-approvals` 及 `GET /api/console/stream/outbox-retries/events`、`/outbox-deliveries/events` 改为 `ADMIN_OR_TENANT_ADMIN`，与菜单和移动端路由一致；ROLE_AUDITOR、ROLE_TENANT_USER 返回 403。路径、参数与响应不变（ARCH-20261113-09）。 |

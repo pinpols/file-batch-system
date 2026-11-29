@@ -11,8 +11,13 @@ SCRIPT = Path(__file__).resolve().parents[1] / "run-maven-with-resolution-retry.
 
 
 class MavenResolutionRetryTest(unittest.TestCase):
-    def run_wrapper(self, command: str, attempts: int = 3) -> subprocess.CompletedProcess[str]:
+    def run_wrapper(
+        self, command: str, attempts: int = 3, maven_args: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         environment = dict(os.environ)
+        environment.pop("MAVEN_ARGS", None)
+        if maven_args is not None:
+            environment["MAVEN_ARGS"] = maven_args
         environment["MAVEN_RESOLUTION_RETRY_ATTEMPTS"] = str(attempts)
         environment["MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS"] = "0"
         return subprocess.run(
@@ -88,6 +93,22 @@ class MavenResolutionRetryTest(unittest.TestCase):
 
             self.assertEqual(0, result.returncode)
             self.assertEqual(["", "-U"], counter.read_text(encoding="utf-8").splitlines())
+
+    def test_retry_preserves_existing_maven_args_when_appending_refresh(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mvn-retry-") as workdir:
+            counter = Path(workdir) / "attempts"
+            result = self.run_wrapper(
+                f'printf "%s\\n" "${{MAVEN_ARGS:-}}" >> {counter}; '
+                'if [[ "${MAVEN_ARGS:-}" == *-U* ]]; then exit 0; fi; '
+                "echo '[ERROR] Could not transfer artifact x:y:jar:1, status code: 429'; exit 3",
+                maven_args="-B -ntp",
+            )
+
+            self.assertEqual(0, result.returncode)
+            self.assertEqual(
+                ["-B -ntp", "-B -ntp -U"],
+                counter.read_text(encoding="utf-8").splitlines(),
+            )
 
     def test_invalid_attempt_count_cannot_skip_command_successfully(self) -> None:
         result = self.run_wrapper("echo must-not-run", attempts=0)
