@@ -36,11 +36,13 @@ jobs:
     timeout-minutes: 3
     outputs:
       docs-only: ${{ steps.scope.outputs.docs-only }}
+      main-java-changed: ${{ steps.java_main.outputs.changed }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Detect changed scopes
         id: scope
@@ -50,10 +52,24 @@ jobs:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.sha }}
 
+      - name: Detect production Java or Maven changes
+        id: java_main
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          if git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.sha }}" \
+            | grep -qE '(^|/)src/main/java/.*\.java$|(^|/)pom\.xml$'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
   analyze:
     name: CodeQL Java security analysis
     needs: scope
-    if: github.event_name != 'pull_request' || needs.scope.outputs.docs-only != 'true'
+    # PR 仅在涉及生产 Java 或 pom.xml 变更时运行 CodeQL；纯文档/测试/脚本/部署 PR 跳过重分析，
+    # main push 与每周定时任务继续保持全量 security-extended 分析。
+    if: github.event_name != 'pull_request' || (needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.main-java-changed == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

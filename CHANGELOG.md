@@ -37,6 +37,7 @@
 - 新增 `coverage-harness.sh`：初始化并执行 ta/tb/tc 全类型覆盖场景，统一运行配置、上下游容器、BUNDLE/WAIT 准备和触发矩阵；默认前后只清理 `*_COV_*` 运行产物并保留验收证据，支持本地重复验收。
 
 ### Changed
+- 优化本地 Git 钩子与 CodeQL PR 触发耗时：`scripts/local/pre-push-sdk-checks.sh` 改为复用持久化隔离 worktree（保留 `target/` 增量编译缓存，非 `pom.xml` 变更时默认跳过 `clean` 并向 `run-java-governance-tests.sh` 传递 `BATCH_GOVERNANCE_INCREMENTAL=1`）；`scripts/local/pre-commit-checks.sh` 仅在变更脚本/钩子时执行门禁自测；`.github/workflows/codeql.yml` 在 PR 仅修改非生产 Java（文档/测试/脚本/部署）时跳过 13 分钟 CodeQL 重分析（`main` push 与每周定时任务保持全量 `security-extended` 分析）。
 - 本地 pre-push 根据实际 Maven 模块路径进行增量编译，复用同一隔离工作树的治理编译结果。CI 仅重试 Maven 瞬态传输异常，分开重试 E2E 安装、插件预热与依赖预取，保留永久错误的退出码。
 - Spotless 增加 `importOrder`（static → `java/javax/org/com/lombok/io`），全仓一次性重排 3 786 个文件的 import 顺序，无业务变更；PMD 启用 `AvoidThrowingRawExceptionTypes` 与 `IdenticalCatchBranches`，深层嵌套/圈复杂度/通用异常捕获因插件缺少 baseline 由增量门禁守护。可读性快照新增 try/catch/通用 catch/else/else-if 近似计数，仅作趋势。
 - CI 的 Maven 命令统一经 `run-maven-with-resolution-retry.sh`：仅对依赖/插件解析类瞬态失败（`Could not transfer artifact`、`Failed to read artifact descriptor`、`Could not resolve dependencies` 等）重试 3 次，编译错误与测试失败不重试；同时把 Sonar 门禁里硬编码的 `jacoco-maven-plugin:0.8.15` 改回项目管理的 `jacoco:report`，消除版本漂移导致的额外拉取。
