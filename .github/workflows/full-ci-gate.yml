@@ -425,7 +425,7 @@ jobs:
           bash scripts/ci/run-gate.sh FULL_JAVA_SUPPRESSION_REGISTRY "Java 抑制项注册表" -- python3 scripts/ci/check-java-suppression-registry.py
           bash scripts/ci/run-gate.sh FULL_JAVA_SUPPRESSION_REGISTRY_TEST "Java 抑制项注册表门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_java_suppression_registry.py
           # test-compile 必要(PMD 需要 class 文件分析),不跑 surefire
-          bash scripts/ci/run-gate.sh FULL_JAVA_STATIC_ANALYSIS "PMD、Spotless 与编译检查" -- ./mvnw -DskipTests test-compile pmd:check spotless:check -fae -B
+          bash scripts/ci/run-gate.sh FULL_JAVA_STATIC_ANALYSIS "PMD、Spotless 与编译检查" -- bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw -DskipTests test-compile pmd:check spotless:check -fae -B
 
       - name: Report all static check failures
         if: always()

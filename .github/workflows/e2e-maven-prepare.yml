@@ -26,7 +26,7 @@ jobs:
         shell: bash
         run: |
           bash scripts/ci/install-upstream-modules.sh
-          ./mvnw -B -ntp -pl batch-e2e-tests test-compile
+          bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw -B -ntp -pl batch-e2e-tests test-compile
 
       - name: Archive Maven repository for this workflow run
         shell: bash

@@ -26,14 +26,14 @@ Maven 单测、Helm、Zizmor、镜像和依赖扫描保留在 pre-push / CI，�
 每次 `git push` 前执行 `scripts/local/pre-push-sdk-checks.sh`，按当前分支相对
 `origin/main` 的改动预检高频 CI 失败项。独立检查尽量完整执行，包含 clean compile，末尾汇总所有失败；环境缺失或参数错误等无法继续的前置问题会直接终止：
 
-变更范围使用同一分类器的 `--base <base> --head HEAD` 输入；Java 治理测试仅在 Java/Maven 或其明确入口变化时执行，不因任意 workflow 改动启动整个治理测试集。统一分组为 `local-pre-push`，支持上述模式开关。
+变更范围使用共同祖先作为同一分类器的 `--base` 输入。无法计算分支差异时中止并提示同步或传入 `--base`。Java 治理测试仅在 Java/Maven 或其明确入口变化时执行，不因任意 workflow 改动启动整个治理测试集。统一分组为 `local-pre-push`，支持上述模式开关。
 
 1. 拒绝直接推送 `main` / `master`
 2. 新增生产 Java 代码必须使用 `EmptyChecks`
 3. 应用层不得直接依赖基础设施适配器或 Redis/Kafka 等直连客户端
 4. readiness 文档、Trivy ignore、SDK 配置环境变量和 Java 可读性清单保持同步
-5. Java 变更的架构/约定守卫与受影响模块 clean compile 均在一次性 detached worktree 中使用仓库 Maven Wrapper 执行，避免本机 Maven 版本或共享构建产物竞态干扰结果
-6. Java、POM 或相关 CI 路由变更从干净字节码执行全部 `*ArchTest` / `*ConventionTest`
+5. 一次性 detached worktree 先执行命中的完整架构/约定守卫。已由该构建编译的模块复用结果，其余以实际 POM 路径执行 `clean test-compile -am`。根 POM、Wrapper 或未知 Java 归属触发完整根 reactor，`load-tests` 独立编译。
+6. Java、POM 或相关 CI 路由变更从干净字节码执行全部 `*ArchTest` / `*ConventionTest`。
 
 pre-push 通过统一门禁执行器，分组为 `local-pre-push`，支持 `BATCH_GATE_MODE`、
 `BATCH_GATE_GROUP_MODES`、`BATCH_GATE_MODES` 和 `BATCH_GATE_ENABLED`。报告模式仍运行检查并输出实际退出码；忽略模式不执行检查；默认阻断。

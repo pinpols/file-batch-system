@@ -312,6 +312,7 @@ if ((scripts_changed == 1)); then
     scripts/ci/tests/test_report_ci_quality_trends.py \
     scripts/ci/tests/test_trim_codeql_sarif_related_locations.py \
     scripts/ci/tests/test_install_upstream_modules.py \
+    scripts/ci/tests/test_run_maven_with_resolution_retry.py \
     scripts/ci/tests/test_capture_sdk_test.py \
     scripts/ci/tests/test_report_sdk_test_summary.py \
     scripts/ci/tests/test_sdk_orchestrator_e2e_scripts.py \

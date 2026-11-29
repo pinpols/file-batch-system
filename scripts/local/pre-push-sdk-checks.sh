@@ -12,8 +12,7 @@
 # 设计原则:
 #   - 静态项只检查本 PR 改过的文件；Java 相关变更额外运行全量架构/约定守卫
 #   - 无 Java 变更通常 < 30s；Java 治理测试本地基线约 1-2min
-#   - 独立静态检查或治理失败后仍继续其余检查与 clean compile,最后汇总失败项
-#   - 所有独立门禁尽量执行完,最后一次性汇总失败项
+#   - 独立检查失败后继续其余门禁，最后汇总失败项
 #   - 门禁模式由 scripts/ci/run-gate.sh 统一控制
 #   - CI=1 时关闭颜色 + 简化输出
 #
@@ -23,7 +22,7 @@
 #   bash scripts/local/pre-push-sdk-checks.sh --skip-build       # 跳过 clean compile(快速预检)
 #
 # 集成方式:
-#   .git/hooks/pre-push 末尾 source 此脚本(见 README)
+#   由仓库 .githooks/pre-push 调用
 # =========================================================
 
 set -uo pipefail
@@ -83,21 +82,12 @@ warn()  { printf "${YELLOW}⚠️  %s${RESET}\n" "$*"; }
 ok()    { printf "${GREEN}✅ %s${RESET}\n" "$*"; }
 info()  { printf "${BLUE}→  %s${RESET}\n" "$*"; }
 
-# ── 前置:有没有可比对的 base ─────────────────────────────
-if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
-  warn "找不到 $BASE_REF,尝试 git fetch ..."
-  git fetch origin main --quiet 2>/dev/null || true
-  if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
-    warn "无法对比 base,本地仓库可能从未跟 origin 同步;跳过 diff 类检查"
-    BASE_REF=""
-  fi
-fi
-
-# 当前 PR 改过的文件(只检查改动,不扫全仓)
-if [[ -n "$BASE_REF" ]]; then
-  CHANGED_FILES=$(git diff --name-only "$BASE_REF"...HEAD 2>/dev/null || true)
-else
-  CHANGED_FILES=$(git diff --name-only HEAD~5..HEAD 2>/dev/null || true)
+# ── 前置：所有增量检查共用同一个分支点 ────────────────────
+if ! BASE_COMMIT=$(git rev-parse --verify --end-of-options "${BASE_REF}^{commit}") ||
+   ! BASE_REF=$(git merge-base "$BASE_COMMIT" HEAD) ||
+   ! CHANGED_FILES=$(git diff --no-renames --name-only "$BASE_REF" HEAD --); then
+  printf '❌ 不通过 | code=PRE_PUSH_SCOPE | gate=推送变更范围识别 | group=governance | mode=enforce | exit_code=2 | action=fix_and_retry | reason=无法计算分支差异，请同步目标分支或传入可用的 --base\n' >&2
+  exit 2
 fi
 
 if [[ -z "$CHANGED_FILES" ]]; then
@@ -105,12 +95,8 @@ if [[ -z "$CHANGED_FILES" ]]; then
   exit 0
 fi
 
-SCOPE_BASE_REF="$BASE_REF"
-if [[ -z "$SCOPE_BASE_REF" ]]; then
-  SCOPE_BASE_REF="HEAD~5"
-fi
 if ! SCOPE_JSON="$("$PYTHON_BIN" scripts/ci/detect-change-scope.py \
-  --base "$SCOPE_BASE_REF" --head HEAD --event-name pull_request --json)"; then
+  --base "$BASE_REF" --head HEAD --event-name pull_request --json)"; then
   printf '❌ 不通过 | code=PRE_PUSH_SCOPE | gate=推送变更范围识别 | group=governance | mode=enforce | exit_code=2 | action=fix_and_retry | reason=无法安全计算增量门禁范围\n' >&2
   exit 2
 fi
@@ -171,21 +157,17 @@ info "────────────────────────�
 info "检查 0:轻量契约门禁"
 info "──────────────────────────────────────"
 
-if [[ -n "$BASE_REF" ]]; then
-  if ! "$PYTHON_BIN" scripts/ci/check-empty-checks.py --base "$BASE_REF"; then
-    fail "EmptyChecks diff 门禁失败"
-  fi
-  if ! "$PYTHON_BIN" scripts/ci/check-java-control-flow.py --base "$BASE_REF"; then
-    fail "控制流可读性门禁失败"
-  fi
-  if ! "$PYTHON_BIN" scripts/ci/check-infrastructure-abstraction-boundaries.py --base "$BASE_REF"; then
-    fail "Infrastructure abstraction boundary 门禁失败"
-  fi
-  if ! "$PYTHON_BIN" scripts/ci/check-readiness-doc-sync.py --base "$BASE_REF"; then
-    fail "Readiness 文档同步门禁失败"
-  fi
-else
-  warn "无可用 base,跳过 diff 类 Python 门禁"
+if ! "$PYTHON_BIN" scripts/ci/check-empty-checks.py --base "$BASE_REF"; then
+  fail "EmptyChecks diff 门禁失败"
+fi
+if ! "$PYTHON_BIN" scripts/ci/check-java-control-flow.py --base "$BASE_REF"; then
+  fail "控制流可读性门禁失败"
+fi
+if ! "$PYTHON_BIN" scripts/ci/check-infrastructure-abstraction-boundaries.py --base "$BASE_REF"; then
+  fail "Infrastructure abstraction boundary 门禁失败"
+fi
+if ! "$PYTHON_BIN" scripts/ci/check-readiness-doc-sync.py --base "$BASE_REF"; then
+  fail "Readiness 文档同步门禁失败"
 fi
 
 if ! "$PYTHON_BIN" scripts/ci/check-direct-client-boundaries.py; then
@@ -244,7 +226,7 @@ if [[ -n "$CHANGED_TEST_CONFIG_SOURCE" ]]; then
   fi
 fi
 
-if [[ -n "$CHANGED_RELEASE_SENSITIVE" && -n "$BASE_REF" ]]; then
+if [[ -n "$CHANGED_RELEASE_SENSITIVE" ]]; then
   if ! "$PYTHON_BIN" scripts/ci/check-changelog-sync.py --base "$BASE_REF"; then
     fail "Changelog 同步检查失败"
   fi
@@ -292,39 +274,11 @@ if [[ -n "$CHANGED_DOCKER_BUILD" ]]; then
   fi
 fi
 
-if [[ -n "$CHANGED_JAVA_GOVERNANCE" && $SKIP_BUILD -eq 0 ]]; then
-  info "──────────────────────────────────────"
-  info "Java 架构/约定守卫"
-  info "──────────────────────────────────────"
-  GOVERNANCE_WORKTREE="$(mktemp -d)"
-  governance_status=0
-  if ! git worktree add --detach "$GOVERNANCE_WORKTREE" HEAD >/tmp/sdk-precheck-governance-worktree.log 2>&1; then
-    governance_status=1
-    sed 's/^/    /' /tmp/sdk-precheck-governance-worktree.log
-    rmdir "$GOVERNANCE_WORKTREE" 2>/dev/null || true
-  elif ! (
-    cd "$GOVERNANCE_WORKTREE" &&
-      bash scripts/ci/run-java-governance-tests.sh
-  ); then
-    governance_status=1
-  fi
-  if [[ -d "$GOVERNANCE_WORKTREE" ]]; then
-    git worktree remove "$GOVERNANCE_WORKTREE" >/dev/null 2>&1 || governance_status=1
-  fi
-  if [[ $governance_status -ne 0 ]]; then
-    fail "Java 架构/约定守卫失败"
-  else
-    ok "Java 架构/约定守卫通过（隔离 worktree）"
-  fi
-fi
-
-echo ""
-
 # ═════════════════════════════════════════════════════════
 # 检查 1:Java 编码反例(docs/agent-baseline.md 「Java 编码细则」10 条节选)
 #   关键:只扫"本 PR 真新增的行"(+ 开头的 diff 行),不扫全文件历史代码
 # ═════════════════════════════════════════════════════════
-if [[ -n "$CHANGED_JAVA" ]] && [[ -n "$BASE_REF" ]]; then
+if [[ -n "$CHANGED_JAVA" ]]; then
   info "──────────────────────────────────────"
   info "检查 1:Java 编码反例自查(仅扫本 PR 新增行)"
   info "──────────────────────────────────────"
@@ -491,8 +445,7 @@ if [[ -n "$CHANGED_CTL" ]]; then
   API_CONTRACT_CTL=""
   while IFS= read -r ctl; do
     [[ -z "$ctl" ]] && continue
-    if [[ -z "$BASE_REF" ]] \
-        || git diff -w -U0 "$BASE_REF...HEAD" -- "$ctl" | grep -E \
+    if git diff -w -U0 "$BASE_REF...HEAD" -- "$ctl" | grep -E \
           '^[+-][^+-].*@(RequestMapping|GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping|RequestBody|PathVariable|RequestParam|RequestHeader)|^[+-][^+-].*public[[:space:]]+(void|[A-Za-z_][A-Za-z0-9_]*(<[^(){};]*>)?(\[\])?)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(' \
           >/dev/null; then
       API_CONTRACT_CTL+="$ctl"$'\n'
@@ -576,45 +529,59 @@ if [[ -n "$CHANGED_FLYWAY" ]]; then
 fi
 
 # ═════════════════════════════════════════════════════════
-# 检查 4:clean compile(避免 stale cache 漏报真错)
+# 检查 4：增量编译与架构/约定守卫
 # ═════════════════════════════════════════════════════════
-if [[ $SKIP_BUILD -eq 0 ]] && [[ -n "$CHANGED_JAVA" ]]; then
-  info "──────────────────────────────────────"
-  info "检查 4:clean compile(memory: feedback_clean_before_push)"
-  info "──────────────────────────────────────"
-
-  # 识别改动涉及的模块,只 build 这些(快)
-  # 模块名可能带数字（如 batch-e2e-tests）；不能截断名称或静默丢掉第五个之后的模块。
-  MODULES=$(grep -oE "(batch-[a-z0-9-]+|e2e-tests)" <<< "$CHANGED_JAVA" \
-    | sort -u)
-  if [[ -z "$MODULES" ]]; then
-    MODULES="batch-orchestrator,sdk/java/core,batch-console-api"
-  else
-    MODULES=$(echo "$MODULES" | tr '\n' ',' | sed 's/,$//')
+run_maven_checks() {
+  local worktree modules module pending governance_passed=0 standalone=0
+  worktree=$(mktemp -d) || { fail "无法创建 Maven 检查目录"; return; }
+  if ! git worktree add --detach "$worktree" HEAD; then
+    fail "Maven 检查隔离 worktree 创建失败：$worktree"
+    rmdir "$worktree" 2>/dev/null || true
+    return
+  fi
+  if [[ -n "$CHANGED_JAVA_GOVERNANCE" ]]; then
+    if (cd "$worktree" && BATCH_GOVERNANCE_BASE_SHA="$BASE_REF" bash scripts/ci/run-java-governance-tests.sh); then
+      governance_passed=1
+      ok "Java 架构/约定守卫通过（隔离 worktree）"
+    else
+      fail "Java 架构/约定守卫失败"
+    fi
   fi
 
-  BUILD_WORKTREE="$(mktemp -d)"
-  info "  clean compile -pl ${MODULES}（隔离 worktree）"
-  if ! git worktree add --detach "$BUILD_WORKTREE" HEAD >/tmp/sdk-precheck-worktree.log 2>&1; then
-    fail "clean compile 隔离 worktree 创建失败:"
-    sed 's/^/    /' /tmp/sdk-precheck-worktree.log
-    rmdir "$BUILD_WORKTREE" 2>/dev/null || true
-  elif ! (
-    cd "$BUILD_WORKTREE" &&
-      ./mvnw clean compile -pl "$MODULES" -am -q -DskipTests
-  ) 2>/tmp/sdk-precheck-build.log; then
-    fail "clean compile 失败:"
-    tail -30 /tmp/sdk-precheck-build.log | sed 's/^/    /'
-    info "  完整日志: /tmp/sdk-precheck-build.log"
-  else
-    ok "clean compile 通过"
-  fi
-  if [[ -d "$BUILD_WORKTREE" ]]; then
-    git worktree remove "$BUILD_WORKTREE" >/dev/null 2>&1 || \
-      fail "clean compile 隔离 worktree 清理失败:$BUILD_WORKTREE"
+  if ! modules=$(cd "$worktree" && "$PYTHON_BIN" scripts/ci/select-pre-push-maven-modules.py <<< "$CHANGED_FILES"); then
+    fail "Maven 编译范围识别失败"
+  elif [[ "$modules" == "." ]]; then
+    info "  根 reactor clean test-compile（公共 Maven 输入变更）"
+    (cd "$worktree" && ./mvnw -q clean test-compile) || fail "根 reactor clean test-compile 失败"
+    standalone=1
+  elif [[ -n "$modules" ]]; then
+    pending=""
+    while IFS= read -r module; do
+      # 新 worktree 中的标记只能来自刚通过的 clean test。
+      if ((governance_passed)) &&
+         [[ -f "$worktree/$module/target/maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst" ]]; then
+        info "  $module 已在架构守卫中编译"
+      else
+        pending+="${pending:+,}$module"
+      fi
+    done <<< "$modules"
+    if [[ -n "$pending" ]]; then
+      info "  clean test-compile -pl $pending（隔离 worktree）"
+      (cd "$worktree" && ./mvnw -q clean test-compile -pl "$pending" -am) || fail "增量 clean test-compile 失败"
+    fi
   fi
 
-  echo ""
+  if ((standalone)) || grep -qE '^load-tests/(pom\.xml$|src/.*\.java$)' <<< "$CHANGED_FILES"; then
+    info "  load-tests 独立 clean test-compile（隔离 worktree）"
+    (cd "$worktree" && ./mvnw -q -f load-tests/pom.xml clean test-compile) || fail "load-tests clean test-compile 失败"
+  fi
+  if ! git worktree remove "$worktree"; then
+    fail "Maven 检查隔离 worktree 清理失败：$worktree"
+  fi
+}
+
+if [[ $SKIP_BUILD -eq 0 ]] && { [[ -n "$CHANGED_JAVA" || -n "$CHANGED_JAVA_GOVERNANCE" ]] || scope_has maven; }; then
+  run_maven_checks
 fi
 
 # ═════════════════════════════════════════════════════════

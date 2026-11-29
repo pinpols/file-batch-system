@@ -93,7 +93,7 @@ CodeQL 的 `CodeQL Java security analysis` 只有在 `codeql.yml` 已于 main �
 
 - **feature 分支自己 push 不跑任何 gate** — 开发可频繁推送无成本,门禁压力全在 PR 时
 - **直推 main 跳过 pr-gate**(无审查),但 `full-ci-gate` 仍回退回归
-- **Maven 依赖解析瞬态失败统一重试**：含 Maven 调用的 job 经 `scripts/ci/run-maven-with-resolution-retry.sh` 包装，只对依赖/插件解析与传输层瞬态失败（`Could not transfer artifact`、`Failed to read artifact descriptor`、`Could not resolve dependencies`、Maven Central 429 限流等）重试 3 次，间隔按次递增；编译错误、测试失败和业务断言立即失败，不重试。本地复现同一命令时也使用该包装，避免把解析抖动误判为代码失败。
+- **Maven 依赖解析瞬态失败统一重试**。已有重试调用、PR/Full 的 Java 静态门禁、Java 治理以及 E2E 准备复用 `run-maven-with-resolution-retry.sh`。只有 Maven 明确报告依赖传输层可恢复错误时才重试，后续尝试用 `-U` 刷新解析。缺失坐标、编译和测试失败立即保留原退出码。E2E 的上游安装、插件预热和测试编译分别执行。
 - **`concurrency.group + cancel-in-progress`** 全配 — 同分支并发 push / 同 PR 多次推时,旧 run 自动取消省 runner
 - **pr-gate 与 full-ci-gate 检查项不完全相同**:见下表(pr-gate 重快速反馈,full-ci-gate 重深度回归 + 安全扫描)
 - **main 红线独立于 PR 绿灯**:PR gate 通过只代表候选变更可合入；合入后的 main 只有最新 `full-ci-gate` 通过才可作为发布基线。
@@ -282,11 +282,11 @@ Shell Linux 兼容守卫在 PR / Full 默认扫描工作树中现存的已跟踪
 此过滤不改变兼容规则或未跟踪文件覆盖，回归入口见 [CI 脚本说明](../../scripts/ci/README.md)。Bash 3.2 兼容守卫与 Linux 兼容守卫共享文件边界，额外覆盖无扩展名的 `.githooks/pre-commit` 和 `.githooks/pre-push`。
 
 - `pre-commit` 按暂存文件域路由，尽量只扫暂存命中的文件；CI 仍保留全量扫描。
-- `pre-push` 面向分支级轻量契约，允许使用 `origin/main...HEAD` 的增量基线。
+- `pre-push` 使用目标分支与 HEAD 的共同祖先，增量 Java 约定守卫沿用这一基线。无法读取目标或共同祖先时中止，提示同步目标分支或显式传入 `--base`。
 - pre-push 的 Java 全限定类型检查使用提交版源码识别实际代码，注释、普通字符串和文本块不视为类型引用；扫描失败按门禁失败处理。
 - 两个 hook 复用 `detect-change-scope.py`：pre-commit 使用 `--staged`，pre-push 使用 `--base/--head`；相同 scope 名称作为按需路由依据，不再独立维护第二套域分类。
 - hook 统一使用 `run-gate.sh` / `gate-result.sh` 的 `enforce`、`report`、`ignore` 控制；分组或单门禁覆盖只影响本地 hook，不得用于放宽 CI required checks。
-- 一个检查失败不阻断其他独立检查；pre-push 即使静态检查失败也继续运行适用的 clean compile，并在结尾报告失败总数与诊断项。
+- 一个检查失败不阻断其他独立检查。pre-push 在隔离工作树运行完整 Java 治理，再按 POM 模块路径对未覆盖模块执行 `clean test-compile -am`。治理失败时仍独立执行适用的编译，然后汇总。
 - Maven 编译、PMD、单元/集成/E2E、镜像、安全全量扫描不放进 `pre-commit`，继续由 CI 负责。
 
 ### pre-commit
