@@ -31,7 +31,7 @@ import jakarta.validation.constraints.Size;
 @RestController
 @Validated
 @RequestMapping("/api/console/ops/persistent-waits")
-@PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+@PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
 @RequiredArgsConstructor
 public class ConsolePersistentWaitController {
 

@@ -54,7 +54,7 @@ public class ConsoleConfigController {
 
     /** 查询配置发布单列表。 */
     @GetMapping("/releases")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<List<ConsoleConfigReleaseResponse>> configReleases(
             @Valid @ModelAttribute ConfigReleaseQueryRequest request) {
         return responseFactory.success(applicationService.configReleases(request));
@@ -62,7 +62,7 @@ public class ConsoleConfigController {
 
     /** 查询所有启动期配置绑定点及其生效、重启与敏感级别。 */
     @GetMapping("/governance")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<List<ConfigGovernanceItemResponse>> configGovernanceCatalog() {
         return responseFactory.success(applicationService.configGovernanceCatalog());
     }
@@ -110,7 +110,7 @@ public class ConsoleConfigController {
 
     /** 查询密钥版本。 */
     @GetMapping("/secrets")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<List<ConsoleSecretVersionResponse>> secretVersions(
             @Valid @ModelAttribute SecretVersionQueryRequest request) {
         return responseFactory.success(applicationService.secretVersions(request));
@@ -138,14 +138,14 @@ public class ConsoleConfigController {
 
     /** 查询配置变更日志。 */
     @GetMapping("/change-logs")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<List<ConsoleConfigChangeLogResponse>> configChangeLogs(
             @Valid @ModelAttribute ConfigChangeLogQueryRequest request) {
         return responseFactory.success(applicationService.configChangeLogs(request));
     }
 
     @GetMapping("/releases/{releaseId}")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<ConsoleConfigReleaseResponse> configReleaseDetail(
             @PathVariable Long releaseId, @RequestParam("tenantId") String tenantId) {
         return responseFactory.success(applicationService.configReleaseDetail(tenantId, releaseId));
@@ -153,7 +153,7 @@ public class ConsoleConfigController {
 
     /** 查询配置项的依赖关系。 */
     @GetMapping("/dependencies")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<ConfigDependenciesResponse> configDependencies(
             @RequestParam("tenantId") String tenantId,
             @RequestParam("configType") String configType,
@@ -163,7 +163,7 @@ public class ConsoleConfigController {
 
     /** 对比两个配置发布版本的差异。 */
     @GetMapping("/releases/diff")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<ConfigReleaseDiffResponse> diffConfigReleases(
             @RequestParam("tenantId") String tenantId,
             @RequestParam("releaseIdA") Long releaseIdA,
@@ -172,7 +172,7 @@ public class ConsoleConfigController {
     }
 
     @GetMapping("/secrets/{secretVersionId}")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<ConsoleSecretVersionResponse> secretVersionDetail(
             @PathVariable Long secretVersionId, @RequestParam("tenantId") String tenantId) {
         return responseFactory.success(applicationService.secretVersionDetail(tenantId, secretVersionId));

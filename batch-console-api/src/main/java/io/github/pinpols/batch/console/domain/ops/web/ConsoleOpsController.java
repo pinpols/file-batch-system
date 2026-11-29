@@ -35,7 +35,7 @@ import jakarta.validation.constraints.Positive;
 @RestController
 @Validated
 @RequestMapping("/api/console/ops")
-@PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+@PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
 @RequiredArgsConstructor
 @Idempotent
 public class ConsoleOpsController {
@@ -47,7 +47,7 @@ public class ConsoleOpsController {
 
     /** 租户运维摘要（Redis 缓存 10s，避免多用户同时刷导致 DB 重复聚合）。 */
     @GetMapping("/summary")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_AUDITOR', 'ROLE_TENANT_ADMIN', 'ROLE_TENANT_USER')")
+    @PreAuthorize(ConsoleSecurityExpressions.ANY_CONSOLE_ROLE)
     public CommonResponse<ConsoleOpsSummaryResponse> summary(@RequestParam @NotBlank String tenantId) {
         return responseFactory.success(opsApplicationService.summary(tenantId));
     }

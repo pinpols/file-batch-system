@@ -45,7 +45,7 @@ public class ConsoleConfigApprovalController {
     }
 
     @GetMapping("/releases/{releaseId}/approval")
-    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<ConsoleConfigApprovalDetailResponse> approvalDetail(
             @PathVariable Long releaseId, @RequestParam("tenantId") String tenantId) {
         return responseFactory.success(applicationService.detail(tenantId, releaseId));

@@ -82,7 +82,7 @@ public class ConsoleFileTemplateController {
 
     /** 使用导出 Worker 的同一规则预览最终文件名，不读取或修改模板配置。 */
     @PostMapping("/naming-preview")
-    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_TENANT_ADMIN', 'ROLE_AUDITOR', 'ROLE_TENANT_USER')")
+    @PreAuthorize(ConsoleSecurityExpressions.ANY_CONSOLE_ROLE)
     public CommonResponse<FileNamePreviewResponse> previewFileName(@Valid @RequestBody FileNamePreviewRequest request) {
         return responseFactory.success(fileTemplateApplicationService.previewFileName(request));
     }

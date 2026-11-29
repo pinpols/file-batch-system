@@ -28,13 +28,6 @@ public final class ConsoleSecurityExpressions {
             + AUTHORITY_SEPARATOR
             + ConsoleRoles.AUDITOR
             + EXPRESSION_SUFFIX;
-    public static final String ADMIN_OR_AUDITOR_OR_TENANT_ADMIN = HAS_ANY_AUTHORITY
-            + ConsoleRoles.ADMIN
-            + AUTHORITY_SEPARATOR
-            + ConsoleRoles.AUDITOR
-            + AUTHORITY_SEPARATOR
-            + ConsoleRoles.TENANT_ADMIN
-            + EXPRESSION_SUFFIX;
     public static final String ADMIN_OR_TENANT_ADMIN_OR_TENANT_USER = HAS_ANY_AUTHORITY
             + ConsoleRoles.ADMIN
             + AUTHORITY_SEPARATOR

@@ -21,7 +21,7 @@ import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 @RestController
 @Validated
 @RequestMapping("/api/console/job-dependency-waits")
-@PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_AUDITOR_OR_TENANT_ADMIN)
+@PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
 @RequiredArgsConstructor
 public class ConsoleJobDependencyWaitController {
 
