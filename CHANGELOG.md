@@ -37,6 +37,7 @@
 - 新增 `coverage-harness.sh`：初始化并执行 ta/tb/tc 全类型覆盖场景，统一运行配置、上下游容器、BUNDLE/WAIT 准备和触发矩阵；默认前后只清理 `*_COV_*` 运行产物并保留验收证据，支持本地重复验收。
 
 ### Changed
+- 将 `httpcomponents-core5` 从 5.4.4 升级到 5.5，并按当前 Maven 依赖图刷新入库 CycloneDX SBOM。
 - 优化本地钩子与 CodeQL PR 触发范围。pre-push 重推同一提交时复用隔离工作树的编译产物，并核验本次治理测试报告。门禁脚本自测随脚本修改触发。CodeQL PR 仅在纯文档或测试目录变更时跳过重分析，主干与每周定时执行继续全量分析。
 - 本地 pre-push 根据实际 Maven 模块路径进行增量编译，复用同一隔离工作树的治理编译结果。CI 仅重试 Maven 瞬态传输异常，分开重试 E2E 安装、插件预热与依赖预取，保留永久错误的退出码。
 - Spotless 增加 `importOrder`（static → `java/javax/org/com/lombok/io`），全仓一次性重排 3 786 个文件的 import 顺序，无业务变更；PMD 启用 `AvoidThrowingRawExceptionTypes` 与 `IdenticalCatchBranches`，深层嵌套/圈复杂度/通用异常捕获因插件缺少 baseline 由增量门禁守护。可读性快照新增 try/catch/通用 catch/else/else-if 近似计数，仅作趋势。
