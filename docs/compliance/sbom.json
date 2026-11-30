@@ -13824,44 +13824,44 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/at.yawk.lz4/lz4-java@1.11.4?type=jar",
+      "bom-ref" : "pkg:maven/at.yawk.lz4/lz4-java@1.15.0?type=jar",
       "group" : "at.yawk.lz4",
       "name" : "lz4-java",
-      "version" : "1.11.4",
+      "version" : "1.15.0",
       "description" : "Java bindings and pure Java implementations of LZ4 and XXHash",
       "scope" : "required",
       "hashes" : [
         {
           "alg" : "MD5",
-          "content" : "bf4431da97b91459fba1ad55e42bcd78"
+          "content" : "5464a0100684911f1bb176cf17d137ea"
         },
         {
           "alg" : "SHA-1",
-          "content" : "a27ccbac6c886771d3db36f91b144950bdb5082a"
+          "content" : "a86e64f6ab7ae8a4a81259586efee68903b43994"
         },
         {
           "alg" : "SHA-256",
-          "content" : "58c8e0b813960d2a248e050c353baea73139b48a2ffc55382d42c69707e17325"
+          "content" : "4f0a8d784f069573b983cb96309d1edf1ecb23e48ff2b39a684c37621407ab19"
         },
         {
           "alg" : "SHA-512",
-          "content" : "0db8664f43cc4e0f5af07d7adbac7ba5a1137e8cf15379fa749c3b5a483b2f639d609b6e4acecfb6caeac5a5e11bc4a909ef4dae54e82915f3954e74d6d0b62e"
+          "content" : "1c4997cc209fafd7424694a02eb73d4c7c95ac0167c958607c60c94bfe1947984399015698366b6b7e38b84eabdf9f611c301cb079208746a93bc269eee61bcf"
         },
         {
           "alg" : "SHA-384",
-          "content" : "2ea8b956ee33b0753e644e64f6eb19060ec2e969152e0bff0351b520a9e7d7865109d5ac49077c63f5be200cc1046e93"
+          "content" : "1a3693520c68fd607eb57e6cae496f8961e7458be8165996039b97806fcb87263d45b9e610e5bd75c7d28f58d20bf12c"
         },
         {
           "alg" : "SHA3-384",
-          "content" : "895c23271ae2740a26593008a736cab33546895b3ade1d26bddd70961fd8ca1beeac8319e3fd5e1418d81fc0a377e048"
+          "content" : "9ca727c0d64770c49a1c28705b184ea08802e364fbf339605ad8899f51a1d873f9c82af9b52ccbfcdf688ac508e6efa2"
         },
         {
           "alg" : "SHA3-256",
-          "content" : "3e62e56ac56625e89aa7cc69dce9e1a25a8b01da09ddd2de8d9c7e9022b9bcdc"
+          "content" : "7932408d88e82b10fd64cc503a2c11507f60854a8f8160ea2d022c57020ac0e8"
         },
         {
           "alg" : "SHA3-512",
-          "content" : "dac9c7ccd77a70586608db9e4bc09624ee08ab6aa86bb7d11d482b02b8a56f39d2159ad6230a9e7ac292828a50fae4afedbebd6f41b63aaddb7a98d8f309b601"
+          "content" : "1f30f047d3d10975197da18562e2203686c1e0334fa0d42e917f31bd2fcfd8b380044331fc9f6e48c417b8a346f8a646c1207f76a7b5ad4450679a73be859785"
         }
       ],
       "licenses" : [
@@ -13871,7 +13871,7 @@
           }
         }
       ],
-      "purl" : "pkg:maven/at.yawk.lz4/lz4-java@1.11.4?type=jar",
+      "purl" : "pkg:maven/at.yawk.lz4/lz4-java@1.15.0?type=jar",
       "externalReferences" : [
         {
           "type" : "website",
@@ -17174,138 +17174,6 @@
         {
           "type" : "vcs",
           "url" : "https://github.com/apache/httpcomponents-core/tree/4.4.16/httpcore"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar",
-      "publisher" : "The Netty Project",
-      "group" : "io.netty",
-      "name" : "netty-resolver-dns-native-macos",
-      "version" : "4.2.20.Final",
-      "description" : "Netty is an asynchronous event-driven network application framework for rapid development of maintainable high performance protocol servers and clients.",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "fae874c6ba8b9e9cc091853ae8424ea4"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "1d6ed34350940f29b3810738bd52a7cdfab48057"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "90049da3f2cdb2ce343fe679e5999b209f2b47b2932c63a196c32815239856de"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "dffdfcb3330bb045027531a287a9e088007c72e71e8aa8104737355b1c8429aeb1b7805fb61c2c70d855fccade945fe4d1484354ff815df09d47e641ae53a442"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "49724673c9558a46e8d400473c5910e337b1e74f0d14ba90bab9f11f0dad6f3172f4558f1adb7aa089e13f64bf558509"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "c97a0591685c12e218996fe7a79dc5a4dec6e87b34a54bf9e7645ddd1bfbdd193a441fafcdac41ac14401bac900e0742"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "5de0b9500fd6e78a7b143d87b8fc579c82c6268109aca2af2a7371f57795af1c"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "d0b4621e025d8525199f792e77f34d1cd8770d82dc8860ff5e748ff31abfd4c41c91b6a79c55da45c695d17cc0de067d19dbb7e91865854641907d62a86fb4f4"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://netty.io/netty-resolver-dns-native-macos/"
-        },
-        {
-          "type" : "distribution-intake",
-          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/netty/netty/netty-resolver-dns-native-macos"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
-      "publisher" : "The Netty Project",
-      "group" : "io.netty",
-      "name" : "netty-resolver-dns-classes-macos",
-      "version" : "4.2.20.Final",
-      "description" : "Netty is an asynchronous event-driven network application framework for rapid development of maintainable high performance protocol servers and clients.",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "1cb471d2b0396165d364942c6f91873b"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "02dc8a9d68663fd928f8d22b72b009017424970a"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "fb3b1eeeadc78c311a1258cbe6c35b038937339f1e6d05820518dc11884d0a1b"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "e3abb05adb11f55d84535305116f193f089d1d781b54d15defc4b6bdbd6aebb0a08bca2e13ae8f7b9ffb9bb0efa3bc4fb7dd7ecfb8bfc540620d3938fc2335f4"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "571465df4feab9dce926144d9f09263db806747916b4bc57dcc3b7620609d51323725d2899eef611c32f0ff1b07a7f8c"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "6eb2da134d7f31c434a6b024cc945e9fe85fc7f3cdf752e1d2b8597399ef3007d81c8ad4e55dab1a5e7fa6864acf01f0"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "e659f82aa97427a80685996f3ab54a30aa6599ae138d30cd149b96f61c4be184"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "c9f2e145636006e8f0b2731f0f81632d910de263fa99c194f76d7efde2d674694180afd033c2808a9f0053151e6c60ef95cbb42064bdc7598edb1faf2671f237"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://netty.io/netty-resolver-dns-classes-macos/"
-        },
-        {
-          "type" : "distribution-intake",
-          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/netty/netty/netty-resolver-dns-classes-macos"
         }
       ]
     },
@@ -23060,6 +22928,72 @@
     },
     {
       "type" : "library",
+      "bom-ref" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
+      "publisher" : "The Netty Project",
+      "group" : "io.netty",
+      "name" : "netty-resolver-dns-classes-macos",
+      "version" : "4.2.20.Final",
+      "description" : "Netty is an asynchronous event-driven network application framework for rapid development of maintainable high performance protocol servers and clients.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "1cb471d2b0396165d364942c6f91873b"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "02dc8a9d68663fd928f8d22b72b009017424970a"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "fb3b1eeeadc78c311a1258cbe6c35b038937339f1e6d05820518dc11884d0a1b"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "e3abb05adb11f55d84535305116f193f089d1d781b54d15defc4b6bdbd6aebb0a08bca2e13ae8f7b9ffb9bb0efa3bc4fb7dd7ecfb8bfc540620d3938fc2335f4"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "571465df4feab9dce926144d9f09263db806747916b4bc57dcc3b7620609d51323725d2899eef611c32f0ff1b07a7f8c"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "6eb2da134d7f31c434a6b024cc945e9fe85fc7f3cdf752e1d2b8597399ef3007d81c8ad4e55dab1a5e7fa6864acf01f0"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "e659f82aa97427a80685996f3ab54a30aa6599ae138d30cd149b96f61c4be184"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "c9f2e145636006e8f0b2731f0f81632d910de263fa99c194f76d7efde2d674694180afd033c2808a9f0053151e6c60ef95cbb42064bdc7598edb1faf2671f237"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://netty.io/netty-resolver-dns-classes-macos/"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/netty/netty/netty-resolver-dns-classes-macos"
+        }
+      ]
+    },
+    {
+      "type" : "library",
       "bom-ref" : "pkg:maven/io.netty/netty-transport-native-epoll@4.2.20.Final?classifier=linux-x86_64&type=jar",
       "publisher" : "The Netty Project",
       "group" : "io.netty",
@@ -27734,8 +27668,7 @@
         "pkg:maven/org.springframework.boot/spring-boot-starter-flyway@4.2.0?type=jar",
         "pkg:maven/org.flywaydb/flyway-database-postgresql@12.11.0?type=jar",
         "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar"
       ]
     },
     {
@@ -28009,7 +27942,7 @@
       "ref" : "pkg:maven/org.apache.kafka/kafka-clients@4.4.0?type=jar",
       "dependsOn" : [
         "pkg:maven/com.github.luben/zstd-jni@1.5.7-17?type=jar",
-        "pkg:maven/at.yawk.lz4/lz4-java@1.11.4?type=jar",
+        "pkg:maven/at.yawk.lz4/lz4-java@1.15.0?type=jar",
         "pkg:maven/org.xerial.snappy/snappy-java@1.1.10.9?type=jar",
         "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
       ]
@@ -28019,7 +27952,7 @@
       "dependsOn" : [ ]
     },
     {
-      "ref" : "pkg:maven/at.yawk.lz4/lz4-java@1.11.4?type=jar",
+      "ref" : "pkg:maven/at.yawk.lz4/lz4-java@1.15.0?type=jar",
       "dependsOn" : [ ]
     },
     {
@@ -28084,20 +28017,6 @@
       "dependsOn" : [ ]
     },
     {
-      "ref" : "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.netty/netty-common@4.2.20.Final?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns@4.2.20.Final?type=jar",
-        "pkg:maven/io.netty/netty-transport-native-unix-common@4.2.20.Final?type=jar"
-      ]
-    },
-    {
       "ref" : "pkg:maven/io.github.pinpols.batch/batch-worker-sdk@1.0.0?type=jar",
       "dependsOn" : [
         "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
@@ -28129,8 +28048,7 @@
         "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
         "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
         "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
-        "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar"
       ]
     },
     {
@@ -28153,7 +28071,6 @@
     {
       "ref" : "pkg:maven/io.github.pinpols.batch/batch-worker@1.0.0?type=pom",
       "dependsOn" : [
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar",
         "pkg:maven/io.github.pinpols.batch/batch-worker-core@1.0.0?type=jar",
         "pkg:maven/io.github.pinpols.batch/batch-worker-import@1.0.0?type=jar",
         "pkg:maven/io.github.pinpols.batch/batch-worker-export@1.0.0?type=jar",
@@ -28173,8 +28090,7 @@
         "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
         "pkg:maven/io.micrometer/micrometer-core@1.18.0?type=jar",
         "pkg:maven/org.mybatis.spring.boot/mybatis-spring-boot-starter@4.1.0?type=jar",
-        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar"
       ]
     },
     {
@@ -28198,8 +28114,7 @@
         "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
         "pkg:maven/org.apache.poi/poi-ooxml@5.5.1?type=jar",
         "pkg:maven/org.apache.commons/commons-compress@1.28.0?type=jar",
-        "pkg:maven/com.univocity/univocity-parsers@2.9.1?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/com.univocity/univocity-parsers@2.9.1?type=jar"
       ]
     },
     {
@@ -28223,8 +28138,7 @@
         "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
         "pkg:maven/org.apache.poi/poi-ooxml@5.5.1?type=jar",
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
-        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar"
       ]
     },
     {
@@ -28240,8 +28154,7 @@
         "pkg:maven/org.postgresql/postgresql@42.7.13?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-flyway@4.2.0?type=jar",
         "pkg:maven/org.flywaydb/flyway-database-postgresql@12.11.0?type=jar",
-        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar"
       ]
     },
     {
@@ -28263,8 +28176,7 @@
         "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
         "pkg:maven/com.github.mwiede/jsch@0.2.26?type=jar",
-        "pkg:maven/org.eclipse.angus/angus-mail@2.0.5?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/org.eclipse.angus/angus-mail@2.0.5?type=jar"
       ]
     },
     {
@@ -28302,8 +28214,7 @@
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-jdbc@4.2.0?type=jar",
         "pkg:maven/org.mybatis.spring.boot/mybatis-spring-boot-starter@4.1.0?type=jar",
-        "pkg:maven/org.postgresql/postgresql@42.7.13?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/org.postgresql/postgresql@42.7.13?type=jar"
       ]
     },
     {
@@ -28351,7 +28262,7 @@
       "ref" : "pkg:maven/org.apache.kafka/kafka-clients@4.4.0?classifier=test&type=jar",
       "dependsOn" : [
         "pkg:maven/com.github.luben/zstd-jni@1.5.7-17?type=jar",
-        "pkg:maven/at.yawk.lz4/lz4-java@1.11.4?type=jar",
+        "pkg:maven/at.yawk.lz4/lz4-java@1.15.0?type=jar",
         "pkg:maven/org.xerial.snappy/snappy-java@1.1.10.9?type=jar",
         "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
       ]
@@ -28360,7 +28271,7 @@
       "ref" : "pkg:maven/org.apache.kafka/kafka-clients@4.4.0?classifier=test-fixtures&type=jar",
       "dependsOn" : [
         "pkg:maven/com.github.luben/zstd-jni@1.5.7-17?type=jar",
-        "pkg:maven/at.yawk.lz4/lz4-java@1.11.4?type=jar",
+        "pkg:maven/at.yawk.lz4/lz4-java@1.15.0?type=jar",
         "pkg:maven/org.xerial.snappy/snappy-java@1.1.10.9?type=jar",
         "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
       ]
@@ -28771,8 +28682,7 @@
         "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
         "pkg:maven/org.quartz-scheduler/quartz@2.5.2?type=jar",
         "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar"
       ]
     },
     {
@@ -29056,6 +28966,14 @@
       "ref" : "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-x86_64&type=jar",
       "dependsOn" : [
         "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.netty/netty-common@4.2.20.Final?type=jar",
+        "pkg:maven/io.netty/netty-resolver-dns@4.2.20.Final?type=jar",
+        "pkg:maven/io.netty/netty-transport-native-unix-common@4.2.20.Final?type=jar"
       ]
     },
     {
