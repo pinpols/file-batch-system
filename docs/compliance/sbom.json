@@ -2594,44 +2594,44 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-spring@6.3.0?type=jar",
+      "bom-ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-spring@6.11.0?type=jar",
       "group" : "net.javacrumbs.shedlock",
       "name" : "shedlock-spring",
-      "version" : "6.3.0",
-      "description" : "Sonatype helps open source projects to set up Maven repositories on https://oss.sonatype.org/",
+      "version" : "6.11.0",
+      "description" : "Distributed lock for scheduled tasks.",
       "scope" : "required",
       "hashes" : [
         {
           "alg" : "MD5",
-          "content" : "5fbf9cdc5a6f31bec04ceb2c29574e1b"
+          "content" : "81fe13a97186c24914f71eab44da3811"
         },
         {
           "alg" : "SHA-1",
-          "content" : "eecc43f6d10c3e396187fbb6436543d4828ec84e"
+          "content" : "136c930a5fe0aa4094e361ad70a82e833051f1ed"
         },
         {
           "alg" : "SHA-256",
-          "content" : "9f05c597941d7b041367e6c9f5f35c99ac05ae9af6c6c7b05f4ec2ab8e9a7869"
+          "content" : "1bcabf352aadff0e6f7ea9aaa441ac40c8699ba4499eecbcd420bc86c7b7f220"
         },
         {
           "alg" : "SHA-512",
-          "content" : "09652a8468ed3b273f8795728cf3d2696cb8d72f81680a1ffa4ad70330f08393bdde9a708f0aea43bb60abb0140fc80b0107edcd4870fedbfeeb3e5de0d0ce9b"
+          "content" : "4528b139697a35269c5f02b59d75800801053b2480306c42fbbbae33f6463b2b6f7991f08b330d35259ca308b8734c6b856c89acfa7d4ccc8d295e1f978f6e64"
         },
         {
           "alg" : "SHA-384",
-          "content" : "4bc392f66b2ba548c0f69f7cbb396e40938d8ba5d28358dd48cd641659ee8da7dbe04f0190644b8de9e24ff0ee696a82"
+          "content" : "c2c1b6e941265ad622abfeb45328a553bcc5ecc7a21fe7628e82cc4a3699c27c647f68cecbadb1b8f8c69adb60aa9e38"
         },
         {
           "alg" : "SHA3-384",
-          "content" : "7ddc996cad79a107e0887a7bd52370faeeab83278ff44c25a9c5ec2368f4cc3e0f45a5a22a44ee806c63aaaf97e01366"
+          "content" : "a9a8cc1144995241d937d44dfbf8bd8d03eb7e54e4569cbe3b3cc120b2ab2caad9e226009b6a28e7451b63a2b5442dda"
         },
         {
           "alg" : "SHA3-256",
-          "content" : "77d65d311afc3c28be135714a6f661c7785ccde8e0ba713609803b69d3fe2f86"
+          "content" : "1b7b27b55f079673a3bda2818c46c9cf1ffeca13ef0bf2602bd402b5a3b9ccf5"
         },
         {
           "alg" : "SHA3-512",
-          "content" : "2439f4a23a81b16ac7dd0d300d2f0ae6ad64c9a9e7e9cd9e54bacc699ef906a69486188156352545b8556084b87517d5749d1595cdeba641ce76d9fc06a49577"
+          "content" : "a53685501c68106ec536c3c10b70eee74e55c5ab2392f33e3468a96d3f89d0ff67a9698aa8e1dc5cdb72b4113f9cacf6be5e5d5bbe866e2a3125085d217df99d"
         }
       ],
       "licenses" : [
@@ -2641,15 +2641,11 @@
           }
         }
       ],
-      "purl" : "pkg:maven/net.javacrumbs.shedlock/shedlock-spring@6.3.0?type=jar",
+      "purl" : "pkg:maven/net.javacrumbs.shedlock/shedlock-spring@6.11.0?type=jar",
       "externalReferences" : [
         {
           "type" : "website",
-          "url" : "http://nexus.sonatype.org/oss-repository-hosting.html/shedlock-parent/spring/shedlock-spring"
-        },
-        {
-          "type" : "distribution-intake",
-          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
+          "url" : "https://github.com/lukas-krecan/ShedLock/spring/shedlock-spring"
         },
         {
           "type" : "vcs",
@@ -2659,44 +2655,44 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.3.0?type=jar",
+      "bom-ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.11.0?type=jar",
       "group" : "net.javacrumbs.shedlock",
       "name" : "shedlock-core",
-      "version" : "6.3.0",
-      "description" : "Sonatype helps open source projects to set up Maven repositories on https://oss.sonatype.org/",
+      "version" : "6.11.0",
+      "description" : "Distributed lock for scheduled tasks.",
       "scope" : "required",
       "hashes" : [
         {
           "alg" : "MD5",
-          "content" : "a5eeffd90c8cb017f8d0954c7991ec8c"
+          "content" : "0dff5640ef10f80b3eee4effc26a6fbf"
         },
         {
           "alg" : "SHA-1",
-          "content" : "aa87444db6a4e37eb38e017d083f617e5ecec209"
+          "content" : "91846111ee8a5a20a3060325dafe656b24713891"
         },
         {
           "alg" : "SHA-256",
-          "content" : "eb0c793b1c93b91f37fd6709d07da57548b850778917e3011ab3c43659b016f3"
+          "content" : "282fbe24750a8bcb500821ed9c0a1c18290876a430400a0cc22cfc22db2d4ea8"
         },
         {
           "alg" : "SHA-512",
-          "content" : "c25849c7059a56ae052f7beb766dda2fc9fc6854e8ee44222aab498868770ce3b14d082372a4f085d1c5d346d33a4fa571079512cb3fcde2ad18d4d93c6d2463"
+          "content" : "ef628e073e744171cf68a30fdeb320455a55a0ad05a6de1d3fe9ab871fdf699f4f1ea8310902a2ea891ce02646c17e7cf44306b27fa0084bf4ec07f728aeb2b6"
         },
         {
           "alg" : "SHA-384",
-          "content" : "4e0bdb24580ad9965cdd6e5ad49e4f0cbf353003ad9eb40d6da1f7da67133474c68bd0f2eb50370482a5f3f875563fe7"
+          "content" : "dacb04dd8d77cb1ab35f0c76e5bfaf86820fccec29cb5626cbcb46a9c7c433b16ca2403e1a154f44e189d87b81bb1076"
         },
         {
           "alg" : "SHA3-384",
-          "content" : "add6890c0957e862d343b8ed57fb0895be465749f13d73c37d0e6bef415d158022ac1f9c2cbc083ca407824e571ac894"
+          "content" : "436dc945e2cd32cd0da6ea3db9e8eb87029a9ee41c35cf2be4717761c3686d2b2d279cca479bd843af9cc8b18aa058ef"
         },
         {
           "alg" : "SHA3-256",
-          "content" : "9089ac778e097d61a16c909d1bdd888b3f44a6cffa482cfb71e8c3ac90025104"
+          "content" : "239157e67d2de8650b711ded7a6f2f7addb74be4564e1e4e94dfc38533f24c3b"
         },
         {
           "alg" : "SHA3-512",
-          "content" : "09918b4a18e4518ffdf3c76b8b5398df735020114711731f3dff05c3043effee78be71b6ab2e4f1999426d0f862f7c94b3b629c1b656bd75515d92e1ba5a866b"
+          "content" : "9cb5bf5989d866817a1e2c4e8139572c049ed207650f85fa5a3de6bd82db7541f7b51e7849a2ce458a388680d35da185d42e4d33575ca6d5985b767e0eaef281"
         }
       ],
       "licenses" : [
@@ -2706,15 +2702,11 @@
           }
         }
       ],
-      "purl" : "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.3.0?type=jar",
+      "purl" : "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.11.0?type=jar",
       "externalReferences" : [
         {
           "type" : "website",
-          "url" : "http://nexus.sonatype.org/oss-repository-hosting.html/shedlock-parent/shedlock-core"
-        },
-        {
-          "type" : "distribution-intake",
-          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
+          "url" : "https://github.com/lukas-krecan/ShedLock/shedlock-core"
         },
         {
           "type" : "vcs",
@@ -2790,44 +2782,44 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-jdbc-template@6.3.0?type=jar",
+      "bom-ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-jdbc-template@6.11.0?type=jar",
       "group" : "net.javacrumbs.shedlock",
       "name" : "shedlock-provider-jdbc-template",
-      "version" : "6.3.0",
-      "description" : "Sonatype helps open source projects to set up Maven repositories on https://oss.sonatype.org/",
+      "version" : "6.11.0",
+      "description" : "Distributed lock for scheduled tasks.",
       "scope" : "required",
       "hashes" : [
         {
           "alg" : "MD5",
-          "content" : "a4374697cd7f9c041c1a0257870662bd"
+          "content" : "0d67f00b53d2e9153898913eab172fde"
         },
         {
           "alg" : "SHA-1",
-          "content" : "2efd4012d95d070bf6c7cbe312c3cf4f72782ff3"
+          "content" : "d4a42acfa0ef4854ed05d5e3baeeebebc8daece6"
         },
         {
           "alg" : "SHA-256",
-          "content" : "622037885b51fd1f1c0f09e08582a75aac217ed644b2db16279a07070421e27f"
+          "content" : "66aef046efb965dfb623fe426c0348901863fbc56bd17b5f8084d2643a4f1b0d"
         },
         {
           "alg" : "SHA-512",
-          "content" : "469753c9a39b5a575750890be198acd129a40b6a5110abc214234fe600048b6eddbbbc78b63304aa7c2e89d74807ca3a82b6e092ec08eeabad33d0f3fb07e667"
+          "content" : "75e158df1d63b9bff5ff1b20ddbf2491a4b55927e74f3d5bc6f90afe4a3bf4a7c51c08cc6dbf8a643a7854672abf4b933cf9cfb75285969efcd95ec603868cf9"
         },
         {
           "alg" : "SHA-384",
-          "content" : "382474cbdd46e945e48ef05fa9370f75ae0e84013ae7139f0595e56c2591101cc712e655a457911ebe9349adc07c6e77"
+          "content" : "ea5cfe8097b986bd3ae3528706a6b690243eeccd051c33531f59a4ac815440779df03ddc30cd14955da8c37beff5278a"
         },
         {
           "alg" : "SHA3-384",
-          "content" : "9627aaabb0891c1925f863c9ec5553bb4d1998ec7322c544853c30b64ec49b4b9786b3e6f1d64753972861e60bef5562"
+          "content" : "da1c83dec26f6d033db8b37882b25f937ad11c0a13523acc92c9be05cc80e89f3819338bdbb458442d7fe2e70ffde141"
         },
         {
           "alg" : "SHA3-256",
-          "content" : "4a419adf8080452b84a1df7cc156eeea7e179edb958f71609947007cfe33d477"
+          "content" : "0713395ff2b1ef0f38d774cb5a7c3c42036084017a54b8a9947ef0e67c20416d"
         },
         {
           "alg" : "SHA3-512",
-          "content" : "489d94c29d44a07e42306510ca7654a32bec5df88697ed15034d17fe188a8a7f8d6c3cfcd6aab78dff0d45a0fc280c6d9e9593ce347618cbc70438443342da25"
+          "content" : "bc3c29a7df01f661e542bd78786c688fe9d78ce9a453aca0a7335ac029db40a4288209767157fe5e193e6022785541360b366d7d30e18996cb6c826763d9dd27"
         }
       ],
       "licenses" : [
@@ -2837,15 +2829,11 @@
           }
         }
       ],
-      "purl" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-jdbc-template@6.3.0?type=jar",
+      "purl" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-jdbc-template@6.11.0?type=jar",
       "externalReferences" : [
         {
           "type" : "website",
-          "url" : "http://nexus.sonatype.org/oss-repository-hosting.html/shedlock-parent/providers/jdbc/shedlock-provider-jdbc-template"
-        },
-        {
-          "type" : "distribution-intake",
-          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
+          "url" : "https://github.com/lukas-krecan/ShedLock/providers/jdbc/shedlock-provider-jdbc-template"
         },
         {
           "type" : "vcs",
@@ -2855,44 +2843,44 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-redis-spring@6.3.0?type=jar",
+      "bom-ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-redis-spring@6.11.0?type=jar",
       "group" : "net.javacrumbs.shedlock",
       "name" : "shedlock-provider-redis-spring",
-      "version" : "6.3.0",
-      "description" : "Sonatype helps open source projects to set up Maven repositories on https://oss.sonatype.org/",
+      "version" : "6.11.0",
+      "description" : "Distributed lock for scheduled tasks.",
       "scope" : "required",
       "hashes" : [
         {
           "alg" : "MD5",
-          "content" : "2bd6975b66bbef217a9e0c752add0d30"
+          "content" : "e689ee02ebe580a7a8266ceb258e429a"
         },
         {
           "alg" : "SHA-1",
-          "content" : "ea8659977f569f3558536999e5c26c38d97b5174"
+          "content" : "bd9236d9a1339fb7118ae3d0dc875f9a9ce97101"
         },
         {
           "alg" : "SHA-256",
-          "content" : "f155638fbee5c34bb898d4745df5b9eb33a4b88b2ffdd63583be500934d0305a"
+          "content" : "99dc7b711cb010dd064f63c07456c1f51eb35e8dc999968d897cf2b8cf5226a7"
         },
         {
           "alg" : "SHA-512",
-          "content" : "58c2b7fbd023cc1eacfd5f62488fd0c20420d3d980f4d9e162cab5798b6a319a76092eb2c3b0878313d71cdfa5bce9ab04edc6af38d7b326b99fd4a4a91c1204"
+          "content" : "c62199842058efcd1ae1bba96ac94f1863ce40fcb3d52846d9f0ed1827b94209aa6d9115d04ac63ceb5748ba1b87ba222db95c2e579edc538fdfb44bf1400f70"
         },
         {
           "alg" : "SHA-384",
-          "content" : "9991b8ce6db5e129589dd4b43d1eb14c0174bd62fe155437a0a5134be9c4df8f1588d372bc607474e9a54e584a348685"
+          "content" : "cc9fea735e88777becfd2c6d973449becd26ed014956ea73fe7b0d334c37069dc5408f22fce9fa93fdb0e8dd644e7917"
         },
         {
           "alg" : "SHA3-384",
-          "content" : "6b4ed44eb55307bc67e09a853f41f9aa8029a7813d02c7ec99ffae84b887a5b43e45b221fa96facf1622c7b0ce5d4523"
+          "content" : "9979818bc214d5ccad26e90c4286ef8ea5378df0958f9257381c89037a468dbd8e6ade1961ec2b2a8db1c8b127b56fdc"
         },
         {
           "alg" : "SHA3-256",
-          "content" : "0b3a13934c028ef422cc07bcd2d1c0a69f1a2a665adcd9a250491217fd834973"
+          "content" : "9e32694e10f7d52278e1e8a6c4be13f03d4d4b42f1e1955ed9034eefd20b84ca"
         },
         {
           "alg" : "SHA3-512",
-          "content" : "1c9a9126319abf7ace0b1e6fd2d2d9f65b424f79cc1bb35ef1e7fcebc6e1ed0799731943581e6f6c263b6af76a920cc61bdb1fa316f999d41ad93b85145c8514"
+          "content" : "186650f4001a31f6f38465767785c4845124ec43c0a848778212980261ca24ea42ed78388a003c9c4e676d96655e17998fad47836b48a4b1ef1986f551cfd7bd"
         }
       ],
       "licenses" : [
@@ -2902,19 +2890,76 @@
           }
         }
       ],
-      "purl" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-redis-spring@6.3.0?type=jar",
+      "purl" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-redis-spring@6.11.0?type=jar",
       "externalReferences" : [
         {
           "type" : "website",
-          "url" : "http://nexus.sonatype.org/oss-repository-hosting.html/shedlock-parent/providers/redis/shedlock-provider-redis-spring"
-        },
-        {
-          "type" : "distribution-intake",
-          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
+          "url" : "https://github.com/lukas-krecan/ShedLock/providers/redis/shedlock-provider-redis-spring"
         },
         {
           "type" : "vcs",
           "url" : "scm:git:git@github.com:lukas-krecan/ShedLock.git/providers/redis/shedlock-provider-redis-spring"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-support-redis@6.11.0?type=jar",
+      "group" : "net.javacrumbs.shedlock",
+      "name" : "shedlock-support-redis",
+      "version" : "6.11.0",
+      "description" : "Distributed lock for scheduled tasks.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "3c0697ea9e92252fb222b3f72f1898f2"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "83997bd4af329c532033ab1e421d7bf73235f3fc"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "be42a0b1e97cc0a65b4d76bc0a2b9dea74ead49c2f8c387a559627bc44d88cc7"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "b03a7958fea77b1f37b51673718c9ad3ff74b5c1be0c24cf726c0c30b4a90e133064a62543266f3602771c9a42f23b74d157928f2878bb483f7277462b24f150"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "51d57d509e228e9f39f2af13332e6bdaa6fbd248ff27b9becdff9e0de091f94635ef4f0fd6318c298fcec8f4ea97b879"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "1e3f06c0496d45c9e2ed33c5adcda7326809912f2b5ff95888cb0750c50341e08840a66c5fe424d06c1d82499853cc05"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "09707285d5313c8cba6a9ddf57871bf11e4c701a4aa1fc39b0d60cec2b2809db"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "0d1ff13308e21ae0e23fedd4b72584f80d3cf34f77cb478a2be3c7687d2d4e8109a5cf28436a81a0c55dc47bf827639cd823892d28c8f980c7fe5000670d3112"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/net.javacrumbs.shedlock/shedlock-support-redis@6.11.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/lukas-krecan/ShedLock/providers/redis/shedlock-support-redis"
+        },
+        {
+          "type" : "vcs",
+          "url" : "scm:git:git@github.com:lukas-krecan/ShedLock.git/providers/redis/shedlock-support-redis"
         }
       ]
     },
@@ -17179,138 +17224,6 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar",
-      "publisher" : "The Netty Project",
-      "group" : "io.netty",
-      "name" : "netty-resolver-dns-native-macos",
-      "version" : "4.2.20.Final",
-      "description" : "Netty is an asynchronous event-driven network application framework for rapid development of maintainable high performance protocol servers and clients.",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "fae874c6ba8b9e9cc091853ae8424ea4"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "1d6ed34350940f29b3810738bd52a7cdfab48057"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "90049da3f2cdb2ce343fe679e5999b209f2b47b2932c63a196c32815239856de"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "dffdfcb3330bb045027531a287a9e088007c72e71e8aa8104737355b1c8429aeb1b7805fb61c2c70d855fccade945fe4d1484354ff815df09d47e641ae53a442"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "49724673c9558a46e8d400473c5910e337b1e74f0d14ba90bab9f11f0dad6f3172f4558f1adb7aa089e13f64bf558509"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "c97a0591685c12e218996fe7a79dc5a4dec6e87b34a54bf9e7645ddd1bfbdd193a441fafcdac41ac14401bac900e0742"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "5de0b9500fd6e78a7b143d87b8fc579c82c6268109aca2af2a7371f57795af1c"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "d0b4621e025d8525199f792e77f34d1cd8770d82dc8860ff5e748ff31abfd4c41c91b6a79c55da45c695d17cc0de067d19dbb7e91865854641907d62a86fb4f4"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://netty.io/netty-resolver-dns-native-macos/"
-        },
-        {
-          "type" : "distribution-intake",
-          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/netty/netty/netty-resolver-dns-native-macos"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
-      "publisher" : "The Netty Project",
-      "group" : "io.netty",
-      "name" : "netty-resolver-dns-classes-macos",
-      "version" : "4.2.20.Final",
-      "description" : "Netty is an asynchronous event-driven network application framework for rapid development of maintainable high performance protocol servers and clients.",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "1cb471d2b0396165d364942c6f91873b"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "02dc8a9d68663fd928f8d22b72b009017424970a"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "fb3b1eeeadc78c311a1258cbe6c35b038937339f1e6d05820518dc11884d0a1b"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "e3abb05adb11f55d84535305116f193f089d1d781b54d15defc4b6bdbd6aebb0a08bca2e13ae8f7b9ffb9bb0efa3bc4fb7dd7ecfb8bfc540620d3938fc2335f4"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "571465df4feab9dce926144d9f09263db806747916b4bc57dcc3b7620609d51323725d2899eef611c32f0ff1b07a7f8c"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "6eb2da134d7f31c434a6b024cc945e9fe85fc7f3cdf752e1d2b8597399ef3007d81c8ad4e55dab1a5e7fa6864acf01f0"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "e659f82aa97427a80685996f3ab54a30aa6599ae138d30cd149b96f61c4be184"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "c9f2e145636006e8f0b2731f0f81632d910de263fa99c194f76d7efde2d674694180afd033c2808a9f0053151e6c60ef95cbb42064bdc7598edb1faf2671f237"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://netty.io/netty-resolver-dns-classes-macos/"
-        },
-        {
-          "type" : "distribution-intake",
-          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/netty/netty/netty-resolver-dns-classes-macos"
-        }
-      ]
-    },
-    {
-      "type" : "library",
       "bom-ref" : "pkg:maven/io.github.pinpols.batch/batch-worker-sdk@1.0.0?type=jar",
       "group" : "io.github.pinpols.batch",
       "name" : "batch-worker-sdk",
@@ -23060,6 +22973,72 @@
     },
     {
       "type" : "library",
+      "bom-ref" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
+      "publisher" : "The Netty Project",
+      "group" : "io.netty",
+      "name" : "netty-resolver-dns-classes-macos",
+      "version" : "4.2.20.Final",
+      "description" : "Netty is an asynchronous event-driven network application framework for rapid development of maintainable high performance protocol servers and clients.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "1cb471d2b0396165d364942c6f91873b"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "02dc8a9d68663fd928f8d22b72b009017424970a"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "fb3b1eeeadc78c311a1258cbe6c35b038937339f1e6d05820518dc11884d0a1b"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "e3abb05adb11f55d84535305116f193f089d1d781b54d15defc4b6bdbd6aebb0a08bca2e13ae8f7b9ffb9bb0efa3bc4fb7dd7ecfb8bfc540620d3938fc2335f4"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "571465df4feab9dce926144d9f09263db806747916b4bc57dcc3b7620609d51323725d2899eef611c32f0ff1b07a7f8c"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "6eb2da134d7f31c434a6b024cc945e9fe85fc7f3cdf752e1d2b8597399ef3007d81c8ad4e55dab1a5e7fa6864acf01f0"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "e659f82aa97427a80685996f3ab54a30aa6599ae138d30cd149b96f61c4be184"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "c9f2e145636006e8f0b2731f0f81632d910de263fa99c194f76d7efde2d674694180afd033c2808a9f0053151e6c60ef95cbb42064bdc7598edb1faf2671f237"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://netty.io/netty-resolver-dns-classes-macos/"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/netty/netty/netty-resolver-dns-classes-macos"
+        }
+      ]
+    },
+    {
+      "type" : "library",
       "bom-ref" : "pkg:maven/io.netty/netty-transport-native-epoll@4.2.20.Final?classifier=linux-x86_64&type=jar",
       "publisher" : "The Netty Project",
       "group" : "io.netty",
@@ -26141,9 +26120,9 @@
         "pkg:maven/com.zaxxer/HikariCP@7.1.0?type=jar",
         "pkg:maven/org.mybatis.spring.boot/mybatis-spring-boot-starter@4.1.0?type=jar",
         "pkg:maven/org.flywaydb/flyway-core@12.11.0?type=jar",
-        "pkg:maven/net.javacrumbs.shedlock/shedlock-spring@6.3.0?type=jar",
-        "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-jdbc-template@6.3.0?type=jar",
-        "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-redis-spring@6.3.0?type=jar",
+        "pkg:maven/net.javacrumbs.shedlock/shedlock-spring@6.11.0?type=jar",
+        "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-jdbc-template@6.11.0?type=jar",
+        "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-redis-spring@6.11.0?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-data-redis@4.2.0?type=jar",
         "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
         "pkg:maven/com.fasterxml.jackson.datatype/jackson-datatype-jsr310@2.21.8?type=jar",
@@ -26441,30 +26420,36 @@
       "dependsOn" : [ ]
     },
     {
-      "ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-spring@6.3.0?type=jar",
+      "ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-spring@6.11.0?type=jar",
       "dependsOn" : [
-        "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.3.0?type=jar",
+        "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.11.0?type=jar",
         "pkg:maven/org.springframework/spring-context@7.1.0?type=jar"
       ]
     },
     {
-      "ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.3.0?type=jar",
+      "ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.11.0?type=jar",
       "dependsOn" : [
         "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
       ]
     },
     {
-      "ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-jdbc-template@6.3.0?type=jar",
+      "ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-jdbc-template@6.11.0?type=jar",
       "dependsOn" : [
-        "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.3.0?type=jar",
+        "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.11.0?type=jar",
         "pkg:maven/org.springframework/spring-jdbc@7.1.0?type=jar"
       ]
     },
     {
-      "ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-redis-spring@6.3.0?type=jar",
+      "ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-redis-spring@6.11.0?type=jar",
       "dependsOn" : [
-        "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.3.0?type=jar",
+        "pkg:maven/net.javacrumbs.shedlock/shedlock-support-redis@6.11.0?type=jar",
         "pkg:maven/org.springframework.data/spring-data-redis@4.2.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/net.javacrumbs.shedlock/shedlock-support-redis@6.11.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/net.javacrumbs.shedlock/shedlock-core@6.11.0?type=jar"
       ]
     },
     {
@@ -27734,8 +27719,7 @@
         "pkg:maven/org.springframework.boot/spring-boot-starter-flyway@4.2.0?type=jar",
         "pkg:maven/org.flywaydb/flyway-database-postgresql@12.11.0?type=jar",
         "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar"
       ]
     },
     {
@@ -28084,20 +28068,6 @@
       "dependsOn" : [ ]
     },
     {
-      "ref" : "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.netty/netty-common@4.2.20.Final?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns@4.2.20.Final?type=jar",
-        "pkg:maven/io.netty/netty-transport-native-unix-common@4.2.20.Final?type=jar"
-      ]
-    },
-    {
       "ref" : "pkg:maven/io.github.pinpols.batch/batch-worker-sdk@1.0.0?type=jar",
       "dependsOn" : [
         "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
@@ -28129,8 +28099,7 @@
         "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
         "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
         "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
-        "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar"
       ]
     },
     {
@@ -28153,7 +28122,6 @@
     {
       "ref" : "pkg:maven/io.github.pinpols.batch/batch-worker@1.0.0?type=pom",
       "dependsOn" : [
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar",
         "pkg:maven/io.github.pinpols.batch/batch-worker-core@1.0.0?type=jar",
         "pkg:maven/io.github.pinpols.batch/batch-worker-import@1.0.0?type=jar",
         "pkg:maven/io.github.pinpols.batch/batch-worker-export@1.0.0?type=jar",
@@ -28173,8 +28141,7 @@
         "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
         "pkg:maven/io.micrometer/micrometer-core@1.18.0?type=jar",
         "pkg:maven/org.mybatis.spring.boot/mybatis-spring-boot-starter@4.1.0?type=jar",
-        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar"
       ]
     },
     {
@@ -28198,8 +28165,7 @@
         "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
         "pkg:maven/org.apache.poi/poi-ooxml@5.5.1?type=jar",
         "pkg:maven/org.apache.commons/commons-compress@1.28.0?type=jar",
-        "pkg:maven/com.univocity/univocity-parsers@2.9.1?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/com.univocity/univocity-parsers@2.9.1?type=jar"
       ]
     },
     {
@@ -28223,8 +28189,7 @@
         "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
         "pkg:maven/org.apache.poi/poi-ooxml@5.5.1?type=jar",
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
-        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar"
       ]
     },
     {
@@ -28240,8 +28205,7 @@
         "pkg:maven/org.postgresql/postgresql@42.7.13?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-flyway@4.2.0?type=jar",
         "pkg:maven/org.flywaydb/flyway-database-postgresql@12.11.0?type=jar",
-        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar"
       ]
     },
     {
@@ -28263,8 +28227,7 @@
         "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
         "pkg:maven/com.github.mwiede/jsch@0.2.26?type=jar",
-        "pkg:maven/org.eclipse.angus/angus-mail@2.0.5?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/org.eclipse.angus/angus-mail@2.0.5?type=jar"
       ]
     },
     {
@@ -28302,8 +28265,7 @@
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-jdbc@4.2.0?type=jar",
         "pkg:maven/org.mybatis.spring.boot/mybatis-spring-boot-starter@4.1.0?type=jar",
-        "pkg:maven/org.postgresql/postgresql@42.7.13?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/org.postgresql/postgresql@42.7.13?type=jar"
       ]
     },
     {
@@ -28771,8 +28733,7 @@
         "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
         "pkg:maven/org.quartz-scheduler/quartz@2.5.2?type=jar",
         "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
-        "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
+        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar"
       ]
     },
     {
@@ -29056,6 +29017,14 @@
       "ref" : "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-x86_64&type=jar",
       "dependsOn" : [
         "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.netty/netty-common@4.2.20.Final?type=jar",
+        "pkg:maven/io.netty/netty-resolver-dns@4.2.20.Final?type=jar",
+        "pkg:maven/io.netty/netty-transport-native-unix-common@4.2.20.Final?type=jar"
       ]
     },
     {
