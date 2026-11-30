@@ -113,7 +113,7 @@ jobs:
           ./mvnw -B -ntp -DskipTests -pl '!batch-e2e-tests' compile
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         # 保持默认聚合。成功结果先裁到每条 100 个 relatedLocations 再单独上传一次，
         # 避免 GitHub 丢弃超额位置后留下状态页警告；不用 --no-group-results，
         # 否则已处置的 CSRF 误报会按位置展开成新指纹。
