@@ -245,13 +245,13 @@
 
 ## 7. 相关
 
-- [ADR-012 失败分类](../architecture/adr/ADR-012-failure-taxonomy.md)
-- [ADR-021 数据对账闭环](../architecture/adr/ADR-021-data-quality-reconciliation.md)
-- [ADR-022 Forensic 取证](../architecture/adr/ADR-022-forensic-audit-bundle.md)
-- [ADR-023 多日历联动](../architecture/adr/ADR-023-multi-calendar-coordination.md)
-- [ADR-024 冷热分层](../architecture/adr/ADR-024-archive-tiering.md)
-- [ADR-025 Workflow 静态校验](../architecture/adr/ADR-025-workflow-static-validator.md)
-- [ADR-026 dry-run 模式](../architecture/adr/ADR-026-dry-run-mode.md)
-- [ADR-027 资源亲和](../architecture/adr/ADR-027-resource-affinity.md)
+- [ADR-012 失败分类](https://github.com/pinpols/file-batch-system/blob/c07919234ed3a1610cd30d388afd543238122b00/docs/architecture/adr/ADR-012-failure-taxonomy.md)
+- [ADR-021 数据对账闭环](https://github.com/pinpols/file-batch-system/blob/c07919234ed3a1610cd30d388afd543238122b00/docs/architecture/adr/ADR-021-data-quality-reconciliation.md)
+- [ADR-022 Forensic 取证](https://github.com/pinpols/file-batch-system/blob/c07919234ed3a1610cd30d388afd543238122b00/docs/architecture/adr/ADR-022-forensic-audit-bundle.md)
+- [ADR-023 多日历联动](https://github.com/pinpols/file-batch-system/blob/c07919234ed3a1610cd30d388afd543238122b00/docs/architecture/adr/ADR-023-multi-calendar-coordination.md)
+- [ADR-024 冷热分层](https://github.com/pinpols/file-batch-system/blob/c07919234ed3a1610cd30d388afd543238122b00/docs/architecture/adr/ADR-024-archive-tiering.md)
+- [ADR-025 Workflow 静态校验](https://github.com/pinpols/file-batch-system/blob/c07919234ed3a1610cd30d388afd543238122b00/docs/architecture/adr/ADR-025-workflow-static-validator.md)
+- [ADR-026 dry-run 模式](https://github.com/pinpols/file-batch-system/blob/c07919234ed3a1610cd30d388afd543238122b00/docs/architecture/adr/ADR-026-dry-run-mode.md)
+- [ADR-027 资源亲和](https://github.com/pinpols/file-batch-system/blob/c07919234ed3a1610cd30d388afd543238122b00/docs/architecture/adr/ADR-027-resource-affinity.md)
 - [ADR-014/015/016 优先级（worker 端）](../audit/worker-capability-priority-review-2026-05-03.md) — 同样的"按部署规模 / 业务模式做判断"模板
 - [系统职责边界审计 2026-05-06](../audit/system-scope-boundary-audit-2026-05-06.md) — **本文的镜像**：已落地代码的越界审计（telemetry / SqlTransform / AI chat / ResourceTag 4 处中度模糊点 + 5 条 CI 哨兵建议）

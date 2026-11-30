@@ -1,13 +1,13 @@
 > 历史原始记录：本轮恢复保留，正文中的结论、参数、状态和操作步骤仅适用于原日期/基线。提炼方法不替代原始证据；当前事实须按[文档治理](../../standards/document-governance.md)重新核实。本轮未执行原测试或扫描。
 
 
-> **历史快照**：本文为 2026-04-09 时点记录，保留用于审计当时的差距判断。当前项目结构以 [`project-structure.md`](./project-structure.md) 为准；当前技术栈以根 [`../../pom.xml`](../../pom.xml)、[`.env.example`](../../.env.example) 和部署文档为准。文中 Java 25、Spring Boot 4.0.3、PostgreSQL 16、Flyway V122、Quartz 默认调度等信息均已过期。
+> **历史快照**：本文为 2026-04-09 时点记录，保留用于审计当时的差距判断。当前项目结构以 [`project-structure.md`](https://github.com/pinpols/file-batch-system/blob/399f50fea9e8d446b266fd1bb2f75b5029133ffd/docs/architecture/project-structure.md) 为准；当前技术栈以根 [`../../pom.xml`](https://github.com/pinpols/file-batch-system/blob/399f50fea9e8d446b266fd1bb2f75b5029133ffd/pom.xml)、[`.env.example`](https://github.com/pinpols/file-batch-system/blob/399f50fea9e8d446b266fd1bb2f75b5029133ffd/.env.example) 和部署文档为准。文中 Java 25、Spring Boot 4.0.3、PostgreSQL 16、Flyway V122、Quartz 默认调度等信息均已过期。
 
 # 架构基线文档（Architecture Truth）
 
 > **架构基线**：本文档描述系统的 As-Is、To-Be 和差距清单。涉及版本、模块数量、迁移版本、端口和部署状态的事实，必须以当前根 `pom.xml`、部署文件、迁移目录和最新验证记录复核；旧日期段落不能单独作为当前结论。
-> 核心名词的统一定义请同时参考 [core-model.md](./core-model.md)。
-> 最后全面核查：2026-04-09（历史基线）；当前待办和状态以 [`../analysis/todo-master.md`](../analysis/todo-master.md) 为准。
+> 核心名词的统一定义请同时参考 [core-model.md](https://github.com/pinpols/file-batch-system/blob/2d50ca5f807c4bed6fb893cbdb16d76879660cd0/docs/architecture/core-model.md)。
+> 最后全面核查：2026-04-09（历史基线）；当前待办和状态以 [`../analysis/todo-master.md`](https://github.com/pinpols/file-batch-system/blob/3775c22f345c54e948e61f6a9f77f4ee440605c7/docs/analysis/todo-master.md) 为准。
 
 ---
 
@@ -286,7 +286,7 @@ batch-e2e-tests            ← 端到端测试套件（TestContainers）
 
 ## 8. 设计模式与反模式状态
 
-设计模式与反模式的评估见各 ADR（尤其 [ADR-008 上帝类拆分](./adr/ADR-008-god-class-decomposition.md)）与 [maturity-assessment.md](./maturity-assessment.md)。
+设计模式与反模式的评估见各 ADR（尤其 [ADR-008 上帝类拆分](https://github.com/pinpols/file-batch-system/blob/f462d1d86f5be99ed996d6532fd06f13f818eb13/docs/architecture/adr/ADR-008-god-class-decomposition.md)）与 [maturity-assessment.md](https://github.com/pinpols/file-batch-system/blob/e916bf876ac8c9d60117fb846484d7a818af98f2/docs/architecture/maturity-assessment.md)。
 
 **摘要**：
 
@@ -343,37 +343,37 @@ _本节当前无待办项。新增 P2 差距请追加表格行。_
 
 ## 10. ADR 索引
 
-所有架构决策记录存放于 [`adr/`](adr) 目录。
+所有架构决策记录存放于 [`adr/`](https://github.com/pinpols/file-batch-system/tree/f462d1d86f5be99ed996d6532fd06f13f818eb13/docs/architecture/adr) 目录。
 
 | ADR | 标题 | 状态 | 决策日期 |
 |-----|------|------|---------|
-| [ADR-001](./adr/ADR-001-dual-orm.md) | 全模块 MyBatis + JdbcTemplate（不用 JPA / Spring Data JDBC） | Accepted | 2026-03-01 |
-| [ADR-002](./adr/ADR-002-transactional-outbox.md) | 事务发件箱模式（不直接发 Kafka，不用 CDC） | Accepted | 2026-03-01 |
-| [ADR-003](./adr/ADR-003-launch-t1-t2-split.md) | launch() T1/T2 事务拆分与 CGLIB 自注入 | Accepted | 2026-03-25 |
-| [ADR-004](./adr/ADR-004-worker-lifecycle-template.md) | Worker 生命周期模板方法（AbstractWorkerLoop） | Accepted | 2026-03-25 |
-| [ADR-005](./adr/ADR-005-partition-count-resolver-chain.md) | PartitionCountResolver 责任链（替代嵌套 if/else） | Accepted | 2026-03-25 |
-| [ADR-006](./adr/ADR-006-compensation-requires-new.md) | 补偿重试方法使用 REQUIRES_NEW 防死锁级联 | Accepted | 2026-03-25 |
-| [ADR-007](./adr/ADR-007-dual-datasource.md) | 单 PostgreSQL 双 Schema 隔离（platform + quartz） | Accepted | 2026-03-01 |
-| [ADR-008](./adr/ADR-008-god-class-decomposition.md) | God Class 拆分：子服务 + Facade 保持接口稳定 | Accepted | 2026-03-25 |
-| [ADR-009](./adr/ADR-009-workflow-param-dsl.md) | Workflow 节点间参数串联 DSL（受限 JSONPath: `$.nodes.<X>.output.<key>` + `$.workflowRun.<key>`） | Accepted | 2026-04-29 |
-| [ADR-010](./adr/ADR-010-trigger-async-decoupling.md) | Trigger → Orchestrator 异步解耦（trigger_outbox + Kafka，复用 ADR-002 模式） | Accepted | 2026-04-30 |
-| [ADR-011](./adr/ADR-011-idempotency-boundary-alignment.md) | Console / Trigger / Orchestrator 三层幂等责任边界对齐 | Accepted | 2026-05-01 |
-| [ADR-012](./adr/ADR-012-failure-taxonomy.md) | 失败分类（Failure Taxonomy） | Accepted | 2026-05-03 |
-| [ADR-013](./adr/ADR-013-distributed-tracing.md) | 分布式 Tracing：Micrometer Observation + OpenTelemetry | Accepted | 2026-05-03 |
-| [ADR-014](./adr/ADR-014-claim-idempotency.md) | CLAIM 幂等保护（invocation-id 模型） | Accepted | 2026-05-04 |
-| [ADR-015](./adr/ADR-015-worker-side-outbox.md) | Worker 端本地 outbox（report 重投与防重复执行） | Accepted | 2026-05-04 |
-| [ADR-016](./adr/ADR-016-batch-renew-lease-api.md) | Batch Renew Lease API（减少 worker→orch HTTP 风暴） | Accepted | 2026-05-04 |
-| [ADR-017](./adr/ADR-017-result-version-model.md) | 结果版本（result_version）主模型 | Accepted | 2026-05-05 |
-| [ADR-018](./adr/ADR-018-cross-batch-day-dag-dependency.md) | 跨批量日 DAG 依赖（pipe 模型） | Accepted | 2026-05-05 |
-| [ADR-019](./adr/ADR-019-cross-domain-rate-limit.md) | 跨业务域限流（business_domain 主模型） | Accepted | 2026-05-06 |
-| [ADR-020](./adr/ADR-020-batch-day-replay.md) | 批量日维度重放（batch_day_replay_session） | Accepted | 2026-05-06 |
-| [ADR-021](./adr/ADR-021-data-quality-reconciliation.md) | 数据对账闭环（Data Quality / Reconciliation） | Accepted | 2026-05-06 |
-| [ADR-022](./adr/ADR-022-forensic-audit-bundle.md) | Forensic 一键取证（Forensic Audit Bundle） | Accepted | 2026-05-06 |
-| [ADR-023](./adr/ADR-023-multi-calendar-coordination.md) | 多日历联动 + 半天工作日 | Accepted | 2026-05-07 |
-| [ADR-024](./adr/ADR-024-archive-tiering.md) | 冷热数据分层 + 长保留 | Accepted | 2026-05-07 |
-| [ADR-025](./adr/ADR-025-workflow-static-validator.md) | Workflow 静态校验 | Accepted | 2026-05-08 |
-| [ADR-026](./adr/ADR-026-dry-run-mode.md) | 演练 / Dry-run 模式 | Accepted | 2026-05-09 |
-| [ADR-027](./adr/ADR-027-resource-affinity.md) | 资源亲和性 / 地理调度 | Accepted | 2026-05-10 |
-| [ADR-028](./adr/ADR-028-sensor-wait-node.md) | Sensor WAIT 节点 | Accepted | 2026-05-12 |
-| [ADR-029](./adr/ADR-029-shared-config-defaults-module.md) | 共享配置基线 `batch-defaults.yml`(batch-common 内) | Revised:Accepted | 2026-05-16 |
-| [ADR-030](./adr/ADR-030-content-verifier-spi.md) | 产物内容验收 SPI（`ContentVerifier`） | Accepted | 2026-05-14 |
+| [ADR-001](https://github.com/pinpols/file-batch-system/blob/f462d1d86f5be99ed996d6532fd06f13f818eb13/docs/architecture/adr/ADR-001-dual-orm.md) | 全模块 MyBatis + JdbcTemplate（不用 JPA / Spring Data JDBC） | Accepted | 2026-03-01 |
+| [ADR-002](https://github.com/pinpols/file-batch-system/blob/f462d1d86f5be99ed996d6532fd06f13f818eb13/docs/architecture/adr/ADR-002-transactional-outbox.md) | 事务发件箱模式（不直接发 Kafka，不用 CDC） | Accepted | 2026-03-01 |
+| [ADR-003](https://github.com/pinpols/file-batch-system/blob/f462d1d86f5be99ed996d6532fd06f13f818eb13/docs/architecture/adr/ADR-003-launch-t1-t2-split.md) | launch() T1/T2 事务拆分与 CGLIB 自注入 | Accepted | 2026-03-25 |
+| [ADR-004](https://github.com/pinpols/file-batch-system/blob/f462d1d86f5be99ed996d6532fd06f13f818eb13/docs/architecture/adr/ADR-004-worker-lifecycle-template.md) | Worker 生命周期模板方法（AbstractWorkerLoop） | Accepted | 2026-03-25 |
+| [ADR-005](https://github.com/pinpols/file-batch-system/blob/f462d1d86f5be99ed996d6532fd06f13f818eb13/docs/architecture/adr/ADR-005-partition-count-resolver-chain.md) | PartitionCountResolver 责任链（替代嵌套 if/else） | Accepted | 2026-03-25 |
+| [ADR-006](https://github.com/pinpols/file-batch-system/blob/f462d1d86f5be99ed996d6532fd06f13f818eb13/docs/architecture/adr/ADR-006-compensation-requires-new.md) | 补偿重试方法使用 REQUIRES_NEW 防死锁级联 | Accepted | 2026-03-25 |
+| [ADR-007](https://github.com/pinpols/file-batch-system/blob/f462d1d86f5be99ed996d6532fd06f13f818eb13/docs/architecture/adr/ADR-007-dual-datasource.md) | 单 PostgreSQL 双 Schema 隔离（platform + quartz） | Accepted | 2026-03-01 |
+| [ADR-008](https://github.com/pinpols/file-batch-system/blob/f462d1d86f5be99ed996d6532fd06f13f818eb13/docs/architecture/adr/ADR-008-god-class-decomposition.md) | God Class 拆分：子服务 + Facade 保持接口稳定 | Accepted | 2026-03-25 |
+| [ADR-009](https://github.com/pinpols/file-batch-system/blob/b5428b548f3c30fa3ad4da33ae9cce079bc8ee5d/docs/architecture/adr/ADR-009-workflow-param-dsl.md) | Workflow 节点间参数串联 DSL（受限 JSONPath: `$.nodes.<X>.output.<key>` + `$.workflowRun.<key>`） | Accepted | 2026-04-29 |
+| [ADR-010](https://github.com/pinpols/file-batch-system/blob/b5428b548f3c30fa3ad4da33ae9cce079bc8ee5d/docs/architecture/adr/ADR-010-trigger-async-decoupling.md) | Trigger → Orchestrator 异步解耦（trigger_outbox + Kafka，复用 ADR-002 模式） | Accepted | 2026-04-30 |
+| [ADR-011](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-011-idempotency-boundary-alignment.md) | Console / Trigger / Orchestrator 三层幂等责任边界对齐 | Accepted | 2026-05-01 |
+| [ADR-012](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-012-failure-taxonomy.md) | 失败分类（Failure Taxonomy） | Accepted | 2026-05-03 |
+| [ADR-013](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-013-distributed-tracing.md) | 分布式 Tracing：Micrometer Observation + OpenTelemetry | Accepted | 2026-05-03 |
+| [ADR-014](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-014-claim-idempotency.md) | CLAIM 幂等保护（invocation-id 模型） | Accepted | 2026-05-04 |
+| [ADR-015](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-015-worker-side-outbox.md) | Worker 端本地 outbox（report 重投与防重复执行） | Accepted | 2026-05-04 |
+| [ADR-016](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-016-batch-renew-lease-api.md) | Batch Renew Lease API（减少 worker→orch HTTP 风暴） | Accepted | 2026-05-04 |
+| [ADR-017](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-017-result-version-model.md) | 结果版本（result_version）主模型 | Accepted | 2026-05-05 |
+| [ADR-018](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-018-cross-batch-day-dag-dependency.md) | 跨批量日 DAG 依赖（pipe 模型） | Accepted | 2026-05-05 |
+| [ADR-019](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-019-cross-domain-rate-limit.md) | 跨业务域限流（business_domain 主模型） | Accepted | 2026-05-06 |
+| [ADR-020](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-020-batch-day-replay.md) | 批量日维度重放（batch_day_replay_session） | Accepted | 2026-05-06 |
+| [ADR-021](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-021-data-quality-reconciliation.md) | 数据对账闭环（Data Quality / Reconciliation） | Accepted | 2026-05-06 |
+| [ADR-022](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-022-forensic-audit-bundle.md) | Forensic 一键取证（Forensic Audit Bundle） | Accepted | 2026-05-06 |
+| [ADR-023](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-023-multi-calendar-coordination.md) | 多日历联动 + 半天工作日 | Accepted | 2026-05-07 |
+| [ADR-024](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-024-archive-tiering.md) | 冷热数据分层 + 长保留 | Accepted | 2026-05-07 |
+| [ADR-025](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-025-workflow-static-validator.md) | Workflow 静态校验 | Accepted | 2026-05-08 |
+| [ADR-026](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-026-dry-run-mode.md) | 演练 / Dry-run 模式 | Accepted | 2026-05-09 |
+| [ADR-027](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-027-resource-affinity.md) | 资源亲和性 / 地理调度 | Accepted | 2026-05-10 |
+| [ADR-028](https://github.com/pinpols/file-batch-system/blob/370b37eef656fca53a234bb061e199248496cf23/docs/architecture/adr/ADR-028-sensor-wait-node.md) | Sensor WAIT 节点 | Accepted | 2026-05-12 |
+| [ADR-029](https://github.com/pinpols/file-batch-system/blob/c2f12984e3e7a30b8f74e6ab97231503cf9c5e73/docs/architecture/adr/ADR-029-shared-config-defaults-module.md) | 共享配置基线 `batch-defaults.yml`(batch-common 内) | Revised:Accepted | 2026-05-16 |
+| [ADR-030](https://github.com/pinpols/file-batch-system/blob/c2f12984e3e7a30b8f74e6ab97231503cf9c5e73/docs/architecture/adr/ADR-030-content-verifier-spi.md) | 产物内容验收 SPI（`ContentVerifier`） | Accepted | 2026-05-14 |

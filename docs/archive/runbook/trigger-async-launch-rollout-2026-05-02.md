@@ -334,6 +334,6 @@ Prometheus rules 加入:
 
 ## 9. 相关文档
 
-- [ADR-010](../architecture/adr/ADR-010-trigger-async-decoupling.md) — 异步解耦决策与不变量
-- [ADR-002](../architecture/adr/ADR-002-transactional-outbox.md) — 本 ADR 复用的事务 outbox 模式
-- [`docs/runbook/orchestrator-statefulset-migration.md`](./orchestrator-statefulset-migration.md) — orchestrator 滚动升级模板
+- [ADR-010](https://github.com/pinpols/file-batch-system/blob/fc7aa1d49f56152f69f45c994423f6ba1be0c72c/docs/architecture/adr/ADR-010-trigger-async-decoupling.md) — 异步解耦决策与不变量
+- [ADR-002](https://github.com/pinpols/file-batch-system/blob/fc7aa1d49f56152f69f45c994423f6ba1be0c72c/docs/architecture/adr/ADR-002-transactional-outbox.md) — 本 ADR 复用的事务 outbox 模式
+- [`docs/runbook/orchestrator-statefulset-migration.md`](https://github.com/pinpols/file-batch-system/blob/fc7aa1d49f56152f69f45c994423f6ba1be0c72c/docs/runbook/orchestrator-statefulset-migration.md) — orchestrator 滚动升级模板

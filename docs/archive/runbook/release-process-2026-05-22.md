@@ -160,5 +160,5 @@ helm rollback batch-platform <revision> -n batch-prod
 ## 7. 相关文档
 
 - [gitops-onboarding.md](../../runbook/gitops-onboarding.md)(环境搭建)
-- [ci-cd-followup-2026-05-22.md](../../runbook/ci-cd-followup-2026-05-22.md)(CI/CD 跟进)
+- [ci-cd-followup-2026-05-22.md](https://github.com/pinpols/file-batch-system/blob/c1ea12563f2f99a4aa617d802bd3d2d10b412f46/docs/runbook/ci-cd-followup-2026-05-22.md)(CI/CD 跟进)
 - [incident-response.md](../../runbook/incident-response.md)(事故响应)

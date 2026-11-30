@@ -172,8 +172,8 @@ worker 业务执行成功
 
 ## 10. 相关
 
-- [ADR-014 CLAIM 幂等](../architecture/adr/ADR-014-claim-idempotency.md)
-- [ADR-015 worker 端 outbox](../architecture/adr/ADR-015-worker-side-outbox.md)
-- [ADR-016 batch renew API](../architecture/adr/ADR-016-batch-renew-lease-api.md)
+- [ADR-014 CLAIM 幂等](https://github.com/pinpols/file-batch-system/blob/2fae770fc43ae833cfdaed7fefe7246e1484335f/docs/architecture/adr/ADR-014-claim-idempotency.md)
+- [ADR-015 worker 端 outbox](https://github.com/pinpols/file-batch-system/blob/2fae770fc43ae833cfdaed7fefe7246e1484335f/docs/architecture/adr/ADR-015-worker-side-outbox.md)
+- [ADR-016 batch renew API](https://github.com/pinpols/file-batch-system/blob/2fae770fc43ae833cfdaed7fefe7246e1484335f/docs/architecture/adr/ADR-016-batch-renew-lease-api.md)
 - [worker audit 主报告](worker-vs-industry-2026-05-03.md)
 - [orch audit 主报告](orchestrator-vs-industry-2026-05-03.md)

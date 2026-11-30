@@ -327,7 +327,7 @@ bash scripts/local/stop-all.sh
 
 - API 客户端（axios 封装、拦截器、SSE）在 `../batch-console/src/api`
 - 由本后端 OpenAPI 生成的 TS 类型在 `../batch-console/src/types/api.generated.ts`，修改 `/api/console/**` 接口后需同步重新生成
-- 本地运行说明见 [batch-console README](../batch-console/README.md)
+- 本地运行说明见 [batch-console README](https://github.com/pinpols/batch-console/blob/main/README.md)
 
 ### 启动观测栈
 

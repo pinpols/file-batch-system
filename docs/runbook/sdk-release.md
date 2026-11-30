@@ -41,8 +41,12 @@ flowchart TB
    - **Go**:tag-based 无产物 → `go vet` + `go build` + `go list -m`(模块可解析)。
    - **Rust**:`cargo package --no-verify` 产 `.crate`,校验打包元数据完整。
 4. **supply-chain(best-effort,失败不挂)**:syft 生成 SBOM(SPDX-JSON,上传 artifact);oasdiff 对上个 release 生成 protocol changelog(上传 artifact)。
-   - **TODO**:SLSA provenance attestation(`actions/attest-build-provenance`)待真实发布开通后接入;npm 侧已在 publish 用 `--provenance`(sigstore OIDC)。
+   - 制品与来源证明的接入条件见 [SDK 制品来源证明](#sdk-制品来源证明)。
 5. **publish(严格门禁,默认不跑)**:见 §2。
+
+### SDK 制品来源证明
+
+npm 发布步骤已启用 `--provenance`，由 Sigstore OIDC 提供 npm 来源证明。统一的 GitHub SLSA 制品证明尚未接入，排在真实发布流程启用后的供应链验收。接入时核对适用的制品范围、发布提交和制品摘要，并验证下载后的制品能够通过对应证明校验。
 
 ## 2. 发布门禁(安全第一)
 

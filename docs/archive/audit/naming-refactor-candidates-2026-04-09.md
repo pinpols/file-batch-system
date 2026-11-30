@@ -6,7 +6,7 @@
 > 优先级从高到低，建议先处理**会跨模块传播歧义**的名称，再处理局部领域名。
 
 > 职责分工：
-> - [`core-model.md`](../architecture/core-model.md) 负责定义权威边界和术语口径
+> - [`core-model.md`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md) 负责定义权威边界和术语口径
 > - 本文只负责列出候选项、状态、影响面、落点文件和推进顺序
 > - 已在 `core-model.md` 固化的内容，本文只保留引用，不重复定义
 
@@ -18,9 +18,9 @@
 | P0 | `jobCode` / `pipelineCode` / `flowCode` | 同一业务对象在不同模块被叫成三种名字 | 统一一个主名，其他保留兼容口径 | 高 | 已完成 |
 | P0 | `retry_count` / `attemptNo` / `publishAttempt` / `run_seq` | “次数”散落多处，语义相近但不等价 | 区分“业务重试次数”和“执行尝试序号”，统一命名约定 | 高 | 已完成 |
 | P1 | `TaskStatus` / `StepInstanceStatus` / `WorkflowRunStatus` | 都是状态，但层级不同，容易被混成同一层 | 保留枚举名，文档上强制区分对象层级 | 中 | 已固化 |
-| P1 | `Step` / `StepResult` / `StageExecutionResult` | `step` 和 `stage` 交替出现，阅读成本高 | 边界已在 [core-model.md](../architecture/core-model.md) 3.6 固化，本文不再重复定义 | 中 | 已固化 |
+| P1 | `Step` / `StepResult` / `StageExecutionResult` | `step` 和 `stage` 交替出现，阅读成本高 | 边界已在 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md) 3.6 固化，本文不再重复定义 | 中 | 已固化 |
 | P1 | `workerId` / `workerCode` / `workerGroup` | 认证标识、业务编码、消费分组混在一起 | 统一命名含义，必要时拆分 DTO 字段 | 中 | 已完成 |
-| P2 | `CompensationSubmitCommand` / `ApprovalCommand` | 命令对象边界相近，业务上容易串 | 边界已在 [core-model.md](../architecture/core-model.md) 6.2 / 6.4 固化，本文只保留落点说明 | 中 | 已固化 |
+| P2 | `CompensationSubmitCommand` / `ApprovalCommand` | 命令对象边界相近，业务上容易串 | 边界已在 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md) 6.2 / 6.4 固化，本文只保留落点说明 | 中 | 已固化 |
 | P2 | `run_mode` | 过去没有统一上下文意图字段，容易被误当状态 | 已统一为运行时 `run_mode`；如需筛选或报表再单独评估写入数据库 | 中 | 已完成 |
 
 ---
@@ -30,8 +30,8 @@
 ### 2.1 `ExecutionContext`
 
 现状：
-- orchestrator 侧：[`ExecutionContext.java`](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/ExecutionContext.java)
-- worker-core 侧：[`ExecutionContext.java`](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/support/ExecutionContext.java)
+- orchestrator 侧：[`ExecutionContext.java`](https://github.com/pinpols/file-batch-system/blob/768d8b01bded247f0c4102362a3c05a01f12d86e/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/ExecutionContext.java)
+- worker-core 侧：[`ExecutionContext.java`](https://github.com/pinpols/file-batch-system/blob/c4da1c0f6d95c824f00f65a74430b2d0a874d99b/batch-worker-core/src/main/java/com/example/batch/worker/core/support/ExecutionContext.java)
 - 旧名 `PipelineContext` 已转为历史检索词，不再保留独立类型
 
 问题：
@@ -74,7 +74,7 @@
 
 ### 2.4 `Step` / `Stage` 混用
 
-这组边界已经在 [core-model.md](../architecture/core-model.md) 3.6 固化。本文只保留结论：
+这组边界已经在 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md) 3.6 固化。本文只保留结论：
 
 - `Step` 是编排和审计视角的领域步骤
 - `Stage` 是 worker 内部执行阶段
@@ -103,7 +103,7 @@
 |---|---|---|
 | `run_mode` 写入数据库评估 | 运行时键已统一，但还没有查询型持久化字段 | 本轮继续 deferred；只在确实需要筛选 / 报表 / 审计检索时再评估写入数据库 |
 | `CompensationSubmitCommand` / `ApprovalCommand` | 命令边界清晰，但命名可再显式一点 | 先不动代码，只补文档和 API 说明 |
-| `Step` / `Stage` | 已在 [core-model.md](../architecture/core-model.md) 3.6 固化 | 本文不再重复定义，后续只跟踪是否仍有旧称谓残留 |
+| `Step` / `Stage` | 已在 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md) 3.6 固化 | 本文不再重复定义，后续只跟踪是否仍有旧称谓残留 |
 
 ---
 
@@ -124,14 +124,14 @@
 - 已落地：`retry_count` / `attemptNo` / `publishAttempt` / `run_seq` 的语义分层
 - 已落地：`run_mode` 已按运行时上下文意图收敛，不改表
 - 已落地：`workerId` / `workerCode` / `workerGroup` 的代码边界收紧
-- 已固化：`TaskStatus` / `StepInstanceStatus` / `WorkflowRunStatus` 的层级边界，已写入 [core-model.md](../architecture/core-model.md)
-- 已固化：`Step` / `Stage` 的边界，已写入 [core-model.md](../architecture/core-model.md)
-- 已固化：`CompensationSubmitCommand` / `ApprovalCommand` 的命令边界，已写入 [core-model.md](../architecture/core-model.md)
+- 已固化：`TaskStatus` / `StepInstanceStatus` / `WorkflowRunStatus` 的层级边界，已写入 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md)
+- 已固化：`Step` / `Stage` 的边界，已写入 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md)
+- 已固化：`CompensationSubmitCommand` / `ApprovalCommand` 的命令边界，已写入 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md)
 
 ### 5.2 当前进度
 
 - P0 的**口径统一与边界固化**已完成：
-  - [`core-model.md`](../architecture/<repo-root>/docs/architecture/core-model.md)
+  - [`core-model.md`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md)
   - 设计说明书关键章节引用已补齐
   - 关键 `ExecutionContext` / `PipelineRuntimeKeys` 类注释已明确边界
 - 数据库层面的结论已经收敛：`run_mode` 写入数据库查询继续 deferred，物理列统一重命名明确冻结，不进入本轮
@@ -155,9 +155,9 @@
 
 ## 6. 参考文档
 
-- [core-model.md](../architecture/<repo-root>/docs/architecture/core-model.md)
-- [architecture-truth.md](../architecture/<repo-root>/docs/architecture/architecture-truth.md)
-- [design-gap-audit.md](../architecture/<repo-root>/docs/architecture/design-gap-audit.md)
+- [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md)
+- [architecture-truth.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/architecture-truth.md)
+- [design-gap-audit.md](https://github.com/pinpols/file-batch-system/blob/0ef57ae0fa9d2b65850088affec971042599e574/docs/architecture/design-gap-audit.md)
 
 ---
 
@@ -176,8 +176,8 @@
 | 只改代码 | `jobCode` / `pipelineCode` / `flowCode` 的主名收敛 | 数据库里已经存在 `job_code`、`workflow_code` 等字段，优先统一对象模型和映射层口径 |
 | 只改代码 | `retry_count` / `attemptNo` / `publishAttempt` / `run_seq` 的语义分层 | 这些字段本身已经存在，重点是把“业务重试次数”和“执行尝试序号”区分清楚 |
 | 只改代码 | `workerId` / `workerCode` / `workerGroup` | 现有表字段已经足够，主要修正日志、DTO、上下文和调用边界 |
-| 只改文档 | `Step` / `Stage` | 这是语义边界问题，边界已在 [core-model.md](../architecture/core-model.md) 固化，本文只保留引用 |
-| 只改文档 | `CompensationSubmitCommand` / `ApprovalCommand` | 命令边界问题，边界已在 [core-model.md](../architecture/core-model.md) 固化，本文只保留引用 |
+| 只改文档 | `Step` / `Stage` | 这是语义边界问题，边界已在 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md) 固化，本文只保留引用 |
+| 只改文档 | `CompensationSubmitCommand` / `ApprovalCommand` | 命令边界问题，边界已在 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md) 固化，本文只保留引用 |
 
 ### 7.2 需要改表的项
 
@@ -185,9 +185,9 @@
 
 - 现状：`core-model.md` 已将其定义为上下文意图，而不是状态；当前代码已在运行时 payload / worker context 中统一写入 `run_mode`。
 - 当前判断：现在不做是低风险且合理的；本轮统一口径已经达到目标，不需要把数据库拉进来。
-- 查询面现状：当前真正已有查询面是命令侧，而不是主运行态；控制台已有 [`ApprovalCommandQuery.java`](../architecture/<repo-root>/batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/query/ApprovalCommandQuery.java) 和 [`ApprovalCommandMapper.xml`](../architecture/<repo-root>/batch-console-api/src/main/resources/mapper/ApprovalCommandMapper.xml)。
-- 现有承载：[`V27__approval_command.sql`](../architecture/<repo-root>/db/migration/V27__approval_command.sql) 已有 `payload_json` 可承载上下文；[`V13__create_compensation_and_step_runtime.sql`](../architecture/<repo-root>/db/migration/V13__create_compensation_and_step_runtime.sql) 的 `compensation_command` 没有统一上下文 JSON，如果未来真要查，更适合新增显式列。
-- 审计边界：[`V7__create_ops_tables.sql`](../architecture/<repo-root>/db/migration/V7__create_ops_tables.sql) 的 `job_execution_log` 和 [`V6__create_file_tables.sql`](../architecture/<repo-root>/db/migration/V6__create_file_tables.sql) 的 `file_audit_log` 可以承载审计信息，但不建议作为主查询面。
+- 查询面现状：当前真正已有查询面是命令侧，而不是主运行态；控制台已有 [`ApprovalCommandQuery.java`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/ops/query/ApprovalCommandQuery.java) 和 [`ApprovalCommandMapper.xml`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/resources/mapper/ApprovalCommandMapper.xml)。
+- 现有承载：[`V27__approval_command.sql`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V27__approval_command.sql) 已有 `payload_json` 可承载上下文；[`V13__create_compensation_and_step_runtime.sql`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V13__create_compensation_and_step_runtime.sql) 的 `compensation_command` 没有统一上下文 JSON，如果未来真要查，更适合新增显式列。
+- 审计边界：[`V7__create_ops_tables.sql`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V7__create_ops_tables.sql) 的 `job_execution_log` 和 [`V6__create_file_tables.sql`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V6__create_file_tables.sql) 的 `file_audit_log` 可以承载审计信息，但不建议作为主查询面。
 - 何时改表：只有当产品要求按 `run_mode` 做筛选、统计、报表或审计检索时，才进入正式写入数据库评估。
 
 建议落点：
@@ -199,15 +199,15 @@
 
 以下字段已经存在于数据库中，且被多个 mapper 直接引用：
 
-- `publish_attempt`：见 [V7__create_ops_tables.sql](../architecture/<repo-root>/db/migration/V7__create_ops_tables.sql#L63) 和 [OutboxEventMapper.xml](../architecture/<repo-root>/batch-orchestrator/src/main/resources/mapper/OutboxEventMapper.xml)
-- `run_seq`：见 [V5__create_runtime_tables.sql](../architecture/<repo-root>/db/migration/V5__create_runtime_tables.sql#L124) 和 [V6__create_file_tables.sql](../architecture/<repo-root>/db/migration/V6__create_file_tables.sql#L106)
-- `retry_count`：见 [V5__create_runtime_tables.sql](../architecture/<repo-root>/db/migration/V5__create_runtime_tables.sql#L59) 、[V7__create_ops_tables.sql](../architecture/<repo-root>/db/migration/V7__create_ops_tables.sql#L21) 和 [V13__create_compensation_and_step_runtime.sql](../architecture/<repo-root>/db/migration/V13__create_compensation_and_step_runtime.sql#L25)
-- `job_code` / `workflow_code` / `worker_code` / `worker_group`：分别分布在 [V4__create_definition_tables.sql](../architecture/<repo-root>/db/migration/V4__create_definition_tables.sql#L5) 、[V3__create_config_tables.sql](../architecture/<repo-root>/db/migration/V3__create_config_tables.sql#L99) 和 [V5__create_runtime_tables.sql](../architecture/<repo-root>/db/migration/V5__create_runtime_tables.sql#L25)
+- `publish_attempt`：见 [V7__create_ops_tables.sql](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V7__create_ops_tables.sql#L63) 和 [OutboxEventMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/resources/mapper/OutboxEventMapper.xml)
+- `run_seq`：见 [V5__create_runtime_tables.sql](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V5__create_runtime_tables.sql#L124) 和 [V6__create_file_tables.sql](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V6__create_file_tables.sql#L106)
+- `retry_count`：见 [V5__create_runtime_tables.sql](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V5__create_runtime_tables.sql#L59) 、[V7__create_ops_tables.sql](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V7__create_ops_tables.sql#L21) 和 [V13__create_compensation_and_step_runtime.sql](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V13__create_compensation_and_step_runtime.sql#L25)
+- `job_code` / `workflow_code` / `worker_code` / `worker_group`：分别分布在 [V4__create_definition_tables.sql](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V4__create_definition_tables.sql#L5) 、[V3__create_config_tables.sql](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V3__create_config_tables.sql#L99) 和 [V5__create_runtime_tables.sql](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V5__create_runtime_tables.sql#L25)
 
 当前判断：
 - 这项现在不建议做，而且风险明显高于收益；本轮明确 freeze，不进入执行范围。
 - 风险不只在“改几张表”，而在于这些列同时散在 schema、MyBatis XML、测试种子 SQL、系统测试数据和文档 SQL 里。
-- 迁移治理：平台 DDL 以 `db/migration/` 为唯一源；[`sql-script-usage-scenarios.md`](../sql/sql-script-usage-scenarios.md) 与 [`docs/sql/flyway/README.md`](../sql/flyway/README.md) 为说明；运行侧另有 [`schema.sql`](../architecture/<repo-root>/batch-orchestrator/src/main/resources/schema.sql)（勿与 Flyway 重复演进同一结构）。
+- 迁移治理：平台 DDL 以 `db/migration/` 为唯一源；[`sql-script-usage-scenarios.md`](https://github.com/pinpols/file-batch-system/blob/309cf864175a5526349c5d1e79fcd22cf6d1cdf1/scripts/db/sql-script-usage-scenarios.md) 与 [`docs/sql/flyway/README.md`](https://github.com/pinpols/file-batch-system/blob/cb0eb7bffbe3b2af5d16fdc9342291fa1cf297cd/docs/sql/flyway/README.md) 为说明；运行侧另有 [`schema.sql`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/resources/schema.sql)（勿与 Flyway 重复演进同一结构）。
 - 在这种前提下硬做 rename，最容易出现“文档改了、测试改了、真实迁移没改全”的分叉。
 
 如果要做真正的物理列重命名，需要同时处理：
@@ -228,13 +228,13 @@
 这个项已经按“只改代码、不改表”完成。当前 `run_mode` 统一由运行时链路写入，覆盖了正常 launch、系统 retry、lease reclaim recover 和补偿 redispatch 几条主路径；如未来要支持筛选 / 报表，再单独评估写入数据库。
 
 文件级范围：
-- [batch-common/src/main/java/io/github/pinpols/batch/common/enums/RunMode.java](../architecture/<repo-root>/batch-common/src/main/java/io/github/pinpols/batch/common/enums/RunMode.java)
-- [batch-common/src/main/java/io/github/pinpols/batch/common/context/RunModeSupport.java](../architecture/<repo-root>/batch-common/src/main/java/io/github/pinpols/batch/common/context/RunModeSupport.java)
-- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/service/DefaultLaunchService.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/service/DefaultLaunchService.java)
-- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/DefaultRetryGovernanceService.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/DefaultRetryGovernanceService.java)
-- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/lease/PartitionLeaseReclaimScheduler.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/lease/PartitionLeaseReclaimScheduler.java)
-- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/DefaultFileGovernanceService.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/DefaultFileGovernanceService.java)
-- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultTaskExecutionWrapper.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultTaskExecutionWrapper.java)
+- [batch-common/src/main/java/io/github/pinpols/batch/common/enums/RunMode.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-common/src/main/java/io/github/pinpols/batch/common/enums/RunMode.java)
+- [batch-common/src/main/java/io/github/pinpols/batch/common/context/RunModeSupport.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-common/src/main/java/io/github/pinpols/batch/common/context/RunModeSupport.java)
+- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/service/DefaultLaunchService.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/service/DefaultLaunchService.java)
+- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/DefaultRetryGovernanceService.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultRetryGovernanceService.java)
+- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/lease/PartitionLeaseReclaimScheduler.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/lease/PartitionLeaseReclaimScheduler.java)
+- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/DefaultFileGovernanceService.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultFileGovernanceService.java)
+- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultTaskExecutionWrapper.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultTaskExecutionWrapper.java)
 
 #### `PipelineContext` -> `ExecutionContext`
 
@@ -245,10 +245,10 @@
 - 注释和测试断言
 
 文件级范围：
-- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/ExecutionContext.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/ExecutionContext.java)
-- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/support/ExecutionContext.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/support/ExecutionContext.java)
-- [batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/infrastructure/ExportStepExecutionAdapter.java](../architecture/<repo-root>/batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/infrastructure/ExportStepExecutionAdapter.java)
-- [batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/infrastructure/ImportStepExecutionAdapter.java](../architecture/<repo-root>/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/infrastructure/ImportStepExecutionAdapter.java)
+- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/ExecutionContext.java](https://github.com/pinpols/file-batch-system/blob/768d8b01bded247f0c4102362a3c05a01f12d86e/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/ExecutionContext.java)
+- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/support/ExecutionContext.java](https://github.com/pinpols/file-batch-system/blob/c4da1c0f6d95c824f00f65a74430b2d0a874d99b/batch-worker-core/src/main/java/com/example/batch/worker/core/support/ExecutionContext.java)
+- [batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/infrastructure/ExportStepExecutionAdapter.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/infrastructure/ExportStepExecutionAdapter.java)
+- [batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/infrastructure/ImportStepExecutionAdapter.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/infrastructure/ImportStepExecutionAdapter.java)
 
 #### `jobCode` / `pipelineCode` / `flowCode`
 
@@ -259,18 +259,18 @@
 
 说明：
 - 当前仍保留少量 `pipelineCode` 兼容访问器或兼容读取，这是刻意保留的兼容层，不视为漏改。
-- 典型落点见 [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/ExecutionContext.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/ExecutionContext.java)、[batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/PipelineDefinitionModel.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/PipelineDefinitionModel.java)、[batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/support/AbstractPipelineStepExecutionAdapter.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/support/AbstractPipelineStepExecutionAdapter.java)。
+- 典型落点见 [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/ExecutionContext.java](https://github.com/pinpols/file-batch-system/blob/768d8b01bded247f0c4102362a3c05a01f12d86e/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/ExecutionContext.java)、[batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/PipelineDefinitionModel.java](https://github.com/pinpols/file-batch-system/blob/768d8b01bded247f0c4102362a3c05a01f12d86e/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/pipeline/PipelineDefinitionModel.java)、[batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/support/AbstractPipelineStepExecutionAdapter.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/support/AbstractPipelineStepExecutionAdapter.java)。
 
 文件级范围：
-- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/PlatformFileRuntimeRepository.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/PlatformFileRuntimeRepository.java)
-- [batch-console-api/src/main/java/io/github/pinpols/batch/console/web/response/ConsoleFilePipelineResponse.java](../architecture/<repo-root>/batch-console-api/src/main/java/io/github/pinpols/batch/console/web/response/ConsoleFilePipelineResponse.java)
-- [batch-console-api/src/main/java/io/github/pinpols/batch/console/support/WorkflowExcelImportStore.java](../architecture/<repo-root>/batch-console-api/src/main/java/io/github/pinpols/batch/console/support/WorkflowExcelImportStore.java)
-- [batch-console-api/src/main/java/io/github/pinpols/batch/console/support/JobDefinitionExcelImportStore.java](../architecture/<repo-root>/batch-console-api/src/main/java/io/github/pinpols/batch/console/support/JobDefinitionExcelImportStore.java)
-- [batch-console-api/src/main/resources/mapper/WorkflowDefinitionMapper.xml](../architecture/<repo-root>/batch-console-api/src/main/resources/mapper/WorkflowDefinitionMapper.xml)
-- [batch-console-api/src/main/resources/mapper/JobDefinitionMapper.xml](../architecture/<repo-root>/batch-console-api/src/main/resources/mapper/JobDefinitionMapper.xml)
-- [batch-orchestrator/src/main/resources/mapper/JobInstanceMapper.xml](../architecture/<repo-root>/batch-orchestrator/src/main/resources/mapper/JobInstanceMapper.xml)
-- [batch-orchestrator/src/main/resources/mapper/WorkflowNodeMapper.xml](../architecture/<repo-root>/batch-orchestrator/src/main/resources/mapper/WorkflowNodeMapper.xml)
-- [batch-orchestrator/src/main/resources/mapper/CompensationCommandMapper.xml](../architecture/<repo-root>/batch-orchestrator/src/main/resources/mapper/CompensationCommandMapper.xml)
+- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/PlatformFileRuntimeRepository.java](https://github.com/pinpols/file-batch-system/blob/ec72d10afbfd01c61573c46fcde206a7c3239495/batch-worker-core/src/main/java/com/example/batch/worker/core/infrastructure/PlatformFileRuntimeRepository.java)
+- [batch-console-api/src/main/java/io/github/pinpols/batch/console/web/response/ConsoleFilePipelineResponse.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/file/application/contract/response/ConsoleFilePipelineResponse.java)
+- [batch-console-api/src/main/java/io/github/pinpols/batch/console/support/WorkflowExcelImportStore.java](https://github.com/pinpols/file-batch-system/blob/4d9976af66fdf8496cc2662665d615cca8d22026/batch-console-api/src/main/java/com/example/batch/console/support/WorkflowExcelImportStore.java)
+- [batch-console-api/src/main/java/io/github/pinpols/batch/console/support/JobDefinitionExcelImportStore.java](https://github.com/pinpols/file-batch-system/blob/413c61da22aaa579b9e8a7fda93711b4d9f92519/batch-console-api/src/main/java/com/example/batch/console/support/JobDefinitionExcelImportStore.java)
+- [batch-console-api/src/main/resources/mapper/WorkflowDefinitionMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/resources/mapper/WorkflowDefinitionMapper.xml)
+- [batch-console-api/src/main/resources/mapper/JobDefinitionMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/resources/mapper/JobDefinitionMapper.xml)
+- [batch-orchestrator/src/main/resources/mapper/JobInstanceMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/resources/mapper/JobInstanceMapper.xml)
+- [batch-orchestrator/src/main/resources/mapper/WorkflowNodeMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/resources/mapper/WorkflowNodeMapper.xml)
+- [batch-orchestrator/src/main/resources/mapper/CompensationCommandMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/resources/mapper/CompensationCommandMapper.xml)
 
 #### `retry_count` / `attemptNo` / `publishAttempt` / `run_seq`
 
@@ -283,14 +283,14 @@
 这类问题优先改 mapper、DTO、日志和文档，不直接改表。
 
 文件级范围：
-- [batch-orchestrator/src/main/resources/mapper/OutboxEventMapper.xml](../architecture/<repo-root>/batch-orchestrator/src/main/resources/mapper/OutboxEventMapper.xml)
-- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/engine/DefaultScheduleForwarder.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/engine/DefaultScheduleForwarder.java)
-- [batch-orchestrator/src/main/resources/mapper/WorkflowNodeRunMapper.xml](../architecture/<repo-root>/batch-orchestrator/src/main/resources/mapper/WorkflowNodeRunMapper.xml)
-- [batch-orchestrator/src/main/resources/mapper/JobPartitionMapper.xml](../architecture/<repo-root>/batch-orchestrator/src/main/resources/mapper/JobPartitionMapper.xml)
-- [batch-orchestrator/src/main/resources/mapper/JobStepInstanceMapper.xml](../architecture/<repo-root>/batch-orchestrator/src/main/resources/mapper/JobStepInstanceMapper.xml)
-- [batch-console-api/src/main/resources/mapper/WorkflowNodeRunMapper.xml](../architecture/<repo-root>/batch-console-api/src/main/resources/mapper/WorkflowNodeRunMapper.xml)
-- [batch-console-api/src/main/resources/mapper/FilePipelineStepRunMapper.xml](../architecture/<repo-root>/batch-console-api/src/main/resources/mapper/FilePipelineStepRunMapper.xml)
-- [batch-worker-core/src/main/resources/mapper/PlatformFileRuntimeMapper.xml](../architecture/<repo-root>/batch-worker-core/src/main/resources/mapper/PlatformFileRuntimeMapper.xml)
+- [batch-orchestrator/src/main/resources/mapper/OutboxEventMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/resources/mapper/OutboxEventMapper.xml)
+- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/engine/DefaultScheduleForwarder.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/engine/DefaultScheduleForwarder.java)
+- [batch-orchestrator/src/main/resources/mapper/WorkflowNodeRunMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/resources/mapper/WorkflowNodeRunMapper.xml)
+- [batch-orchestrator/src/main/resources/mapper/JobPartitionMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/resources/mapper/JobPartitionMapper.xml)
+- [batch-orchestrator/src/main/resources/mapper/JobStepInstanceMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/resources/mapper/JobStepInstanceMapper.xml)
+- [batch-console-api/src/main/resources/mapper/WorkflowNodeRunMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/resources/mapper/WorkflowNodeRunMapper.xml)
+- [batch-console-api/src/main/resources/mapper/FilePipelineStepRunMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/resources/mapper/FilePipelineStepRunMapper.xml)
+- [batch-worker-core/src/main/resources/mapper/PlatformFileRuntimeMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/core/src/main/resources/mapper/PlatformFileRuntimeMapper.xml)
 
 #### `workerId` / `workerCode` / `workerGroup`
 
@@ -302,31 +302,31 @@
 建议先统一接口、DTO、日志字段名，再决定是否需要进一步写入数据库。
 
 文件级范围：
-- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/domain/WorkerRegistration.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/domain/WorkerRegistration.java)
-- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultHeartbeatService.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultHeartbeatService.java)
-- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultWorkerLifecycleManager.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultWorkerLifecycleManager.java)
-- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/HttpTaskExecutionClient.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/HttpTaskExecutionClient.java)
-- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/HttpWorkerRegistryClient.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/HttpWorkerRegistryClient.java)
-- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/ActiveTaskLeaseRegistry.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/ActiveTaskLeaseRegistry.java)
-- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/WorkerRuntimeState.java](../architecture/<repo-root>/batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/WorkerRuntimeState.java)
-- [batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/domain/ExportJobContext.java](../architecture/<repo-root>/batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/domain/ExportJobContext.java)
-- [batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/domain/ImportJobContext.java](../architecture/<repo-root>/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/domain/ImportJobContext.java)
-- [batch-common/src/main/java/io/github/pinpols/batch/common/logging/StructuredLogField.java](../architecture/<repo-root>/batch-common/src/main/java/io/github/pinpols/batch/common/logging/StructuredLogField.java)
-- [batch-common/src/main/java/io/github/pinpols/batch/common/model/WorkerRouteModel.java](../architecture/<repo-root>/batch-common/src/main/java/io/github/pinpols/batch/common/model/WorkerRouteModel.java)
-- [batch-console-api/src/main/resources/mapper/WorkerRegistryMapper.xml](../architecture/<repo-root>/batch-console-api/src/main/resources/mapper/WorkerRegistryMapper.xml)
-- [batch-console-api/src/main/java/io/github/pinpols/batch/console/web/query/WorkerRegistryQueryRequest.java](../architecture/<repo-root>/batch-console-api/src/main/java/io/github/pinpols/batch/console/web/query/WorkerRegistryQueryRequest.java)
-- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/scheduler/ResourceSchedulingRequest.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/scheduler/ResourceSchedulingRequest.java)
-- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/scheduler/ResourceSchedulingDecision.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/scheduler/ResourceSchedulingDecision.java)
+- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/domain/WorkerRegistration.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/domain/WorkerRegistration.java)
+- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultHeartbeatService.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultHeartbeatService.java)
+- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultWorkerLifecycleManager.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultWorkerLifecycleManager.java)
+- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/HttpTaskExecutionClient.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/HttpTaskExecutionClient.java)
+- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/HttpWorkerRegistryClient.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/HttpWorkerRegistryClient.java)
+- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/ActiveTaskLeaseRegistry.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/ActiveTaskLeaseRegistry.java)
+- [batch-worker-core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/WorkerRuntimeState.java](https://github.com/pinpols/file-batch-system/blob/574a8d120e8323250f4ef6040f36834d5dfda66c/batch-worker-core/src/main/java/com/example/batch/worker/core/infrastructure/WorkerRuntimeState.java)
+- [batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/domain/ExportJobContext.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/domain/ExportJobContext.java)
+- [batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/domain/ImportJobContext.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/domain/ImportJobContext.java)
+- [batch-common/src/main/java/io/github/pinpols/batch/common/logging/StructuredLogField.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-common/src/main/java/io/github/pinpols/batch/common/logging/StructuredLogField.java)
+- [batch-common/src/main/java/io/github/pinpols/batch/common/model/WorkerRouteModel.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-common/src/main/java/io/github/pinpols/batch/common/model/WorkerRouteModel.java)
+- [batch-console-api/src/main/resources/mapper/WorkerRegistryMapper.xml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/resources/mapper/WorkerRegistryMapper.xml)
+- [batch-console-api/src/main/java/io/github/pinpols/batch/console/web/query/WorkerRegistryQueryRequest.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/java/io/github/pinpols/batch/console/application/contract/query/WorkerRegistryQueryRequest.java)
+- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/scheduler/ResourceSchedulingRequest.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/scheduling/ResourceSchedulingRequest.java)
+- [batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/scheduler/ResourceSchedulingDecision.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/scheduling/ResourceSchedulingDecision.java)
 
 ### 7.4 已固化文档项归档
 
 #### `Step` / `Stage`
 
-数据库里同时存在 `step_code`、`stage_code`、`step_status` 等字段，但它们不构成一套新的持久化模型。边界定义以 [core-model.md](../architecture/<repo-root>/docs/architecture/core-model.md) 3.6 为准；本文只保留候选清单和落点，不重复展开。
+数据库里同时存在 `step_code`、`stage_code`、`step_status` 等字段，但它们不构成一套新的持久化模型。边界定义以 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md) 3.6 为准；本文只保留候选清单和落点，不重复展开。
 
 #### 命令对象边界
 
-`CompensationSubmitCommand` / `ApprovalCommand` 不需要先改表，先把“谁触发、何时执行、是否审批、是否可重放”写清楚，避免误把命令当状态或运行态对象。边界定义以 [core-model.md](../architecture/<repo-root>/docs/architecture/core-model.md) 6.2 / 6.4 为准；本文只保留候选和落点。
+`CompensationSubmitCommand` / `ApprovalCommand` 不需要先改表，先把“谁触发、何时执行、是否审批、是否可重放”写清楚，避免误把命令当状态或运行态对象。边界定义以 [core-model.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/core-model.md) 6.2 / 6.4 为准；本文只保留候选和落点。
 
 ### 7.5 剩余工作建议
 

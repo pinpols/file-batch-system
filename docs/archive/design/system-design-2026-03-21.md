@@ -314,7 +314,7 @@
 
 ### 18.5 滚动升级、版本兼容与变更窗口
 
-→ [`../../runbook/rolling-upgrade-workers.md`](../../runbook/rolling-upgrade-workers.md) + [`../../runbook/wheel-scheduler-rollout.md`](../../runbook/wheel-scheduler-rollout.md)
+→ [`../../runbook/rolling-upgrade-workers.md`](../../runbook/rolling-upgrade-workers.md) + [`../../runbook/wheel-scheduler-rollout.md`](https://github.com/pinpols/file-batch-system/blob/c93006bf851314e1a4b2c981dc7f128d8ddd8e0a/docs/runbook/wheel-scheduler-rollout.md)
 
 ### 18.6 容灾目标与 RTO/RPO 设计口径
 

@@ -192,7 +192,7 @@
 - `用 $cross-repo-governance-review 做发布前治理审查`
 - `用 $cross-repo-governance-review 复盘事故并补防复发守卫`
 
-总控输出必须包含两仓基线、**治理矩阵、代码规约整改台账、系统问题整改台账、三维交叉映射、分维度优先级与实施顺序**、20 域覆盖矩阵、实际验证、防复发闭环和下一周期基线。`SKIP`、报告型结果、静态推断、历史报告和局部测试不能写成完整通过。配对前端指南见 [`batch-console/docs/engineering/agent-skills-guide.md`](../../../batch-console/docs/engineering/agent-skills-guide.md)。
+总控输出必须包含两仓基线、**治理矩阵、代码规约整改台账、系统问题整改台账、三维交叉映射、分维度优先级与实施顺序**、20 域覆盖矩阵、实际验证、防复发闭环和下一周期基线。`SKIP`、报告型结果、静态推断、历史报告和局部测试不能写成完整通过。配对前端指南见 [`batch-console/docs/engineering/agent-skills-guide.md`](https://github.com/pinpols/batch-console/blob/main/docs/engineering/agent-skills-guide.md)。
 
 ## 常见组合
 

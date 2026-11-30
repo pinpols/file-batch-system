@@ -137,6 +137,6 @@ openssl rsa -in console-login.priv.NEW.pem -pubout -outform DER 2>/dev/null | \
 - BE 密钥服务：[`ConsoleLoginKeyPairService.java`](../../batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/rbac/support/ConsoleLoginKeyPairService.java)
 - BE controller：[`ConsoleAuthController.java`](../../batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/rbac/web/ConsoleAuthController.java)
 - BE 配置 + 守护：[`ConsoleSecurityProperties.java`](../../batch-console-api/src/main/java/io/github/pinpols/batch/console/config/ConsoleSecurityProperties.java)
-- FE 加密：[`loginCrypto.ts`](../../../batch-console/src/utils/loginCrypto.ts)
+- FE 加密：[`loginCrypto.ts`](https://github.com/pinpols/batch-console/blob/main/src/utils/loginCrypto.ts)
 - Helm Secret：[`helm/batch-platform/templates/secret.yaml`](../../helm/batch-platform/templates/secret.yaml)
 - i18n key：`error.auth.encryption_required` / `_failed` / `_unavailable`
