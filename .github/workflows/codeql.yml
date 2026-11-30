@@ -87,6 +87,7 @@ jobs:
         with:
           cache-testcontainers: 'false'
 
+      # init、analyze、upload-sarif 必须钉同一提交。混用版本时分析步骤直接失败。
       - name: Initialize CodeQL (PR no-build)
         if: github.event_name == 'pull_request'
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
