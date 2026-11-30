@@ -124,9 +124,9 @@ imagePullSecrets:
 
 ---
 
-## 4. TODO 列表(ops 团队接入步骤)
+## 4. 运维接入步骤
 
-按顺序做:
+接入状态以 [Compose CD 路线](compose-cd-roadmap.md#8-待办)为准。以下为目标环境的执行步骤。
 
 - [ ] **创建 ops repo** `pinpols/file-batch-system-ops`,按 §2 目录结构 init
 - [ ] **GitHub Secrets** 配 `OPS_REPO_TOKEN`(本仓库)

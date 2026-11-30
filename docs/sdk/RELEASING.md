@@ -106,7 +106,7 @@ mvn -pl sdk/java/core -am -DskipTests -Prelease -Dgpg.skip=true package
 
 - **验证可装**:`sdk-release-validation.yml` 的 package+smoke 已在干净环境装过产物;发布后再 `pip install` / `npm i` / `cargo add` / `go get` 真实拉一次确认 registry 可见(Central 同步有分钟级延迟)。
 - **SBOM / changelog**:`supply-chain` job 产出 `sdk-sbom.spdx.json` 与 `sdk-protocol-changelog.txt`(artifact);附到 Release notes。
-- **provenance**:npm 已 `--provenance`;SLSA attestation(`actions/attest-build-provenance`)为 TODO,真发开通后接。
+- **制品来源证明**：npm 发布已启用 `--provenance`。统一 GitHub SLSA 证明的接入条件见[发布运行手册](../runbook/sdk-release.md#sdk-制品来源证明)。
 
 ---
 

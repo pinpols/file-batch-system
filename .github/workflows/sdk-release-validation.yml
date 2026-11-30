@@ -501,8 +501,7 @@ jobs:
           name: sdk-protocol-changelog
           path: sdk-protocol-changelog.txt
           if-no-files-found: warn
-      # TODO(supply-chain): SLSA provenance attestation(actions/attest-build-provenance)
-      #   待 release 真实发布开通后接入;npm 侧已在 publish 步用 --provenance。
+      # SDK 制品来源证明的接入条件见 docs/runbook/sdk-release.md。
 
   # ===========================================================================
   # 阶段 5:PUBLISH —— 严格门禁,默认不跑。

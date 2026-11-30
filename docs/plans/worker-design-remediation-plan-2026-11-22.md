@@ -33,6 +33,10 @@
 3. SQL 模板复用现有静态解析能力，拒绝明确缺少主游标或次游标的输出投影。各入口沿用已有 SQL 准入规则，包括 Excel 对 `SELECT *` 的限制。现有规则允许但静态无法确认的投影由 Worker 检查。保存和导入阶段只做静态分析，唯一性、NULL、JOIN 展开和有效查询范围的完整性继续由 Worker 按真实结果校验。
 4. 先用 `DefaultConsoleFileTemplateApplicationServiceTest`、`ConfigPackageExcelValidatorTest` 与 Console Excel 导入集成测试固定坏配置的失败行为，再扩展兼容矩阵。覆盖 JDBC 必填主游标缺失、主次列同名、配置列未投影、非法标识符、CamelCase/下划线别名及优先级、旧单游标和 `id` 默认、稀疏更新、自定义插件、预览与应用错误定位以及失败后的事务回执。用现有 Worker 分页和崩溃续跑用例复跑兼容模板，并同步插件说明、配置包样例及错误翻译。
 
+### Export 生成中进度
+
+当前协议的生成中行数未接入 Export GENERATE。此项按展示需求评估，实施前须明确可报告的生成路径、分片聚合和续跑后计数口径。现有分页正确性、续跑和制品对账仍按各自的部署与验证条件推进。
+
 ## 2. Process 增量水位
 
 Orchestrator 在启动时读取成功实例的 OUT。空输入批次没有新 OUT，当前查询按完成时间只取一行，会让空批遮住上次有效值。运行实例已有 IN、OUT 和冻结执行策略，归档表也保存 IN/OUT。修复优先复用这些事实。[启动解析](../../batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/service/DefaultLaunchService.java) · [实例查询](../../batch-orchestrator/src/main/resources/mapper/JobInstanceMapper.xml)
