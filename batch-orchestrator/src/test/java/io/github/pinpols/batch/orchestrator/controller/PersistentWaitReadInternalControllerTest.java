@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDate;
@@ -20,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.orchestrator.application.service.PersistentWaitReadService;
 import io.github.pinpols.batch.orchestrator.application.service.PersistentWaitReadService.PersistentWaitPage;
 import io.github.pinpols.batch.orchestrator.domain.query.PersistentWaitReadQuery;
@@ -36,6 +38,7 @@ class PersistentWaitReadInternalControllerTest {
     void shouldBindExistingQueryParameters() throws Exception {
         when(service.list(any())).thenReturn(new PersistentWaitPage(List.of(), 2, 15, 0));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new PersistentWaitReadInternalController(service))
+                .setControllerAdvice(OrchestratorApiExceptionHandler.forStandaloneTest())
                 .build();
 
         mvc.perform(get("/internal/ops/persistent-waits")
@@ -67,9 +70,12 @@ class PersistentWaitReadInternalControllerTest {
     @DisplayName("缺少租户参数时拒绝内部查询")
     void shouldRejectMissingTenant() throws Exception {
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new PersistentWaitReadInternalController(service))
+                .setControllerAdvice(OrchestratorApiExceptionHandler.forStandaloneTest())
                 .build();
 
-        mvc.perform(get("/internal/ops/persistent-waits")).andExpect(status().isBadRequest());
+        mvc.perform(get("/internal/ops/persistent-waits"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ResultCode.VALIDATION_ERROR.code()));
         verifyNoInteractions(service);
     }
 }

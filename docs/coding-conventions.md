@@ -888,6 +888,13 @@ public class ConsoleJobController {
 }
 ```
 
+### 11.3 校验边界与错误响应
+
+- HTTP 请求的格式、类型和长度在 Controller 边界校验。使用 `@Valid` 触发 `@RequestBody` 和 `@ModelAttribute` 上的约束，可跨模块复用的格式约束位于 `batch-common` 的 `validation` 包。
+- 业务状态、租户归属、幂等和跨聚合不变量由 Service 在相应的业务入口校验。请求需要先解密、合并或补全时，在取得有效字段后校验，例如解密登录请求后检查账号字段。
+- 带 Bean Validation 约束的 `@ConfigurationProperties` 类添加 `@Validated`，使无效配置在启动阶段失败。
+- HTTP 请求绑定和 Bean Validation 入参失败使用 HTTP 400 和 `VALIDATION_ERROR`。公共异常处理器兜底 `BindException`（含 `MethodArgumentNotValidException`）、`HandlerMethodValidationException` 和 `ConstraintViolationException`。模块可为特定异常提供更具体的文案。
+
 ---
 
 ## 11.4 分布式锁的两种用法

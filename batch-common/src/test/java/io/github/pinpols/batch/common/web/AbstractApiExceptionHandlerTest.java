@@ -13,19 +13,24 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.MessageSourceResolvable;
+import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.method.MethodValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 import io.github.pinpols.batch.common.dto.CommonResponse;
 import io.github.pinpols.batch.common.enums.ResultCode;
 
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 
 @DisplayName("通用异常处理:数据库资源故障返回可重试语义")
@@ -57,7 +62,7 @@ class AbstractApiExceptionHandlerTest {
         bindingResult.addError(new FieldError("query", "limit", "limit must be >= 1"));
         MethodArgumentNotValidException exception = new MethodArgumentNotValidException(parameter, bindingResult);
 
-        ResponseEntity<CommonResponse<Void>> response = handler.handleMethodArgumentNotValid(exception);
+        ResponseEntity<CommonResponse<Void>> response = handler.handleBindException(exception);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
@@ -86,6 +91,52 @@ class AbstractApiExceptionHandlerTest {
         assertThat(methodResp.getBody()).isNotNull();
         assertThat(methodResp.getBody().code()).isEqualTo(ResultCode.VALIDATION_ERROR);
         assertThat(methodResp.getBody().message()).isEqualTo("limit must be positive");
+    }
+
+    @Test
+    @DisplayName("普通绑定错误由校验处理器处理")
+    void shouldResolvePlainBindExceptionToValidationHandler() {
+        BindException exception = new BindException(new Object(), "query");
+        ExceptionHandlerMethodResolver resolver = new ExceptionHandlerMethodResolver(TestHandler.class);
+
+        Method resolvedMethod = resolver.resolveMethod(exception);
+
+        assertThat(resolvedMethod).isNotNull();
+        assertThat(resolvedMethod.getParameterTypes()).containsExactly(BindException.class);
+    }
+
+    @Test
+    @DisplayName("控制器跨参数校验失败返回原始约束提示")
+    void shouldIncludeCrossParameterValidationMessage() throws NoSuchMethodException {
+        Method method = SampleEndpoint.class.getDeclaredMethod("accept", String.class);
+        String message = "bizDateFrom must not be after bizDateTo";
+        MessageSourceResolvable error = new DefaultMessageSourceResolvable(new String[] {"DateRange"}, message);
+        MethodValidationResult result =
+                MethodValidationResult.create(new SampleEndpoint(), method, List.of(), List.of(error));
+        HandlerMethodValidationException exception = new HandlerMethodValidationException(result);
+
+        ResponseEntity<CommonResponse<Void>> response = handler.handleHandlerMethodValidation(exception);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo(ResultCode.VALIDATION_ERROR);
+        assertThat(response.getBody().message()).isEqualTo(message);
+    }
+
+    @Test
+    @DisplayName("代理层约束失败只返回约束提示")
+    void shouldReturnConstraintMessageWithoutPropertyPath() {
+        ConstraintViolation<?> violation = mock(ConstraintViolation.class);
+        when(violation.getMessage()).thenReturn("tenantId must not be blank");
+        ConstraintViolationException exception =
+                new ConstraintViolationException("accept.tenantId: tenantId must not be blank", Set.of(violation));
+
+        ResponseEntity<CommonResponse<Void>> response = handler.handleConstraintViolation(exception);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().code()).isEqualTo(ResultCode.VALIDATION_ERROR);
+        assertThat(response.getBody().message()).isEqualTo("tenantId must not be blank");
     }
 
     @Test

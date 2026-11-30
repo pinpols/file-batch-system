@@ -1,5 +1,9 @@
 # 工程基线规范条款变化日志
 
+## 2026-11-30 校验边界与错误响应
+
+- [编码规约 §11.3](coding-conventions.md#113-校验边界与错误响应)明确 HTTP 请求、业务规则和启动配置的校验责任，并记录公共异常处理器的入参错误响应。
+
 ## 2026-11-30 E2E Worker 池隔离
 
 - `WorkerReportLostAfterBusinessCommitE2eIT` 在目标池上线后，把同组其他 `ONLINE` 池标为 `OFFLINE` 再驱逐选择缓存。集成测试关闭心跳超时调度，强杀也不会注销注册；只驱逐缓存仍会读回空闲残留池，`DefaultWorkerSelector` 按负载优先把它钉成直达 topic。
