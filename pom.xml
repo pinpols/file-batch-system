@@ -71,7 +71,7 @@
         <spring-ai.version>2.1.0</spring-ai.version>
         <jsqlparser.version>5.4</jsqlparser.version>
         <jose4j.version>0.9.7</jose4j.version>
-        <shedlock.version>6.3.0</shedlock.version>
+        <shedlock.version>6.11.0</shedlock.version>
         <spring-retry.version>2.0.13</spring-retry.version>
         <!-- OTel Logback appender 必须与 Spring Boot 4.2 管理的 OTel 1.68 API 对齐；
              2.34.0-alpha 对应 API 1.68。该 artifact 不在 Boot BOM 内，仍需显式固定。 -->
