@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -224,6 +225,21 @@ class DefaultWorkerSelectorTest {
         assertThat(route.getResourceProfile()).isEqualTo("io-heavy");
     }
 
+    @Test
+    @DisplayName("空闲残留池负载更低时压过心跳更新的本次 Worker")
+    void shouldPreferIdleLeftoverPool_whenFreshWorkerHasHigherLoad() {
+        Instant now = BatchDateTimeSupport.utcNow();
+        // 残留池心跳更旧，但负载为 0。E2E 必须先把它标为 OFFLINE，否则本次 Worker 不会被选中。
+        WorkerRegistryEntity leftover = workerAt("r15-import-1", now.minusSeconds(45), 0);
+        WorkerRegistryEntity fresh = workerAt("ckpt-import-1", now, 2);
+        stubCandidates(List.of(fresh, leftover));
+
+        WorkerRouteModel route = selector.select(request(), queue(null), 5);
+
+        assertThat(route.getAvailable()).isTrue();
+        assertThat(route.getWorkerCode()).isEqualTo("r15-import-1");
+    }
+
     private void stubCandidates(List<WorkerRegistryEntity> candidates) {
         when(workerRegistryMapper.selectByTenantAndWorkerGroupAndStatus(
                         TENANT, GROUP, WorkerRegistryStatus.ONLINE.code()))
@@ -260,6 +276,15 @@ class DefaultWorkerSelectorTest {
     }
 
     private static WorkerRegistryEntity worker(String code, String resourceTag, JsonbString capabilityTags) {
+        return workerAt(code, BatchDateTimeSupport.utcNow(), 0, resourceTag, capabilityTags);
+    }
+
+    private static WorkerRegistryEntity workerAt(String code, Instant heartbeatAt, int currentLoad) {
+        return workerAt(code, heartbeatAt, currentLoad, null, null);
+    }
+
+    private static WorkerRegistryEntity workerAt(
+            String code, Instant heartbeatAt, int currentLoad, String resourceTag, JsonbString capabilityTags) {
         return new WorkerRegistryEntity(
                 1L,
                 TENANT,
@@ -268,8 +293,8 @@ class DefaultWorkerSelectorTest {
                 capabilityTags,
                 resourceTag,
                 WorkerRegistryStatus.ONLINE.code(),
-                BatchDateTimeSupport.utcNow(),
-                0,
+                heartbeatAt,
+                currentLoad,
                 10,
                 null,
                 null);

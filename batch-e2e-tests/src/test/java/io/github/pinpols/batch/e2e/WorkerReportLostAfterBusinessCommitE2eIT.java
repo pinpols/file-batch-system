@@ -104,6 +104,7 @@ import io.github.pinpols.batch.orchestrator.infrastructure.scheduler.WorkerRegis
 import io.github.pinpols.batch.orchestrator.mapper.JobPartitionMapper;
 import io.github.pinpols.batch.testing.AbstractIntegrationTest;
 import io.github.pinpols.batch.testing.TestContainerLabels;
+import io.github.pinpols.batch.testing.WorkerPoolIsolation;
 
 import eu.rekawek.toxiproxy.Proxy;
 import eu.rekawek.toxiproxy.ToxiproxyClient;
@@ -4240,10 +4241,16 @@ class WorkerReportLostAfterBusinessCommitE2eIT extends AbstractIntegrationTest {
                             selectCountSql, Integer.class, TENANT, workerPoolCode, workerGroup);
                     assertThat(selectedCount).isGreaterThanOrEqualTo(1);
                 });
-        // 共享测试上下文会缓存上个用例的 Worker 列表：被强杀的 Worker 在心跳超时前仍是 ONLINE，
-        // 陈旧快照会让 launch 选中已死 Worker 并把派发钉到 base.node.<workerCode> 直达 topic；
-        // 当前 Worker 的订阅不匹配该 topic，消息滞留而任务永远不 claim。上线后驱逐，确保选择读到本次注册的行。
+        // 集成测试关闭心跳超时调度，stopProcess 又是 SIGKILL，注册行不会随进程退出变成 OFFLINE。
+        // DefaultWorkerSelector 先比 current_load 再比心跳新旧：空闲的残留池会压过刚启动、
+        // 负载已经升高的本次 Worker，派发被钉到 base.node.<残留池>。只驱逐缓存仍会把这些 ONLINE 行读回来。
+        // 本次池上线后，先把同组其他 ONLINE 池标为 OFFLINE，再驱逐缓存。
+        isolateOnlineWorkerPool(workerPoolCode, workerGroup);
         workerRegistryCache.evict(TENANT, workerGroup);
+    }
+
+    private void isolateOnlineWorkerPool(String workerPoolCode, String workerGroup) {
+        WorkerPoolIsolation.offlineOtherOnlinePools(platformJdbc.getDataSource(), TENANT, workerGroup, workerPoolCode);
     }
 
     private Process startDispatchWorker(String workerPoolCode, String consumerGroupId, Path logFile, String instanceId)
@@ -4334,12 +4341,7 @@ class WorkerReportLostAfterBusinessCommitE2eIT extends AbstractIntegrationTest {
     }
 
     private void isolateDispatchWorkerPool(String workerPoolCode) {
-        final String isolateSql = """
-        update batch.worker_registry set status = 'OFFLINE'
-        where tenant_id = ? and worker_group = 'DISPATCH'
-          and coalesce(worker_pool_code, worker_code) <> ?
-        """;
-        platformJdbc.update(isolateSql, TENANT, workerPoolCode);
+        isolateOnlineWorkerPool(workerPoolCode, "DISPATCH");
     }
 
     private void awaitKafkaConsumerGroupStable(String consumerGroupId) {

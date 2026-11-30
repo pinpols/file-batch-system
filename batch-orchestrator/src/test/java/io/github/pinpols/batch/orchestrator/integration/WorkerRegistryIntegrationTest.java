@@ -5,12 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 
+import javax.sql.DataSource;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestConstructor;
 
 import io.github.pinpols.batch.common.enums.WorkerRegistryStatus;
+import io.github.pinpols.batch.common.model.WorkerRouteModel;
 import io.github.pinpols.batch.common.plugin.IdempotencyCapability;
 import io.github.pinpols.batch.common.plugin.ReplayCapabilityDeclaration;
 import io.github.pinpols.batch.common.plugin.WorkerPluginIds;
@@ -21,10 +25,14 @@ import io.github.pinpols.batch.orchestrator.application.service.replay.WorkflowR
 import io.github.pinpols.batch.orchestrator.domain.entity.CustomTaskTypeRegistryEntity;
 import io.github.pinpols.batch.orchestrator.domain.entity.WorkerRegistryEntity;
 import io.github.pinpols.batch.orchestrator.domain.param.CustomTaskTypeUpsertParam;
+import io.github.pinpols.batch.orchestrator.domain.scheduling.ResourceSchedulingRequest;
 import io.github.pinpols.batch.orchestrator.domain.value.JsonbString;
+import io.github.pinpols.batch.orchestrator.infrastructure.scheduler.DefaultWorkerSelector;
+import io.github.pinpols.batch.orchestrator.infrastructure.scheduler.WorkerRegistryCache;
 import io.github.pinpols.batch.orchestrator.mapper.CustomTaskTypeRegistryMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkerRegistryMapper;
 import io.github.pinpols.batch.testing.AbstractIntegrationTest;
+import io.github.pinpols.batch.testing.WorkerPoolIsolation;
 
 /** 集成测试：WorkerRegistryMapper 在真实数据库上的持久化和查询。 覆盖排空生命周期：ONLINE → DRAINING → DECOMMISSIONED。 */
 @SpringBootTest(classes = BatchOrchestratorApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -38,13 +46,25 @@ class WorkerRegistryIntegrationTest extends AbstractIntegrationTest {
 
     private final WorkflowReplayCapabilityService replayCapabilityService;
 
+    private final DefaultWorkerSelector workerSelector;
+
+    private final WorkerRegistryCache workerRegistryCache;
+
+    private final JdbcTemplate jdbcTemplate;
+
     WorkerRegistryIntegrationTest(
             WorkerRegistryMapper workerRegistryMapper,
             CustomTaskTypeRegistryMapper customTaskTypeRegistryMapper,
-            WorkflowReplayCapabilityService replayCapabilityService) {
+            WorkflowReplayCapabilityService replayCapabilityService,
+            DefaultWorkerSelector workerSelector,
+            WorkerRegistryCache workerRegistryCache,
+            JdbcTemplate jdbcTemplate) {
         this.workerRegistryMapper = workerRegistryMapper;
         this.customTaskTypeRegistryMapper = customTaskTypeRegistryMapper;
         this.replayCapabilityService = replayCapabilityService;
+        this.workerSelector = workerSelector;
+        this.workerRegistryCache = workerRegistryCache;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Test
@@ -65,6 +85,72 @@ class WorkerRegistryIntegrationTest extends AbstractIntegrationTest {
         CustomTaskTypeRegistryEntity stored = customTaskTypeRegistryMapper.selectByTenantAndCode("t1", taskTypeCode);
         assertThat(stored).isNotNull();
         assertThat(stored.status()).isEqualTo(CustomTaskTypeRegistryMapper.RegistryStatus.ACTIVE.name());
+    }
+
+    @Test
+    @DisplayName("同组空闲残留池被隔离后,选择器改派到本次仍在线的池")
+    void shouldRouteToCurrentPool_afterLeftoverOnlinePoolIsIsolated() {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String tenantId = "pool-isolation-" + suffix;
+        String workerGroup = "IMPORT";
+        String leftoverPool = "r15-import-" + suffix;
+        String currentPool = "ckpt-import-" + suffix;
+        Instant now = BatchDateTimeSupport.utcNow();
+        workerRegistryMapper.saveLikeSdj(pooledWorker(
+                tenantId,
+                leftoverPool + "-attempt-2",
+                workerGroup,
+                leftoverPool,
+                WorkerRegistryStatus.ONLINE.code(),
+                now.minusSeconds(45),
+                0));
+        workerRegistryMapper.saveLikeSdj(pooledWorker(
+                tenantId,
+                currentPool + "-first",
+                workerGroup,
+                currentPool,
+                WorkerRegistryStatus.ONLINE.code(),
+                now,
+                2));
+        workerRegistryMapper.saveLikeSdj(pooledWorker(
+                tenantId,
+                "retired-import-" + suffix,
+                workerGroup,
+                "retired-import-" + suffix,
+                WorkerRegistryStatus.DECOMMISSIONED.code(),
+                now.minusSeconds(90),
+                0));
+        workerRegistryMapper.saveLikeSdj(pooledWorker(
+                tenantId,
+                "export-pool-" + suffix,
+                "EXPORT",
+                "export-pool-" + suffix,
+                WorkerRegistryStatus.ONLINE.code(),
+                now,
+                0));
+
+        String selectedBeforeIsolation = selectedWorkerCode(tenantId, workerGroup);
+        assertThat(selectedBeforeIsolation).isEqualTo(leftoverPool);
+
+        DataSource dataSource = jdbcTemplate.getDataSource();
+        int offlined = WorkerPoolIsolation.offlineOtherOnlinePools(dataSource, tenantId, workerGroup, currentPool);
+        workerRegistryCache.evict(tenantId, workerGroup);
+
+        String selectedAfterIsolation = selectedWorkerCode(tenantId, workerGroup);
+        WorkerRegistryEntity leftover =
+                workerRegistryMapper.selectByTenantAndWorkerCode(tenantId, leftoverPool + "-attempt-2");
+        WorkerRegistryEntity current =
+                workerRegistryMapper.selectByTenantAndWorkerCode(tenantId, currentPool + "-first");
+        WorkerRegistryEntity retired =
+                workerRegistryMapper.selectByTenantAndWorkerCode(tenantId, "retired-import-" + suffix);
+        WorkerRegistryEntity exportWorker =
+                workerRegistryMapper.selectByTenantAndWorkerCode(tenantId, "export-pool-" + suffix);
+        assertThat(offlined).isEqualTo(1);
+        assertThat(selectedAfterIsolation).isEqualTo(currentPool);
+        assertThat(leftover.status()).isEqualTo(WorkerRegistryStatus.OFFLINE.code());
+        assertThat(current.status()).isEqualTo(WorkerRegistryStatus.ONLINE.code());
+        assertThat(retired.status()).isEqualTo(WorkerRegistryStatus.DECOMMISSIONED.code());
+        assertThat(exportWorker.status()).isEqualTo(WorkerRegistryStatus.ONLINE.code());
     }
 
     @Test
@@ -386,6 +472,46 @@ class WorkerRegistryIntegrationTest extends AbstractIntegrationTest {
                 "build-it",
                 "sdk-it",
                 workerCode);
+    }
+
+    private String selectedWorkerCode(String tenantId, String workerGroup) {
+        workerRegistryCache.evict(tenantId, workerGroup);
+        ResourceSchedulingRequest request = new ResourceSchedulingRequest();
+        request.setTenantId(tenantId);
+        request.setWorkerGroup(workerGroup);
+        request.setWorkerType(workerGroup);
+        WorkerRouteModel route = workerSelector.select(request, null, 5);
+        return route.getWorkerCode();
+    }
+
+    private static WorkerRegistryEntity pooledWorker(
+            String tenantId,
+            String workerCode,
+            String workerGroup,
+            String workerPoolCode,
+            String status,
+            Instant heartbeatAt,
+            int currentLoad) {
+        return new WorkerRegistryEntity(
+                null,
+                tenantId,
+                workerCode,
+                workerGroup,
+                new JsonbString("{}"),
+                null,
+                status,
+                heartbeatAt,
+                currentLoad,
+                10,
+                null,
+                null,
+                "host-it",
+                "127.0.0.1",
+                "pid-it",
+                null,
+                "build-it",
+                "sdk-it",
+                workerPoolCode);
     }
 
     private static WorkerRegistryEntity onlineWorker(String tenantId, String workerCode, String workerGroup) {
