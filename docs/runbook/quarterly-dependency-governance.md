@@ -7,7 +7,7 @@
 ## 自动化边界
 
 - `.github/renovate.json` 设置 `enabled: false`，禁止 Renovate 为本仓自动创建 PR。
-- `.github/dependabot.yml` 保留生态和忽略规则，但 `open-pull-requests-limit: 0`，不会创建版本更新 PR。
+- 仓库**不保留** `.github/dependabot.yml`：`multi-ecosystem-groups` 下成员条目的 `open-pull-requests-limit: 0` 未被 Dependabot 采纳，2026-11-30 曾自动创建 10 张版本 PR；移除配置后 Dependabot 版本更新 PR 关闭。需要恢复时重新加入配置，并在组级同时设置 `open-pull-requests-limit: 0`。
 - 仓库级 Dependabot security updates 关闭自动修复 PR；Dependabot alerts、Dependency Graph、CodeQL、Trivy 和 Scorecard 继续提供发现证据。
 - `quarterly-dependency-review.yml` 在每年 1、4、7、10 月首日生成 Maven、TypeScript、Python、Rust 和安全告警盘点，上传 90 天 artifact，并写入 Actions Summary。
 - 工作流只读依赖和生成报告，不改分支、不提交代码，也不创建 Issue/PR。维护者只在决定实施升级时建立一张人工 PR。

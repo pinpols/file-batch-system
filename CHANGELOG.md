@@ -1025,6 +1025,9 @@
 
 - 建立文档目录索引、历史快照与当前权威入口分离规则，并将链接完整性和文档结构检查纳入 CI。
 
+### Changed
+- 关闭 Dependabot 版本更新 PR：移除 `.github/dependabot.yml`。`multi-ecosystem-groups` 会忽略成员条目的 `open-pull-requests-limit: 0`，2026-11-30 自动创建了 10 张版本 PR；依赖升级继续按季度人工批次执行。
+
 ---
 
 ## [1.0.0] - 2026-09-02
