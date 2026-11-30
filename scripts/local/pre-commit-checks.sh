@@ -293,6 +293,7 @@ if ((scripts_changed == 1)); then
     scripts/ci/tests/test_check_migration_safety.py \
     scripts/ci/tests/test_check_github_action_pinning.py \
     scripts/ci/tests/test_check_script_governance.py \
+    scripts/ci/tests/test_config_governance.py \
     scripts/ci/tests/test_check_docs_structure.py \
     scripts/ci/tests/test_document_naming_policy.py \
     scripts/ci/tests/test_sql_config_boundaries.py \

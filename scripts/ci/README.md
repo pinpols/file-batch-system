@@ -511,14 +511,16 @@ bash scripts/ci/validate-kafka-topics.sh .env.example
 校验所有生产源码 `@ConfigurationProperties` 绑定点都登记在
 `docs/runbook/config-governance-registry.yml`，并明确配置来源、生效方式和敏感级别。同时禁止直接引入
 `@RefreshScope`、配置重绑定器以及未评审的 Spring Cloud/Nacos/Apollo 配置客户端。
+源码和 Maven POM 使用 Git 当前工作树文件清单，包括未忽略的新文件，排除 `.git` 下的缓存工作树和构建目录。
+回归用例覆盖真实新增配置、真实禁用依赖和缓存误报，接入本地 pre-commit、PR 和 Full CI 质量守护组。
 
 ```bash
 python3 scripts/ci/check-config-governance.py
 python3 scripts/ci/check-config-governance.py --write  # 新增配置类后重建登记表
+python3 -m unittest scripts/ci/tests/test_config_governance.py
 ```
 
-成功时打印 `configuration governance valid` 并以退出码 `0` 结束；登记表或 Console
-运行时副本漂移、发现运行时刷新违约或引入未经评审的配置中心依赖时，以 `1` 结束并打印修复建议。
+成功时打印登记项数并返回 `0`。登记表或 Console 运行时副本漂移、发现运行时刷新违约或引入未经评审的配置中心依赖时，返回 `1` 并输出诊断。
 
 ## `check-direct-config-key-access.py`
 
