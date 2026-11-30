@@ -135,16 +135,16 @@ Go/Rust 定位使用词法清单配合源码阅读，不报告成全量 AST 或�
 | backend | [sdk/rust/src/client/signing.rs](../../sdk/rust/src/client/signing.rs) | 182 |
 | backend | [sdk/rust/src/client/testkit.rs](../../sdk/rust/src/client/testkit.rs) | 167 |
 | backend | [sdk/typescript/src/client/signing.ts](../../sdk/typescript/src/client/signing.ts) | 84 |
-| frontend | [src/components/common/CommandPalette.vue](../../../batch-console/src/components/common/CommandPalette.vue) | 215 |
-| frontend | [src/utils/loginCrypto.ts](../../../batch-console/src/utils/loginCrypto.ts) | 80, 83 |
-| frontend | [src/views/observability/OutboxList.vue](../../../batch-console/src/views/observability/OutboxList.vue) | 582 |
-| frontend | [src/views/system/AtomicTaskTypeCenter.vue](../../../batch-console/src/views/system/AtomicTaskTypeCenter.vue) | 330 |
-| frontend | [src/views/system/MaintenanceSettings.vue](../../../batch-console/src/views/system/MaintenanceSettings.vue) | 190 |
-| frontend | [src/views/system/components/TenantCopyConfigDialog.vue](../../../batch-console/src/views/system/components/TenantCopyConfigDialog.vue) | 426, 438 |
-| frontend | [src/views/workflow/designer/WorkflowDesigner.vue](../../../batch-console/src/views/workflow/designer/WorkflowDesigner.vue) | 310 |
-| frontend | [src/views/workflow/designer/store/useDesignerStore.ts](../../../batch-console/src/views/workflow/designer/store/useDesignerStore.ts) | 262 |
-| frontend | [src/views/workflow/designer/templates/TemplateLibrary.vue](../../../batch-console/src/views/workflow/designer/templates/TemplateLibrary.vue) | 48 |
-| frontend | [src/views/workflow/designer/toolbar/JsonSyncPanel.vue](../../../batch-console/src/views/workflow/designer/toolbar/JsonSyncPanel.vue) | 60, 93 |
+| frontend | [src/components/common/CommandPalette.vue](https://github.com/pinpols/batch-console/blob/main/src/components/common/CommandPalette.vue) | 215 |
+| frontend | [src/utils/loginCrypto.ts](https://github.com/pinpols/batch-console/blob/main/src/utils/loginCrypto.ts) | 80, 83 |
+| frontend | [src/views/observability/OutboxList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/observability/OutboxList.vue) | 582 |
+| frontend | [src/views/system/AtomicTaskTypeCenter.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/AtomicTaskTypeCenter.vue) | 330 |
+| frontend | [src/views/system/MaintenanceSettings.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/MaintenanceSettings.vue) | 190 |
+| frontend | [src/views/system/components/TenantCopyConfigDialog.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/components/TenantCopyConfigDialog.vue) | 426, 438 |
+| frontend | [src/views/workflow/designer/WorkflowDesigner.vue](https://github.com/pinpols/batch-console/blob/main/src/views/workflow/designer/WorkflowDesigner.vue) | 310 |
+| frontend | [src/views/workflow/designer/store/useDesignerStore.ts](https://github.com/pinpols/batch-console/blob/main/src/views/workflow/designer/store/useDesignerStore.ts) | 262 |
+| frontend | [src/views/workflow/designer/templates/TemplateLibrary.vue](https://github.com/pinpols/batch-console/blob/main/src/views/workflow/designer/templates/TemplateLibrary.vue) | 48 |
+| frontend | [src/views/workflow/designer/toolbar/JsonSyncPanel.vue](https://github.com/pinpols/batch-console/blob/main/src/views/workflow/designer/toolbar/JsonSyncPanel.vue) | 60, 93 |
 
 ## 保留项分类与剩余边界
 

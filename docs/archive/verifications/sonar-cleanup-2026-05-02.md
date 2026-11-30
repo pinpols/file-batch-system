@@ -67,28 +67,28 @@ S2229 的根因与 S6809 不同：外层方法**无** `@Transactional`，直接�
 
 | 测试 | 修复 |
 |---|---|
-| [RedisQuotaRuntimeStateIntegrationTest:86](../analysis/batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/RedisQuotaRuntimeStateIntegrationTest.java) | `reconcileExpiredStates` 包成 `assertThatCode().doesNotThrowAnyException()` |
-| [CronExpressionAdapterTest:77](../analysis/batch-trigger/src/test/java/io/github/pinpols/batch/trigger/wheel/CronExpressionAdapterTest.java) | `evict()` 同上 |
-| [AbstractWorkerLoopTest:112](../analysis/batch-worker-core/src/test/java/io/github/pinpols/batch/worker/core/support/AbstractWorkerLoopTest.java) | `doHeartbeat` 异常路径同上 |
-| [ProcessMetricsTest:13](../analysis/batch-worker-process/src/test/java/io/github/pinpols/batch/worker/processes/metrics/ProcessMetricsTest.java) | `noopFactory` 4 行调用包成 lambda |
+| [RedisQuotaRuntimeStateIntegrationTest:86](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/RedisQuotaRuntimeStateIntegrationTest.java) | `reconcileExpiredStates` 包成 `assertThatCode().doesNotThrowAnyException()` |
+| [CronExpressionAdapterTest:77](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-trigger/src/test/java/io/github/pinpols/batch/trigger/support/CronExpressionAdapterTest.java) | `evict()` 同上 |
+| [AbstractWorkerLoopTest:112](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/core/src/test/java/io/github/pinpols/batch/worker/core/support/AbstractWorkerLoopTest.java) | `doHeartbeat` 异常路径同上 |
+| [ProcessMetricsTest:13](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/process/src/test/java/io/github/pinpols/batch/worker/processes/metrics/ProcessMetricsTest.java) | `noopFactory` 4 行调用包成 lambda |
 
 ### 3.2 · BLOCKER S3516 死分支（1 处）
 
-[ConsoleWebhookService.normalizeEventTypes:105](../analysis/batch-console-api/src/main/java/io/github/pinpols/batch/console/service/ConsoleWebhookService.java)：恒等 `if Objects.equals(normalized, "*") return normalized; return normalized;` 删第一分支。
+[ConsoleWebhookService.normalizeEventTypes:105](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/notification/service/ConsoleWebhookService.java)：恒等 `if Objects.equals(normalized, "*") return normalized; return normalized;` 删第一分支。
 
 ### 3.3 · S2259 真 NPE（5 处）
 
 | 位置 | 修复手法 | 风险等级 |
 |---|---|---|
-| [DatabaseQuotaRuntimeStateService:270](../analysis/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/quota/DatabaseQuotaRuntimeStateService.java) `policy.isRuntimeManaged()` | 引入 `effectivePolicy = policy == null ? NONE : policy`，全方法替换 | 真 NPE，`policy` 来自 `QuotaResetPolicy.from()` 可能返回 null |
+| [DatabaseQuotaRuntimeStateService:270](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/quota/DatabaseQuotaRuntimeStateService.java) `policy.isRuntimeManaged()` | 引入 `effectivePolicy = policy == null ? NONE : policy`，全方法替换 | 真 NPE，`policy` 来自 `QuotaResetPolicy.from()` 可能返回 null |
 | 同文件 :104 `persist(state)` | `refreshState` 返回 null 守卫 + 早返 | refreshState 可返 null |
 | 同文件 :111 `state.peakBorrowedCount()` | 同上守卫 | 同上 |
-| [RetryDispatchStep:51](../analysis/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/stage/RetryDispatchStep.java) | `context==null` 早返 + 失败结果 | 三元运算符让 context 可 null 后裸用 `getAttributes()` |
-| [ConsoleAuthController:60](../analysis/batch-console-api/src/main/java/io/github/pinpols/batch/console/web/ConsoleAuthController.java) | `getPrincipal()` 强转改 pattern-match `instanceof ConsolePrincipal principal`，配套新增 i18n key `error.auth.principal_missing`（zh+en） | `Authentication.getPrincipal()` 可返非 ConsolePrincipal 类型 |
+| [RetryDispatchStep:51](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/stage/RetryDispatchStep.java) | `context==null` 早返 + 失败结果 | 三元运算符让 context 可 null 后裸用 `getAttributes()` |
+| [ConsoleAuthController:60](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/rbac/web/ConsoleAuthController.java) | `getPrincipal()` 强转改 pattern-match `instanceof ConsolePrincipal principal`，配套新增 i18n key `error.auth.principal_missing`（zh+en） | `Authentication.getPrincipal()` 可返非 ConsolePrincipal 类型 |
 
 ### 3.4 · S112 Controller 边界（3 处）
 
-[TriggerManagementController:98/103/109](../analysis/batch-trigger/src/main/java/io/github/pinpols/batch/trigger/web/TriggerManagementController.java) drain 三接口的 `throws Exception` 收窄为 `throws SchedulerException`（实际抛出的就是 Quartz 的 SchedulerException）。
+[TriggerManagementController:98/103/109](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-trigger/src/main/java/io/github/pinpols/batch/trigger/web/TriggerManagementController.java) drain 三接口的 `throws Exception` 收窄为 `throws SchedulerException`（实际抛出的就是 Quartz 的 SchedulerException）。
 
 其余 28 条 S112 经分析后保留：
 - Spring Security `SecurityFilterChain` bean — 框架契约（FP）
@@ -154,7 +154,7 @@ SonarJava 识别此契约后，`if (Texts.hasText(x))` 和 `Guard.require(x != n
 
 ## 五、Plan A — 抽 SheetValidationHelpers（commit `8510f690`）
 
-新建 [SheetValidationHelpers.java](../analysis/batch-console-api/src/main/java/io/github/pinpols/batch/console/support/excel/SheetValidationHelpers.java) — 5 个静态工具方法：
+新建 [SheetValidationHelpers.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/java/io/github/pinpols/batch/console/support/excel/SheetValidationHelpers.java) — 5 个静态工具方法：
 
 ```java
 requireField(ri, value, fieldName)
@@ -164,9 +164,9 @@ requireIntField(value, fieldName, ri)
 validateJsonField(value, fieldName, required, ri)
 ```
 
-**迁移**：[ConfigPackageExcelValidator](../analysis/batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageExcelValidator.java) + [WorkflowExcelRowValidator](../analysis/batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/WorkflowExcelRowValidator.java) 共用，都改成 static import。
+**迁移**：[ConfigPackageExcelValidator](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageExcelValidator.java) + [WorkflowExcelRowValidator](https://github.com/pinpols/file-batch-system/blob/04669c7f8a5bfa9802779d63319f07654f1f2e77/batch-console-api/src/main/java/com/example/batch/console/infrastructure/excel/WorkflowExcelRowValidator.java) 共用，都改成 static import。
 
-**未迁移**：[DefaultConsoleBusinessCalendarExcelApplicationService](../analysis/batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/config/DefaultConsoleBusinessCalendarExcelApplicationService.java) 和 [DefaultConsolePipelineDefinitionExcelApplicationService](../analysis/batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/workflow/DefaultConsolePipelineDefinitionExcelApplicationService.java) 各有一组 6 个 `requireText/optionalText/requireEnum/requireInteger/optionalBoolean/{requireDate|optionalJson}` 帮助方法，**两文件 5/6 重叠** —— 是另一个抽象（"读 + 解析 + 返回值"模式，签名 `Map values + key + maxLength/min + issues`），不在 Plan A 范围。建议下次动这块功能时抽成 `ExcelMapRowReader` 类似工具。
+**未迁移**：[DefaultConsoleBusinessCalendarExcelApplicationService](https://github.com/pinpols/file-batch-system/blob/41e9252b61c2d92ef3d6666b054c524b12cf8d39/batch-console-api/src/main/java/com/example/batch/console/infrastructure/config/DefaultConsoleBusinessCalendarExcelApplicationService.java) 和 [DefaultConsolePipelineDefinitionExcelApplicationService](https://github.com/pinpols/file-batch-system/blob/41e9252b61c2d92ef3d6666b054c524b12cf8d39/batch-console-api/src/main/java/com/example/batch/console/infrastructure/workflow/DefaultConsolePipelineDefinitionExcelApplicationService.java) 各有一组 6 个 `requireText/optionalText/requireEnum/requireInteger/optionalBoolean/{requireDate|optionalJson}` 帮助方法，**两文件 5/6 重叠** —— 是另一个抽象（"读 + 解析 + 返回值"模式，签名 `Map values + key + maxLength/min + issues`），不在 Plan A 范围。建议下次动这块功能时抽成 `ExcelMapRowReader` 类似工具。
 
 **未做**：
 - 方案 B（`SheetValidator` 接口 + 8 个 sheet validator 实现） — 改动面大，跨 sheet ctx 依赖（step→pipeline、wfNode→wfDef）需要设计 SheetValidationContext，无功能驱动不主动做
@@ -176,11 +176,11 @@ validateJsonField(value, fieldName, required, ri)
 
 ## 六、CSV 标注脚本（commit `301c5699`）
 
-新增 [scripts/dev/annotate-sonar-report.py](../analysis/scripts/dev/annotate-sonar-report.py)：读 `sonar-report.csv`，按"精确表 + 规则默认表 + S112/S3776 特殊分级"为每条 issue 加两列 `action` + `note`，输出 `sonar-report-annotated.csv`。
+新增 [scripts/dev/annotate-sonar-report.py](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/scripts/dev/annotate-sonar-report.py)：读 `sonar-report.csv`，按"精确表 + 规则默认表 + S112/S3776 特殊分级"为每条 issue 加两列 `action` + `note`，输出 `sonar-report-annotated.csv`。
 
 **精确表**记录本次 31 处 FIXED 的 `(rule, basename, line)` 三元组 + 中文说明；**规则默认表**收敛剩余 batch-level 决策（每个 rule 一条）。后续每次扫描后跑一次脚本就能继承当前的归类决策。
 
-下一步可在 [sonar-scan.sh](../analysis/scripts/dev/sonar-scan.sh) 末尾自动接一行 `python3 scripts/dev/annotate-sonar-report.py`，让标注流水化。
+下一步可在 [sonar-scan.sh](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/scripts/dev/sonar-scan.sh) 末尾自动接一行 `python3 scripts/dev/annotate-sonar-report.py`，让标注流水化。
 
 ---
 

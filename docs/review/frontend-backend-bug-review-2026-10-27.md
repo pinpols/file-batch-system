@@ -968,46 +968,46 @@ API Key 列表英文停用状态原显示中文、详情显示布尔值；现列
 
 | 文件 | 候选位置 |
 |---|---|
-| [e2e/c-plus-coverage.spec.ts](../../../batch-console/e2e/c-plus-coverage.spec.ts) | 22 `ts` |
-| [scripts/lib/docs-publication.mjs](../../../batch-console/scripts/lib/docs-publication.mjs) | 114 `escapeLabel` |
-| [src/components/table/ProTable.vue](../../../batch-console/src/components/table/ProTable.vue) | 389 `scheduleRecompute` |
-| [src/composables/useTenantReload.ts](../../../batch-console/src/composables/useTenantReload.ts) | 27 `onErr` |
-| [src/views/approvals/components/CatchUpApprovalsTab.vue](../../../batch-console/src/views/approvals/components/CatchUpApprovalsTab.vue) | 210 `onSearch`、219 `onReset` |
-| [src/views/approvals/components/GeneralApprovalsTab.vue](../../../batch-console/src/views/approvals/components/GeneralApprovalsTab.vue) | 424 `selectableRow`、482 `onSearch`、489 `reset` |
-| [src/views/config/ConfigReleaseList.vue](../../../batch-console/src/views/config/ConfigReleaseList.vue) | 640 `onSearch`、647 `reset` |
-| [src/views/file-center/ArrivalGroupList.vue](../../../batch-console/src/views/file-center/ArrivalGroupList.vue) | 224 `onSearch`、233 `onReset` |
-| [src/views/file-center/FileList.vue](../../../batch-console/src/views/file-center/FileList.vue) | 934 `applyStatusFilter`、956 `applyTodayFilter`、1041 `onSearch`、1057 `reset` |
-| [src/views/file-center/FilePipelineObservability.vue](../../../batch-console/src/views/file-center/FilePipelineObservability.vue) | 777 `onSearch`、785 `onReset` |
-| [src/views/file-center/FileTemplateList.vue](../../../batch-console/src/views/file-center/FileTemplateList.vue) | 982 `onChannelSearch`、986 `resetChannels`、994 `onSearch`、1001 `reset` |
-| [src/views/governance/QueueConfig.vue](../../../batch-console/src/views/governance/QueueConfig.vue) | 819 `onTabSearch`、827 `onTabReset` |
-| [src/views/governance/QuotaPanel.vue](../../../batch-console/src/views/governance/QuotaPanel.vue) | 268 `onQuotaSearch`、275 `onQuotaReset`、284 `onQuotaRefresh` |
-| [src/views/job/JobDefinitionList.vue](../../../batch-console/src/views/job/JobDefinitionList.vue) | 786 `onSearch`、792 `reset`、805 `onRefreshDefinitions` |
-| [src/views/monitor/JobInstanceList.vue](../../../batch-console/src/views/monitor/JobInstanceList.vue) | 757 `resetQuery`、775 `searchInstances` |
-| [src/views/monitor/JobStepInstanceList.vue](../../../batch-console/src/views/monitor/JobStepInstanceList.vue) | 140 `onQuerySearch`、147 `onQueryReset` |
-| [src/views/monitor/PartitionView.vue](../../../batch-console/src/views/monitor/PartitionView.vue) | 236 `applyFilter`、244 `resetFilter` |
-| [src/views/monitor/WorkflowRunDetail.vue](../../../batch-console/src/views/monitor/WorkflowRunDetail.vue) | 696 `applyNodeFilter`、705 `resetNodeFilter` |
-| [src/views/monitor/WorkflowRunList.vue](../../../batch-console/src/views/monitor/WorkflowRunList.vue) | 318 `search`、325 `resetQueryBar` |
-| [src/views/observability/AlertList.vue](../../../batch-console/src/views/observability/AlertList.vue) | 525 `search`、538 `reset` |
-| [src/views/observability/AlertRoutingPanel.vue](../../../batch-console/src/views/observability/AlertRoutingPanel.vue) | 283 `onSearch`、292 `onReset`、303 `onRefresh` |
-| [src/views/observability/AuditList.vue](../../../batch-console/src/views/observability/AuditList.vue) | 230 `search`、237 `reset` |
-| [src/views/observability/OperationAuditList.vue](../../../batch-console/src/views/observability/OperationAuditList.vue) | 268 `search`、275 `reset` |
-| [src/views/observability/components/ChannelReceiptsTab.vue](../../../batch-console/src/views/observability/components/ChannelReceiptsTab.vue) | 204 `applyFilter`、213 `resetFilter` |
-| [src/views/observability/components/DeadLettersTab.vue](../../../batch-console/src/views/observability/components/DeadLettersTab.vue) | 380 `applyFilter`、389 `resetFilter` |
-| [src/views/observability/components/RetriesTab.vue](../../../batch-console/src/views/observability/components/RetriesTab.vue) | 188 `applyFilter`、197 `resetFilter` |
-| [src/views/scheduler/BatchDayList.vue](../../../batch-console/src/views/scheduler/BatchDayList.vue) | 459 `onSearch`、466 `reset` |
-| [src/views/system/AiChat.vue](../../../batch-console/src/views/system/AiChat.vue) | 487 `onAuditSearch`、497 `onAuditReset` |
-| [src/views/system/ApiKeyList.vue](../../../batch-console/src/views/system/ApiKeyList.vue) | 327 `onSearch`、334 `onReset` |
-| [src/views/system/SystemParameterList.vue](../../../batch-console/src/views/system/SystemParameterList.vue) | 189 `onSearch`、195 `onReset` |
-| [src/views/system/TenantList.vue](../../../batch-console/src/views/system/TenantList.vue) | 328 `onSearch`、337 `onReset` |
-| [src/views/system/TriggerList.vue](../../../batch-console/src/views/system/TriggerList.vue) | 211 `onSearch`、218 `onReset` |
-| [src/views/system/UserAccountList.vue](../../../batch-console/src/views/system/UserAccountList.vue) | 455 `onSearch` |
-| [src/views/system/components/NotificationChannelsTab.vue](../../../batch-console/src/views/system/components/NotificationChannelsTab.vue) | 414 `applyChannelFilter`、422 `resetChannelFilter` |
-| [src/views/system/components/NotificationDeliveryLogsTab.vue](../../../batch-console/src/views/system/components/NotificationDeliveryLogsTab.vue) | 171 `applyLogFilter`、179 `resetLogFilter` |
-| [src/views/system/components/NotificationRulesTab.vue](../../../batch-console/src/views/system/components/NotificationRulesTab.vue) | 366 `applyRuleFilter`、374 `resetRuleFilter` |
-| [src/views/system/components/NotificationWebhooksTab.vue](../../../batch-console/src/views/system/components/NotificationWebhooksTab.vue) | 391 `applyWebhookFilter`、399 `resetWebhookFilter` |
-| [src/views/worker/MyWorkers.vue](../../../batch-console/src/views/worker/MyWorkers.vue) | 89 `onRefresh` |
-| [src/views/worker/WorkerManagement.vue](../../../batch-console/src/views/worker/WorkerManagement.vue) | 707 `onWorkerSearch`、713 `resetWorkers`、948 `onChannelSearch`、955 `resetChannels` |
-| [src/views/workflow/WorkflowDefinitionList.vue](../../../batch-console/src/views/workflow/WorkflowDefinitionList.vue) | 992 `onSearch`、999 `reset` |
+| [e2e/c-plus-coverage.spec.ts](https://github.com/pinpols/batch-console/blob/main/e2e/c-plus-coverage.spec.ts) | 22 `ts` |
+| [scripts/lib/docs-publication.mjs](https://github.com/pinpols/batch-console/blob/main/scripts/lib/docs-publication.mjs) | 114 `escapeLabel` |
+| [src/components/table/ProTable.vue](https://github.com/pinpols/batch-console/blob/main/src/components/table/ProTable.vue) | 389 `scheduleRecompute` |
+| [src/composables/useTenantReload.ts](https://github.com/pinpols/batch-console/blob/main/src/composables/useTenantReload.ts) | 27 `onErr` |
+| [src/views/approvals/components/CatchUpApprovalsTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/approvals/components/CatchUpApprovalsTab.vue) | 210 `onSearch`、219 `onReset` |
+| [src/views/approvals/components/GeneralApprovalsTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/approvals/components/GeneralApprovalsTab.vue) | 424 `selectableRow`、482 `onSearch`、489 `reset` |
+| [src/views/config/ConfigReleaseList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/config/ConfigReleaseList.vue) | 640 `onSearch`、647 `reset` |
+| [src/views/file-center/ArrivalGroupList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/file-center/ArrivalGroupList.vue) | 224 `onSearch`、233 `onReset` |
+| [src/views/file-center/FileList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/file-center/FileList.vue) | 934 `applyStatusFilter`、956 `applyTodayFilter`、1041 `onSearch`、1057 `reset` |
+| [src/views/file-center/FilePipelineObservability.vue](https://github.com/pinpols/batch-console/blob/main/src/views/file-center/FilePipelineObservability.vue) | 777 `onSearch`、785 `onReset` |
+| [src/views/file-center/FileTemplateList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/file-center/FileTemplateList.vue) | 982 `onChannelSearch`、986 `resetChannels`、994 `onSearch`、1001 `reset` |
+| [src/views/governance/QueueConfig.vue](https://github.com/pinpols/batch-console/blob/main/src/views/governance/QueueConfig.vue) | 819 `onTabSearch`、827 `onTabReset` |
+| [src/views/governance/QuotaPanel.vue](https://github.com/pinpols/batch-console/blob/main/src/views/governance/QuotaPanel.vue) | 268 `onQuotaSearch`、275 `onQuotaReset`、284 `onQuotaRefresh` |
+| [src/views/job/JobDefinitionList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/job/JobDefinitionList.vue) | 786 `onSearch`、792 `reset`、805 `onRefreshDefinitions` |
+| [src/views/monitor/JobInstanceList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/monitor/JobInstanceList.vue) | 757 `resetQuery`、775 `searchInstances` |
+| [src/views/monitor/JobStepInstanceList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/monitor/JobStepInstanceList.vue) | 140 `onQuerySearch`、147 `onQueryReset` |
+| [src/views/monitor/PartitionView.vue](https://github.com/pinpols/batch-console/blob/main/src/views/monitor/PartitionView.vue) | 236 `applyFilter`、244 `resetFilter` |
+| [src/views/monitor/WorkflowRunDetail.vue](https://github.com/pinpols/batch-console/blob/main/src/views/monitor/WorkflowRunDetail.vue) | 696 `applyNodeFilter`、705 `resetNodeFilter` |
+| [src/views/monitor/WorkflowRunList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/monitor/WorkflowRunList.vue) | 318 `search`、325 `resetQueryBar` |
+| [src/views/observability/AlertList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/observability/AlertList.vue) | 525 `search`、538 `reset` |
+| [src/views/observability/AlertRoutingPanel.vue](https://github.com/pinpols/batch-console/blob/main/src/views/observability/AlertRoutingPanel.vue) | 283 `onSearch`、292 `onReset`、303 `onRefresh` |
+| [src/views/observability/AuditList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/observability/AuditList.vue) | 230 `search`、237 `reset` |
+| [src/views/observability/OperationAuditList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/observability/OperationAuditList.vue) | 268 `search`、275 `reset` |
+| [src/views/observability/components/ChannelReceiptsTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/observability/components/ChannelReceiptsTab.vue) | 204 `applyFilter`、213 `resetFilter` |
+| [src/views/observability/components/DeadLettersTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/observability/components/DeadLettersTab.vue) | 380 `applyFilter`、389 `resetFilter` |
+| [src/views/observability/components/RetriesTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/observability/components/RetriesTab.vue) | 188 `applyFilter`、197 `resetFilter` |
+| [src/views/scheduler/BatchDayList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/scheduler/BatchDayList.vue) | 459 `onSearch`、466 `reset` |
+| [src/views/system/AiChat.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/AiChat.vue) | 487 `onAuditSearch`、497 `onAuditReset` |
+| [src/views/system/ApiKeyList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/ApiKeyList.vue) | 327 `onSearch`、334 `onReset` |
+| [src/views/system/SystemParameterList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/SystemParameterList.vue) | 189 `onSearch`、195 `onReset` |
+| [src/views/system/TenantList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/TenantList.vue) | 328 `onSearch`、337 `onReset` |
+| [src/views/system/TriggerList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/TriggerList.vue) | 211 `onSearch`、218 `onReset` |
+| [src/views/system/UserAccountList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/UserAccountList.vue) | 455 `onSearch` |
+| [src/views/system/components/NotificationChannelsTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/components/NotificationChannelsTab.vue) | 414 `applyChannelFilter`、422 `resetChannelFilter` |
+| [src/views/system/components/NotificationDeliveryLogsTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/components/NotificationDeliveryLogsTab.vue) | 171 `applyLogFilter`、179 `resetLogFilter` |
+| [src/views/system/components/NotificationRulesTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/components/NotificationRulesTab.vue) | 366 `applyRuleFilter`、374 `resetRuleFilter` |
+| [src/views/system/components/NotificationWebhooksTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/components/NotificationWebhooksTab.vue) | 391 `applyWebhookFilter`、399 `resetWebhookFilter` |
+| [src/views/worker/MyWorkers.vue](https://github.com/pinpols/batch-console/blob/main/src/views/worker/MyWorkers.vue) | 89 `onRefresh` |
+| [src/views/worker/WorkerManagement.vue](https://github.com/pinpols/batch-console/blob/main/src/views/worker/WorkerManagement.vue) | 707 `onWorkerSearch`、713 `resetWorkers`、948 `onChannelSearch`、955 `resetChannels` |
+| [src/views/workflow/WorkflowDefinitionList.vue](https://github.com/pinpols/batch-console/blob/main/src/views/workflow/WorkflowDefinitionList.vue) | 992 `onSearch`、999 `reset` |
 
 ## 2026-10-28：过度实现初筛
 
@@ -1022,7 +1022,7 @@ API Key 列表英文停用状态原显示中文、详情显示布尔值；现列
 在配对 `fix/wdi-current` 工作树，对 Git 已跟踪及未跟踪、未忽略测试文件做字节级重复检查：后端 1,434 份 `*Test.java`，前端 410 份 `.test.ts` / `.spec.ts`，未发现完全相同的文件。此项不能识别不同写法的行为重复；不包含其他命名、脚本及所有测试资源，不代表全量语义审查。
 
 - **建议合并，不能直接删除**：[UpdateBatchDayReplayEntryStatusParamTest](../../batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/domain/param/UpdateBatchDayReplayEntryStatusParamTest.java) 的 `shouldBuildWhenRequiredFieldsArePresent` 与后续 `shouldBuildLegalStateShapesFromNamedFactories` 都以 `succeededWithResult` 验证成功状态和时间；但前者独有 ID 断言。可将该断言移入后者并保留必填字段负例，再考虑移除前者；当前未修改测试，也未验证合并。
-- **保留**：前端 [storageKeys.test.ts](../../../batch-console/src/constants/storageKeys.test.ts) 以独立预期保护已发布持久化键兼容；不是简单重复常量。后端 Worker DTO 测试中的上限、集合快照及参数工厂测试中的必填字段/状态形态均有独立契约作用，不能仅凭 getter 断言判断无用。
+- **保留**：前端 [storageKeys.test.ts](https://github.com/pinpols/batch-console/blob/main/src/constants/storageKeys.test.ts) 以独立预期保护已发布持久化键兼容；不是简单重复常量。后端 Worker DTO 测试中的上限、集合快照及参数工厂测试中的必填字段/状态形态均有独立契约作用，不能仅凭 getter 断言判断无用。
 
 本次只读代码、登记结果，未运行测试；尚未逐项比较全部测试的行为覆盖，不能推断其他测试均有必要或存在多少可删除项。
 
@@ -1079,15 +1079,15 @@ API Key 列表英文停用状态原显示中文、详情显示布尔值；现列
 
 **前端**
 
-1. [scheduler-governance-ops.spec.ts:153](../../../batch-console/e2e/scheduler-governance-ops.spec.ts) `状态筛选 → 查询`；[alert-outbox-ops.spec.ts:154](../../../batch-console/e2e/alert-outbox-ops.spec.ts) `重试 tab — 状态筛选`
-2. [scheduler-governance-ops.spec.ts:199](../../../batch-console/e2e/scheduler-governance-ops.spec.ts) `刷新`；[scheduler-governance-ops.spec.ts:291](../../../batch-console/e2e/scheduler-governance-ops.spec.ts) `刷新`；[alert-outbox-ops.spec.ts:178](../../../batch-console/e2e/alert-outbox-ops.spec.ts) `刷新`；[trigger-ops.spec.ts:29](../../../batch-console/e2e/trigger-ops.spec.ts) `刷新`；[file-ops.spec.ts:54](../../../batch-console/e2e/file-ops.spec.ts) `刷新按钮`；[tag-ops.spec.ts:58](../../../batch-console/e2e/tag-ops.spec.ts) `刷新`；[log-ops.spec.ts:19](../../../batch-console/e2e/log-ops.spec.ts) `刷新按钮可用`
-3. [scheduler-governance-ops.spec.ts:204](../../../batch-console/e2e/scheduler-governance-ops.spec.ts) `关键字筛选 → 查询`；[alert-outbox-ops.spec.ts:146](../../../batch-console/e2e/alert-outbox-ops.spec.ts) `重试 tab — 关键字搜索`；[file-ops.spec.ts:215](../../../batch-console/e2e/file-ops.spec.ts) `关键字搜索 → 查询`
-4. [scheduler-governance-ops.spec.ts:212](../../../batch-console/e2e/scheduler-governance-ops.spec.ts) `启用 / 停用切换 → 确认 → toast`；[scheduler-governance-ops.spec.ts:272](../../../batch-console/e2e/scheduler-governance-ops.spec.ts) `启用 / 停用切换 → 确认 → toast`
-5. [08-outbox-stuck-republish.spec.ts:92](../../../batch-console/e2e/flows/08-outbox-stuck-republish.spec.ts) `1. 查 outbox stats — 通道存活`；[01-trigger-instance.spec.ts:57](../../../batch-console/e2e/flows/01-trigger-instance.spec.ts) `4. outbox stats 接口可访问 → 发布通道存活`
-6. [user-account-ops.spec.ts:28](../../../batch-console/e2e/user-account-ops.spec.ts) `刷新`；[worker-ops.spec.ts:47](../../../batch-console/e2e/worker-ops.spec.ts) `刷新按钮`
-7. [ops-shard-catalog-crud.spec.ts:29](../../../batch-console/e2e/ops-shard-catalog-crud.spec.ts) `页可达 + 新建入口可见`；[ops-tenant-placement-crud.spec.ts:23](../../../batch-console/e2e/ops-tenant-placement-crud.spec.ts) `页可达 + 新建入口可见`
-8. [monitor-ops.spec.ts:150](../../../batch-console/e2e/monitor-ops.spec.ts) `分片列表加载`；[worker-ops.spec.ts:118](../../../batch-console/e2e/worker-ops.spec.ts) `文件渠道列表加载`；[log-ops.spec.ts:15](../../../batch-console/e2e/log-ops.spec.ts) `页面正常打开并展示表格`
-9. [tag-ops.spec.ts:42](../../../batch-console/e2e/tag-ops.spec.ts) `Tag Key 输入 → 查询`；[tag-ops.spec.ts:73](../../../batch-console/e2e/tag-ops.spec.ts) `Tag Key 搜索`
+1. [scheduler-governance-ops.spec.ts:153](https://github.com/pinpols/batch-console/blob/main/e2e/scheduler-governance-ops.spec.ts) `状态筛选 → 查询`；[alert-outbox-ops.spec.ts:154](https://github.com/pinpols/batch-console/blob/main/e2e/alert-outbox-ops.spec.ts) `重试 tab — 状态筛选`
+2. [scheduler-governance-ops.spec.ts:199](https://github.com/pinpols/batch-console/blob/main/e2e/scheduler-governance-ops.spec.ts) `刷新`；[scheduler-governance-ops.spec.ts:291](https://github.com/pinpols/batch-console/blob/main/e2e/scheduler-governance-ops.spec.ts) `刷新`；[alert-outbox-ops.spec.ts:178](https://github.com/pinpols/batch-console/blob/main/e2e/alert-outbox-ops.spec.ts) `刷新`；[trigger-ops.spec.ts:29](https://github.com/pinpols/batch-console/blob/main/e2e/trigger-ops.spec.ts) `刷新`；[file-ops.spec.ts:54](https://github.com/pinpols/batch-console/blob/main/e2e/file-ops.spec.ts) `刷新按钮`；[tag-ops.spec.ts:58](https://github.com/pinpols/batch-console/blob/main/e2e/tag-ops.spec.ts) `刷新`；[log-ops.spec.ts:19](https://github.com/pinpols/batch-console/blob/main/e2e/log-ops.spec.ts) `刷新按钮可用`
+3. [scheduler-governance-ops.spec.ts:204](https://github.com/pinpols/batch-console/blob/main/e2e/scheduler-governance-ops.spec.ts) `关键字筛选 → 查询`；[alert-outbox-ops.spec.ts:146](https://github.com/pinpols/batch-console/blob/main/e2e/alert-outbox-ops.spec.ts) `重试 tab — 关键字搜索`；[file-ops.spec.ts:215](https://github.com/pinpols/batch-console/blob/main/e2e/file-ops.spec.ts) `关键字搜索 → 查询`
+4. [scheduler-governance-ops.spec.ts:212](https://github.com/pinpols/batch-console/blob/main/e2e/scheduler-governance-ops.spec.ts) `启用 / 停用切换 → 确认 → toast`；[scheduler-governance-ops.spec.ts:272](https://github.com/pinpols/batch-console/blob/main/e2e/scheduler-governance-ops.spec.ts) `启用 / 停用切换 → 确认 → toast`
+5. [08-outbox-stuck-republish.spec.ts:92](https://github.com/pinpols/batch-console/blob/main/e2e/flows/08-outbox-stuck-republish.spec.ts) `1. 查 outbox stats — 通道存活`；[01-trigger-instance.spec.ts:57](https://github.com/pinpols/batch-console/blob/main/e2e/flows/01-trigger-instance.spec.ts) `4. outbox stats 接口可访问 → 发布通道存活`
+6. [user-account-ops.spec.ts:28](https://github.com/pinpols/batch-console/blob/main/e2e/user-account-ops.spec.ts) `刷新`；[worker-ops.spec.ts:47](https://github.com/pinpols/batch-console/blob/main/e2e/worker-ops.spec.ts) `刷新按钮`
+7. [ops-shard-catalog-crud.spec.ts:29](https://github.com/pinpols/batch-console/blob/main/e2e/ops-shard-catalog-crud.spec.ts) `页可达 + 新建入口可见`；[ops-tenant-placement-crud.spec.ts:23](https://github.com/pinpols/batch-console/blob/main/e2e/ops-tenant-placement-crud.spec.ts) `页可达 + 新建入口可见`
+8. [monitor-ops.spec.ts:150](https://github.com/pinpols/batch-console/blob/main/e2e/monitor-ops.spec.ts) `分片列表加载`；[worker-ops.spec.ts:118](https://github.com/pinpols/batch-console/blob/main/e2e/worker-ops.spec.ts) `文件渠道列表加载`；[log-ops.spec.ts:15](https://github.com/pinpols/batch-console/blob/main/e2e/log-ops.spec.ts) `页面正常打开并展示表格`
+9. [tag-ops.spec.ts:42](https://github.com/pinpols/batch-console/blob/main/e2e/tag-ops.spec.ts) `Tag Key 输入 → 查询`；[tag-ops.spec.ts:73](https://github.com/pinpols/batch-console/blob/main/e2e/tag-ops.spec.ts) `Tag Key 搜索`
 
 后端另有208个、前端113个短断言语法候选，尚未逐一确认；短小不等于无效，边界、状态机、持久化键及独立协议预期应保留。下一步应优先核对这些候选的具体行为和相邻测试，而非按数字批量删除。
 
@@ -1106,7 +1106,7 @@ API Key 列表英文停用状态原显示中文、详情显示布尔值；现列
 
 ### 确认不应机械整改
 
-- 前端 [ChannelReceiptsTab.vue](../../../batch-console/src/views/observability/components/ChannelReceiptsTab.vue) 的 `applyFilter`、`resetFilter` 被模板的搜索、重置和回车事件引用，并承载草稿/已应用条件与刷新流程；旧的脚本内调用次数不能证明其无用。
+- 前端 [ChannelReceiptsTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/observability/components/ChannelReceiptsTab.vue) 的 `applyFilter`、`resetFilter` 被模板的搜索、重置和回车事件引用，并承载草稿/已应用条件与刷新流程；旧的脚本内调用次数不能证明其无用。
 - `iconResolve.test.ts` 的非 undefined 和非 null 断言排除不同值；`lastApiMeta` 对 null 和 undefined 是独立输入边界。短断言和测试体相似本身不构成删除理由。
 - 历史 321 条短断言的名称和记录的正文片段均能在当前配对仓库找到；这是存在性检查，不证明 fixture、生产调用方、断言覆盖或源码快照整体未变，更不代表逐项审查完成。
 - Map 已有处理及动态 Map 合理保留的分类见[25 包治理记录](../audit/backend-25-package-governance-2026-10-26.md)，不把 public Map 词法命中直接计为违规。
@@ -1693,13 +1693,13 @@ V360非空旧队列负例、SQLite旧结构拒绝及原载荷保留、同版本�
 
 ### 范围与基线
 
-继续[原前后端逐文件任务](../plans/todo-master.md#前后端全工程逐文件-bug-续审2026-10-26)。现有 `wdi-current/batch-console`、`fix/wdi-current`，HEAD `662d254e2f8b97f93021de548815470d2291c997`；后端配对HEAD `f3d5e400d3b5bd737124b57cf0a38e685432aab2`。已有改动保留，未提交或发布。[26日原始证据](../../../batch-console/docs/reports/2026-10-26-frontend-bug-remediation.md)继续保留。
+继续[原前后端逐文件任务](../plans/todo-master.md#前后端全工程逐文件-bug-续审2026-10-26)。现有 `wdi-current/batch-console`、`fix/wdi-current`，HEAD `662d254e2f8b97f93021de548815470d2291c997`；后端配对HEAD `f3d5e400d3b5bd737124b57cf0a38e685432aab2`。已有改动保留，未提交或发布。[26日原始证据](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-10-26-frontend-bug-remediation.md)继续保留。
 
 <a id="frontend-review-fe-bug-41--p2复制操作与预览异步失效"></a>
 
 ### FE-BUG-41 / P2：复制操作与预览异步失效
 
-[复制面板](../../../batch-console/src/views/system/components/TenantCopyConfigDialog.vue)原先在校验完成后才设置忙碌状态，重复点击能排出多笔写请求；关闭、编辑、账号/权限或维护变化后，旧校验仍继续复制。旧复制响应可关闭重开的面板，三类预览也能恢复旧输入的结果并覆盖最新读取。
+[复制面板](https://github.com/pinpols/batch-console/blob/main/src/views/system/components/TenantCopyConfigDialog.vue)原先在校验完成后才设置忙碌状态，重复点击能排出多笔写请求；关闭、编辑、账号/权限或维护变化后，旧校验仍继续复制。旧复制响应可关闭重开的面板，三类预览也能恢复旧输入的结果并覆盖最新读取。
 
 修复绑定面板、输入、主体和读取代次，写操作额外绑定写权限代次。校验前即占用本次操作；输入、账号或面板变化立即清空旧预览，旧读取收尾不能解除新请求的忙碌状态。发送使用独立目标与类型数组，迟到写结果不作用于新面板。这些预览端点虽为业务只读，但均使用POST，因此与正式复制/试运行一起按服务端HTTP方法策略冻结。已发送业务不因关闭面板撤销。
 

@@ -92,7 +92,7 @@
 ## 持续约束
 
 - 后端权威规则：[`docs/coding-conventions.md` §1.4–1.6](../coding-conventions.md#14-命令与上下文的调用现场) 与 §8.1 Query 工厂。
-- 前端权威规则：[`batch-console/docs/engineering/code-readability-governance.md`](../../../batch-console/docs/engineering/code-readability-governance.md)。
+- 前端权威规则：[`batch-console/docs/engineering/code-readability-governance.md`](https://github.com/pinpols/batch-console/blob/main/docs/engineering/code-readability-governance.md)。
 - PR 必审：复杂实参/返回表达式、连续空值、可选字段袋、字符串事实源、重复转换、状态组合与新增抽象。
 - 自动检查只对可稳定解析且低误报的事实 fail-closed；候选报告不自动改写源码。
 

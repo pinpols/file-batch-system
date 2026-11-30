@@ -125,7 +125,7 @@ Orchestrator 在启动时读取成功实例的 OUT。空输入批次没有新 OU
 - Export 复合游标崩溃续跑对账：`ExportKeysetRangeIntegrationTest#jdbcMapped_compositeCursor_resumesAfterCrashAndReconciles` 在真实 PostgreSQL 上只保留首页复合游标后重启续页，校验无重复、无漏行且与库中行数一致；`./mvnw -o -pl batch-worker/export -Dtest=ExportKeysetRangeIT#jdbcMapped_compositeCursor_resumesAfterCrashAndReconciles test` → 1/1 通过（45s）。
 - 仍未覆盖：JOIN 展开重复行与页大小 1 以外的边界组合、上传完成到登记中断窗口，以及 12/6 同构建容量 A/B。
 
-### 第 3 批（恢复合同）
+### 第 3 批恢复合同
 
 本地合同证据已由当前 `main` 的定向/集成与 E2E 用例覆盖；剩余项全部依赖目标环境开关、真实接收端或外部执行系统的可查询证据，属于交接验收，不再是本地代码缺项。
 

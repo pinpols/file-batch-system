@@ -34,37 +34,37 @@
   - 其他高级资源公平与容量评估项仍按后续轮次继续补齐
 - **已补齐（原审计误记为缺失）**：Worker **排空超时与扫描间隔** 由 Orchestrator 配置 **`batch.worker.drain.default-timeout-seconds`**、**`check-interval-millis`**（环境变量 `BATCH_WORKER_DRAIN_TIMEOUT_SECONDS`、`BATCH_WORKER_DRAIN_CHECK_INTERVAL_MILLIS`）及 Flyway **`V19__worker_registry_drain.sql`**（`drain_started_at` / `drain_deadline_at`）承载；控制台代理 **`/api/console/workers/{code}/drain|force-offline|claimed-tasks`**。**新任务派发**仅选 `worker_registry.status=ONLINE`（见 `DefaultWorkerSelector`），`DRAINING` 节点不会接收新路由。
 - 代码证据：
-  - [DefaultResourceScheduler.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/scheduler/DefaultResourceScheduler.java)
-  - [DefaultConcurrencyLimiter.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/scheduler/DefaultConcurrencyLimiter.java)
-  - [DefaultPartitionThrottle.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/scheduler/DefaultPartitionThrottle.java)
-  - [DefaultWorkerSelector.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/scheduler/DefaultWorkerSelector.java)
-  - [TenantSchedulerSnapshotService.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/scheduler/snapshot/TenantSchedulerSnapshotService.java)
-  - [SchedulerSnapshotController.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/controller/SchedulerSnapshotController.java)
-  - [ConsoleSchedulerSnapshotController.java](../architecture/<repo-root>/batch-console-api/src/main/java/io/github/pinpols/batch/console/web/ConsoleSchedulerSnapshotController.java)
-  - Flyway [V16__scheduler_fair_share_snapshot_load.sql](../architecture/<repo-root>/db/migration/V16__scheduler_fair_share_snapshot_load.sql)
-  - Worker 排空：[WorkerDrainGovernanceService](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/DefaultWorkerDrainGovernanceService.java)、[WorkerDrainTimeoutScheduler](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/scheduler/WorkerDrainTimeoutScheduler.java)、[docs/runbook/rolling-upgrade-workers.md](../architecture/<repo-root>/docs/runbook/rolling-upgrade-workers.md)
+  - [DefaultResourceScheduler.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/scheduler/DefaultResourceScheduler.java)
+  - [DefaultConcurrencyLimiter.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/scheduler/DefaultConcurrencyLimiter.java)
+  - [DefaultPartitionThrottle.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/scheduler/DefaultPartitionThrottle.java)
+  - [DefaultWorkerSelector.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/scheduler/DefaultWorkerSelector.java)
+  - [TenantSchedulerSnapshotService.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/scheduler/TenantSchedulerSnapshotService.java)
+  - [SchedulerSnapshotController.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/controller/SchedulerSnapshotController.java)
+  - [ConsoleSchedulerSnapshotController.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/job/web/ConsoleSchedulerSnapshotController.java)
+  - Flyway [V16__scheduler_fair_share_snapshot_load.sql](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/db/migration/V16__scheduler_fair_share_snapshot_load.sql)
+  - Worker 排空：[WorkerDrainGovernanceService](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultWorkerDrainGovernanceService.java)、[WorkerDrainTimeoutScheduler](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/scheduler/WorkerDrainTimeoutScheduler.java)、[docs/runbook/rolling-upgrade-workers.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/runbook/rolling-upgrade-workers.md)
 
 ### 9. 文件处理链路
 
-- **阶段命名与说明书 §9.3 / §9.4 对齐**：导入 `Receive → … → Load → Feedback`，导出 `Prepare → Generate → Store → Register → Complete`；**LOAD / GENERATE 的上下游差异**通过 **`ImportLoadPlugin` / `ExportDataPlugin`** + 模板路由字段落地。详见 [worker-plugins.md](../architecture/worker-plugins.md)（含 **generic JDBC** 与说明书差异摘要）。
+- **阶段命名与说明书 §9.3 / §9.4 对齐**：导入 `Receive → … → Load → Feedback`，导出 `Prepare → Generate → Store → Register → Complete`；**LOAD / GENERATE 的上下游差异**通过 **`ImportLoadPlugin` / `ExportDataPlugin`** + 模板路由字段落地。详见 [worker-plugins.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/architecture/worker-plugins.md)（含 **generic JDBC** 与说明书差异摘要）。
 - 导入链路（相对说明书 §9.3 的**现状**）：
   - **`PREPROCESS`**：已实现 **`ImportPreprocessPipeline`**（模板 `preprocess_pipeline` 或隐式 `compress_type` / `encrypt_type`）：UNZIP、GUNZIP、AES-GCM 解密、摘要校验、RSA-SHA256 验签、字符集转码等；**不是**「仅换行归一化」。
   - **`PARSE`**：支持 **`JSON`、`DELIMITED`、`EXCEL`（XSSF）、`XML`、`FIXED_WIDTH`**；流式阶段写出 NDJSON 临时文件。
   - **中间表示**：通用 **`jdbc_mapped`** 路径的 PARSE / VALIDATE / LOAD 已保留 **`Map<String,Object>`** 逻辑行，适合任意列名导入；部分存量示例模板仍可继续落到 **`CustomerImportPayload`**（Jackson），用于字段强绑定场景。
   - **`LOAD`**：**`ImportLoadPlugin`**（含 **`jdbc_mapped`**、`batchUpdate`）；说明书 **「仅中间表 + 异步合并」** 非内置，需 staging + 下游作业或专用插件。
 - 代码证据：
-  - [ImportPreprocessPipeline.java](../architecture/<repo-root>/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/preprocess/ImportPreprocessPipeline.java)
-  - [PreprocessStep.java](../architecture/<repo-root>/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/stage/PreprocessStep.java)
-  - [ParseStep.java](../architecture/<repo-root>/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/stage/ParseStep.java)
-  - [LoadStep.java](../architecture/<repo-root>/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/stage/LoadStep.java)
+  - [ImportPreprocessPipeline.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/preprocess/ImportPreprocessPipeline.java)
+  - [PreprocessStep.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/stage/PreprocessStep.java)
+  - [ParseStep.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/stage/ParseStep.java)
+  - [LoadStep.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/stage/LoadStep.java)
 
 - 导出链路（相对说明书 §9.4）：
   - **GENERATE**：当前输出 **`JSON` / `DELIMITED` / `EXCEL` / `FIXED_WIDTH`**；DELIMITED 使用 **`csv()`**，并支持模板级 **`delimiter` / `quotePolicy` / `escapePolicy` / `headerRows`**；Excel 与定长格式也已补齐。
   - **STORE**：已实现 **`.part` 临时对象 → 摘要校验 → `copy` 转正 → 删临时**（见 `StoreStep` + `MinioExportStorage`），与说明书「临时对象、校验、晋升」**方向一致**。
   - **快照元数据**：`PrepareStep` / `GenerateStep` 已写入 **`snapshotMode` / `snapshotTs` 等**导出上下文（见 `PrepareStep`）；与说明书「跨分片一致读、`sourcePartitions` 强语义」的**完全对齐**仍待验收。
 - 代码证据：
-  - [GenerateStep.java](../architecture/<repo-root>/batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/stage/GenerateStep.java)
-  - [StoreStep.java](../architecture/<repo-root>/batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/stage/StoreStep.java)
+  - [GenerateStep.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/stage/GenerateStep.java)
+  - [StoreStep.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/stage/StoreStep.java)
 
 - 分发链路（相对说明书文件分发章节）：
   - **`API` / `API_PUSH`**：**`HttpDispatchChannelAdapter`**（OkHttp POST；`API_PUSH` 可配 `api_push_api_key` / `authorization` 头）。
@@ -77,17 +77,17 @@
   - **异步回执轮询**：**`DispatchReceiptPollScheduler`** 轮询 `receipt_poll_url`（合并自 `config_json`），条件：`file_dispatch_record` 为 `SENT` + `PENDING`。
   - **仍缺**：SFTP / EMAIL / HTTP 的主动健康探测与更复杂的分级退避策略仍可继续增强。
 - 代码证据：
-  - [DispatchChannelGateway.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/DispatchChannelGateway.java)
-  - [HttpDispatchChannelAdapter.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/HttpDispatchChannelAdapter.java)
-  - [SftpDispatchChannelAdapter.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/SftpDispatchChannelAdapter.java)
-  - [SmtpEmailDispatchChannelAdapter.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/SmtpEmailDispatchChannelAdapter.java)
-  - [LocalDispatchChannelAdapter.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/LocalDispatchChannelAdapter.java)
-  - [NasDispatchChannelAdapter.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/NasDispatchChannelAdapter.java)
-  - [OssDispatchChannelAdapter.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/OssDispatchChannelAdapter.java)
-  - [DispatchChannelHealthService.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/DispatchChannelHealthService.java)
-  - [DispatchChannelHealthScheduler.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/DispatchChannelHealthScheduler.java)
-  - [DispatchChannelHealthRepository.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/DispatchChannelHealthRepository.java)
-  - [DispatchReceiptPollScheduler.java](../architecture/<repo-root>/batch-worker-dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/DispatchReceiptPollScheduler.java)
+  - [DispatchChannelGateway.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/DispatchChannelGateway.java)
+  - [HttpDispatchChannelAdapter.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/HttpDispatchChannelAdapter.java)
+  - [SftpDispatchChannelAdapter.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/SftpDispatchChannelAdapter.java)
+  - [SmtpEmailDispatchChannelAdapter.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/SmtpEmailDispatchChannelAdapter.java)
+  - [LocalDispatchChannelAdapter.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/LocalDispatchChannelAdapter.java)
+  - [NasDispatchChannelAdapter.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/NasDispatchChannelAdapter.java)
+  - [OssDispatchChannelAdapter.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/OssDispatchChannelAdapter.java)
+  - [DispatchChannelHealthService.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/DispatchChannelHealthService.java)
+  - [DispatchChannelHealthScheduler.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/DispatchChannelHealthScheduler.java)
+  - [DispatchChannelHealthRepository.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/channel/DispatchChannelHealthRepository.java)
+  - [DispatchReceiptPollScheduler.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/DispatchReceiptPollScheduler.java)
 
 ### 9.12 边查边写与禁止全量加载
 
@@ -95,11 +95,11 @@
 - **导入**：PARSE → VALIDATE → LOAD 可走 **NDJSON 临时文件**流式链路；通用 **`jdbc_mapped`** 已能在主路径保留 **`Map<String,Object>`** 逻辑行并按 chunk + **`batchUpdate`** 入库。存量示例模板仍可能使用 **`CustomerImportPayload`**，但不再是通用导入的硬约束。
 - **导出**：明细 **分页查询 + 按页写文件**，避免单次加载全表；JSON snapshot 仍是按上下文对象序列化，不再额外做整表聚合。
 - 代码证据：
-  - [ParseStep.java](../architecture/<repo-root>/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/stage/ParseStep.java)
-  - [ValidateStep.java](../architecture/<repo-root>/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/stage/ValidateStep.java)
-  - [LoadStep.java](../architecture/<repo-root>/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/stage/LoadStep.java)
-  - [ImportDataQualityService.java](../architecture/<repo-root>/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/infrastructure/ImportDataQualityService.java)
-  - [GenerateStep.java](../architecture/<repo-root>/batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/stage/GenerateStep.java)
+  - [ParseStep.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/stage/ParseStep.java)
+  - [ValidateStep.java](https://github.com/pinpols/file-batch-system/blob/ec72d10afbfd01c61573c46fcde206a7c3239495/batch-worker-import/src/main/java/com/example/batch/worker/imports/stage/ValidateStep.java)
+  - [LoadStep.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/stage/LoadStep.java)
+  - [ImportDataQualityService.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/infrastructure/ImportDataQualityService.java)
+  - [GenerateStep.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/stage/GenerateStep.java)
 
 ### 12. 补偿、状态机与任务实例
 
@@ -107,7 +107,7 @@
 - 仍有缺口：
   - 审批列表页、批量审批、审批 SLA 与告警联动仍可继续产品化。
 - 代码证据：
-  - [DefaultCompensationService.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/DefaultCompensationService.java)
+  - [DefaultCompensationService.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultCompensationService.java)
 
 ### 15. 多租户与安全
 
@@ -120,25 +120,25 @@
 
 ### 16. 可观测性与运行手册
 
-- 已实现：actuator 暴露、部分 Micrometer 指标、SLA/file governance 定时检查；**告警写入数据库**（`batch.alert_event`，Flyway **`V18__alert_event.sql`**）；**结构化日志 pattern** 在 console/import 等模块 `application.yml` 中已统一字段占位；仓库内已有 **runbook**（[`docs/runbook/`](../architecture/<repo-root>/docs/runbook)）、**Prometheus/Grafana 基线**（[`docs/observability/prometheus-grafana-baseline.md`](../architecture/<repo-root>/docs/observability/prometheus-grafana-baseline.md)、`grafana-dashboard-batch.json`）；**第 7 轮补齐**了 [`prometheus-batch-rules.yml`](../architecture/<repo-root>/docs/observability/prometheus-batch-rules.yml)、[`alertmanager-batch-template.yml`](../architecture/<repo-root>/docs/observability/alertmanager-batch-template.yml)、[`structured-logging-pipeline.md`](../architecture/<repo-root>/docs/observability/structured-logging-pipeline.md)、[`scripts/ops/inspect-observability.sh`](../architecture/<repo-root>/scripts/ops/inspect-observability.sh)。
+- 已实现：actuator 暴露、部分 Micrometer 指标、SLA/file governance 定时检查；**告警写入数据库**（`batch.alert_event`，Flyway **`V18__alert_event.sql`**）；**结构化日志 pattern** 在 console/import 等模块 `application.yml` 中已统一字段占位；仓库内已有 **runbook**（[`docs/runbook/`](https://github.com/pinpols/file-batch-system/tree/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/runbook)）、**Prometheus/Grafana 基线**（[`docs/observability/prometheus-grafana-baseline.md`](https://github.com/pinpols/file-batch-system/blob/a7ba2608f6f8d2a1236a7b588409f6ac6b501980/docs/observability/prometheus-grafana-baseline.md)、`grafana-dashboard-batch.json`）；**第 7 轮补齐**了 [`prometheus-batch-rules.yml`](https://github.com/pinpols/file-batch-system/blob/5269e906b1ae8d0becfd559ef8955a3fcf976b43/docs/observability/prometheus-batch-rules.yml)、[`alertmanager-batch-template.yml`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/deploy/docker/observability/alertmanager-batch-template.yml)、[`structured-logging-pipeline.md`](https://github.com/pinpols/file-batch-system/blob/17e242fcd9f9a1b2e8b208981c1da83b6f19c212/docs/observability/structured-logging-pipeline.md)、[`scripts/ops/inspect-observability.sh`](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/scripts/ops/inspect-observability.sh)。
 - 仍有缺口：
   - 集中式日志管道如果要对接 ELK / OpenTelemetry，可在现有示例上继续补生产侧接入细节。
   - Kafka lag 若要接入平台统一告警，仍建议再补 Kafka exporter 或 Prometheus adapter。
 - 代码/仓库证据：
-  - [JobSlaScheduler.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/sla/JobSlaScheduler.java)、[FileGovernanceScheduler.java](../architecture/<repo-root>/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/file/FileGovernanceScheduler.java)
-  - [docs/runbook/daily-inspection.md](../architecture/<repo-root>/docs/runbook/daily-inspection.md)、[docs/runbook/incident-response.md](../architecture/<repo-root>/docs/runbook/incident-response.md)
+  - [JobSlaScheduler.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/sla/JobSlaScheduler.java)、[FileGovernanceScheduler.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/file/FileGovernanceScheduler.java)
+  - [docs/runbook/daily-inspection.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/runbook/daily-inspection.md)、[docs/runbook/incident-response.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/runbook/incident-response.md)
 
 ### 17 / 18 / 19 / 20.11 实施交付面
 
-- 已实现：本地 `docker-compose` 和基础依赖初始化脚本；**Worker 排空**控制台与 Orchestrator 内部 API（见 §8）；**默认运行参数基线**：Flyway **`V23__batch_runtime_default_parameter.sql`** 表 **`batch.batch_runtime_default_parameter`** + 文档 **[runtime-default-parameters.md](../architecture/runtime-default-parameters.md)**。
+- 已实现：本地 `docker-compose` 和基础依赖初始化脚本；**Worker 排空**控制台与 Orchestrator 内部 API（见 §8）；**默认运行参数基线**：Flyway **`V23__batch_runtime_default_parameter.sql`** 表 **`batch.batch_runtime_default_parameter`** + 文档 **[runtime-default-parameters.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/design/runtime-default-parameters.md)**。
 - 仍有缺口：
   - 生产部署脚本 / Dockerfile / Helm / K8s 产物
   - 压测脚本与容量基线
   - 自动巡检/自愈脚本（runbook 已有可执行说明，脚本化仍可加强）
   - `THIRD-PARTY-LICENSES.md / NOTICE / SBOM`
 - 仓库证据：
-  - [docker-compose.yml](../architecture/<repo-root>/docker-compose.yml)、[scripts/local/](../architecture/<repo-root>/scripts/local)
-  - [docs/runbook/rolling-upgrade-workers.md](../architecture/<repo-root>/docs/runbook/rolling-upgrade-workers.md)
+  - [docker-compose.yml](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docker-compose.yml)、[scripts/local/](https://github.com/pinpols/file-batch-system/tree/6e3e9668e36b76e9a6151012f092687c2c813cc1/scripts/local)
+  - [docs/runbook/rolling-upgrade-workers.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/runbook/rolling-upgrade-workers.md)
 
 ### 测试与质量门禁
 
@@ -165,8 +165,8 @@
 
 - **已治理（第 22 轮）**：原重复的 `V11__create_event_outbox_logs`、`V12__create_config_release_and_secret_version`、`V14__file_channel_type_api_push` 已分别重编号为 **`V20` / `V21` / `V22`**，版本序列可与 Flyway 唯一校验兼容。新增 **`V24__batch_runtime_default_parameter.sql`** 承载默认参数目录表与种子数据。
 - **后续扩展（V27–V40，跳过 V31）**：ShedLock 表（V30）、批处理日（V32）、乐观锁版本字段（V33）、控制台用户账户（V34–V35）、多个 CHECK 约束扩展（V36–V37、V39–V40）、幂等记录表（V38，供 `DatabaseIdempotencyGuard` 使用）。当前最新版本为 **V40**。
-- **升级注意**：若某环境曾在旧命名下只执行过重复版本中的**一部分**，需对照 `flyway_schema_history` 人工核对后再迁移（详见 [runtime-default-parameters.md](../architecture/runtime-default-parameters.md)）。
-- [README.md](../architecture/<repo-root>/README.md) 已指向设计说明书、审计文档与补全对话；模块细节仍以代码与 `docs/` 为准。
+- **升级注意**：若某环境曾在旧命名下只执行过重复版本中的**一部分**，需对照 `flyway_schema_history` 人工核对后再迁移（详见 [runtime-default-parameters.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/docs/design/runtime-default-parameters.md)）。
+- [README.md](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/README.md) 已指向设计说明书、审计文档与补全对话；模块细节仍以代码与 `docs/` 为准。
 
 ## 当前优先级（截至 2026-04-08）
 

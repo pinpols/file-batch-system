@@ -59,4 +59,4 @@
 
 用户追加授权整理前后端Skill元数据与按需参考。后端27份`agents/openai.yaml`逐字节保留；文档治理Skill只将历史证据保留／全量提炼的详细方法提取到`references/evidence-preservation-and-extraction.md`，原入口标题和DOC-1／DOC-2锚点保留，正文守恒。原有其他短Skill不机械拆分，已有参考维持职责与权威链接，不复制个人偏好或改变自动调用策略。
 
-前端补齐原缺少的10份界面元数据；两仓39个现行Skill均有界面元数据。references按需存在于前端2个／后端23个Skill，共29个文件。具体改动、检查与本轮逐文件范围统一见[前端侧复核记录](../../../batch-console/docs/reports/2026-10-26-skill-metadata-and-references.md)，不把结构校验提升为应用验收或旧全量来源重新实跑。后端适用文档检查以本批实际结果为准。
+前端补齐原缺少的10份界面元数据；两仓39个现行Skill均有界面元数据。references按需存在于前端2个／后端23个Skill，共29个文件。具体改动、检查与本轮逐文件范围统一见[前端侧复核记录](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-10-26-skill-metadata-and-references.md)，不把结构校验提升为应用验收或旧全量来源重新实跑。后端适用文档检查以本批实际结果为准。

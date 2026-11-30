@@ -19,20 +19,20 @@ docs/agent-baseline.md §架构硬约束：
 
 | 文件 | 用途 | JdbcTemplate 合理性 |
 |---|---|---|
-| [ShedLockProviderFactory.java](../analysis/batch-common/src/main/java/io/github/pinpols/batch/common/config/ShedLockProviderFactory.java) | JDBC LockProvider 回退（trigger / worker 用） | ShedLock JDBC 实现要求 |
-| [BatchStartupSelfCheck.java](../analysis/batch-common/src/main/java/io/github/pinpols/batch/common/health/BatchStartupSelfCheck.java) | `information_schema.tables/columns` 启动健康检查 | 系统表查询无 mapper 必要 |
-| [ArchiveSchemaDriftCheck.java](../analysis/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/archive/ArchiveSchemaDriftCheck.java) | 归档表 schema 漂移检测 | `information_schema` 查询 |
-| [OrchestratorStartupLeaseAudit.java](../analysis/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/startup/OrchestratorStartupLeaseAudit.java) | 启动 lease 审计 | 一次性诊断查询 |
-| [ProcessStagingOrphanCleaner.java](../analysis/batch-worker-process/src/main/java/io/github/pinpols/batch/worker/processes/cleanup/ProcessStagingOrphanCleaner.java) | staging 表 orphan 清理 | 跨表 cleanup SQL，业务 mapper 不暴露 |
+| [ShedLockProviderFactory.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-common/src/main/java/io/github/pinpols/batch/common/config/ShedLockProviderFactory.java) | JDBC LockProvider 回退（trigger / worker 用） | ShedLock JDBC 实现要求 |
+| [BatchStartupSelfCheck.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-common/src/main/java/io/github/pinpols/batch/common/health/BatchStartupSelfCheck.java) | `information_schema.tables/columns` 启动健康检查 | 系统表查询无 mapper 必要 |
+| [ArchiveSchemaDriftCheck.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/archive/ArchiveSchemaDriftCheck.java) | 归档表 schema 漂移检测 | `information_schema` 查询 |
+| [OrchestratorStartupLeaseAudit.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/startup/OrchestratorStartupLeaseAudit.java) | 启动 lease 审计 | 一次性诊断查询 |
+| [ProcessStagingOrphanCleaner.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/process/src/main/java/io/github/pinpols/batch/worker/processes/cleanup/ProcessStagingOrphanCleaner.java) | staging 表 orphan 清理 | 跨表 cleanup SQL，业务 mapper 不暴露 |
 
 ### 1.2 ✅ 合规：ADR-009 SQL plugin 4 个
 
 | 文件 | 用途 |
 |---|---|
-| [GenericJdbcMappedExportDataPlugin.java](../analysis/batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/plugin/GenericJdbcMappedExportDataPlugin.java) | 用户配置 SQL 导出 |
-| [SqlTemplateExportDataPlugin.java](../analysis/batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/plugin/SqlTemplateExportDataPlugin.java) | 同上 |
-| [GenericJdbcMappedImportLoadPlugin.java](../analysis/batch-worker-import/src/main/java/io/github/pinpols/batch/worker/imports/plugin/GenericJdbcMappedImportLoadPlugin.java) | 用户配置 SQL 导入 |
-| [SqlTransformComputePlugin.java](../analysis/batch-worker-process/src/main/java/io/github/pinpols/batch/worker/processes/sql/SqlTransformComputePlugin.java) | 用户配置 SQL 加工 |
+| [GenericJdbcMappedExportDataPlugin.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/plugin/GenericJdbcMappedExportDataPlugin.java) | 用户配置 SQL 导出 |
+| [SqlTemplateExportDataPlugin.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/plugin/SqlTemplateExportDataPlugin.java) | 同上 |
+| [GenericJdbcMappedImportLoadPlugin.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/plugin/GenericJdbcMappedImportLoadPlugin.java) | 用户配置 SQL 导入 |
+| [SqlTransformComputePlugin.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/process/src/main/java/io/github/pinpols/batch/worker/processes/sql/SqlTransformComputePlugin.java) | 用户配置 SQL 加工 |
 
 ADR-009 设计上必须 `NamedParameterJdbcTemplate`（用户运行时输入的 SQL，不能预先 mapper 化）。
 
@@ -42,7 +42,7 @@ ADR-009 设计上必须 `NamedParameterJdbcTemplate`（用户运行时输入的 
 
 ### 1.4 🟡 false positive：1 处
 
-[SqlTemplateExportSqlValidator.java:185](../analysis/batch-worker-export/src/main/java/io/github/pinpols/batch/worker/exports/sql/SqlTemplateExportSqlValidator.java:185) — 仅注释里出现 `NamedParameterJdbcTemplate` 字符串，没实际引用。
+[SqlTemplateExportSqlValidator.java:185](https://github.com/pinpols/file-batch-system/blob/6d515d66366489c5c12528a9f4159e20fb93f8b7/batch-worker-export/src/main/java/com/example/batch/worker/exports/sql/SqlTemplateExportSqlValidator.java#L185) — 仅注释里出现 `NamedParameterJdbcTemplate` 字符串，没实际引用。
 
 ---
 
@@ -61,15 +61,15 @@ ADR-009 设计上必须 `NamedParameterJdbcTemplate`（用户运行时输入的 
 
 ### 2.2 唯一分裂点：5 个集成测试不继承 `AbstractIntegrationTest`
 
-[AbstractIntegrationTest.java](../analysis/batch-common/src/test/java/io/github/pinpols/batch/testing/AbstractIntegrationTest.java) 已统一管理 PG / Kafka / MinIO / Redis 容器，但下面 5 个测试自己起 `PostgreSQLContainer`：
+[AbstractIntegrationTest.java](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-test-support/src/main/java/io/github/pinpols/batch/testing/AbstractIntegrationTest.java) 已统一管理 PG / Kafka / MinIO / Redis 容器，但下面 5 个测试自己起 `PostgreSQLContainer`：
 
 | 测试 | 是否合理 | 备注 |
 |---|---|---|
-| [SlidingWindowRateLimiterIT](../analysis/batch-console-api/src/test/java/io/github/pinpols/batch/console/support/ratelimit/SlidingWindowRateLimiterIT.java) | 🟡 部分 | 只需 Redis；可继承用 lazy 启动 |
-| [SqlConsistencyIntegrationTest](../analysis/batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/SqlConsistencyIntegrationTest.java) | 🟡 部分 | 校验 SQL 一致性，可能要干净 schema；建议加注释 |
-| [BatchDaySqlMigrationsIntegrationTest](../analysis/batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/BatchDaySqlMigrationsIntegrationTest.java) | ✅ 合理 | Flyway migration 测试**必须**独立 DB |
-| [LocalFlywayPlatformMigrationsIntegrationTest](../analysis/batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/LocalFlywayPlatformMigrationsIntegrationTest.java) | ✅ 合理 | 同上 |
-| [SqlTransformComputePluginIntegrationTest](../analysis/batch-worker-process/src/test/java/io/github/pinpols/batch/worker/processes/sql/SqlTransformComputePluginIntegrationTest.java) | 🟡 部分 | 业务表测试，可继承 |
+| [SlidingWindowRateLimiterIT](https://github.com/pinpols/file-batch-system/blob/d1c99b63aed47e8af2cf3f37e2aef4db2bec2bd7/batch-console-api/src/test/java/com/example/batch/console/support/ratelimit/SlidingWindowRateLimiterIT.java) | 🟡 部分 | 只需 Redis；可继承用 lazy 启动 |
+| [SqlConsistencyIntegrationTest](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/SqlConsistencyIntegrationTest.java) | 🟡 部分 | 校验 SQL 一致性，可能要干净 schema；建议加注释 |
+| [BatchDaySqlMigrationsIntegrationTest](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/BatchDaySqlMigrationsIntegrationTest.java) | ✅ 合理 | Flyway migration 测试**必须**独立 DB |
+| [LocalFlywayPlatformMigrationsIntegrationTest](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/LocalFlywayPlatformMigrationsIntegrationTest.java) | ✅ 合理 | 同上 |
+| [SqlTransformComputePluginIntegrationTest](https://github.com/pinpols/file-batch-system/blob/6e3e9668e36b76e9a6151012f092687c2c813cc1/batch-worker/process/src/test/java/io/github/pinpols/batch/worker/processes/sql/SqlTransformComputePluginIntegrationTest.java) | 🟡 部分 | 业务表测试，可继承 |
 
 **风险**：每个独立 container = 多启动一次 PG（容器启动 ~5s），CI 累计开销大；版本号在多处维护容易漂移。
 
@@ -121,8 +121,8 @@ ADR-009 设计上必须 `NamedParameterJdbcTemplate`（用户运行时输入的 
 
 ## 五、相关 ADR / 文档
 
-- [docs/agent-baseline.md §架构硬约束](../../docs/agent-baseline.md) — JdbcTemplate vs MyBatis 边界
-- [docs/runbook/distributed-locking-checklist.md](../runbook/distributed-locking-checklist.md) — ShedLock JDBC fallback 设计
-- [ADR-001 mybatis-vs-jpa](../architecture/adr/ADR-001-mybatis-vs-jpa.md) — 持久层选型
-- [ADR-009 workflow-param-resolver](../architecture/adr/ADR-009-workflow-param-resolver.md) — Workflow 节点参数 DSL
-- [docs/coding-conventions.md](../coding-conventions.md) — 整体编码约定
+- [docs/agent-baseline.md §架构硬约束](https://github.com/pinpols/file-batch-system/blob/af76a4d7694c94e8f1bcb8cdc2af220c14e9efec/docs/agent-baseline.md) — JdbcTemplate vs MyBatis 边界
+- [docs/runbook/distributed-locking-checklist.md](https://github.com/pinpols/file-batch-system/blob/dc8740c3806ad2a7c4aece0534c726759ea8e35f/docs/runbook/distributed-locking-checklist.md) — ShedLock JDBC fallback 设计
+- [ADR-001 mybatis-vs-jpa](https://github.com/pinpols/file-batch-system/blob/dc8740c3806ad2a7c4aece0534c726759ea8e35f/docs/architecture/adr/ADR-001-dual-orm.md) — 持久层选型
+- [ADR-009 workflow-param-resolver](https://github.com/pinpols/file-batch-system/blob/dc8740c3806ad2a7c4aece0534c726759ea8e35f/docs/architecture/adr/ADR-009-workflow-param-dsl.md) — Workflow 节点参数 DSL
+- [docs/coding-conventions.md](https://github.com/pinpols/file-batch-system/blob/dc8740c3806ad2a7c4aece0534c726759ea8e35f/docs/coding-conventions.md) — 整体编码约定

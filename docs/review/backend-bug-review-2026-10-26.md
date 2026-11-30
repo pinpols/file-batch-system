@@ -15,7 +15,7 @@
 - 主入口：[code-review-and-gates](../../.agents/skills/code-review-and-gates/SKILL.md) 的 Bug 专项及[统一确认标准](../../.agents/skills/code-review-and-gates/references/bug-mechanisms.md)。专项使用 Worker/SDK、调度、数据库、契约、配置与观测技能；报告按文档治理规则留存。
 - 历史规约门禁、52 个维护相关用例及规则验证仅作为已有覆盖线索，不计作本轮通过。问题均为代码行为缺陷，未将风格或可读性偏好计入。
 
-配对前端的同轮正确性修复与验证见[前端 Bug 记录](../../../batch-console/docs/reports/2026-10-26-frontend-bug-remediation.md)，两仓审查范围和验证层级分别保留。
+配对前端的同轮正确性修复与验证见[前端 Bug 记录](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-10-26-frontend-bug-remediation.md)，两仓审查范围和验证层级分别保留。
 
 ## 范围与覆盖边界
 

@@ -240,20 +240,20 @@ Java 生产源码 2818 个、现存测试源码 1374 个；前端 `src/tests/e2e
 | backend | [sdk/java/core/src/test/java/io/github/pinpols/batch/sdk/contract/JsonFixtureContractTest.java](../../sdk/java/core/src/test/java/io/github/pinpols/batch/sdk/contract/JsonFixtureContractTest.java#L243) | 3 | `isHeartbeatResponseScenario`、`httpFailureResponseIsConfigured`、`httpPathUsesTaskTransport` |
 | backend | [sdk/java/core/src/test/java/io/github/pinpols/batch/sdk/contract/JsonFixtureRequestSideContractTest.java](../../sdk/java/core/src/test/java/io/github/pinpols/batch/sdk/contract/JsonFixtureRequestSideContractTest.java#L67) | 1 | `scenarioHasRequestBodyExpectations` |
 | backend | [security-scan/src/main/java/io/github/pinpols/batch/securityscan/SecurityScanOptions.java](../../security-scan/src/main/java/io/github/pinpols/batch/securityscan/SecurityScanOptions.java#L149) | 1 | `currentDirectoryIsSecurityScanRoot` |
-| frontend | [e2e/batch-day-replay-journey.spec.ts](../../../batch-console/e2e/batch-day-replay-journey.spec.ts#L438) | 1 | `isKnownReplayConsoleWarning` |
-| frontend | [e2e/data-fidelity.spec.ts](../../../batch-console/e2e/data-fidelity.spec.ts#L53) | 1 | `isFirstSuccessfulListResponse` |
-| frontend | [e2e/degradation-live-real-trigger.spec.ts](../../../batch-console/e2e/degradation-live-real-trigger.spec.ts#L144) | 1 | `triggerExitedBeforeReady` |
-| frontend | [e2e/support/fixtures.ts](../../../batch-console/e2e/support/fixtures.ts#L41) | 1 | `isStreamTicketPermissionRejection` |
-| frontend | [e2e/usage-live-reconciliation.spec.ts](../../../batch-console/e2e/usage-live-reconciliation.spec.ts#L29) | 1 | `usageReconciliationQueryIsInvalid` |
-| frontend | [src/api/interceptors.ts](../../../batch-console/src/api/interceptors.ts#L807) | 1 | `isDevelopmentServerFailure` |
-| frontend | [src/components/table/ProTable.vue](../../../batch-console/src/components/table/ProTable.vue#L225) | 1 | `savedPageSizeCanBeRestored` |
-| frontend | [src/composables/useAiChatSession.ts](../../../batch-console/src/composables/useAiChatSession.ts#L345) | 1 | `chatSubmissionIsBlocked` |
-| frontend | [src/composables/useWorkflowBulkTrigger.ts](../../../batch-console/src/composables/useWorkflowBulkTrigger.ts#L133) | 2 | `bulkPreparationIsBlocked`、`bulkSelectionIsInvalid` |
-| frontend | [src/router/index.ts](../../../batch-console/src/router/index.ts#L1073) | 1 | `administratorNeedsInitialTenantSetup` |
-| frontend | [src/views/monitor/JobInstanceDetail.vue](../../../batch-console/src/views/monitor/JobInstanceDetail.vue#L915) | 2 | `eventTargetsEditableContent`、`hasShortcutModifier` |
-| frontend | [src/views/observability/TraceDiagnostic.vue](../../../batch-console/src/views/observability/TraceDiagnostic.vue#L474) | 1 | `diagnosticUrlIsUnsafe` |
-| frontend | [src/views/system/components/ConfigSyncLogsTab.vue](../../../batch-console/src/views/system/components/ConfigSyncLogsTab.vue#L215) | 2 | `syncLogIdentityIsInvalid`、`syncLogReconciliationIsUnavailable` |
-| frontend | [src/views/workflow/designer/canvas/DagCanvas.vue](../../../batch-console/src/views/workflow/designer/canvas/DagCanvas.vue#L66) | 2 | `isRedoShortcut`、`isUndoShortcut` |
+| frontend | [e2e/batch-day-replay-journey.spec.ts](https://github.com/pinpols/batch-console/blob/main/e2e/batch-day-replay-journey.spec.ts#L438) | 1 | `isKnownReplayConsoleWarning` |
+| frontend | [e2e/data-fidelity.spec.ts](https://github.com/pinpols/batch-console/blob/main/e2e/data-fidelity.spec.ts#L53) | 1 | `isFirstSuccessfulListResponse` |
+| frontend | [e2e/degradation-live-real-trigger.spec.ts](https://github.com/pinpols/batch-console/blob/main/e2e/degradation-live-real-trigger.spec.ts#L144) | 1 | `triggerExitedBeforeReady` |
+| frontend | [e2e/support/fixtures.ts](https://github.com/pinpols/batch-console/blob/main/e2e/support/fixtures.ts#L41) | 1 | `isStreamTicketPermissionRejection` |
+| frontend | [e2e/usage-live-reconciliation.spec.ts](https://github.com/pinpols/batch-console/blob/main/e2e/usage-live-reconciliation.spec.ts#L29) | 1 | `usageReconciliationQueryIsInvalid` |
+| frontend | [src/api/interceptors.ts](https://github.com/pinpols/batch-console/blob/main/src/api/interceptors.ts#L807) | 1 | `isDevelopmentServerFailure` |
+| frontend | [src/components/table/ProTable.vue](https://github.com/pinpols/batch-console/blob/main/src/components/table/ProTable.vue#L225) | 1 | `savedPageSizeCanBeRestored` |
+| frontend | [src/composables/useAiChatSession.ts](https://github.com/pinpols/batch-console/blob/main/src/composables/useAiChatSession.ts#L345) | 1 | `chatSubmissionIsBlocked` |
+| frontend | [src/composables/useWorkflowBulkTrigger.ts](https://github.com/pinpols/batch-console/blob/main/src/composables/useWorkflowBulkTrigger.ts#L133) | 2 | `bulkPreparationIsBlocked`、`bulkSelectionIsInvalid` |
+| frontend | [src/router/index.ts](https://github.com/pinpols/batch-console/blob/main/src/router/index.ts#L1073) | 1 | `administratorNeedsInitialTenantSetup` |
+| frontend | [src/views/monitor/JobInstanceDetail.vue](https://github.com/pinpols/batch-console/blob/main/src/views/monitor/JobInstanceDetail.vue#L915) | 2 | `eventTargetsEditableContent`、`hasShortcutModifier` |
+| frontend | [src/views/observability/TraceDiagnostic.vue](https://github.com/pinpols/batch-console/blob/main/src/views/observability/TraceDiagnostic.vue#L474) | 1 | `diagnosticUrlIsUnsafe` |
+| frontend | [src/views/system/components/ConfigSyncLogsTab.vue](https://github.com/pinpols/batch-console/blob/main/src/views/system/components/ConfigSyncLogsTab.vue#L215) | 2 | `syncLogIdentityIsInvalid`、`syncLogReconciliationIsUnavailable` |
+| frontend | [src/views/workflow/designer/canvas/DagCanvas.vue](https://github.com/pinpols/batch-console/blob/main/src/views/workflow/designer/canvas/DagCanvas.vue#L66) | 2 | `isRedoShortcut`、`isUndoShortcut` |
 
 ## 总体治理边界
 

@@ -10,7 +10,7 @@
 
 **Spec:** [Java 可读性复评（2026-11-11）](../audit/java-readability-reassessment-2026-11-11.md)。规则来自 [`coding-conventions.md` §1.3–§1.7](../coding-conventions.md#13-长方法与参数密度) 和[可读性路线图](java-readability-refactoring-roadmap-2026-08-12.md)的“不变红线”。
 
-**状态：** 2026-11-29 更新。执行方式为子代理驱动，已授权提交、推送、开草稿 PR 和合并 PR 链。文档 PR #1353（9b9f2d8c1）、PR-1 #1354（Task 1–3，51673b1e1）、PR-2 #1355（Task 4–8、13，a2b08f094）、PR-3 #1356（Task 9，c5cd538c2）、PR-4 #1357（Task 10–12、14，9346767fe）和 PR-5 #1358（Task 15–17，3ff888db3）、PR-6 #1362（Task 19、21、22、24，78fc033b2）和状态枚举与无引用常量复核 #1360（da24538cd）已合入 main；Task 20（PR-7）#1370（80614b669）已合入 main；R26 非长度与长度类余项分别由 #1385、#1386 完成；Task 18（R4 空值判断按 §1.8 统一）已随 #1474（acc3f46a4）、#1475（046ea3126）与 #1479（93df79527）合入 main；剩余仅 Task 23 未开工；R13（Task 12）已撤销。
+**状态：** 2026-11-29 更新。执行方式为子代理驱动，已授权提交、推送、开草稿 PR 和合并 PR 链。文档 PR #1353（9b9f2d8c1）、PR-1 #1354（Task 1–3，51673b1e1）、PR-2 #1355（Task 4–8、13，a2b08f094）、PR-3 #1356（Task 9，c5cd538c2）、PR-4 #1357（Task 10–12、14，9346767fe）和 PR-5 #1358（Task 15–17，3ff888db3）、PR-6 #1362（Task 19、21、22、24，78fc033b2）和状态枚举与无引用常量复核 #1360（da24538cd）已合入 main；Task 20（PR-7）#1370（80614b669）已合入 main；R26 非长度与长度类余项分别由 #1385、#1386 完成；Task 18（R4 空值判断按 §1.8 统一）已随 #1474（acc3f46a4）、#1475（046ea3126）与 #1479（93df79527）合入 main；剩余 Task 23，#1495 已完成两个候选入口的重构；R13（Task 12）已撤销。
 
 **裁定（见[复评决策记录](../audit/java-readability-reassessment-2026-11-11.md#决策记录2026-11-11)）：** R4 按语义区分写法，放在最后的 Task 18；次要候选纳入本轮，作为 Task 15–17。
 
@@ -447,6 +447,8 @@ PR 划分：Task 1–3 合成 PR-1（低风险）；PR-1 合入后，Task 4–8 
 - Test：各类现有测试；没有测试的入口方法先补
 
 **验收标准：** 复评文档“主流程验收标准”4 条，每个方法都要满足。
+
+**已合入：** #1495 拆分了 L6 的 `BatchDaySettleScheduler.driveCatchUp` 和支撑功能的 `WorkflowGraphTopologyValidator.validateWorkflowGraph`。其余候选仍按下表逐项确认，标题数量为初始扫描基线。
 
 **顺序：** 先做核心链路（类别以 `core:` 开头，共 186 个），按业务流程逐层推进，每层一个 PR；然后做支撑功能（`support:`，116 个），按包分 PR；Controller（26 个）最后单独一个 PR。
 
