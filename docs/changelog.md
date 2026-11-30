@@ -1,5 +1,9 @@
 # 工程基线规范条款变化日志
 
+## 2026-11-30 E2E Worker 池隔离
+
+- `WorkerReportLostAfterBusinessCommitE2eIT` 在目标池上线后，把同组其他 `ONLINE` 池标为 `OFFLINE` 再驱逐选择缓存。集成测试关闭心跳超时调度，强杀也不会注销注册；只驱逐缓存仍会读回空闲残留池，`DefaultWorkerSelector` 按负载优先把它钉成直达 topic。
+
 ## 2026-11-30 配置治理扫描范围
 
 - 配置登记表生成与禁用依赖检查改用 Git 当前工作树文件清单，覆盖真实新增源码并排除预推送缓存副本。两项扫描范围回归接入现有门禁测试组。[配置治理检查](../scripts/ci/README.md#check-config-governancepy)
