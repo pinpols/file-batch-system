@@ -1,7 +1,8 @@
 package io.github.pinpols.batch.common.web;
 
-import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,8 +13,8 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -27,6 +28,7 @@ import io.github.pinpols.batch.common.i18n.BizMessageResolver;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 
 /**
@@ -174,12 +176,10 @@ public abstract class AbstractApiExceptionHandler {
     }
 
     /**
-     * 400 Bean Validation 校验失败（{@code @Valid @RequestBody} / {@code @Valid @ModelAttribute}）统一映射为 400 +
-     * {@link ResultCode#VALIDATION_ERROR}，避免 Orchestrator 等模块回退到 {@code Exception.class} 的 500。
+     * Spring MVC 的请求绑定异常及其参数校验子类共用 400 + {@link ResultCode#VALIDATION_ERROR}。
      */
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<CommonResponse<Void>> handleMethodArgumentNotValid(
-            MethodArgumentNotValidException exception) {
+    @ExceptionHandler(BindException.class)
+    public ResponseEntity<CommonResponse<Void>> handleBindException(BindException exception) {
         log.warn("{} validation exception: {}", modulePrefix(), SwallowedExceptionLogger.summary(exception));
         String message = exception.getBindingResult().getFieldErrors().stream()
                 .map(FieldError::getDefaultMessage)
@@ -192,7 +192,15 @@ public abstract class AbstractApiExceptionHandler {
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<CommonResponse<Void>> handleConstraintViolation(ConstraintViolationException exception) {
         log.warn("{} constraint violation exception: {}", modulePrefix(), SwallowedExceptionLogger.summary(exception));
-        return buildValidationFailureResponse(exception.getMessage());
+        Set<ConstraintViolation<?>> violations = exception.getConstraintViolations();
+        if (EmptyValues.isEmpty(violations)) {
+            return buildValidationFailureResponse(exception.getMessage());
+        }
+        String message = violations.stream()
+                .map(ConstraintViolation::getMessage)
+                .filter(EmptyValues::hasText)
+                .collect(Collectors.joining("; "));
+        return buildValidationFailureResponse(message);
     }
 
     /** 400 Spring MVC 6 / Boot 4 控制器方法参数直接校验失败统一映射为 400 + {@link ResultCode#VALIDATION_ERROR}。 */
@@ -203,9 +211,9 @@ public abstract class AbstractApiExceptionHandler {
                 "{} handler method validation exception: {}",
                 modulePrefix(),
                 SwallowedExceptionLogger.summary(exception));
-        String message = exception.getAllErrors().stream()
+        String message = Stream.concat(
+                        exception.getAllErrors().stream(), exception.getCrossParameterValidationResults().stream())
                 .map(MessageSourceResolvable::getDefaultMessage)
-                .filter(Objects::nonNull)
                 .filter(EmptyValues::hasText)
                 .collect(Collectors.joining("; "));
         return buildValidationFailureResponse(message);
