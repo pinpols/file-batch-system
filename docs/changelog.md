@@ -1,5 +1,9 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-01 关闭 Dependabot 自动版本更新
+
+- 移除 `.github/dependabot.yml`。成员条目上的 `open-pull-requests-limit: 0` 没有阻止 2026-11-30 19:08Z 的 #1505–#1514；那些 PR 仍使用 #1181 之前的分组和每生态上限 5。版本更新改为不保留配置文件。季度盘点仍由 `quarterly-dependency-review` 生成，实施时只建一张人工 PR。见[季度依赖集中治理](runbook/quarterly-dependency-governance.md)。
+
 ## 2026-11-30 校验边界与错误响应
 
 - [编码规约 §11.3](coding-conventions.md#113-校验边界与错误响应)明确 HTTP 请求、业务规则和启动配置的校验责任，并记录公共异常处理器的入参错误响应。

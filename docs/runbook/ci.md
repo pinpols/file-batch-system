@@ -73,7 +73,7 @@ CodeQL 的 `CodeQL Java security analysis` 只有在 `codeql.yml` 已于 main �
 - `actions/upload-artifact@v7` 使用当前 artifact 服务契约；迁移到 GHES 前必须确认 GHES 支持该 major，否则保持独立兼容版本或由平台团队提供替代上传方案。
 - Gitleaks `8.30.1` 本轮不盲目更换；已在 Docker `linux/amd64` 用同版 artifact 验证合成 `ghp_...` 正向退出 1、负向退出 0，并通过 PR/Full Gate 安全扫描；继续关注上游规则变化，该样例不代表所有密钥类型。
 - CodeQL、Trivy Action、Checkov、发布 Action 和 Sonar 仍按 G7 定期复核，不因本批版本升级自动视为完成。
-- `.github/dependabot.yml` 对 Maven、GitHub Actions 和 Docker 设置季度解析但将版本 PR 上限设为 0；仓库级 Dependabot security updates 关闭自动修复 PR，安全告警仍持续发现。`quarterly-dependency-review` 每季度只生成 artifact 与 Actions Summary，维护者按[季度依赖集中治理](./quarterly-dependency-governance.md)在需要实施时创建一张人工 PR。Maven 更新必须同步入库 SBOM；Docker 构建镜像的 JDK 主版本继续人工决策。
+- 仓库不保留 `.github/dependabot.yml`，Dependabot version updates 关闭。`open-pull-requests-limit: 0` 未能阻止 2026-11-30 的 #1505–#1514。仓库级 Dependabot security updates 关闭自动修复 PR，安全告警仍持续发现。`quarterly-dependency-review` 每季度只生成 artifact 与 Actions Summary，维护者按[季度依赖集中治理](./quarterly-dependency-governance.md)在需要实施时创建一张人工 PR。Maven 更新必须同步入库 SBOM；Docker 构建镜像的 JDK 主版本继续人工决策。
 - 所有外部 Action 必须使用 40 位提交 SHA；尾部版本注释仅用于可读性。`check-github-action-pinning.py` 在本地、PR 和 Full Gate 阻止浮动 tag/branch 回流。
 
 ## 触发矩阵(开发者视角)
@@ -451,12 +451,12 @@ make ops-compensate     # 触发补偿
 
 ## 依赖更新配置
 
-仓库通过 `.github/renovate.json` 禁用 Renovate，并通过 `.github/dependabot.yml` 禁用 Dependabot 版本更新 PR。平台安全更新设置另行控制。
+仓库通过 `.github/renovate.json` 禁用 Renovate，并通过不保留 `.github/dependabot.yml` 关闭 Dependabot version updates。平台安全更新设置另行控制。
 
 | 配置 | 声明的行为 |
 |---|---|
 | Renovate (`.github/renovate.json`) | `enabled: false`；即使启用 Renovate App 也不由其处理本仓依赖或创建 PR |
-| Dependabot (`.github/dependabot.yml`) | Maven、GitHub Actions、Docker 更新周期为季度，版本 PR 数上限为 0；安全更新由仓库级设置控制 |
+| Dependabot（无 `.github/dependabot.yml`） | version updates 关闭，不再创建版本更新 PR；安全更新由仓库级设置控制 |
 | `quarterly-dependency-review` | 生成依赖盘点 artifact 与 Actions Summary，不自动创建 PR |
 
 实际安装状态和平台级设置仍需通过仓库 App 设置核实。季度依赖盘点的操作步骤见[季度依赖集中治理](./quarterly-dependency-governance.md)。

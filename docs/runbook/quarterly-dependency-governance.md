@@ -7,8 +7,8 @@
 ## 自动化边界
 
 - `.github/renovate.json` 设置 `enabled: false`，禁止 Renovate 为本仓自动创建 PR。
-- `.github/dependabot.yml` 保留生态和忽略规则，但 `open-pull-requests-limit: 0`，不会创建版本更新 PR。
-- 仓库级 Dependabot security updates 关闭自动修复 PR；Dependabot alerts、Dependency Graph、CodeQL、Trivy 和 Scorecard 继续提供发现证据。
+- 仓库不保留 `.github/dependabot.yml`。该文件是 Dependabot version updates 的启用开关，删除后不再创建版本更新 PR。不要用 `open-pull-requests-limit: 0` 或 `multi-ecosystem-groups` 代替删除。2026-11-30 19:08Z 的 #1505–#1514 是反例：当时文件已把上限写成 0，并声明只出一张 `quarterly-dependency-inventory` PR，实际仍按 #1181 之前的 `maven-patch` / `github-actions-patch` 分组和每生态上限 5，开出 5 张 Maven 与 5 张 GitHub Actions PR。
+- 仓库级 Dependabot security updates 关闭自动修复 PR；Dependabot alerts、Dependency Graph、CodeQL、Trivy 和 Scorecard 继续提供发现证据。安全修复 PR 由仓库设置控制，不由已删除的配置文件推断。
 - `quarterly-dependency-review.yml` 在每年 1、4、7、10 月首日生成 Maven、TypeScript、Python、Rust 和安全告警盘点，上传 90 天 artifact，并写入 Actions Summary。
 - 工作流只读依赖和生成报告，不改分支、不提交代码，也不创建 Issue/PR。维护者只在决定实施升级时建立一张人工 PR。
 
