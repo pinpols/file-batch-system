@@ -35,7 +35,7 @@ PR 的 `PR_JAVA_CONTRACT` 检查变更生产 Java；规则或治理注册表变�
 >
 > `staging-gate` 仍存在，但当前仅由手动事件触发；名称不代表它会部署到 staging 集群。其职责是 GitHub-hosted runner 上的独立全量 E2E 与 Java 治理复验。
 
-Full CI 和手动 Staging Gate 通过 [Maven 准备工作流](../../.github/workflows/e2e-maven-prepare.yml) 安装当前提交的 E2E 上游模块并预取依赖。准备任务失败时，先查看该任务日志。已进入测试的分片可在产物保留期内单独重跑。任一 E2E 分片失败时，按分片归档 `logs/verification/**/*.log*` 中已生成的测试诊断，保留 14 天。没有匹配文件时不生成诊断包。Surefire 报告仍按现有步骤归档。
+Full CI 和手动 Staging Gate 通过 [Maven 准备工作流](../../.github/workflows/e2e-maven-prepare.yml) 安装当前提交的 E2E 上游模块并预取依赖。该工作流把同提交构建产物作为运行内 artifact 上传，把第三方依赖与 Wrapper 存为按 pom 内容键控的 actions/cache 条目；分片分别还原两条通道，并把字节数与还原耗时写入 Step summary，用于复核分片长尾。准备任务失败时，先查看该任务日志。已进入测试的分片可在产物保留期内单独重跑。任一 E2E 分片失败时，按分片归档 `logs/verification/**/*.log*` 中已生成的测试诊断，保留 14 天。没有匹配文件时不生成诊断包。Surefire 报告仍按现有步骤归档。
 
 Actions 页面以 `Backend / ...`、`SDK / ...` 和 `Platform / ...` 标识工作流用途；本文 `pr-gate` 等名称指对应的 workflow 文件标识。Ruleset 必需检查名称保持不变，E2E 分片显示测试业务范围而非历史耗时。
 
@@ -169,7 +169,7 @@ gh pr create --base main --head revert/main-broken-<short-sha> --title "revert: 
 | 提交类型 | pr-gate | full-ci-gate |
 |---|---|---|
 | 纯 `docs/**.md` | ⚠️ workflow 触发但范围探测判 `docs-only`,Maven 不跑(几秒结束) | ⏭️ `paths-ignore` 不触发 |
-| 纯 `.github/workflows/*.yml` | ✅ CI 静态检查；Maven 单元跳过 | ✅ 全跑 |
+| 纯 `.github/workflows/*.yml` | ✅ workflow 语法、策略与供应链检查；`workflow-only` 收窄 Java 编译/静态分析与 CodeQL | ✅ 全跑 |
 | 纯 `helm/*` | ✅ 配置/部署静态检查；Maven 单元跳过 | ✅ 全跑 |
 | 纯 `scripts/local/*` | ✅ 脚本静态检查；Maven 单元跳过 | ✅ 全跑 |
 | 纯 `db/migration/*.sql` | ✅ database 静态检查 + 全单元分片 | ✅ 全跑 |
@@ -187,8 +187,8 @@ SDK 纯变更由 SDK workflow 负责，`docs/api/**` 等契约路径不在忽略
 `.github/actions/detect-change-scope` 是 workflow 的统一入口，底层使用
 `scripts/ci/detect-change-scope.py`，是后端仓库 CI 的范围分类唯一实现。它输出
 `java`、`sql`、`database`、`scripts`、`docs`、`config`、`api`、`sdk`、`ci`、
-`tests`、`docker`、`helm`、`maven`、`unknown` 及四个单元分片布尔字段，并在 GitHub Actions 中
-同时写入 Job outputs 和 Step summary。一个文件可以命中多个域，例如 Flyway SQL
+`tests`、`docker`、`helm`、`maven`、`unknown`、`workflow-only` 及四个单元分片布尔字段，
+并在 GitHub Actions 中同时写入 Job outputs 和 Step summary。一个文件可以命中多个域，例如 Flyway SQL
 同时命中 `sql` 与 `database`，SDK 共享常量同时命中 `sdk` 与 `docs`/`api`。
 已登记的根目录运行时和质量工具配置归入 `config`，不会单独触发 Maven unit；未登记的新路径
 仍归入 `unknown` 并保守执行，避免新增文件静默绕过 Java 回归。

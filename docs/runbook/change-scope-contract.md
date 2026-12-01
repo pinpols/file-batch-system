@@ -19,6 +19,7 @@
 | `api` | OpenAPI、Controller、codegen | API 路由和破坏性变更检查 |
 | `sdk` | 五语言 SDK、共享契约和 fixture | SDK contract/parity/live transport |
 | `ci` | workflow、composite action、CI 脚本 | actionlint、zizmor、CI 自检 |
+| `workflow-only` | 全部改动都落在 `.github/workflows/**` | 收窄 Java 编译、静态分析和 CodeQL；不覆盖语法、策略与安全扫描 |
 | `tests` | 测试源码、E2E 模块 | 受影响测试和测试覆盖守护 |
 | `docker` / `helm` | Dockerfile、镜像编排、Helm | 镜像、容器和生产 overlay 检查 |
 | `maven` | POM、`.mvn`、Maven wrapper | 依赖图、版本和构建路由 |
@@ -46,6 +47,10 @@
 - `unit-it-b2` 是 Ruleset 使用的稳定聚合 context；Worker B2 与 Console B2 任一执行失败时，
   聚合 context 必须失败。不要把聚合 job 的成功误解为未执行子分片。
 - `docs-only=true` 只表示所有文件都是已识别的文档文件，不表示安全扫描可以跳过。
+- `workflow-only=true` 只在全部改动都是 `.github/workflows/**` 下的文件时成立，用于跳过
+  Java 编译/PMD/Spotless 与 CodeQL 分析：workflow 定义不参与 Java 编译、字节码或依赖解析。
+  混合改动（含 `.github/actions/**`、`scripts/ci`、Java 源码、构建输入、安全配置或 `unknown`）
+  一律回退到重检查；workflow 语法、策略、供应链和 secret scan 始终执行。
 
 ## 新增路径的流程
 

@@ -18,6 +18,9 @@ outputs:
   docs-only:
     description: Whether the change contains only recognized documentation files
     value: ${{ steps.scope.outputs.docs-only }}
+  workflow-only:
+    description: Whether every changed file is a GitHub Actions workflow definition
+    value: ${{ steps.scope.outputs.workflow-only }}
   unit-required:
     description: Whether the Maven unit reactor is required
     value: ${{ steps.scope.outputs.unit-required }}
