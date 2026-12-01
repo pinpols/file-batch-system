@@ -141,7 +141,7 @@ Full CI / Staging 将恢复 E2E 类按方法分片，其中包含 Spark 场景�
 | [pg-write-parameter-matrix.sh](pg-write-parameter-matrix.sh) | 针对 import COPY/UPSERT 跑一个小而可重复的 PG 写参数矩阵。 |
 | [pre-commit-checks.sh](pre-commit-checks.sh) | 提交前轻量门禁：只对暂存区命中的文件域执行对应检查。 |
 | [pr-preflight-sync.sh](pr-preflight-sync.sh) | PR 创建前自动盘点开放 PR 文件重叠，并支持自动 rebase 与生成快照冲突重生成。 |
-| [pre-push-sdk-checks.sh](pre-push-sdk-checks.sh) | SDK 路线图 PR 推送前自查 — 拦截高频被 CI 拦截的问题:。 |
+| [pre-push-sdk-checks.sh](pre-push-sdk-checks.sh) | SDK 路线图 PR 推送前自查 — 拦截高频被 CI 拦截的问题:。Java 阶段并行 reactor，且只在新旧提交的编译输入未变时复用隔离 worktree 产物。 |
 | [provision-biz-shard.sh](provision-biz-shard.sh) | 幂等「加一片 biz 分片」:起 PG → 建库建表 → rls-phase-a(角色+授权+RLS)→ 只读排故角色 → 写 secrets。 |
 | [redis-sentinel-ha-drill.sh](redis-sentinel-ha-drill.sh) | 在独立本地 Compose 项目中演练 Valkey Sentinel 故障切换。 |
 | [repair-local-flyway-history.sh](repair-local-flyway-history.sh) | 本地开发库 Flyway history 修复工具。 |
