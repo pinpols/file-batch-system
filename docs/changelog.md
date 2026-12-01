@@ -1,5 +1,13 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-01 门禁范围路由与 E2E 制品传输
+
+- `detect-change-scope.py` 增加 `workflow-only` 输出：全部改动都在 `.github/workflows/**` 时，
+  PR 的 Java 编译/PMD/Spotless 与 CodeQL 分析跳过；workflow 语法、策略、供应链和 secret scan
+  保持执行，混合改动与未知路径回退重检查。见[变更范围契约](runbook/change-scope-contract.md#输出域)。
+- E2E 准备把同提交构建产物与可缓存第三方依赖拆成 artifact 与 actions/cache 两条通道，分片记录
+  下载字节数与还原耗时，为进一步重排长分片提供实测依据。见[CI Runbook](runbook/ci.md)。
+
 ## 2026-11-30 校验边界与错误响应
 
 - [编码规约 §11.3](coding-conventions.md#113-校验边界与错误响应)明确 HTTP 请求、业务规则和启动配置的校验责任，并记录公共异常处理器的入参错误响应。

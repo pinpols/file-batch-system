@@ -1063,17 +1063,43 @@ jobs:
         if: (contains(matrix.shard.tests, 'shouldStopAtomicSparkReplay') || matrix.shard.tests == 'WorkerReportLostAfterBusinessCommitE2eIT')
         run: python3 scripts/local/spark-e2e-runtime.py --prepare
 
-      - name: Download prepared E2E Maven repository
+      - name: Restore third-party Maven dependency cache
+        id: deps-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/e2e-maven-deps.tar.zst
+          key: ${{ needs.e2e-maven-prepare.outputs.deps-cache-key }}
+          # 键未变化时精确命中；pom 变化时退到最近一次可用缓存，缺的依赖由 Maven 补齐。
+          restore-keys: |
+            ${{ needs.e2e-maven-prepare.outputs.deps-cache-prefix }}
+
+      - name: Download project Maven artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: e2e-maven-repository
+          name: e2e-maven-project
           path: ${{ runner.temp }}
 
       - name: Restore E2E Maven repository
         shell: bash
+        env:
+          DEPS_CACHE_HIT: ${{ steps.deps-cache.outputs.cache-hit }}
         run: |
+          started=$(date +%s%N)
+          project_bytes=$(stat -c%s "$RUNNER_TEMP/e2e-maven-project.tar.zst")
+          deps_bytes=$(stat -c%s "$RUNNER_TEMP/e2e-maven-deps.tar.zst")
           mkdir -p "$HOME/.m2"
-          tar --zstd -xf "$RUNNER_TEMP/e2e-maven-repository.tar.zst" -C "$HOME/.m2"
+          tar --zstd -xf "$RUNNER_TEMP/e2e-maven-deps.tar.zst" -C "$HOME/.m2"
+          tar --zstd -xf "$RUNNER_TEMP/e2e-maven-project.tar.zst" -C "$HOME/.m2"
+          restore_ms=$(( ($(date +%s%N) - started) / 1000000 ))
+          {
+            echo "### E2E Maven transfer (shard ${{ matrix.shard.id }})"
+            echo "- project bytes: ${project_bytes}"
+            echo "- third-party bytes: ${deps_bytes}"
+            echo "- restore ms: ${restore_ms}"
+            echo "- exact cache hit: ${DEPS_CACHE_HIT:-false}"
+            echo "- cache key: ${{ needs.e2e-maven-prepare.outputs.deps-cache-key }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "E2E Maven restore: project=${project_bytes}B deps=${deps_bytes}B ms=${restore_ms} hit=${DEPS_CACHE_HIT:-false}"
 
       - name: Run E2E shard ${{ matrix.shard.id }} (${{ matrix.shard.label }})
         shell: bash

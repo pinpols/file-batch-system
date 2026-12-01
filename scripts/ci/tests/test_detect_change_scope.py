@@ -220,6 +220,45 @@ class DetectChangeScopeTest(unittest.TestCase):
         self.assertFalse(result["unit-required"])
         self.assertFalse(result["docs-only"])
 
+    def test_workflow_only_change_narrows_java_analysis_scope(self) -> None:
+        result = MODULE.classify_paths([".github/workflows/sdk-release-validation.yml"])
+
+        self.assertTrue(result["ci"])
+        self.assertTrue(result["workflow-only"])
+        self.assertFalse(result["java"])
+        self.assertFalse(result["docs-only"])
+
+    def test_shared_action_change_is_not_workflow_only(self) -> None:
+        result = MODULE.classify_paths(
+            [
+                ".github/workflows/pr-gate.yml",
+                ".github/actions/setup-build-env/action.yml",
+            ]
+        )
+
+        self.assertTrue(result["ci"])
+        self.assertFalse(result["workflow-only"])
+
+    def test_workflow_with_source_change_is_not_workflow_only(self) -> None:
+        result = MODULE.classify_paths(
+            [
+                ".github/workflows/pr-gate.yml",
+                "batch-common/src/main/java/io/github/pinpols/batch/common/enums/JobInstanceStatus.java",
+            ]
+        )
+
+        self.assertTrue(result["java"])
+        self.assertFalse(result["workflow-only"])
+
+    def test_docs_change_is_not_workflow_only(self) -> None:
+        result = MODULE.classify_paths(["docs/runbook/ci.md"])
+
+        self.assertTrue(result["docs-only"])
+        self.assertFalse(result["workflow-only"])
+
+    def test_full_fallback_keeps_java_analysis_required(self) -> None:
+        self.assertFalse(MODULE.full_result()["workflow-only"])
+
     def test_deployment_change_hits_config_docker_and_helm(self) -> None:
         result = MODULE.classify_paths(
             ["docker/worker/Dockerfile", "helm/batch-platform/values-prod.yaml"]

@@ -54,6 +54,7 @@ jobs:
       pull-requests: read
     outputs:
       docs-only: ${{ steps.scope.outputs.docs-only }}
+      workflow-only: ${{ steps.scope.outputs.workflow-only }}
       unit-required: ${{ steps.scope.outputs.unit-required }}
       unit-a-required: ${{ steps.scope.outputs.unit-a-required }}
       unit-b1-required: ${{ steps.scope.outputs.unit-b1-required }}
@@ -745,12 +746,15 @@ jobs:
 
   # ===========================================================================
   # Job 1c: static-java-quality — 编译、PMD 与 Spotless
+  # workflow 定义文件不是 Java 编译或静态分析输入，纯 workflow 改动跳过本路；
+  # Java 源码、构建输入、共享 Action、脚本与安全配置仍由 ci/java 范围触发。
   # ===========================================================================
   static-java-quality:
     name: PR checks / Java code quality
     needs: changes
     if: |
-      (needs.changes.outputs.java == 'true' || needs.changes.outputs.ci == 'true') &&
+      (needs.changes.outputs.java == 'true' ||
+       (needs.changes.outputs.ci == 'true' && needs.changes.outputs.workflow-only != 'true')) &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -55,8 +55,10 @@ jobs:
           required=false
           while IFS= read -r path; do
             case "$path" in
+              # workflow 定义文件只调度检查，不参与 Java 编译、字节码或依赖解析输入；
+              # 其语法与权限仍由 workflow-lint、policy 和 security-scan 覆盖。
               */src/main/*|*/pom.xml|pom.xml|.mvn/*) required=true; break ;;
-              ''|docs/*|*/src/test/*|*.md|LICENSE|NOTICE) ;;
+              ''|docs/*|*/src/test/*|*.md|LICENSE|NOTICE|.github/workflows/*) ;;
               *) required=true; break ;;
             esac
           done <<< "$changed"

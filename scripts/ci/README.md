@@ -724,7 +724,8 @@ python3 scripts/ci/check-java-governance-test-coverage.py --verify-reports
 `python3 -m unittest scripts.ci.tests.test_install_upstream_modules` 覆盖安装、预热及失败传播。
 
 全量门禁与手动 Staging Gate 共用 [E2E Maven 准备工作流](../../.github/workflows/e2e-maven-prepare.yml)。
-准备任务安装当前提交的上游模块并预取 E2E 依赖，分片复用同次运行的 Maven 仓库和 Wrapper 产物。
+准备任务安装当前提交的上游模块并预取 E2E 依赖，把同提交构建产物上传为运行内 artifact，把第三方依赖与
+Wrapper 保存为按 pom 内容键控的 actions/cache 条目；分片分别还原两条通道，并输出各通道字节数和还原耗时。
 准备任务失败时，汇总保留其失败状态，E2E 分片等待准备成功后才执行。失败分片可在产物保留期内单独重跑。
 
 ```bash

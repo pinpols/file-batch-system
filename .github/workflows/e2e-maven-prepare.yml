@@ -1,25 +1,75 @@
 name: Backend / Prepare E2E Maven repository
 
+# 为 E2E 分片准备 Maven 本地仓库。拆成两条通道，避免每个分片都下载同一份大制品：
+#   - 同提交构建产物（本仓库 groupId 下的安装结果）→ 运行内 artifact，体积小；
+#   - 第三方依赖与 Wrapper → 按 pom 内容缓存的 actions/cache 条目，跨运行复用。
+# 分片侧记录两条通道的字节数与还原耗时，供分片长尾复核。
+
 on:
   workflow_call:
+    outputs:
+      deps-cache-key:
+        description: actions/cache key holding the third-party Maven dependencies
+        value: ${{ jobs.prepare.outputs.deps-cache-key }}
+      deps-cache-prefix:
+        description: actions/cache restore-key prefix for the third-party dependencies
+        value: ${{ jobs.prepare.outputs.deps-cache-prefix }}
 
 permissions:
   contents: read
+
+env:
+  # 归档方式或拆分边界变化时递增，避免复用不兼容的缓存条目。
+  E2E_MAVEN_DEPS_CACHE_SALT: v1
 
 jobs:
   prepare:
     name: Install E2E upstream modules once
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      deps-cache-key: ${{ steps.deps-key.outputs.key }}
+      deps-cache-prefix: ${{ steps.deps-key.outputs.prefix }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
+      - name: Compute third-party dependency cache key
+        id: deps-key
+        shell: bash
+        run: |
+          hash=$(
+            { git ls-files -z '**/pom.xml' 'pom.xml' 'mvnw' '.mvn/**' \
+                | sort -z \
+                | xargs -0 -r sha256sum; } \
+              | sha256sum | cut -c1-32
+          )
+          echo "key=e2e-m2-deps-${E2E_MAVEN_DEPS_CACHE_SALT}-${hash}" >> "$GITHUB_OUTPUT"
+          echo "prefix=e2e-m2-deps-${E2E_MAVEN_DEPS_CACHE_SALT}-" >> "$GITHUB_OUTPUT"
+          echo "third-party cache key: e2e-m2-deps-${E2E_MAVEN_DEPS_CACHE_SALT}-${hash}"
+
+      - name: Restore third-party dependency cache
+        id: deps-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/e2e-maven-deps.tar.zst
+          key: ${{ steps.deps-key.outputs.key }}
+          restore-keys: |
+            ${{ steps.deps-key.outputs.prefix }}
+
+      - name: Extract cached third-party dependencies
+        if: steps.deps-cache.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.m2"
+          tar --zstd -xf "$RUNNER_TEMP/e2e-maven-deps.tar.zst" -C "$HOME/.m2"
+
       - name: Setup build environment
         uses: ./.github/actions/setup-build-env
         with:
+          cache-maven: 'false'
           cache-testcontainers: 'false'
 
       - name: Install upstream modules and prefetch E2E dependencies
@@ -28,18 +78,32 @@ jobs:
           bash scripts/ci/install-upstream-modules.sh
           bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw -B -ntp -pl batch-e2e-tests test-compile
 
-      - name: Archive Maven repository for this workflow run
+      - name: Split Maven repository into project and third-party archives
         shell: bash
         run: |
-          tar --zstd --exclude='*.lastUpdated' -cf "$RUNNER_TEMP/e2e-maven-repository.tar.zst" \
-            -C "$HOME/.m2" repository wrapper
+          project="$RUNNER_TEMP/e2e-maven-project.tar.zst"
+          deps="$RUNNER_TEMP/e2e-maven-deps.tar.zst"
+          # 同提交构建产物：本仓库 groupId 下的安装结果，随运行上传。
+          tar --zstd -cf "$project" -C "$HOME/.m2/repository" io/github/pinpols
+          # 第三方依赖与 Wrapper：与提交无关，按 pom 内容缓存。
+          tar --zstd --exclude='repository/io/github/pinpols' --exclude='*.lastUpdated' \
+            -cf "$deps" -C "$HOME/.m2" repository wrapper
+          ls -l "$project" "$deps"
 
-      - name: Upload prepared E2E Maven repository
+      - name: Upload project Maven artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: e2e-maven-repository
-          path: ${{ runner.temp }}/e2e-maven-repository.tar.zst
+          name: e2e-maven-project
+          path: ${{ runner.temp }}/e2e-maven-project.tar.zst
           if-no-files-found: error
           compression-level: 0
           overwrite: true
           retention-days: 14
+
+      - name: Save third-party dependency cache
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        # 同一键被并发运行占用时 actions/cache 只告警，不失败；真实保存错误仍应阻断准备。
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/e2e-maven-deps.tar.zst
+          key: ${{ steps.deps-key.outputs.key }}

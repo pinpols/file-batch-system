@@ -225,6 +225,10 @@ def required_unit_shards(path: str) -> set[str]:
     return set()
 
 
+def is_workflow_path(path: str) -> bool:
+    return under(path.removeprefix("./"), ".github/workflows")
+
+
 def classify_paths(paths: list[str]) -> dict[str, object]:
     scopes: set[str] = set()
     unit_shards: set[str] = set()
@@ -238,6 +242,8 @@ def classify_paths(paths: list[str]) -> dict[str, object]:
         "changed_files": len(paths),
         "scopes": sorted(scopes),
         "docs-only": bool(paths) and not code_changed and "unknown" not in scopes,
+        # 仅当全部改动都落在 workflow 定义文件时才收窄，任何混合或未知路径都回退重检查。
+        "workflow-only": bool(paths) and all(is_workflow_path(path) for path in paths),
         "unit-required": bool(unit_shards),
         **{shard: shard in unit_shards for shard in UNIT_SHARD_NAMES},
         **{scope: scope in scopes for scope in SCOPE_NAMES},
@@ -249,6 +255,7 @@ def full_result() -> dict[str, object]:
         "changed_files": 0,
         "scopes": ["full"],
         "docs-only": False,
+        "workflow-only": False,
         "unit-required": True,
         **{shard: True for shard in UNIT_SHARD_NAMES},
         **{scope: scope != "unknown" for scope in SCOPE_NAMES},
@@ -295,6 +302,7 @@ def write_summary(result: dict[str, object], summary_path: str | None, mode: str
         f"- changed files: `{result['changed_files']}`",
         f"- scopes: `{scopes}`",
         f"- docs-only: `{str(result['docs-only']).lower()}`",
+        f"- workflow-only: `{str(result['workflow-only']).lower()}`",
     ]
     with open(summary_path, "a", encoding="utf-8") as summary:
         summary.write("\n".join(lines) + "\n")
@@ -354,6 +362,7 @@ def main() -> int:
         print(f"changed files: {result['changed_files']}")
         print(f"scopes: {', '.join(result['scopes'])}")
         print(f"docs-only: {str(result['docs-only']).lower()}")
+        print(f"workflow-only: {str(result['workflow-only']).lower()}")
     return 0
 
 
