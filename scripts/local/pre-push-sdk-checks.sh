@@ -11,7 +11,7 @@
 #
 # 设计原则:
 #   - 静态项只检查本 PR 改过的文件；Java 相关变更额外运行全量架构/约定守卫
-#   - 无 Java 变更通常 < 30s；Java 治理测试本地基线约 1-2min
+#   - 无 Java 变更通常 < 30s；Java 治理测试走并行 reactor，跨提交只在编译输入未变时复用产物
 #   - 独立检查失败后继续其余门禁，最后汇总失败项
 #   - 门禁模式由 scripts/ci/run-gate.sh 统一控制
 #   - CI=1 时关闭颜色 + 简化输出
@@ -19,7 +19,7 @@
 # 用法:
 #   bash scripts/local/pre-push-sdk-checks.sh                    # 默认对比 origin/main
 #   bash scripts/local/pre-push-sdk-checks.sh --base origin/dev  # 自定义 base
-#   bash scripts/local/pre-push-sdk-checks.sh --skip-build       # 跳过 clean compile(快速预检)
+#   bash scripts/local/pre-push-sdk-checks.sh --skip-build       # 跳过 Maven 治理与编译(快速预检)
 #
 # 集成方式:
 #   由仓库 .githooks/pre-push 调用
@@ -129,7 +129,9 @@ CHANGED_JAVA_GOVERNANCE=""
 if scope_has java || scope_has maven; then
   CHANGED_JAVA_GOVERNANCE=$(echo "$CHANGED_FILES" | grep -E '(^|/)(pom\.xml|.*\.java)$' || true)
 fi
-CHANGED_JAVA_GOVERNANCE_EXPLICIT=$(echo "$CHANGED_FILES" | grep -E "^scripts/ci/(check-java-governance-test-coverage\.py|run-java-governance-tests\.sh)$|^\.github/workflows/(pr-gate|full-ci-gate)\.yml$" || true)
+# 治理入口自身的改动需要本地复跑架构/约定测试。PR/Full 工作流的接线改动不再触发本地全量
+# 治理：这些 YAML 不参与 Java 编译或测试执行，对应的在线 job 会在同一 PR 里真实运行。
+CHANGED_JAVA_GOVERNANCE_EXPLICIT=$(echo "$CHANGED_FILES" | grep -E "^scripts/ci/(check-java-governance-test-coverage\.py|run-java-governance-tests\.sh)$" || true)
 if [[ -n "$CHANGED_JAVA_GOVERNANCE_EXPLICIT" ]]; then
   if [[ -n "$CHANGED_JAVA_GOVERNANCE" ]]; then
     CHANGED_JAVA_GOVERNANCE+=$'\n'"$CHANGED_JAVA_GOVERNANCE_EXPLICIT"
@@ -533,6 +535,7 @@ fi
 # ═════════════════════════════════════════════════════════
 prepare_cached_maven_worktree() {
   local worktree="$1" common_dir="$2" revision="$3" current_revision git_dir changes
+  MAVEN_REUSED_BUILD=0
   if [[ -e "$worktree" || -L "$worktree" ]]; then
     [[ ! -L "$worktree" && -f "$worktree/.git" ]] || return 1
     [[ "$(git -C "$worktree" rev-parse --show-toplevel)" == "$worktree" ]] || return 1
@@ -545,7 +548,17 @@ prepare_cached_maven_worktree() {
     changes=$(git -C "$worktree" status --porcelain) || return 1
     [[ -z "$changes" ]] || return 1
     current_revision=$(git -C "$worktree" rev-parse HEAD) || return 1
-    [[ "$current_revision" == "$revision" ]] && return 0
+    if [[ "$current_revision" == "$revision" ]]; then
+      MAVEN_REUSED_BUILD=1
+      return 0
+    fi
+    # 跨提交复用：新旧提交只要在编译输入上没有差异，已有 target/ 仍然有效，
+    # 可以省掉 clean 重新编译；有 Java/POM 变化时仍重建，避免陈旧 class 掩盖错误。
+    if compiled_inputs_unchanged "$current_revision" "$revision" &&
+       git -C "$worktree" checkout --detach "$revision" >/dev/null 2>&1; then
+      MAVEN_REUSED_BUILD=1
+      return 0
+    fi
     # 只通过 Git 移除同仓库已注册的干净缓存，换提交后必须从空 target 构建。
     git worktree remove "$worktree" || return 1
   fi
@@ -554,14 +567,29 @@ prepare_cached_maven_worktree() {
   touch "$git_dir/pre-push-maven-cache"
 }
 
+# 编译输入：Java 源码、POM、Maven Wrapper 与质量规则配置。
+compiled_inputs_unchanged() {
+  local old_revision="$1" new_revision="$2"
+  local changed
+  changed=$(git diff --no-renames --name-only "$old_revision" "$new_revision" -- \
+    '*.java' '*pom.xml' '.mvn/**' 'mvnw' 'mvnw.cmd' 'config/quality/**') || return 1
+  [[ -z "$changed" ]]
+}
+
 release_maven_cache_lock() {
   rmdir "$1" 2>/dev/null || true
 }
 
 run_maven_checks() {
-  local common_dir cache_worktree lock_dir worktree="" revision cached_revision
+  local common_dir cache_worktree lock_dir worktree="" revision
   local modules module pending governance_passed=0 standalone=0 governance_incremental=0
-  local mvn_compile_goals=(clean test-compile)
+  # 隔离 worktree 要么新建（没有 target/），要么通过编译输入校验后复用，均不需要 clean。
+  local mvn_compile_goals=(test-compile)
+
+  # 本地并行 reactor：模块之间没有共享写，缩短治理与编译阶段的墙钟耗时。
+  if [[ "${MAVEN_ARGS:-}" != *"-T"* ]]; then
+    export MAVEN_ARGS="${MAVEN_ARGS:-} -T 1C"
+  fi
 
   revision=$(git rev-parse HEAD) || { fail "无法读取待构建提交"; return; }
   common_dir=$(git rev-parse --path-format=absolute --git-common-dir) || { fail "无法定位 Git 公共目录"; return; }
@@ -569,13 +597,11 @@ run_maven_checks() {
   cache_worktree="$common_dir/pre-push-maven-worktree"
   lock_dir="$common_dir/pre-push-maven-worktree.lock"
 
-  # 仅重推相同提交时复用增量产物。并发推送或缓存包含未提交内容时使用一次性 worktree。
+  # 复用已构建的缓存 worktree；仅重推相同提交或编译输入未变时走增量。
   if ! scope_has maven && [[ "${BATCH_PRE_PUSH_CLEAN:-0}" != "1" ]] && mkdir "$lock_dir" 2>/dev/null; then
-    cached_revision=$(git -C "$cache_worktree" rev-parse HEAD 2>/dev/null || true)
     if prepare_cached_maven_worktree "$cache_worktree" "$common_dir" "$revision"; then
       worktree="$cache_worktree"
-      if [[ "$cached_revision" == "$revision" ]]; then
-        mvn_compile_goals=(test-compile)
+      if [[ "${MAVEN_REUSED_BUILD:-0}" == "1" ]]; then
         governance_incremental=1
       fi
     else

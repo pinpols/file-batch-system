@@ -8,6 +8,13 @@
 - E2E 准备把同提交构建产物与可缓存第三方依赖拆成 artifact 与 actions/cache 两条通道，分片记录
   下载字节数与还原耗时，为进一步重排长分片提供实测依据。见[CI Runbook](runbook/ci.md)。
 
+## 2026-12-01 本地预推送耗时
+
+- 预推送 Java 阶段改用并行 reactor（`MAVEN_ARGS=-T 1C`）：本机实测治理测试 224 秒 → 155 秒（-31%），45 个治理测试类报告完整。
+- 隔离 worktree 缓存从“仅同一提交”扩展为“编译输入未变即可复用”：新旧提交在 `*.java`、POM、Maven wrapper、`config/quality` 上无差异时复用 `target/` 并按增量运行；有 Java/POM 变化仍重建，避免陈旧 class 掩盖编译错误。
+- 本地治理测试触发收窄到治理入口脚本本身；`pr-gate`/`full-ci-gate` 的接线改动由同一 PR 的在线 job 实际运行，本地不再重复 45 个治理类。新建 worktree 上不再执行无意义的 `clean`。
+- 残余风险：若在线 workflow 被删掉治理步骤，本地钩子不会发现；该保护依赖在线 job 与评审。
+
 ## 2026-11-30 校验边界与错误响应
 
 - [编码规约 §11.3](coding-conventions.md#113-校验边界与错误响应)明确 HTTP 请求、业务规则和启动配置的校验责任，并记录公共异常处理器的入参错误响应。
