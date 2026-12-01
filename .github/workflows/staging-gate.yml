@@ -257,7 +257,9 @@ jobs:
           deps_bytes=$(stat -c%s "$RUNNER_TEMP/e2e-maven-deps.tar.zst")
           mkdir -p "$HOME/.m2"
           tar --zstd -xf "$RUNNER_TEMP/e2e-maven-deps.tar.zst" -C "$HOME/.m2"
-          tar --zstd -xf "$RUNNER_TEMP/e2e-maven-project.tar.zst" -C "$HOME/.m2"
+          # 项目包以 ~/.m2/repository 为根打包，成员路径是 io/github/pinpols/...，必须解到 repository。
+          mkdir -p "$HOME/.m2/repository"
+          tar --zstd -xf "$RUNNER_TEMP/e2e-maven-project.tar.zst" -C "$HOME/.m2/repository"
           restore_ms=$(( ($(date +%s%N) - started) / 1000000 ))
           {
             echo "### E2E Maven transfer (shard ${{ matrix.shard.id }})"
