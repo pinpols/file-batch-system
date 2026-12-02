@@ -4,9 +4,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
-
-import lombok.RequiredArgsConstructor;
 
 import io.github.pinpols.batch.common.enums.FileDispatchStatus;
 import io.github.pinpols.batch.common.enums.FileReceiptStatus;
@@ -14,6 +13,7 @@ import io.github.pinpols.batch.common.enums.TaskErrorCodes;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.worker.core.mapper.PlatformFileRecordView;
 import io.github.pinpols.batch.worker.dispatchs.domain.DispatchRecordSnapshot;
+import io.github.pinpols.batch.worker.dispatchs.domain.DispatchWorkerType;
 import io.github.pinpols.batch.worker.dispatchs.domain.PendingReceiptPollRow;
 import io.github.pinpols.batch.worker.dispatchs.mapper.DispatchChannelConfigView;
 import io.github.pinpols.batch.worker.dispatchs.mapper.FileDispatchMapper;
@@ -25,15 +25,32 @@ import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkAttemptFai
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkCompensatedParam;
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkFailedParam;
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkSentParam;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 
 /** 文件分发数据仓库，封装分发记录、渠道配置的增删改查操作。 */
 @Repository
-@RequiredArgsConstructor
 public class FileDispatchRepository {
 
     private static final int MAX_DISPATCH_BATCH_SIZE = 500;
 
     private final FileDispatchMapper fileDispatchMapper;
+    private final Counter acknowledgedReceipts;
+
+    public FileDispatchRepository(FileDispatchMapper fileDispatchMapper) {
+        this(fileDispatchMapper, null);
+    }
+
+    @Autowired
+    public FileDispatchRepository(FileDispatchMapper fileDispatchMapper, MeterRegistry registry) {
+        this.fileDispatchMapper = fileDispatchMapper;
+        this.acknowledgedReceipts = registry == null
+                ? null
+                : Counter.builder("dispatch.receipt.total")
+                        .description("Dispatch records advanced to ACKED")
+                        .tag("workerType", DispatchWorkerType.DISPATCH)
+                        .register(registry);
+    }
 
     public Map<String, Object> loadFile(String tenantId, String fileId) {
         if (!EmptyValues.hasText(tenantId) || !EmptyValues.hasText(fileId)) {
@@ -189,7 +206,11 @@ public class FileDispatchRepository {
                 .receiptCode(receiptCode)
                 .expectedDispatchStatus(expectedDispatchStatus)
                 .build();
-        return fileDispatchMapper.markAcked(update);
+        int updated = fileDispatchMapper.markAcked(update);
+        if (updated > 0 && acknowledgedReceipts != null) {
+            acknowledgedReceipts.increment(updated);
+        }
+        return updated;
     }
 
     public int markFailed(String tenantId, Long fileId, String channelCode, String errorCode, String errorMessage) {

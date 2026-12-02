@@ -4,9 +4,11 @@ import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.common.service.DryRunGuard;
 import io.github.pinpols.batch.common.utils.JsonUtils;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
+import io.github.pinpols.batch.worker.core.support.StageProgress;
 import io.github.pinpols.batch.worker.processes.domain.ProcessJobContext;
 import io.github.pinpols.batch.worker.processes.domain.ProcessStage;
 import io.github.pinpols.batch.worker.processes.domain.ProcessStageResult;
@@ -39,6 +41,7 @@ public class ComputeStep implements ProcessStageStep {
             context.getAttributes().putIfAbsent(ProcessRuntimeKeys.PROCESS_PROCESSED_COUNT, 0);
             return ProcessStageResult.success(stage());
         }
+        StageProgress.report(context, null, null, Milestone.COMPUTING);
         ProcessStageResult result = plugin.compute(context);
         return result == null
                 ? ProcessStageResult.failure(

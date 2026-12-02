@@ -10,6 +10,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import io.github.pinpols.batch.common.utils.EmptyValues;
+import io.github.pinpols.batch.worker.core.support.PipelineStageMetrics;
+import io.github.pinpols.batch.worker.processes.domain.ProcessWorkerType;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -146,6 +148,13 @@ public class ProcessMetrics {
     }
 
     public void recordStageDuration(String stage, String tenantId, boolean success, long durationNanos) {
+        recordStageDuration(stage, tenantId, success, null, durationNanos);
+    }
+
+    public void recordStageDuration(
+            String stage, String tenantId, boolean success, String failureCode, long durationNanos) {
+        PipelineStageMetrics.record(
+                registry, ProcessWorkerType.PROCESS, normalize(stage), success, failureCode, durationNanos);
         if (registry == null) {
             return;
         }

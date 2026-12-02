@@ -615,6 +615,17 @@ groups:
           summary: "Pipeline step execution latency is high for {{ $labels.job }}"
           description: "P95 worker pipeline step execution stayed above 60 seconds for 15 minutes. Inspect slow plugins, datasource latency, and file/object storage dependencies."
 
+      - alert: BatchWorkerPipelineStageLatencyHigh
+        expr: histogram_quantile(0.95, sum by (le, job, workerType, stage) (rate(batch_worker_pipeline_stage_duration_seconds_bucket[5m]))) > 60
+        for: 15m
+        labels:
+          severity: warning
+          team: batch-platform
+          alert_group: worker
+        annotations:
+          summary: "Worker pipeline stage latency is high: {{ $labels.workerType }}/{{ $labels.stage }}"
+          description: "P95 stage latency exceeded 60 seconds for 15 minutes. Inspect worker logs using task/trace metadata and the corresponding pipeline_step_run record."
+
       - alert: BatchWorkerCheckpointPersistenceFailed
         expr: increase(batch_worker_checkpoint_operations_total{outcome="failure"}[5m]) > 0
         for: 1m

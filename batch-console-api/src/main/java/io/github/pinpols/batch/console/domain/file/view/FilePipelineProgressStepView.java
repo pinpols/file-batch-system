@@ -11,6 +11,7 @@ public record FilePipelineProgressStepView(
         String stepStatus,
         Long rowsProcessed,
         Long totalRowsHint,
-        Instant lastHeartbeatAt,
+        Instant checkpointUpdatedAt,
         Integer runSeq,
-        String errorCode) {}
+        String errorCode,
+        Long checkpointRows) {}

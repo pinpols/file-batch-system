@@ -99,7 +99,7 @@ Prometheus 规则入口：
 |---|---|---|---|
 | 作业终态失败和错误分类 | `JobFailureRateHigh`、`JobErrorCodeRateHigh`、`BatchJobDefinitionFailingRepeatedly` | 已覆盖作业级失败率、错误码和重复失败；仅在作业进入相应终态后体现 | 这是作业聚合信号，不代表每个分片失败都能即时发现 |
 | 分片/分区失败 | `JOB_FINAL_PARTITION_FAILURE` / `BatchFinalPartitionFailures` | 已覆盖近期非 dry-run `FAILED`/`PARTIAL_FAILED` 且最终失败分区数大于零的实例；有界查询、幂等 claim、Prometheus 告警；不把 RETRYING、取消或 dry-run 当成最终分区失败 | 查看实例与失败分区详情；扫描回看窗口默认 1 小时，批大小默认 50，可通过 orchestrator 配置调整 |
-| 任务超时、长尾和 Pipeline 阶段耗时 | `WorkerTaskTimeoutHigh`、`BatchPipelineStepExecutionLatencyHigh` / 执行时延指标 | 已覆盖任务超时率和阶段 P95 长尾 | 按 worker 类型和阶段定位容量/慢步骤，不把长尾直接等同作业 SLA 违约 |
+| 任务超时、长尾和 Pipeline 阶段耗时 | `WorkerTaskTimeoutHigh`、`BatchPipelineStepExecutionLatencyHigh`、`BatchWorkerPipelineStageLatencyHigh` / `batch.worker.pipeline.stage.duration`、`batch.worker.pipeline.stage.failures` | 已覆盖任务超时率、整条 Pipeline 时延、Import/Export/Process/Dispatch 各系统 stage 的 P95 与受限失败类别；Atomic 使用通用任务时延 | 按 worker 类型、有限 stage 和标准失败类定位；单次 task、tenant、file 及具体领域错误码通过 trace/MDC 与业务记录追查，不加 Prometheus 高基数标签；长尾不等于作业 SLA 违约 |
 | 作业耗时过久、启动过晚、完成过晚 | `JobMonitoringScheduler`、`JobInstanceTimeoutEnforcer`、`BatchJobRunningTooLong`、`BatchJobNotStartedByDeadline`、`BatchJobNotCompletedByDeadline` | 三类软时限 + 近期最终失败分区告警共四类均写入 `alert_event`，有独立 Prometheus 告警；耗时阈值适用于所有已启动作业；启动/完成时限适用于无依赖 Cron 和声明上游依赖的作业；真实 PostgreSQL mapper IT 验证候选边界，旁路有独立线程、批量上限和失败隔离。软监控不改变实例状态；硬超时执行器会按条件将实例收敛为失败并推进关联 Workflow | 共享 PG 仍有 CPU/IO 竞争；应在 Docker/Helm 环境测查询计划和最终通知送达 |
 | Pipeline 处理 SLA / 文件到达 | `PipelineProcessingSlaViolation`、`FileArrivalSlaViolation` | 已覆盖已配置并启用的 SLA | 核查处理窗口、上游到达组和 SLA 配置 |
 | 调度等待、Worker 选择、容量和反压 | `BatchSchedulerQueueOldestWaitHigh`、`WorkerSelectionNoMatch`、Worker capacity/backpressure、Kafka lag | 已覆盖运行积压与派发能力不足 | 这是“无法及时启动/消费”的信号，不替代分区结果失败 |

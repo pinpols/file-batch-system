@@ -94,7 +94,7 @@ class ConsoleFilePipelineProgressBridgeTest {
 
     private FilePipelineProgressStepView step(String stageCode, String status, Long rowsProcessed) {
         return new FilePipelineProgressStepView(
-                1L, PIPELINE_ID, stageCode, stageCode, status, rowsProcessed, null, null, 1, null);
+                1L, PIPELINE_ID, stageCode, stageCode, status, rowsProcessed, null, null, 1, null, null);
     }
 
     private void stubFileInfo(Long fileId, String fileName) {
@@ -125,20 +125,27 @@ class ConsoleFilePipelineProgressBridgeTest {
     }
 
     @Test
-    @DisplayName("持久行数已有值时不触发桥接,cache 不被查询")
-    void shouldNotBridgeWhenPersistedRowsPresent() {
-        // 准备依赖
+    @DisplayName("实时行数、心跳和持久检查点分别返回")
+    void shouldKeepLiveRowsAndCheckpointSeparate() {
         stubTenant();
+        var checkpointAt = java.time.Instant.ofEpochMilli(1_000);
+        var heartbeatAt = java.time.Instant.ofEpochMilli(3_000);
         when(stepRunMapper.selectProgressByPipelineInstance(TENANT, PIPELINE_ID))
-                .thenReturn(List.of(step("RUNNING", 100L)));
+                .thenReturn(List.of(new FilePipelineProgressStepView(
+                        1L, PIPELINE_ID, "LOAD", "LOAD", "RUNNING", null, null, checkpointAt, 1, null, 100L)));
+        when(orchestratorProxy.pipelineProgressByInstance(TENANT, PIPELINE_ID))
+                .thenReturn(List.of(new ConsolePipelineProgressItemResponse(
+                        "LOAD", 150L, 200L, heartbeatAt, List.of(1L), heartbeatAt.minusMillis(500), null)));
         stubFileInfo(1L, "orders.csv");
 
-        // 执行查询
         ConsoleFilePipelineProgressResponse resp = service.pipelineProgress(PIPELINE_ID);
 
-        // 校验结果
-        assertThat(resp.steps().get(0).rowsProcessed()).isEqualTo(100L);
-        verify(orchestratorProxy, never()).pipelineProgressByInstance(anyString(), any());
+        var step = resp.steps().getFirst();
+        assertThat(step.rowsProcessed()).isEqualTo(150L);
+        assertThat(step.checkpointRows()).isEqualTo(100L);
+        assertThat(step.checkpointUpdatedAt()).isEqualTo(1_000L);
+        assertThat(step.lastHeartbeatAt()).isEqualTo(3_000L);
+        assertThat(step.lastAdvanceAt()).isEqualTo(2_500L);
     }
 
     @Test

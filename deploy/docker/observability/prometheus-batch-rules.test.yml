@@ -772,3 +772,30 @@ tests:
       - eval_time: 6m
         alertname: BatchConsoleMaintenanceSuppressionUnavailable
         exp_alerts: []
+
+  - name: worker stage latency alert fires while slow stages persist and resolves after recovery
+    interval: 1m
+    input_series:
+      - series: 'batch_worker_pipeline_stage_duration_seconds_bucket{job="batch-worker-import",workerType="IMPORT",stage="PARSE",outcome="success",le="60"}'
+        values: '0+0x35'
+      - series: 'batch_worker_pipeline_stage_duration_seconds_bucket{job="batch-worker-import",workerType="IMPORT",stage="PARSE",outcome="success",le="120"}'
+        values: '0 1+1x20 22+0x14'
+      - series: 'batch_worker_pipeline_stage_duration_seconds_bucket{job="batch-worker-import",workerType="IMPORT",stage="PARSE",outcome="success",le="+Inf"}'
+        values: '0 1+1x20 22+0x14'
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: BatchWorkerPipelineStageLatencyHigh
+        exp_alerts:
+          - exp_labels:
+              job: batch-worker-import
+              workerType: IMPORT
+              stage: PARSE
+              severity: warning
+              team: batch-platform
+              alert_group: worker
+            exp_annotations:
+              summary: "Worker pipeline stage latency is high: IMPORT/PARSE"
+              description: P95 stage latency exceeded 60 seconds for 15 minutes. Inspect worker logs using task/trace metadata and the corresponding pipeline_step_run record.
+      - eval_time: 30m
+        alertname: BatchWorkerPipelineStageLatencyHigh
+        exp_alerts: []

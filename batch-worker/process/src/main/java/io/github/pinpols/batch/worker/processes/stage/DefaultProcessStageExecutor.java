@@ -25,6 +25,7 @@ import io.github.pinpols.batch.worker.core.config.WorkerCheckpointProperties;
 import io.github.pinpols.batch.worker.core.domain.PipelineStepDefinition;
 import io.github.pinpols.batch.worker.core.domain.PipelineStepTemplate;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
+import io.github.pinpols.batch.worker.core.infrastructure.PipelineStageProgressRegistry;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformPipelineRunRepository;
 import io.github.pinpols.batch.worker.core.support.AbstractStageExecutor;
 import io.github.pinpols.batch.worker.core.support.PipelineStepTemplateProvider;
@@ -81,7 +82,6 @@ public class DefaultProcessStageExecutor extends AbstractStageExecutor<ProcessJo
                 ProcessPluginExecutionFence.disabledForUnitTests());
     }
 
-    @Autowired
     public DefaultProcessStageExecutor(
             List<ProcessStageStep> steps,
             List<ProcessComputePlugin> plugins,
@@ -90,7 +90,20 @@ public class DefaultProcessStageExecutor extends AbstractStageExecutor<ProcessJo
             WorkerCheckpointProperties checkpointProperties,
             ProcessInvocationFence invocationFence,
             ProcessPluginExecutionFence pluginExecutionFence) {
-        super(pipelineRuns);
+        this(steps, plugins, pipelineRuns, metrics, checkpointProperties, invocationFence, pluginExecutionFence, null);
+    }
+
+    @Autowired
+    public DefaultProcessStageExecutor(
+            List<ProcessStageStep> steps,
+            List<ProcessComputePlugin> plugins,
+            PlatformPipelineRunRepository pipelineRuns,
+            ProcessMetrics metrics,
+            WorkerCheckpointProperties checkpointProperties,
+            ProcessInvocationFence invocationFence,
+            ProcessPluginExecutionFence pluginExecutionFence,
+            PipelineStageProgressRegistry progressRegistry) {
+        super(pipelineRuns, progressRegistry);
         this.pluginsByImplCode = indexPlugins(plugins);
         this.stepsByStage = indexByStage(steps);
         this.defaultStepDefinitions = buildDefaultStepDefinitions();
@@ -365,7 +378,7 @@ public class DefaultProcessStageExecutor extends AbstractStageExecutor<ProcessJo
                     ERROR_OBJECT_MAPPER);
         }
         metrics.recordStageDuration(
-                stage.name(), context.getTenantId(), result.success(), System.nanoTime() - startNanos);
+                stage.name(), context.getTenantId(), result.success(), result.code(), System.nanoTime() - startNanos);
         return result;
     }
 

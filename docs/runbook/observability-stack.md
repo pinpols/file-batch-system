@@ -59,6 +59,14 @@ structured metadata，不建立索引标签。
   `export.file.rows.total` 记录成功导出行数，`export.file.rows.count_missing` 统计成功但缺少行数上下文的次数。
 - Atomic 的任务时延与结果复用 Worker Core 的 `worker.task.execution.duration`，按 `workerType` 和 `outcome` 区分；
   Process、Dispatch、Trigger 继续使用各自领域指标，不重复建设通用执行指标。
+- Import、Export、Process、Dispatch 的每个系统 Pipeline stage 共用
+  `batch.worker.pipeline.stage.duration{workerType,stage,outcome}`。耗时使用有限直方图桶，执行次数读取 Timer 的 `_count`；失败另有
+  `batch.worker.pipeline.stage.failures{workerType,stage,failureCategory}`，failureCategory 仅取标准执行失败码或 `DOMAIN`。
+  stage 只取系统目录枚举，禁止加入 tenant/task/file/implCode 或原始业务错误码等动态标识。Process 保留其专属
+  `process_stage_duration_seconds` 兼容现有面板。
+- Worker stage P95 由 `BatchWorkerPipelineStageLatencyHigh` 按 `job/workerType/stage` 告警；失败计数用于趋势和定位，
+  作业终态/分区失败仍以 Orchestrator 的业务事实与告警为准。
+- `dispatch.receipt.total` 只统计实际推进到 ACKED 的分发记录，覆盖同步确认和异步轮询确认。等待回执或未要求回执的渠道按分发状态查看。单任务进度及 Atomic DEBUG 里程碑见[阶段进度](../design/pipeline-stage-progress-display.md#6-worker--step-支持矩阵)。
 - Collector/Loki/Tempo 自身的拒收、队列、发送失败和存活状态必须纳入告警。
 
 ### 2.4 JVM 诊断
@@ -133,6 +141,31 @@ prometheusRule:
 与外部 Collector 同时作为两套独立采集主链路；迁移期需要双写时应明确容量、去重和回退窗口。
 
 ## 5. 验收
+
+### Worker 可观测链路验收
+
+按目标环境逐层留证；配置渲染成功不等于运行采集成功。
+
+1. **发现与抓取**：检查 Prometheus `/api/v1/targets?state=active`，确认实际运行的 Worker target 为 `health=up`，
+   `job` 为 `batch-worker-import|export|process|dispatch|atomic`。副本数为零时，不要求该 Worker 有 `up` 序列；
+   必须用 Orchestrator worker registry 的在线/租约信号判定容量和残留活跃 claim。
+2. **业务指标**：查询
+   `sum by (job, workerType, stage, outcome) (increase(batch_worker_pipeline_stage_duration_seconds_count[15m]))`；
+   对发生过执行的类型/阶段，应看到有限枚举标签和合理计数。用
+   `histogram_quantile(0.95, sum by (le, job, workerType, stage) (rate(batch_worker_pipeline_stage_duration_seconds_bucket[5m])))`
+   检查阶段延迟；用 `sum by (job, workerType, stage, failureCategory)
+   (increase(batch_worker_pipeline_stage_failures_total[15m]))` 对比标准失败类与 `DOMAIN` 失败。
+   不得通过增加 tenant/task/file 或原始错误码标签来定位单次执行；单次问题沿 trace/task MDC 和
+   `pipeline_step_run` 业务记录追查。
+3. **OTLP 接收**：检查 Collector target、队列/拒收/发送失败指标，并在 Loki/Tempo 按应用服务名查询本次验收任务的
+   日志/trace。仅看到应用端 exporter 配置或 Collector `up` 不算接收成功。
+4. **规则触发与恢复**：先运行仓库 Prometheus rule fixtures 验证表达式、持续时间和恢复；再在隔离预发环境用
+   已批准的受控信号验证实际 Alertmanager firing/resolved。生产环境不注入故障或伪造告警。
+5. **最终通知**：对同一告警 fingerprint 核对发生与恢复阶段的最终渠道回执和投递日志；Alertmanager 接收 HTTP 200
+   不是最终送达。目标环境、规则路由、渠道和回执均记录在验收证据中。
+
+扩缩容验收至少覆盖“有副本且 target up”“Worker 缩至零且无陈旧在线登记”“重新扩容后 target 与 registry 恢复”三态；
+不把预期的零副本误报为 target 缺失，也不把遗留在线租约误当健康。
 
 Docker Prometheus 会抓取自身 `localhost:9090` 和同网络内 `alertmanager:9093`，分别按 `job=prometheus`、`job=alertmanager` 监控目标可达性；规则还检查 Prometheus 配置重载、规则评估失败及 Alertmanager 通知失败。Alertmanager 目标从服务发现中消失也会触发告警。Helm 部署使用集群外 Prometheus/Alertmanager 时，外部 Prometheus 必须抓取自身 metrics 与 Alertmanager metrics，并分别赋予同名稳定 `job` 标签；否则对应 `PrometheusRule` 会把缺失序列判为目标不可用。不能仅凭本 chart 中存在 PrometheusRule 就认为两个目标已纳入监控。Prometheus 或 Alertmanager 整体不可用时，同一套规则无法可靠送达，必须由集群外的独立监控通道告警。
 

@@ -291,6 +291,44 @@ class ConsoleFixedProjectionMappingIntegrationTest extends AbstractIntegrationTe
     }
 
     @Test
+    @DisplayName("导出历史尝试保留自身产出，当前尝试单独显示续跑位点")
+    void shouldKeepCheckpointSeparateFromHistoricalOutput() {
+        String tenant = tenant();
+        Long pipelineId = jdbc.queryForObject("""
+                insert into batch.pipeline_instance(tenant_id,job_code,pipeline_type,system_pipeline_code,
+                    system_pipeline_version,current_stage,run_status,trace_id)
+                values (?,'EXPORT_CHECKPOINT','EXPORT','EXPORT',1,'GENERATE','RUNNING','checkpoint')
+                returning id
+                """, Long.class, tenant);
+        jdbc.update("""
+                insert into batch.pipeline_step_run(pipeline_instance_id,step_code,stage_code,run_seq,
+                    step_status,output_summary)
+                values (?,'GENERATE','GENERATE',1,'SUCCESS','{"recordCount":25}'::jsonb),
+                       (?,'GENERATE','GENERATE',2,'RUNNING',null)
+                """, pipelineId, pipelineId);
+        jdbc.update("""
+                insert into batch.pipeline_progress(tenant_id,pipeline_instance_id,stage,processed_count)
+                values (?,?,'GENERATE',120)
+                """, tenant, pipelineId);
+
+        List<FilePipelineProgressStepView> attempts = steps.selectProgressByPipelineInstance(tenant, pipelineId);
+        assertThat(attempts)
+                .extracting(FilePipelineProgressStepView::rowsProcessed)
+                .containsExactly(25L, null);
+        assertThat(attempts)
+                .extracting(FilePipelineProgressStepView::checkpointRows)
+                .containsExactly(null, 120L);
+        assertThat(jobExecution.selectStages(tenant, pipelineId))
+                .singleElement()
+                .satisfies(stage -> {
+                    assertThat(stage.rowsProcessed()).isNull();
+                    assertThat(stage.lastHeartbeatAt()).isNull();
+                    assertThat(stage.checkpointRows()).isEqualTo(120L);
+                    assertThat(stage.checkpointUpdatedAt()).isNotNull();
+                });
+    }
+
+    @Test
     @DisplayName("作业选项、队列引用与步骤注册表按模块查询使用具名列，不依赖Map键名猜测")
     void shouldMapJobOptionsQueueReferencesAndStepRegistry() {
         String tenant = tenant();

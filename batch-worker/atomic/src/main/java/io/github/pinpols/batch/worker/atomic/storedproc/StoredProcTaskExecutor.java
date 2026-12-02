@@ -393,6 +393,7 @@ public class StoredProcTaskExecutor implements BatchTaskExecutor {
                 int sqlType = toSqlType(outputType);
                 cs.registerOutParameter(position, sqlType);
             }
+            log.debug("atomic execution milestone: STORED_PROC_WAITING_RESULT");
             cs.execute();
 
             Map<String, Object> outValues = new LinkedHashMap<>();

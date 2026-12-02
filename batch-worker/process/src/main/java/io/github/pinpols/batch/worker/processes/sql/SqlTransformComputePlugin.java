@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.jdbc.JdbcMappedSqlValidator;
@@ -31,6 +32,7 @@ import io.github.pinpols.batch.common.rls.RlsTenantSessionSupport;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformRuntimeValues;
+import io.github.pinpols.batch.worker.core.support.StageProgress;
 import io.github.pinpols.batch.worker.processes.domain.ProcessJobContext;
 import io.github.pinpols.batch.worker.processes.domain.ProcessPayload;
 import io.github.pinpols.batch.worker.processes.domain.ProcessStage;
@@ -201,6 +203,7 @@ public class SqlTransformComputePlugin implements ProcessComputePlugin {
         }
 
         String stageSql = SqlTransformComputeSqlBuilder.buildStagingInsertSql(spec);
+        StageProgress.report(context, null, null, Milestone.WRITING_STAGING);
         int stagedRows = jdbc.update(stageSql, params);
         attrs.put(ProcessRuntimeKeys.PROCESS_STAGED_COUNT, stagedRows);
         attrs.put(ProcessRuntimeKeys.PROCESS_PROCESSED_COUNT, stagedRows);
@@ -373,6 +376,7 @@ public class SqlTransformComputePlugin implements ProcessComputePlugin {
             throw BizException.of(
                     ResultCode.STATE_CONFLICT, "error.process.staging.changed", batchKey, expectedRows, publishedRows);
         }
+        StageProgress.report(context, null, null, Milestone.CLEANING_STAGING);
         int cleaned = cleanupCommittedStaging(params);
         context.getAttributes().put(ProcessRuntimeKeys.PROCESS_PUBLISHED_COUNT, publishedRows);
         metrics.recordCommitPublishedRows(context.getTenantId(), publishedRows);

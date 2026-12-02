@@ -23,8 +23,10 @@
     <constructor>
       <arg column="stage_code" javaType="java.lang.String"/><arg column="stage_status" javaType="java.lang.String"/>
       <arg column="step_run_id" javaType="java.lang.Long"/><arg column="run_seq" javaType="java.lang.Integer"/>
-      <arg column="rows_processed" javaType="java.lang.Long"/><arg column="last_heartbeat_at" javaType="java.time.Instant"/>
+      <arg column="rows_processed" javaType="java.lang.Long"/>
       <arg column="error_code" javaType="java.lang.String"/>
+      <arg column="checkpoint_rows" javaType="java.lang.Long"/>
+      <arg column="checkpoint_updated_at" javaType="java.time.Instant"/>
     </constructor>
   </resultMap>
   <select id="setTenantContext" resultType="string">select set_config('app.tenant_id', #{tenantId}, true)</select>
@@ -60,10 +62,10 @@
     select distinct on (s.stage_code) s.stage_code, s.step_status as stage_status, s.id as step_run_id,
       s.run_seq,
       <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.ProcessedRows"/>,
-      pr.updated_at as last_heartbeat_at, s.error_code
+      s.error_code, pr.processed_count as checkpoint_rows, pr.updated_at as checkpoint_updated_at
     from batch.pipeline_step_run s
     join batch.pipeline_instance p on p.id=s.pipeline_instance_id
-    <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.ProcessStageCountJoin"/>
+    <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.StageOutputCountJoin"/>
     left join batch.pipeline_progress pr on pr.tenant_id=#{tenantId}
       and pr.pipeline_instance_id=#{pipelineId} and pr.stage=s.stage_code
     where p.tenant_id=#{tenantId} and p.id=#{pipelineId}

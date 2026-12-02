@@ -275,7 +275,13 @@ public class ConsoleFileQueryService implements FilePipelineProgressSnapshotServ
 
     private PipelineStepProgressSnapshot toProgressSnapshot(ConsoleFilePipelineStepProgressResponse step) {
         return new PipelineStepProgressSnapshot(
-                step.stepId(), step.runSeq(), step.stepStatus(), step.rowsProcessed(), step.lastHeartbeatAt());
+                step.stepId(),
+                step.runSeq(),
+                step.stepStatus(),
+                step.rowsProcessed(),
+                step.lastHeartbeatAt(),
+                step.lastAdvanceAt(),
+                step.milestone());
     }
 
     private ConsoleFilePipelineProgressResponse assemblePipelineProgress(
@@ -283,8 +289,7 @@ public class ConsoleFileQueryService implements FilePipelineProgressSnapshotServ
         if (rawSteps == null) {
             rawSteps = List.of();
         }
-        // 运行中步骤尚无持久化处理行数时，从当前 Worker 的进度缓存补充实时值。
-        // 前端仍按 pipelineInstanceId 查询，Worker 解析和进度合并均在服务端完成。
+        // 运行中步骤的实时采样与续跑位点分别展示。
         Map<String, ConsolePipelineProgressItemResponse> liveProgress =
                 allowLive ? resolveLiveProgress(tenantId, pipelineInstanceId, rawSteps) : Map.of();
         List<ConsoleFilePipelineStepProgressResponse> steps = rawSteps.stream()
@@ -298,16 +303,14 @@ public class ConsoleFileQueryService implements FilePipelineProgressSnapshotServ
         return new ConsoleFilePipelineProgressResponse(pipelineInstanceId, fileId, fileName, steps);
     }
 
-    /** 仅当运行中步骤的持久化处理行数为空时，才查询编排器节点缓存。 */
+    /** 仅为有运行中阶段的 Pipeline 读取编排器缓存。 */
     private Map<String, ConsolePipelineProgressItemResponse> resolveLiveProgress(
             String tenantId, Long pipelineInstanceId, List<FilePipelineProgressStepView> rawSteps) {
         if (EmptyValues.isEmpty(rawSteps)) {
             return Map.of();
         }
-        boolean needsBridge = rawSteps.stream()
-                .anyMatch(row -> row != null
-                        && STEP_STATUS_RUNNING.equals(display(row.stepStatus()))
-                        && row.rowsProcessed() == null);
+        boolean needsBridge =
+                rawSteps.stream().anyMatch(row -> row != null && STEP_STATUS_RUNNING.equals(display(row.stepStatus())));
         if (!needsBridge) {
             return Map.of();
         }
@@ -577,43 +580,27 @@ public class ConsoleFileQueryService implements FilePipelineProgressSnapshotServ
 
     private ConsoleFilePipelineStepProgressResponse toFilePipelineStepProgressResponse(
             FilePipelineProgressStepView row, Map<String, ConsolePipelineProgressItemResponse> liveProgress) {
-        Instant lastHeartbeatAt = row.lastHeartbeatAt();
         ConsolePipelineProgressItemResponse live = liveProgress.get(display(row.stageCode()));
         // 跨服务查询不共享数据库快照；必须再次核对缓存来源阶段ID，避免新尝试计数污染旧快照。
         List<Long> stepRunIds = live == null ? null : live.stepRunIds();
         boolean sameAttempt = EmptyValues.isNotEmpty(stepRunIds) && stepRunIds.contains(row.stepId());
-        Long rowsProcessed = row.rowsProcessed();
-        Long totalRowsHint = row.totalRowsHint();
-        boolean running = STEP_STATUS_RUNNING.equals(display(row.stepStatus()));
-        boolean shouldBridgeLiveRowsProcessed =
-                running && sameAttempt && rowsProcessed == null && live != null && live.rowsProcessed() != null;
-        if (shouldBridgeLiveRowsProcessed) {
-            rowsProcessed = live.rowsProcessed();
-            if (lastHeartbeatAt == null) {
-                lastHeartbeatAt = live.heartbeatAt();
-            }
-        }
-        boolean shouldBridgeLiveTotalRowsHint =
-                running && sameAttempt && totalRowsHint == null && live != null && live.totalRowsHint() != null;
-        if (shouldBridgeLiveTotalRowsHint) {
-            totalRowsHint = live.totalRowsHint();
-        }
-        Long stepId = row.stepId();
-        Long pipelineInstanceId = row.pipelineInstanceId();
-        String stepCode = display(row.stepCode());
-        String stageCode = display(row.stageCode());
-        Long heartbeatEpochMillis = lastHeartbeatAt == null ? null : lastHeartbeatAt.toEpochMilli();
+        boolean hasLive = STEP_STATUS_RUNNING.equals(display(row.stepStatus())) && sameAttempt;
+        Instant checkpointAt = row.checkpointUpdatedAt();
         return new ConsoleFilePipelineStepProgressResponse(
-                stepId,
-                pipelineInstanceId,
-                stepCode,
-                stageCode,
-                rowsProcessed,
-                totalRowsHint,
-                heartbeatEpochMillis,
+                row.stepId(),
+                row.pipelineInstanceId(),
+                display(row.stepCode()),
+                display(row.stageCode()),
+                hasLive ? live.rowsProcessed() : row.rowsProcessed(),
+                hasLive ? live.totalRowsHint() : row.totalRowsHint(),
+                hasLive && live.heartbeatAt() != null ? live.heartbeatAt().toEpochMilli() : null,
                 row.stepStatus(),
                 row.runSeq(),
-                row.errorCode());
+                row.errorCode(),
+                row.checkpointRows(),
+                checkpointAt == null ? null : checkpointAt.toEpochMilli(),
+                hasLive && live.lastAdvanceAt() != null ? live.lastAdvanceAt().toEpochMilli() : null,
+                hasLive ? live.milestone() : null);
     }
 
     private ConsoleFileDispatchRecordResponse toFileDispatchRecordResponse(FileDispatchRecordQueryView row) {
