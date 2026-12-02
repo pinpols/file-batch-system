@@ -114,6 +114,8 @@ public class JobExecutionQueryService {
                     Instant heartbeat = sample.lastHeartbeatAt() == null
                             ? stage.lastHeartbeatAt()
                             : Instant.ofEpochMilli(sample.lastHeartbeatAt());
+                    Instant lastAdvanceAt =
+                            sample.lastAdvanceAt() == null ? null : Instant.ofEpochMilli(sample.lastAdvanceAt());
                     return new Stage(
                             stage.stageCode(),
                             stage.stageStatus(),
@@ -124,7 +126,7 @@ public class JobExecutionQueryService {
                             stage.errorCode(),
                             stage.checkpointRows(),
                             stage.checkpointUpdatedAt(),
-                            sample.lastAdvanceAt() == null ? null : Instant.ofEpochMilli(sample.lastAdvanceAt()),
+                            lastAdvanceAt,
                             sample.milestone());
                 })
                 .toList();

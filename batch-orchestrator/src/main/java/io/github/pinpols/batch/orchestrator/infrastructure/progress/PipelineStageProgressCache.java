@@ -92,6 +92,7 @@ public class PipelineStageProgressCache {
         }
     }
 
+    /** 同一步骤尝试内行数单调不退；已上报行数的阶段不应在同一尝试内回退为纯里程碑空行数样本。 */
     private static Snapshot updateSample(
             Snapshot old, WorkerPipelineProgressDto item, Instant receivedAt, boolean identified) {
         Long rows = item.rowsProcessed();

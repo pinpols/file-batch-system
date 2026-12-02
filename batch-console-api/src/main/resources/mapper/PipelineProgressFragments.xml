@@ -16,7 +16,9 @@
                         then s.output_summary -&gt; 'recordCount'
                     when p.system_pipeline_code = 'PROCESS' and s.stage_code = 'COMMIT'
                         then s.output_summary -&gt; 'publishedCount'
-                    when p.system_pipeline_code = 'PROCESS' and s.stage_code in ('COMPUTE', 'VALIDATE')
+                    when p.system_pipeline_code = 'PROCESS' and s.stage_code = 'COMPUTE'
+                        then coalesce(s.output_summary -&gt; 'processedCount', s.output_summary -&gt; 'stagedCount')
+                    when p.system_pipeline_code = 'PROCESS' and s.stage_code = 'VALIDATE'
                         then s.output_summary -&gt; 'processedCount'
                 end
                 end as value

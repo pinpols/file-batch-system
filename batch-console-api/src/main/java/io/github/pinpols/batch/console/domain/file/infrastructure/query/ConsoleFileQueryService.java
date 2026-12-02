@@ -586,20 +586,27 @@ public class ConsoleFileQueryService implements FilePipelineProgressSnapshotServ
         boolean sameAttempt = EmptyValues.isNotEmpty(stepRunIds) && stepRunIds.contains(row.stepId());
         boolean hasLive = STEP_STATUS_RUNNING.equals(display(row.stepStatus())) && sameAttempt;
         Instant checkpointAt = row.checkpointUpdatedAt();
+        Long heartbeatEpochMillis =
+                hasLive && live.heartbeatAt() != null ? live.heartbeatAt().toEpochMilli() : null;
+        Long checkpointUpdatedEpochMillis = checkpointAt == null ? null : checkpointAt.toEpochMilli();
+        Long lastAdvanceEpochMillis =
+                hasLive && live.lastAdvanceAt() != null ? live.lastAdvanceAt().toEpochMilli() : null;
+        String stepCode = display(row.stepCode());
+        String stageCode = display(row.stageCode());
         return new ConsoleFilePipelineStepProgressResponse(
                 row.stepId(),
                 row.pipelineInstanceId(),
-                display(row.stepCode()),
-                display(row.stageCode()),
+                stepCode,
+                stageCode,
                 hasLive ? live.rowsProcessed() : row.rowsProcessed(),
                 hasLive ? live.totalRowsHint() : row.totalRowsHint(),
-                hasLive && live.heartbeatAt() != null ? live.heartbeatAt().toEpochMilli() : null,
+                heartbeatEpochMillis,
                 row.stepStatus(),
                 row.runSeq(),
                 row.errorCode(),
                 row.checkpointRows(),
-                checkpointAt == null ? null : checkpointAt.toEpochMilli(),
-                hasLive && live.lastAdvanceAt() != null ? live.lastAdvanceAt().toEpochMilli() : null,
+                checkpointUpdatedEpochMillis,
+                lastAdvanceEpochMillis,
                 hasLive ? live.milestone() : null);
     }
 
