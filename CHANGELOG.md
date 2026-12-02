@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- Import 入口新增扫描结果、最近成功时间、通知合并、登记结果和登记延迟指标，并同步 Docker 与 Helm 告警规则（OBS-ENV-05）。
 - 新增对象存储不可用故障演练混沌回归 `ObjectStoreFaultDrillChaosIT` 及本地演练记录（`docs/verifications/object-store-fault-drill-2026-11-29.md`）：在 `AbstractChaosIntegrationTest` 补齐 `ProxyTarget.OBJECT_STORE`（Toxiproxy 代理 Testcontainers MinIO），实测停机与网络超时下的上传/下载/探针 fail-closed 行为及 Export `StoreStep → RegisterStep` 无脏登记与恢复重跑幂等收敛。
 - 收口 2026-11-13 架构与全面审查剩余本地项（`ARCH-20261113-03/-05/-10/-13/-14`）：在 `scripts/ci/check-production-overlay-safety.py` 增补 `worker-atomic` 入站 NetworkPolicy 覆盖与默认禁暴露可写 `loggers` 守卫（`-13`）；将 `batch-common` / `batch-console-api` / `batch-orchestrator` 中 7 处固定时序 `Thread.sleep` 替换为 `Awaitility` 条件等待（`-14`）；正式登记 `-03/-05/-10` 接受现状拍板结论并同步 `todo-master.md`、`hardening-backlog.md` 与 `java-readability-phase-9-plan-2026-11-11.md` 状态。
 - 新增数据库迁移 `V392__bind_webhook_delivery_log_to_tenant_subscription.sql`（数据库 D2 C03）：为 `batch.webhook_delivery_log` 增加 `(tenant_id, subscription_id)` → `batch.webhook_subscription(tenant_id, id) ON DELETE RESTRICT` 复合外键并补齐 `uq_webhook_subscription_tenant_id_id` 唯一索引，保留软停用历史日志并阻断跨租户关联与物理删改父订阅；同步更新空库结构清单并新增真实 PostgreSQL 17 单/双事务并发回归测试 `WebhookDeliveryLogTenantReferenceIntegrationTest`。
