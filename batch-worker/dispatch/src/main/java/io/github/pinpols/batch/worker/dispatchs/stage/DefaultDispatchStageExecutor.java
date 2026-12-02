@@ -19,6 +19,7 @@ import io.github.pinpols.batch.worker.core.domain.PipelineStepTemplateParam;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformPipelineRunRepository;
 import io.github.pinpols.batch.worker.core.support.AbstractStageExecutor;
+import io.github.pinpols.batch.worker.core.support.PipelineStageMetrics;
 import io.github.pinpols.batch.worker.core.support.PipelineStepTemplateProvider;
 import io.github.pinpols.batch.worker.core.support.StageFailureCode;
 import io.github.pinpols.batch.worker.dispatchs.domain.DispatchJobContext;
@@ -26,7 +27,6 @@ import io.github.pinpols.batch.worker.dispatchs.domain.DispatchStage;
 import io.github.pinpols.batch.worker.dispatchs.domain.DispatchStageResult;
 import io.github.pinpols.batch.worker.dispatchs.domain.DispatchWorkerType;
 import io.github.pinpols.batch.worker.dispatchs.infrastructure.DispatchRuntimeKeys;
-import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 
 /**
@@ -41,7 +41,7 @@ import io.micrometer.core.instrument.MeterRegistry;
  *   <li>审计：通过平台表 {@code file_audit_log} 记录关键操作与结果
  * </ul>
  *
- * <p>成功后记录指标 {@code dispatch.receipt.total}，用于观测“成功投递次数”。
+ * <p>最终回执计数由分发记录推进至 ACKED 时记录。
  */
 @Slf4j
 @Service
@@ -64,22 +64,7 @@ public class DefaultDispatchStageExecutor extends AbstractStageExecutor<Dispatch
 
     @Override
     public List<DispatchStageResult> execute(DispatchJobContext context) {
-        // 全流程 stage loop；只有全部阶段成功才计入”成功回执”指标。
-        List<DispatchStageResult> results = runStageLoop(context);
-        boolean retryRecovered = Boolean.TRUE.equals(context.getAttributes().get(DispatchRuntimeKeys.RETRY_RECOVERED));
-        boolean overallSuccess = DispatchStageOutcome.failure(results, retryRecovered) == null;
-        if (overallSuccess) {
-            recordDispatchReceiptMetric();
-        }
-        return results;
-    }
-
-    private void recordDispatchReceiptMetric() {
-        Counter.builder("dispatch.receipt.total")
-                .description("Total successfully dispatched file receipts")
-                .tag("workerType", DispatchWorkerType.DISPATCH)
-                .register(meterRegistry)
-                .increment();
+        return runStageLoop(context);
     }
 
     @Override
@@ -102,8 +87,10 @@ public class DefaultDispatchStageExecutor extends AbstractStageExecutor<Dispatch
     protected DispatchStageResult executeOneStep(DispatchJobContext context, PipelineStepDefinition step) {
         DispatchStage stage = toStage(step.stageCode());
         DispatchStageStep stageStep = stepsByImplCode.get(step.implCode());
+        long startedNanos = System.nanoTime();
+        DispatchStageResult result;
         try {
-            return stageStep == null
+            result = stageStep == null
                     ? DispatchStageResult.failure(
                             stage,
                             StageFailureCode.STEP_NOT_FOUND.name(),
@@ -121,7 +108,7 @@ public class DefaultDispatchStageExecutor extends AbstractStageExecutor<Dispatch
                     context.getTenantId(),
                     context.getAttributes().get(PipelineRuntimeKeys.FILE_ID),
                     exception);
-            return DispatchStageResult.failure(
+            result = DispatchStageResult.failure(
                     stage, StageFailureCode.BUSINESS_ERROR.name(), exception, ERROR_OBJECT_MAPPER);
         } catch (Exception exception) {
             String failureSummary = SwallowedExceptionLogger.summary(exception);
@@ -133,7 +120,7 @@ public class DefaultDispatchStageExecutor extends AbstractStageExecutor<Dispatch
                     LogSanitizer.value(context.getTenantId()),
                     LogSanitizer.value(context.getAttributes().get(PipelineRuntimeKeys.FILE_ID)),
                     failureSummary);
-            return DispatchStageResult.failure(
+            result = DispatchStageResult.failure(
                     stage,
                     StageFailureCode.INFRA_ERROR.name(),
                     "error.worker.stage_infra_error",
@@ -141,6 +128,14 @@ public class DefaultDispatchStageExecutor extends AbstractStageExecutor<Dispatch
                     failureSummary,
                     ERROR_OBJECT_MAPPER);
         }
+        PipelineStageMetrics.record(
+                meterRegistry,
+                DispatchWorkerType.DISPATCH,
+                stage.name(),
+                result.success(),
+                result.code(),
+                System.nanoTime() - startedNanos);
+        return result;
     }
 
     @Override

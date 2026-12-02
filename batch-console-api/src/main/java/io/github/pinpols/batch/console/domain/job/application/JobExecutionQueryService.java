@@ -97,9 +97,7 @@ public class JobExecutionQueryService {
     }
 
     private List<Stage> withLiveProgress(String tenant, Long pipelineId, List<Stage> stages) {
-        if (stages.stream()
-                .noneMatch(
-                        s -> PipelineRunStatus.RUNNING.code().equals(s.stageStatus()) && s.rowsProcessed() == null)) {
+        if (stages.stream().noneMatch(s -> PipelineRunStatus.RUNNING.code().equals(s.stageStatus()))) {
             return stages;
         }
         List<PipelineStepProgressSnapshot> liveSteps = filePipelineProgress.stepsAuthorized(tenant, pipelineId);
@@ -112,12 +110,12 @@ public class JobExecutionQueryService {
                     boolean sameAttempt = sample != null
                             && Objects.equals(sample.runSeq(), stage.runSeq())
                             && PipelineRunStatus.RUNNING.code().equals(sample.stepStatus());
-                    if (!PipelineRunStatus.RUNNING.code().equals(stage.stageStatus())
-                            || stage.rowsProcessed() != null
-                            || !sameAttempt) return stage;
+                    if (!PipelineRunStatus.RUNNING.code().equals(stage.stageStatus()) || !sameAttempt) return stage;
                     Instant heartbeat = sample.lastHeartbeatAt() == null
                             ? stage.lastHeartbeatAt()
                             : Instant.ofEpochMilli(sample.lastHeartbeatAt());
+                    Instant lastAdvanceAt =
+                            sample.lastAdvanceAt() == null ? null : Instant.ofEpochMilli(sample.lastAdvanceAt());
                     return new Stage(
                             stage.stageCode(),
                             stage.stageStatus(),
@@ -125,7 +123,11 @@ public class JobExecutionQueryService {
                             stage.runSeq(),
                             sample.rowsProcessed(),
                             heartbeat,
-                            stage.errorCode());
+                            stage.errorCode(),
+                            stage.checkpointRows(),
+                            stage.checkpointUpdatedAt(),
+                            lastAdvanceAt,
+                            sample.milestone());
                 })
                 .toList();
     }

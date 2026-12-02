@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import io.github.pinpols.batch.common.config.BatchSecurityProperties;
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.common.i18n.LocalizedErrorRenderer;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.application.ops.ConsoleOrchestratorPort;
@@ -94,7 +96,7 @@ class ConsoleFilePipelineProgressBridgeTest {
 
     private FilePipelineProgressStepView step(String stageCode, String status, Long rowsProcessed) {
         return new FilePipelineProgressStepView(
-                1L, PIPELINE_ID, stageCode, stageCode, status, rowsProcessed, null, null, 1, null);
+                1L, PIPELINE_ID, stageCode, stageCode, status, rowsProcessed, null, null, 1, null, null);
     }
 
     private void stubFileInfo(Long fileId, String fileName) {
@@ -125,20 +127,27 @@ class ConsoleFilePipelineProgressBridgeTest {
     }
 
     @Test
-    @DisplayName("持久行数已有值时不触发桥接,cache 不被查询")
-    void shouldNotBridgeWhenPersistedRowsPresent() {
-        // 准备依赖
+    @DisplayName("实时行数、心跳和持久检查点分别返回")
+    void shouldKeepLiveRowsAndCheckpointSeparate() {
         stubTenant();
+        var checkpointAt = Instant.ofEpochMilli(1_000);
+        var heartbeatAt = Instant.ofEpochMilli(3_000);
         when(stepRunMapper.selectProgressByPipelineInstance(TENANT, PIPELINE_ID))
-                .thenReturn(List.of(step("RUNNING", 100L)));
+                .thenReturn(List.of(new FilePipelineProgressStepView(
+                        1L, PIPELINE_ID, "LOAD", "LOAD", "RUNNING", null, null, checkpointAt, 1, null, 100L)));
+        when(orchestratorProxy.pipelineProgressByInstance(TENANT, PIPELINE_ID))
+                .thenReturn(List.of(new ConsolePipelineProgressItemResponse(
+                        "LOAD", 150L, 200L, heartbeatAt, List.of(1L), heartbeatAt.minusMillis(500), null)));
         stubFileInfo(1L, "orders.csv");
 
-        // 执行查询
         ConsoleFilePipelineProgressResponse resp = service.pipelineProgress(PIPELINE_ID);
 
-        // 校验结果
-        assertThat(resp.steps().get(0).rowsProcessed()).isEqualTo(100L);
-        verify(orchestratorProxy, never()).pipelineProgressByInstance(anyString(), any());
+        var step = resp.steps().getFirst();
+        assertThat(step.rowsProcessed()).isEqualTo(150L);
+        assertThat(step.checkpointRows()).isEqualTo(100L);
+        assertThat(step.checkpointUpdatedAt()).isEqualTo(1_000L);
+        assertThat(step.lastHeartbeatAt()).isEqualTo(3_000L);
+        assertThat(step.lastAdvanceAt()).isEqualTo(2_500L);
     }
 
     @Test
@@ -266,5 +275,31 @@ class ConsoleFilePipelineProgressBridgeTest {
         var result = service.pipelineSnapshotAuthorized(TENANT, PIPELINE_ID);
         assertThat(result.steps().getFirst().rowsProcessed()).isNull();
         verify(orchestratorProxy, never()).pipelineProgressByInstance(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("作业详情读取步骤快照时透传最近推进时间与里程碑")
+    void shouldForwardLastAdvanceAndMilestoneInAuthorizedStepSnapshots() {
+        var execution = new FilePipelineExecutionView();
+        execution.setPipelineInstanceId(PIPELINE_ID);
+        execution.setRunStatus("RUNNING");
+        execution.setSystemPipelineCode("IMPORT");
+        execution.setSystemPipelineVersion(1);
+        when(stepRunMapper.selectExecution(TENANT, PIPELINE_ID)).thenReturn(execution);
+        Instant heartbeat = Instant.parse("2026-12-02T01:02:03Z");
+        Instant lastAdvance = Instant.parse("2026-12-02T01:01:30Z");
+        when(stepRunMapper.selectLatestProgressByPipelineInstance(TENANT, PIPELINE_ID))
+                .thenReturn(List.of(step("RUNNING", null)));
+        when(orchestratorProxy.pipelineProgressByInstance(TENANT, PIPELINE_ID))
+                .thenReturn(List.of(new ConsolePipelineProgressItemResponse(
+                        "LOAD", 42L, 100L, heartbeat, List.of(1L), lastAdvance, Milestone.WRITING_STAGING)));
+
+        var snapshots = service.stepsAuthorized(TENANT, PIPELINE_ID);
+        assertThat(snapshots).singleElement().satisfies(snapshot -> {
+            assertThat(snapshot.rowsProcessed()).isEqualTo(42L);
+            assertThat(snapshot.lastHeartbeatAt()).isEqualTo(heartbeat.toEpochMilli());
+            assertThat(snapshot.lastAdvanceAt()).isEqualTo(lastAdvance.toEpochMilli());
+            assertThat(snapshot.milestone()).isEqualTo(Milestone.WRITING_STAGING);
+        });
     }
 }

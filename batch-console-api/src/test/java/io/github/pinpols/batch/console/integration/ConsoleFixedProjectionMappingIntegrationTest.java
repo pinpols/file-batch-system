@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -39,6 +40,7 @@ import io.github.pinpols.batch.console.domain.file.view.FileRecordSummaryView;
 import io.github.pinpols.batch.console.domain.file.view.FileTemplateConfigQueryView;
 import io.github.pinpols.batch.console.domain.file.view.FileTemplateConfigReadinessView;
 import io.github.pinpols.batch.console.domain.file.view.FileTemplateSecurityFlagsView;
+import io.github.pinpols.batch.console.domain.job.application.contract.response.JobExecutionProgressResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.JobExecutionProgressResponse.Stage;
 import io.github.pinpols.batch.console.domain.job.mapper.JobDefinitionMapper;
 import io.github.pinpols.batch.console.domain.job.mapper.JobExecutionMapper;
@@ -288,6 +290,68 @@ class ConsoleFixedProjectionMappingIntegrationTest extends AbstractIntegrationTe
                 .filteredOn(row -> "COMPUTE".equals(row.stageCode()))
                 .extracting(Stage::rowsProcessed)
                 .containsExactly(600L);
+    }
+
+    @Test
+    @DisplayName("导出历史尝试保留自身产出，当前尝试单独显示续跑位点")
+    void shouldKeepCheckpointSeparateFromHistoricalOutput() {
+        String tenant = tenant();
+        Long pipelineId = jdbc.queryForObject("""
+                insert into batch.pipeline_instance(tenant_id,job_code,pipeline_type,system_pipeline_code,
+                    system_pipeline_version,current_stage,run_status,trace_id)
+                values (?,'EXPORT_CHECKPOINT','EXPORT','EXPORT',1,'GENERATE','RUNNING','checkpoint')
+                returning id
+                """, Long.class, tenant);
+        jdbc.update("""
+                insert into batch.pipeline_step_run(pipeline_instance_id,step_code,stage_code,run_seq,
+                    step_status,output_summary)
+                values (?,'GENERATE','GENERATE',1,'SUCCESS','{"recordCount":25}'::jsonb),
+                       (?,'GENERATE','GENERATE',2,'RUNNING',null)
+                """, pipelineId, pipelineId);
+        jdbc.update("""
+                insert into batch.pipeline_progress(tenant_id,pipeline_instance_id,stage,processed_count)
+                values (?,?,'GENERATE',120)
+                """, tenant, pipelineId);
+
+        List<FilePipelineProgressStepView> attempts = steps.selectProgressByPipelineInstance(tenant, pipelineId);
+        assertThat(attempts)
+                .extracting(FilePipelineProgressStepView::rowsProcessed)
+                .containsExactly(25L, null);
+        assertThat(attempts)
+                .extracting(FilePipelineProgressStepView::checkpointRows)
+                .containsExactly(null, 120L);
+        assertThat(jobExecution.selectStages(tenant, pipelineId))
+                .singleElement()
+                .satisfies(stage -> {
+                    assertThat(stage.rowsProcessed()).isNull();
+                    assertThat(stage.lastHeartbeatAt()).isNull();
+                    assertThat(stage.checkpointRows()).isEqualTo(120L);
+                    assertThat(stage.checkpointUpdatedAt()).isNotNull();
+                });
+    }
+
+    @Test
+    @DisplayName("加工历史 COMPUTE 步骤兼容仅记录 stagedCount 的摘要，COMMIT 不回退 stagedCount")
+    void shouldFallbackComputeRowsProcessedToStagedCount_whenProcessedCountMissing() {
+        String tenant = tenant();
+        Long pipelineId = jdbc.queryForObject("""
+                insert into batch.pipeline_instance(tenant_id,job_code,pipeline_type,system_pipeline_code,
+                    system_pipeline_version,current_stage,run_status,trace_id)
+                values (?,'PROCESS_LEGACY_STAGED','PROCESS','PROCESS',1,'COMMIT','SUCCESS','legacy-staged')
+                returning id
+                """, Long.class, tenant);
+        jdbc.update("""
+                insert into batch.pipeline_step_run(pipeline_instance_id,step_code,stage_code,run_seq,
+                    step_status,output_summary)
+                values (?,'COMPUTE','COMPUTE',1,'SUCCESS','{"stagedCount":42}'::jsonb),
+                       (?,'COMMIT','COMMIT',1,'SUCCESS','{"stagedCount":42}'::jsonb)
+                """, pipelineId, pipelineId);
+
+        assertThat(jobExecution.selectStages(tenant, pipelineId))
+                .extracting(
+                        JobExecutionProgressResponse.Stage::stageCode,
+                        JobExecutionProgressResponse.Stage::rowsProcessed)
+                .containsExactlyInAnyOrder(tuple("COMPUTE", 42L), tuple("COMMIT", null));
     }
 
     @Test

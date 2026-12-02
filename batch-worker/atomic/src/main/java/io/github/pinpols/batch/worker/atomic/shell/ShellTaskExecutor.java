@@ -397,6 +397,7 @@ public class ShellTaskExecutor implements BatchTaskExecutor {
             OutputReader stderrReader =
                     startReaderThread(proc.getErrorStream(), props.getMaxStderrBytes(), "stderr-" + invocationId);
 
+            log.debug("atomic execution milestone: SHELL_WAITING_EXIT");
             boolean finished = proc.waitFor(inv.timeout.toMillis(), TimeUnit.MILLISECONDS);
             if (!finished) {
                 destroyProcessTree(proc);

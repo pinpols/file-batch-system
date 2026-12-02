@@ -104,7 +104,7 @@ class DefaultDispatchStageExecutorTest {
                         .find("dispatch.receipt.total")
                         .tag("workerType", "DISPATCH")
                         .counter())
-                .isNotNull();
+                .isNull();
         assertThat(hasTagKey("dispatch.receipt.total", "tenant")).isFalse();
         verify(pipelineRuns).finishStepRunSuccess(eq(STEP_RUN_ID), any());
     }
@@ -194,8 +194,8 @@ class DefaultDispatchStageExecutorTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    @DisplayName("重试后确认成功才计入成功回执,确认失败不能计入")
-    void execute_countsReceiptOnlyWhenRetryRecoveryFullySucceeds(boolean ackSucceeds) {
+    @DisplayName("重试后流水线结果仍以确认步骤为准，回执计数由持久状态推进负责")
+    void execute_recordsAckOutcomeAfterRetry(boolean ackSucceeds) {
         DispatchStageStep delivery = stubStep(DispatchStage.DISPATCH);
         DispatchStageStep retry = stubStep(DispatchStage.RETRY);
         DispatchStageStep ack = stubStep(DispatchStage.ACK);
@@ -281,15 +281,13 @@ class DefaultDispatchStageExecutorTest {
         context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_INSTANCE_ID, PIPELINE_INSTANCE_ID);
         context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_STEP_DEFINITIONS, definitions);
 
-        stageExecutor.execute(context);
+        var results = stageExecutor.execute(context);
 
-        var receiptCounter = meterRegistry.find("dispatch.receipt.total").counter();
-        if (ackSucceeds) {
-            assertThat(receiptCounter).isNotNull();
-            assertThat(receiptCounter.count()).isEqualTo(1.0);
-        } else {
-            assertThat(receiptCounter).isNull();
-        }
+        assertThat(results).anySatisfy(result -> {
+            assertThat(result.stage()).isEqualTo(DispatchStage.ACK);
+            assertThat(result.success()).isEqualTo(ackSucceeds);
+        });
+        assertThat(meterRegistry.find("dispatch.receipt.total").counter()).isNull();
     }
 
     @Test

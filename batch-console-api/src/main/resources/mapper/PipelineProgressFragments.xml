@@ -2,24 +2,36 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments">
     <!-- 调用方以s/p/pr分别引用步骤、Pipeline与checkpoint；摘要只补对应成功尝试。 -->
-    <sql id="ProcessStageCountJoin">
+    <sql id="StageOutputCountJoin">
         left join lateral (
-            select case when p.system_pipeline_code = 'PROCESS' and s.step_status = 'SUCCESS'
-                then case when s.stage_code = 'COMMIT'
-                    then s.output_summary -&gt; 'publishedCount'
-                    else s.output_summary -&gt; 'processedCount' end
+            select case when s.step_status = 'SUCCESS' then
+                case
+                    when p.system_pipeline_code = 'IMPORT' and s.stage_code = 'PARSE'
+                        then s.output_summary -&gt; 'parsedCount'
+                    when p.system_pipeline_code = 'IMPORT' and s.stage_code = 'VALIDATE'
+                        then s.output_summary -&gt; 'validatedCount'
+                    when p.system_pipeline_code = 'IMPORT' and s.stage_code = 'LOAD'
+                        then s.output_summary -&gt; 'loadedCount'
+                    when p.system_pipeline_code = 'EXPORT' and s.stage_code = 'GENERATE'
+                        then s.output_summary -&gt; 'recordCount'
+                    when p.system_pipeline_code = 'PROCESS' and s.stage_code = 'COMMIT'
+                        then s.output_summary -&gt; 'publishedCount'
+                    when p.system_pipeline_code = 'PROCESS' and s.stage_code = 'COMPUTE'
+                        then coalesce(s.output_summary -&gt; 'processedCount', s.output_summary -&gt; 'stagedCount')
+                    when p.system_pipeline_code = 'PROCESS' and s.stage_code = 'VALIDATE'
+                        then s.output_summary -&gt; 'processedCount'
+                end
                 end as value
-        ) process_summary on true
+        ) stage_summary on true
         left join lateral (
-            select case when jsonb_typeof(process_summary.value) = 'number'
-                then process_summary.value::text::numeric end as value
-        ) process_count on true
+            select case when jsonb_typeof(stage_summary.value) = 'number'
+                then stage_summary.value::text::numeric end as value
+        ) stage_count on true
     </sql>
     <!-- 只接受非负Long整数，不把字符串、溢出或未知值转换成伪造的0。 -->
     <sql id="ProcessedRows">
-        coalesce(pr.processed_count,
-            case when process_count.value between 0 and 9223372036854775807
-                      and trunc(process_count.value) = process_count.value
-                then process_count.value::bigint end) as rows_processed
+        case when stage_count.value between 0 and 9223372036854775807
+                      and trunc(stage_count.value) = stage_count.value
+                then stage_count.value::bigint end as rows_processed
     </sql>
 </mapper>

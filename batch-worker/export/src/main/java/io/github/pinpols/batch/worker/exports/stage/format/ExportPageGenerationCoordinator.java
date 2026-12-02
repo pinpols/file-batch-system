@@ -3,6 +3,7 @@ package io.github.pinpols.batch.worker.exports.stage.format;
 import java.util.List;
 import java.util.Map;
 
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.common.plugin.ExportDataPlugin;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 
@@ -57,6 +58,7 @@ final class ExportPageGenerationCoordinator {
             if (EmptyValues.isEmpty(details)) {
                 break;
             }
+            long pageStartCount = recordCount;
             for (Map<String, Object> detail : details) {
                 if (ctx.maxRows() > 0 && recordCount >= ctx.maxRows()) {
                     throw new ExportRowLimitExceededException(recordCount + 1, ctx.maxRows());
@@ -71,8 +73,17 @@ final class ExportPageGenerationCoordinator {
             // 终页不记 null cursor；下一次续跑必须从最后一个有效页边界开始，避免重复写整份文件。
             boolean checkpointCanResumeWithFileCursor = checkpoint != null && fileSync != null && cursor != null;
             if (checkpointCanResumeWithFileCursor) {
+                boolean reportSync = ctx.progressRegistry() != null
+                        && recordCount / PROGRESS_PUBLISH_EVERY_N_ROWS > pageStartCount / PROGRESS_PUBLISH_EVERY_N_ROWS;
+                if (reportSync) {
+                    ctx.progressRegistry()
+                            .publish(ctx.jobContext(), "GENERATE", recordCount, null, Milestone.SYNCING_FILE);
+                }
                 long byteOffset = fileSync.flushAndSync();
                 checkpoint.advance(byteOffset, cursor, recordCount);
+                if (reportSync) {
+                    publishProgress(ctx, recordCount);
+                }
             }
             if (cursor == null) {
                 break;

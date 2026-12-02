@@ -36,12 +36,12 @@ Worker step
 说明：
 
 1. 运行态缓存按 `tenantId + pipelineInstanceId + taskId + stageCode + workerCode + partitionInvocationId + pipelineStepRunId` 隔离，同一 Worker 并发执行多个分片时不会相互覆盖。
-2. 控制面按 `pipelineInstanceId + stageCode` 聚合当前分片；`rowsProcessed` 求和，只有所有分片都提供 total 时才汇总 `totalRowsHint`。
+2. 控制面按 `pipelineInstanceId + stageCode` 汇总具备有效认领且能关联当前运行尝试的分片样本。样本不代表全作业分母，多分片 Import 不提供总量。
 3. `pipeline_progress` 是 checkpoint / resume 的持久真相源；节点本地缓存只补充实时观测，5 分钟未刷新即过期，不承担恢复语义。
-4. 内部查询在同一租户只读事务快照核对 Job/Task/Partition/Pipeline 状态、Worker 归属、分区认领与有效租约、阶段最新尝试。失租、终态、dry-run 和身份缺失样本不补实时值。旧进程空心跳不删除带身份的新样本；同一次执行迟到的较小计数不回退，旧样本保留原时间戳，TTL 后清除。
+4. 内部查询在同一租户只读事务快照核对 Job/Task/Partition/Pipeline 状态、Worker 归属、分区认领与有效租约、阶段最新尝试。失租、终态、dry-run 和身份缺失样本不补实时值。旧进程空心跳不删除带身份的新样本；同一次执行迟到的较小计数不回退，旧样本保留原时间戳，TTL 后清除。Orchestrator 首次收到样本或发现行数、里程碑变化时更新 `lastAdvanceAt`，重复心跳仅刷新 `lastHeartbeatAt`。
 5. heartbeat 频率天然是秒级到几十秒级，不适合做毫秒级动画。
 6. 删除 Java/Python SDK 的进程级标量上报、全局进度 sink 及 workerCode 查询。BYO SDK 不伪造 pipeline 标识；通用任务进度回调保持独立，不等同于文件 pipeline 的实时行数。
-7. PROCESS未写文件checkpoint时，Console可从对应成功阶段尝试的正式`output_summary`补充持久计数：COMMIT读取实际`publishedCount`，其余阶段读取`processedCount`。仅接收非负Long范围整数，字符串、负数、溢出及缺失保持未知，真实0保留0；不返回原摘要内容。历史尝试与最新尝试分别投影，不把旧成功计数填到新运行尝试，也不以输入条数推算发布条数。
+7. Console 从当前成功步骤的 `output_summary` 取阶段产出。Import 取解析、校验、入库对应计数，Export 取生成行数，Process COMMIT 取实际发布数。计数仅接收非负 Long 范围整数，保留实际的 0。历史尝试与最新尝试各自投影，旧成功计数不进入新的运行尝试。
 
 ## 4. SSE 刷新策略
 
@@ -99,11 +99,11 @@ Workflow运行与租户业务日查询已提供完整快照 `/events`：服务�
 
 | 类型 | 是否展示行级进度 | 推荐字段 | 备注 |
 |---|---|---|---|
-| IMPORT `LOAD` | 是 | `taskId`, `pipelineInstanceId`, `stageCode`, `rowsProcessed`, `totalRowsHint` | 分批 flush 后上报；总量未知时只显示 processed |
-| EXPORT `GENERATE` | 是 | `taskId`, `pipelineInstanceId`, `stageCode`, `rowsProcessed`, `totalRowsHint` | 分页生成时上报；并发分片由控制面聚合 |
-| PROCESS `COMPUTE` / `COMMIT` | 可选 | `rowsProcessed`, `totalRowsHint` | 只有 copy / aggregate / 插件能给出稳定行数时才上报 |
-| DISPATCH | 默认否 | receipt / checksum / retry / channel status | 分发更关心远端回执和完整性，不强行显示行数 |
-| ATOMIC SQL / HTTP / SHELL / STORED_PROC | 默认否 | heartbeat details JSON | 原子任务不制造百分比；业务 handler 可选择上报自定义 progress |
+| IMPORT `PARSE` / `VALIDATE` / `LOAD` | 是 | 解析成功写入行数、校验通过行数、入库行数 | 单分片解析每 1,024 行采样，多分片会重复扫描文件，解析期只展示步骤状态。校验复用分批边界。LOAD 可使用本次校验已有的单分片总数。 |
+| EXPORT `GENERATE` | 是 | 已生成行数、同步文件里程碑、可续跑行数 | 复用生成节流和文件 checkpoint。检查点独立展示；不新增源表 COUNT，未知总量时不算 ETA。 |
+| PROCESS `COMPUTE` / `COMMIT` | 里程碑 | 计算、写暂存、发布、清理暂存 | 单条 SQL 未返回时没有可靠行数。可按批确认结果的插件可用同一阶段进度入口。COMMIT 终态从当前成功步骤读取实际发布量。 |
+| DISPATCH | 回执状态 | 发送状态、投递尝试、回执状态与回执码 | 以分发记录的 ACKED 状态迁移为成功回执计数，覆盖即时确认与异步回执轮询。若任务成功而回执仍 PENDING，分别显示。 |
+| ATOMIC SQL / HTTP / SHELL / STORED_PROC / SPARK | 执行状态 | 任务心跳、执行时间、结果与错误 | 现有 DEBUG 日志补充等待 SQL／远端响应／进程退出里程碑。Console 标明外部结果未知；自定义 handler 可沿用 SDK 的进度上报。 |
 | TRIGGER / ORCHESTRATOR 内部任务 | 否 | status event / backlog / lag | 这类是控制面状态，不归 pipeline step 进度展示 |
 
 ## 7. 状态与降级
@@ -111,7 +111,7 @@ Workflow运行与租户业务日查询已提供完整快照 `/events`：服务�
 | 场景 | 页面行为 |
 |---|---|
 | `rowsProcessed == null` | 显示 `—`，不显示进度条 |
-| `totalRowsHint == null` | 显示 processed 计数，不计算百分比和 ETA |
+| `totalRowsHint == null` | 显示已有处理计数、最近推进时间、采样过期提示及可用位点，不计算百分比和 ETA |
 | `rowsProcessed > totalRowsHint` | 显示计数，百分比上限 clamp 到 100%，并记录前端异常埋点 |
 | `lastHeartbeatAt` 超过 90 秒 | 显示 stale / 心跳过旧，不直接判失败 |
 | step 已终态 | 保留最后一次快照；成功态可显示 100%，失败态显示最后 processed |
@@ -165,7 +165,15 @@ Workflow运行与租户业务日查询已提供完整快照 `/events`：服务�
 
 前端移除dirty+GET与固定轮询，在线直接应用完整快照；初始/重连/reset读取，失联退避查询。运行列表、阶段概览和表格状态同步；阶段表处理行数/总量未知时保持空值。单实例旧查询仅保留兼容；当前页面文件摘要同样从完整快照读取。
 
-Job实时补值匹配stepRunId与runSeq，仅在Job和步骤都未终态、步骤运行且持久计数为空时应用；Job或Pipeline根已终态时不吸收迟到缓存。持久值不被缓存覆盖，旧尝试和已完成阶段不补实时值。真实Worker与故障恢复业务验收仍未据此关闭。
+Job 实时采样匹配 stepRunId 与 runSeq，仅在 Job 和 Pipeline 未终态且步骤运行时应用。实时处理量与 checkpoint 的计数、写入时间各自返回。成功步骤的产出取对应阶段摘要，历史记录不继承后续尝试的位点。
+
+### 2026-12-02 五类 Worker 进度细化
+
+口径和实现见上表。文件阶段继续通过 Worker 心跳传输，Console 仅对已订阅且有运行中阶段的 Pipeline 查询实时缓存；批次内更新只写进程内注册表。未引入额外数据库写入、SQL 扫描、心跳任务或 SSE 通道。多分片实时行数代表当前有效上报样本，已结束和未报告的分片不在合计内。
+
+目标验证覆盖无总量心跳过期、心跳正常但业务不推进、实时行数与 checkpoint 距离、失租后旧尝试不再补值、Dispatch 等待后确认，以及 Atomic 外部结果未知。真实 Worker 中断恢复和目标环境容量需用当前部署执行留证。
+
+本地验证基于后端 `1e73ae38a` 与前端 `deeab5956` 的工作区。后端定向回归 97 项通过，含真实 PostgreSQL 的认领与历史步骤投影。最终再次执行 Export 续跑 14 项，以及 Import 和 Process 的真实 PostgreSQL 恢复 10 项，均通过。前端定向回归 25 项通过，类型、OpenAPI 生成一致性和双语检查通过，Compose 同版本镜像的 promtool 规则测试通过。部署环境的 Worker 至浏览器联验和运行容量仍待验证。
 
 已处理行数或总量未知时ETA为空，不能将null当作0；精确Pipeline深链在运行/阶段标签间保留ID过滤，不用模糊keyword关联历史实例。
 

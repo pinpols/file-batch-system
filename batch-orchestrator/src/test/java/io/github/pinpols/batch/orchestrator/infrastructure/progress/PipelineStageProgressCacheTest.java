@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto;
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.orchestrator.domain.view.PipelineProgressClaimView;
 import io.github.pinpols.batch.orchestrator.domain.view.PipelineProgressStageView;
 import io.github.pinpols.batch.orchestrator.infrastructure.progress.PipelineStageProgressCache.PipelineSnapshot;
@@ -181,6 +182,33 @@ class PipelineStageProgressCacheTest {
         assertThat(cache.snapshotByPipeline("ta", 99L, claims, List.of())).isEmpty();
         clock.advance(Duration.ofMinutes(6));
         assertThat(cache.snapshotByPipeline("ta", 99L, claims, stages)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("相同里程碑重复心跳只刷新接收时间，未知行数保持为空")
+    void shouldRefreshOnlyHeartbeat_whenMilestoneUnchanged() {
+        var claims = List.of(new PipelineProgressClaimView(11L, "worker", "a"));
+        var stages = List.of(new PipelineProgressStageView(700L, "COMMIT", 1));
+        var publishing = new WorkerPipelineProgressDto(11L, 99L, "COMMIT", null, null, "a", 700L, Milestone.PUBLISHING);
+        Instant firstAdvance = clock.instant();
+        cache.publish("ta", "worker", List.of(publishing));
+        clock.advance(Duration.ofSeconds(30));
+        cache.publish("ta", "worker", List.of(publishing));
+
+        var unchanged = cache.snapshotByPipeline("ta", 99L, claims, stages).getFirst();
+        assertThat(unchanged.rowsProcessed()).isNull();
+        assertThat(unchanged.lastAdvanceAt()).isEqualTo(firstAdvance);
+        assertThat(unchanged.heartbeatAt()).isEqualTo(clock.instant());
+
+        clock.advance(Duration.ofSeconds(30));
+        cache.publish(
+                "ta",
+                "worker",
+                List.of(new WorkerPipelineProgressDto(
+                        11L, 99L, "COMMIT", null, null, "a", 700L, Milestone.CLEANING_STAGING)));
+        var advanced = cache.snapshotByPipeline("ta", 99L, claims, stages).getFirst();
+        assertThat(advanced.milestone()).isEqualTo(Milestone.CLEANING_STAGING);
+        assertThat(advanced.lastAdvanceAt()).isEqualTo(clock.instant());
     }
 
     private static final class MutableClock extends Clock {

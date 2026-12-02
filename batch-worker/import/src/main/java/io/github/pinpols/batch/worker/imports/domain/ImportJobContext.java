@@ -10,6 +10,7 @@ import lombok.EqualsAndHashCode;
 import lombok.ToString;
 
 import io.github.pinpols.batch.worker.core.support.ExecutionContext;
+import io.github.pinpols.batch.worker.core.support.StageProgress;
 
 /**
  * 单次导入作业的运行时上下文，贯穿解析、校验、写库等各阶段。 实现 {@link
@@ -32,4 +33,9 @@ public class ImportJobContext implements ExecutionContext {
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
     private ImportStagingFiles stagingFiles;
+
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private StageProgress stageProgress;
 }

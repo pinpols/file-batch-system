@@ -605,6 +605,7 @@ public class HttpTaskExecutor implements BatchTaskExecutor {
 
         Map<String, Object> output = new HashMap<>();
         int statusCode;
+        log.debug("atomic execution milestone: HTTP_WAITING_RESPONSE");
         try (Response resp = call.newCall(req.build()).execute()) {
             statusCode = resp.code();
             int max = props.getMaxResponseBytes();

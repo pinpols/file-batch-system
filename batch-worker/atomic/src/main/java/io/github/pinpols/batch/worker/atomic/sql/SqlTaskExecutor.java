@@ -427,6 +427,7 @@ public class SqlTaskExecutor implements BatchTaskExecutor {
             throws SQLException {
         try (Statement stmt = conn.createStatement()) {
             stmt.setQueryTimeout(inv.timeoutSec);
+            log.debug("atomic execution milestone: SQL_WAITING_RESULT");
             boolean hasResultSet = stmt.execute(sql);
             if (!hasResultSet) {
                 int affected = stmt.getUpdateCount();

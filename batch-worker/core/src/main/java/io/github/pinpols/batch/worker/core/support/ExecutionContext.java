@@ -39,4 +39,10 @@ public interface ExecutionContext {
     void setAttributes(Map<String, Object> attributes);
 
     String getRawPayload();
+
+    default StageProgress getStageProgress() {
+        return null;
+    }
+
+    default void setStageProgress(StageProgress progress) {}
 }

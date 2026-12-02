@@ -2,7 +2,9 @@ package io.github.pinpols.batch.worker.processes.stage;
 
 import org.springframework.stereotype.Component;
 
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.common.service.DryRunGuard;
+import io.github.pinpols.batch.worker.core.support.StageProgress;
 import io.github.pinpols.batch.worker.processes.domain.ProcessJobContext;
 import io.github.pinpols.batch.worker.processes.domain.ProcessStage;
 import io.github.pinpols.batch.worker.processes.domain.ProcessStageResult;
@@ -27,6 +29,7 @@ public class CommitStep implements ProcessStageStep {
         if (plugin == null) {
             return ProcessStageResult.success(stage());
         }
+        StageProgress.report(context, null, null, Milestone.PUBLISHING);
         ProcessStageResult result = plugin.commit(context);
         return result == null ? ProcessStageResult.success(stage()) : result;
     }

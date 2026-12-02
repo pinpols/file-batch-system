@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import lombok.extern.slf4j.Slf4j;
@@ -19,8 +20,10 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.worker.core.domain.PipelineStepDefinition;
 import io.github.pinpols.batch.worker.core.domain.PipelineStepTemplate;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
+import io.github.pinpols.batch.worker.core.infrastructure.PipelineStageProgressRegistry;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformPipelineRunRepository;
 import io.github.pinpols.batch.worker.core.support.AbstractStageExecutor;
+import io.github.pinpols.batch.worker.core.support.PipelineStageMetrics;
 import io.github.pinpols.batch.worker.core.support.StageFailureCode;
 import io.github.pinpols.batch.worker.imports.domain.ImportJobContext;
 import io.github.pinpols.batch.worker.imports.domain.ImportStage;
@@ -62,7 +65,17 @@ public class DefaultImportStageExecutor extends AbstractStageExecutor<ImportJobC
             PlatformPipelineRunRepository pipelineRuns,
             ImportRecordGovernanceService recordGovernanceService,
             ObjectProvider<MeterRegistry> meterRegistryProvider) {
-        super(pipelineRuns);
+        this(steps, pipelineRuns, recordGovernanceService, meterRegistryProvider, null);
+    }
+
+    @Autowired
+    public DefaultImportStageExecutor(
+            List<ImportStageStep> steps,
+            PlatformPipelineRunRepository pipelineRuns,
+            ImportRecordGovernanceService recordGovernanceService,
+            ObjectProvider<MeterRegistry> meterRegistryProvider,
+            PipelineStageProgressRegistry progressRegistry) {
+        super(pipelineRuns, progressRegistry);
         this.stepsByImplCode = indexByImplCode(steps);
         this.stepsByStage = indexByStage(steps);
         this.defaultStepDefinitions = buildDefaultStepDefinitions();
@@ -170,8 +183,10 @@ public class DefaultImportStageExecutor extends AbstractStageExecutor<ImportJobC
     protected ImportStageResult executeOneStep(ImportJobContext context, PipelineStepDefinition step) {
         ImportStage stage = toStage(step.stageCode());
         ImportStageStep stageStep = stepsByImplCode.get(step.implCode());
+        long startedNanos = System.nanoTime();
+        ImportStageResult result;
         try {
-            return stageStep == null
+            result = stageStep == null
                     ? ImportStageResult.failure(
                             stage,
                             StageFailureCode.STEP_NOT_FOUND.name(),
@@ -193,7 +208,7 @@ public class DefaultImportStageExecutor extends AbstractStageExecutor<ImportJobC
                     context.getTenantId(),
                     context.getAttributes().get(PipelineRuntimeKeys.FILE_ID),
                     SwallowedExceptionLogger.summary(exception));
-            return ImportStageResult.failure(
+            result = ImportStageResult.failure(
                     stage, StageFailureCode.BUSINESS_ERROR.name(), exception, ERROR_OBJECT_MAPPER);
         } catch (Exception exception) {
             String failureSummary = SwallowedExceptionLogger.summary(exception);
@@ -205,7 +220,7 @@ public class DefaultImportStageExecutor extends AbstractStageExecutor<ImportJobC
                     LogSanitizer.value(context.getTenantId()),
                     LogSanitizer.value(context.getAttributes().get(PipelineRuntimeKeys.FILE_ID)),
                     failureSummary);
-            return ImportStageResult.failure(
+            result = ImportStageResult.failure(
                     stage,
                     StageFailureCode.INFRA_ERROR.name(),
                     "error.worker.stage_infra_error",
@@ -213,6 +228,14 @@ public class DefaultImportStageExecutor extends AbstractStageExecutor<ImportJobC
                     failureSummary,
                     ERROR_OBJECT_MAPPER);
         }
+        PipelineStageMetrics.record(
+                meterRegistryProvider.getIfAvailable(),
+                ImportWorkerType.IMPORT,
+                stage.name(),
+                result.success(),
+                result.code(),
+                System.nanoTime() - startedNanos);
+        return result;
     }
 
     @Override

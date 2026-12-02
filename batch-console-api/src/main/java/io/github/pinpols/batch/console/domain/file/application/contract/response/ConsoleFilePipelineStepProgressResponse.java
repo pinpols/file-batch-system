@@ -1,5 +1,7 @@
 package io.github.pinpols.batch.console.domain.file.application.contract.response;
 
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
+
 public record ConsoleFilePipelineStepProgressResponse(
         Long stepId,
         Long pipelineInstanceId,
@@ -10,4 +12,8 @@ public record ConsoleFilePipelineStepProgressResponse(
         Long lastHeartbeatAt,
         String stepStatus,
         Integer runSeq,
-        String errorCode) {}
+        String errorCode,
+        Long checkpointRows,
+        Long checkpointUpdatedAt,
+        Long lastAdvanceAt,
+        Milestone milestone) {}

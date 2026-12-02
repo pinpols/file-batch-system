@@ -4700,9 +4700,13 @@ paths:
                             pipelineInstanceId: { type: integer, format: int64 }
                             stepCode: { type: string }
                             stageCode: { type: string }
-                            rowsProcessed: { type: integer, format: int64, nullable: true, description: '实时已处理行数;持久 checkpoint 为空时服务端按当前 worker 从 orchestrator 内存 cache 桥接补上,均无则 null' }
+                            rowsProcessed: { type: integer, format: int64, nullable: true, description: '当前执行的处理数或当前步骤的成功产出。' }
                             totalRowsHint: { type: integer, format: int64, nullable: true }
                             lastHeartbeatAt: { type: integer, format: int64, nullable: true }
+                            checkpointRows: { type: integer, format: int64, nullable: true }
+                            checkpointUpdatedAt: { type: integer, format: int64, nullable: true }
+                            lastAdvanceAt: { type: integer, format: int64, nullable: true }
+                            milestone: { $ref: '#/components/schemas/PipelineProgressMilestone' }
                             stepStatus: { type: string, nullable: true }
                             runSeq: { type: integer, nullable: true }
                             errorCode: { type: string, nullable: true }
@@ -17191,6 +17195,10 @@ components:
           type: array
           description: Latest attempt per stage; historical attempts stay in the paginated step query.
           items: { $ref: '#/components/schemas/PipelineExecutionStepProgress' }
+    PipelineProgressMilestone:
+      type: string
+      nullable: true
+      enum: [COMPUTING, WRITING_STAGING, PUBLISHING, CLEANING_STAGING, SYNCING_FILE]
     PipelineExecutionStepProgress:
       type: object
       required: [stepId, pipelineInstanceId, stepCode, stageCode, stepStatus]
@@ -17205,6 +17213,10 @@ components:
         rowsProcessed: { type: integer, format: int64, nullable: true }
         totalRowsHint: { type: integer, format: int64, nullable: true }
         lastHeartbeatAt: { type: integer, format: int64, nullable: true }
+        checkpointRows: { type: integer, format: int64, nullable: true }
+        checkpointUpdatedAt: { type: integer, format: int64, nullable: true }
+        lastAdvanceAt: { type: integer, format: int64, nullable: true }
+        milestone: { $ref: '#/components/schemas/PipelineProgressMilestone' }
     JobExecutionProgress:
       type: object
       required: [tenantId, jobInstanceId, jobCode, instanceStatus, generatedAt, stageGraphAvailable, counts, stages]
@@ -17247,6 +17259,10 @@ components:
         runSeq: { type: integer, nullable: true }
         rowsProcessed: { type: integer, format: int64, nullable: true }
         lastHeartbeatAt: { type: string, format: date-time, nullable: true }
+        checkpointRows: { type: integer, format: int64, nullable: true }
+        checkpointUpdatedAt: { type: string, format: date-time, nullable: true }
+        lastAdvanceAt: { type: string, format: date-time, nullable: true }
+        milestone: { $ref: '#/components/schemas/PipelineProgressMilestone' }
         errorCode: { type: string, nullable: true }
     WorkflowExecutionProgress:
       type: object
