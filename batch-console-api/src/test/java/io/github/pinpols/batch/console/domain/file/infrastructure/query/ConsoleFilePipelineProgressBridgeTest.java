@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -128,8 +129,8 @@ class ConsoleFilePipelineProgressBridgeTest {
     @DisplayName("实时行数、心跳和持久检查点分别返回")
     void shouldKeepLiveRowsAndCheckpointSeparate() {
         stubTenant();
-        var checkpointAt = java.time.Instant.ofEpochMilli(1_000);
-        var heartbeatAt = java.time.Instant.ofEpochMilli(3_000);
+        var checkpointAt = Instant.ofEpochMilli(1_000);
+        var heartbeatAt = Instant.ofEpochMilli(3_000);
         when(stepRunMapper.selectProgressByPipelineInstance(TENANT, PIPELINE_ID))
                 .thenReturn(List.of(new FilePipelineProgressStepView(
                         1L, PIPELINE_ID, "LOAD", "LOAD", "RUNNING", null, null, checkpointAt, 1, null, 100L)));
