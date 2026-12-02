@@ -148,10 +148,15 @@ orchestrator:
 
 ## 指标
 
-- `batch.import.event_arrival.notifications` — 事件开关开启时收到的通知数，包含扫描总开关关闭及在途合并的通知。
-- `batch.import.event_arrival.scans` — 即时扫描取得租约并启动的次数，不代表完整周期完成或对象成功登记。
+- `batch.import.event_arrival.notifications` 统计事件入口收到的通知。 `scans` 统计正常返回且取得租约的即时扫描，`coalesced` 统计同进程已有即时扫描时合并的通知。租约未取得另由扫描结果计数。
+- `batch.import.ingress.scan` 同时覆盖轮询与事件入口，按 `success`、`failure`、`lease_unavailable`、`lease_lost`、`ownership_inactive` 计数。成功表示一次有界扫描完成，分页余量由后续扫描继续处理。已关闭扫描不计失败。
+- `batch.import.ingress.scan.enabled` 和 `batch.import.ingress.scan.last.success.timestamp.seconds` 记录启用状态和最近成功时间。尚无成功时为 0。
+- `batch.import.ingress.registration` 按 `registered`、`adopted`、`failure` 计数，提交后才计成功。登记成功表示持久化路径返回文件记录 ID，包含并发去重后复用同一记录。 `batch.import.ingress.registration.delay` 取对象存储的最后修改时间至成功提交的差，缺失或晚于提交时不采样。延迟包含完成标记或清单等待，与通知送达时间口径不同。指标不携带租户、桶或对象键。
+- Prometheus 按抓取 job 聚合。扫描失败在 10 分钟窗口内持续命中 5 分钟时告警。已启用扫描器全组无成功，或最近成功超过 10 分钟且条件持续 5 分钟时告警。近 10 分钟内登记延迟超过 15 分钟且条件持续 5 分钟时告警。无抓取目标由服务可用性规则负责。
 
-当前仅有上述两个计数器,尚无即时/轮询扫描的成功与失败、最近成功时间、登记结果或对象到达至 `file_record` 的延迟指标,也没有对应的 Prometheus 告警。通知撞上在途扫描时会合并并返回 `triggered=false`；对象可能在当前枚举游标之后或之前落地，仍需后续批次或周期发现，当前没有合并数量或事件到登记延迟指标。剩余指标和告警验收跟踪于 [TODO Master OBS-ENV-05](../plans/todo-master.md#事件与可用性监控目标环境验收2026-10-26)。
+通知与在途扫描合并时仍返回 `triggered=false`。晚于当前对象列表快照到达的对象由后续扫描发现。目标环境需结合现场轮询和扫描窗口配置核对阈值及收件回执，见 [OBS-ENV-05](../plans/todo-master.md#事件与可用性监控目标环境验收2026-10-26)。
+
+2026-12-02 本地验证，扫描器、分页、真实 PostgreSQL 围栏和事件入口共 65 项通过，Prometheus 3.11.3 的 `promtool test rules prometheus-batch-rules.test.yml` 覆盖告警触发、恢复及扫描关闭反例。目标抓取和实际送达使用部署后证据。
 
 ## 本地验证
 

@@ -63,6 +63,7 @@ import io.github.pinpols.batch.worker.imports.config.ImportScannerProperties;
 import io.github.pinpols.batch.worker.imports.config.ImportWorkerConfiguration;
 import io.github.pinpols.batch.worker.imports.mapper.ImportIngressScanMapper;
 import io.github.pinpols.batch.worker.imports.runtime.ImportIngressScanRepository.Lease;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("导入扫描持久进度与围栏")
@@ -194,7 +195,8 @@ class ImportIngressScanPersistenceIntegrationTest {
                 objectStore,
                 new ObjectMapper(),
                 scanRepository,
-                ownershipIdentity);
+                ownershipIdentity,
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), nestedProperties));
         declareOwnership(nested, nestedProperties);
         String setStateSql = "UPDATE batch.import_ingress_ownership SET state = ? WHERE scope_id = ?";
         jdbc.update(setStateSql, nestedState, nested.scanScope());
@@ -250,7 +252,8 @@ class ImportIngressScanPersistenceIntegrationTest {
                 objectStore,
                 new ObjectMapper(),
                 scanRepository,
-                ownershipIdentity);
+                ownershipIdentity,
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), nestedProperties));
         declareOwnership(nested, nestedProperties);
         String setStateSql = "UPDATE batch.import_ingress_ownership SET state = ? WHERE scope_id = ?";
         jdbc.update(setStateSql, nestedState, nested.scanScope());
@@ -556,7 +559,8 @@ class ImportIngressScanPersistenceIntegrationTest {
                 objectStore,
                 new ObjectMapper(),
                 scanRepository,
-                ownershipIdentity);
+                ownershipIdentity,
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), properties));
         declareOwnership(scanner, properties);
         assertThatThrownBy(() -> {
                     for (int tick = 0; tick < 20; tick++) {
@@ -717,7 +721,8 @@ class ImportIngressScanPersistenceIntegrationTest {
                 objectStore,
                 new ObjectMapper(),
                 scanRepository,
-                ownershipIdentity);
+                ownershipIdentity,
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), properties));
         assertThat(scanner.scan()).isEqualTo(ImportIngressScanner.ScanResult.OWNERSHIP_INACTIVE);
         String stateSql = "SELECT count(*) FROM batch.import_ingress_scan_state WHERE scope_id = ?";
         assertThat(jdbc.queryForObject(stateSql, Long.class, scanner.scanScope()))
@@ -922,7 +927,8 @@ class ImportIngressScanPersistenceIntegrationTest {
                 changingStore,
                 new ObjectMapper(),
                 scanRepository,
-                ownershipIdentity);
+                ownershipIdentity,
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), properties));
         declareOwnership(scanner, properties);
         String objectKey = prefix + "t1/orders.csv";
 
@@ -1107,7 +1113,8 @@ class ImportIngressScanPersistenceIntegrationTest {
                 changingStore,
                 new ObjectMapper(),
                 scanRepository,
-                ownershipIdentity);
+                ownershipIdentity,
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), properties));
         declareOwnership(scanner, properties);
 
         scanner.scan();
@@ -1252,7 +1259,8 @@ class ImportIngressScanPersistenceIntegrationTest {
                 blockingStore,
                 new ObjectMapper(),
                 scanRepository,
-                ownershipIdentity);
+                ownershipIdentity,
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), firstProperties));
         ImportIngressScanner second = new ImportIngressScanner(
                 fileRecords,
                 fileAudits,
@@ -1262,7 +1270,8 @@ class ImportIngressScanPersistenceIntegrationTest {
                 objectStore,
                 new ObjectMapper(),
                 scanRepository,
-                ownershipIdentity);
+                ownershipIdentity,
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), secondProperties));
         declareOwnership(first, firstProperties);
         declareOwnership(second, secondProperties);
         AtomicReference<Throwable> failure = new AtomicReference<>();
@@ -1422,7 +1431,8 @@ class ImportIngressScanPersistenceIntegrationTest {
                 objectStore,
                 new ObjectMapper(),
                 scanRepository,
-                ownershipIdentity);
+                ownershipIdentity,
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), properties));
         declareOwnership(scanner, properties);
         return scanner;
     }
