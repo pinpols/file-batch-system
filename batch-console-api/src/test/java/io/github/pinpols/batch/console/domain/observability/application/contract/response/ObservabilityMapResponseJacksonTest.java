@@ -117,10 +117,19 @@ class ObservabilityMapResponseJacksonTest {
                 new ConsolePipelineProgressItemResponse("LOAD", 100L, null, Instant.parse("2026-07-11T02:00:00Z")));
 
         assertThat(back)
-                .containsOnlyKeys("stageCode", "rowsProcessed", "totalRowsHint", "heartbeatAt", "stepRunIds")
+                .containsOnlyKeys(
+                        "stageCode",
+                        "rowsProcessed",
+                        "totalRowsHint",
+                        "heartbeatAt",
+                        "stepRunIds",
+                        "lastAdvanceAt",
+                        "milestone")
                 .containsEntry("stageCode", "LOAD")
                 .containsEntry("totalRowsHint", null)
-                .containsEntry("rowsProcessed", 100);
+                .containsEntry("rowsProcessed", 100)
+                .containsEntry("lastAdvanceAt", null)
+                .containsEntry("milestone", null);
     }
 
     private Map<String, Object> roundTrip(Object value) throws Exception {
