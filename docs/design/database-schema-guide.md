@@ -199,7 +199,7 @@ Workflow 关系和 DAG 配置示例见 [Workflow 依赖指南](../architecture/w
 | `api_key`、`secret_version` | API 凭据元数据及密钥版本；不存放可直接使用的明文密钥 |
 | `alert_event`、`alert_routing_config` | 告警事件及路由配置；V357 保存新关闭意图的时刻、原因及公平轮询尝试水位，最终渠道回执另由 `alert_notification_receipt` 保存 |
 | `alert_notification_receipt` | V356 告警最终渠道成功回执；按租户、平台指纹和接收渠道去重，分别保留发生/恢复送达证据，复合外键跟随原告警清理并强制 RLS |
-| `notification_channel`、`subscription_rule`、`notification_delivery_log` | 通知通道、订阅和投递记录 |
+| `notification_channel`、`subscription_rule`、`notification_delivery_log` | 通知通道、订阅和投递记录；V394 按 `(tenant_id, channel_code)` 约束订阅引用，物理清理先删订阅 |
 | `webhook_subscription`、`webhook_delivery_log` | Webhook 订阅及投递重试记录。[V392](../../db/migration/V392__bind_webhook_delivery_log_to_tenant_subscription.sql) 将投递日志的 `(tenant_id, subscription_id)` 绑定到订阅的 `(tenant_id, id)`；[V393](../../db/migration/V393__drop_webhook_delivery_log_legacy_subscription_fkey.sql) 删除 V45 的 `subscription_id` 单列外键，避免它先于同租户约束报错。软停用保留历史日志，物理删除或改写被引用订阅仍被拒绝。 |
 | `console_user_account`、`console_push_subscription`、`console_push_approval_notification` | Console 账号、浏览器设备订阅与审批通知记录 |
 | `workflow_terminal_notification_receipt`、`console_push_job_delivery` | Job/Workflow 终态的首次消费回执与 Job Push 的首次决定/冻结设备意图；设备投递引用同租户回执并强制 RLS。新库 V330 退役旧 `console_push_job_notification` lookback 去重表，非空旧账本拒绝切换；详见[通知运维说明](../runbook/workflow-terminal-notifications.md) |

@@ -225,7 +225,7 @@ public class DefaultConsoleNotificationApplicationService implements ConsoleNoti
         String sanitizedChannelName = ConsoleTextSanitizer.safeInput(request.getChannelName(), CHANNEL_NAME_MAX_LENGTH);
         String channelType = request.getChannelType();
         Boolean enabled = enabledOrDefault(request.getEnabled());
-        channelMapper.update(NotificationChannelUpdateParam.builder()
+        int updated = channelMapper.update(NotificationChannelUpdateParam.builder()
                 .tenantId(resolved)
                 .channelCode(channelCode)
                 .channelName(sanitizedChannelName)
@@ -234,6 +234,9 @@ public class DefaultConsoleNotificationApplicationService implements ConsoleNoti
                 .enabled(enabled)
                 .updatedBy(operator)
                 .build());
+        if (updated > 0 && !enabled) {
+            ruleMapper.disableByChannel(resolved, channelCode, operator);
+        }
     }
 
     private static String preserveMaskedChannelConfig(String submittedJson, Object storedValue) {
@@ -282,7 +285,11 @@ public class DefaultConsoleNotificationApplicationService implements ConsoleNoti
     @Transactional
     public void deleteChannel(String tenantId, String channelCode) {
         String resolved = tenantGuard.resolveTenant(tenantId);
-        channelMapper.deleteByCode(resolved, channelCode);
+        int deleted = channelMapper.deleteByCode(resolved, channelCode);
+        if (deleted > 0) {
+            ruleMapper.disableByChannel(
+                    resolved, channelCode, metadataResolver.current().operatorId());
+        }
     }
 
     @Override
@@ -308,14 +315,13 @@ public class DefaultConsoleNotificationApplicationService implements ConsoleNoti
         Preconditions.requireText(eventTypes, "eventTypes is required");
         NotificationEventTypePolicy.requireBusinessEventTypes(eventTypes);
         String channelCode = request.getChannelCode();
-        NotificationChannelRow selectedChannel = channelMapper.selectByCode(resolved, channelCode);
-        Preconditions.requireFound(selectedChannel, ERR_CHANNEL_NOT_FOUND + channelCode);
+        Boolean enabled = enabledOrDefault(request.getEnabled());
+        requireRuleChannel(resolved, channelCode, enabled);
         String operator = metadataResolver.current().operatorId();
         String ruleName = ConsoleTextSanitizer.safeInput(request.getRuleName(), RULE_NAME_MAX_LENGTH);
         Preconditions.requireText(ruleName, "ruleName is required");
         String severityFilter = ConsoleTextSanitizer.safeInput(request.getSeverityFilter(), SEVERITY_FILTER_MAX_LENGTH);
         String jobCodeFilter = ConsoleTextSanitizer.safeInput(request.getJobCodeFilter(), JOB_CODE_FILTER_MAX_LENGTH);
-        Boolean enabled = enabledOrDefault(request.getEnabled());
         SubscriptionRuleInsertParam ruleParameters = SubscriptionRuleInsertParam.builder()
                 .tenantId(resolved)
                 .ruleName(ruleName)
@@ -339,18 +345,14 @@ public class DefaultConsoleNotificationApplicationService implements ConsoleNoti
         NotificationEventTypePolicy.requireBusinessEventTypes(eventTypes);
         SubscriptionRuleRow selectedRule = ruleMapper.selectById(resolved, ruleId);
         Preconditions.requireFound(selectedRule, "subscription rule not found: " + ruleId);
-        // P1-4: update 也必须校验 channel 存在(与 createRule 一致)。否则可写入失效 channelCode,
-        // 而 SubscriptionRuleMapper.selectEnabledByEventType 要 join notification_channel,
-        // 失效 channel 会让规则永不命中(保存成功但永远不生效的无效规则)。
         String channelCode = request.getChannelCode();
-        NotificationChannelRow selectedChannel = channelMapper.selectByCode(resolved, channelCode);
-        Preconditions.requireFound(selectedChannel, ERR_CHANNEL_NOT_FOUND + channelCode);
+        Boolean enabled = enabledOrDefault(request.getEnabled());
+        requireRuleChannel(resolved, channelCode, enabled);
         String operator = metadataResolver.current().operatorId();
         String ruleName = ConsoleTextSanitizer.safeInput(request.getRuleName(), RULE_NAME_MAX_LENGTH);
         Preconditions.requireText(ruleName, "ruleName is required");
         String severityFilter = ConsoleTextSanitizer.safeInput(request.getSeverityFilter(), SEVERITY_FILTER_MAX_LENGTH);
         String jobCodeFilter = ConsoleTextSanitizer.safeInput(request.getJobCodeFilter(), JOB_CODE_FILTER_MAX_LENGTH);
-        Boolean enabled = enabledOrDefault(request.getEnabled());
         SubscriptionRuleUpdateParam ruleParameters = SubscriptionRuleUpdateParam.builder()
                 .tenantId(resolved)
                 .id(ruleId)
@@ -363,6 +365,14 @@ public class DefaultConsoleNotificationApplicationService implements ConsoleNoti
                 .updatedBy(operator)
                 .build();
         ruleMapper.update(ruleParameters);
+    }
+
+    private void requireRuleChannel(String tenantId, String channelCode, boolean ruleEnabled) {
+        Boolean channelEnabled = channelMapper.selectEnabledForRuleWrite(tenantId, channelCode);
+        Preconditions.requireFound(channelEnabled, ERR_CHANNEL_NOT_FOUND + channelCode);
+        if (ruleEnabled && !channelEnabled) {
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.notification.channel_disabled", channelCode);
+        }
     }
 
     @Override

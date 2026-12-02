@@ -238,6 +238,50 @@ class LocalFlywayPlatformMigrationsIntegrationTest {
     }
 
     @Test
+    @DisplayName("V394 遇孤儿引用时阻止迁移，修复后仅停用不可用渠道的规则")
+    void shouldValidateExistingNotificationRules_whenMigratingV394() throws Exception {
+        Flyway flyway = newFlyway();
+        cleanTestDatabase(flyway);
+        Flyway.configure()
+                .configuration(flyway.getConfiguration())
+                .target("393")
+                .load()
+                .migrate();
+        try (SingleConnectionDataSource dataSource = new SingleConnectionDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true)) {
+            JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+            jdbc.update("""
+                    INSERT INTO batch.notification_channel
+                        (tenant_id, channel_code, channel_name, channel_type, enabled, is_deleted)
+                    VALUES ('tenant-a', 'online', 'Online', 'EMAIL', true, false),
+                           ('tenant-a', 'paused', 'Paused', 'EMAIL', false, false),
+                           ('tenant-a', 'deleted', 'Deleted', 'EMAIL', true, true)
+                    """);
+            jdbc.update("""
+                    INSERT INTO batch.subscription_rule (tenant_id, channel_code, rule_name, event_types)
+                    VALUES ('tenant-a', 'online', 'online-rule', 'JOB_SUCCESS'),
+                           ('tenant-a', 'paused', 'paused-rule', 'JOB_SUCCESS'),
+                           ('tenant-a', 'deleted', 'deleted-rule', 'JOB_SUCCESS'),
+                           ('tenant-b', 'online', 'orphan-rule', 'JOB_SUCCESS')
+                    """);
+            Flyway version394 = Flyway.configure()
+                    .configuration(flyway.getConfiguration())
+                    .target("394")
+                    .load();
+            assertThatThrownBy(version394::migrate).hasMessageContaining("fk_subscription_rule_channel_tenant");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM batch.subscription_rule WHERE enabled", Integer.class))
+                    .isEqualTo(4);
+            jdbc.update("DELETE FROM batch.subscription_rule WHERE rule_name = 'orphan-rule'");
+            version394.migrate();
+            assertThat(jdbc.queryForList("SELECT rule_name FROM batch.subscription_rule WHERE enabled", String.class))
+                    .containsExactly("online-rule");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM batch.subscription_rule", Integer.class))
+                    .isEqualTo(3);
+            version394.validate();
+        }
+    }
+
+    @Test
     @DisplayName("V378 将并发提交前的历史文件与迁移后的新文件可靠区分")
     void shouldSeparateLegacyFilesAtMigrationBoundary() throws Exception {
         Flyway flyway = newFlyway();

@@ -710,13 +710,26 @@ V291基线中实际已有9条FK：`asset_partition` 2条、`data_quality_check` 
 | ID | 优先级 | 事实与影响 | 处理建议与验收 |
 |---|---|---|---|
 | C01 | P2 | V390 的审批 Mapper 可写入不存在或属于其他租户的发布版本。 | V391 增加同租户复合 FK，已审核记录也限制父版本物理删除。两条租户清理脚本按审批、发布的顺序执行。见 [D2 验证记录](../verifications/config-approval-tenant-reference-2026-11-29.md)。 |
-| C02 | P2 | `subscription_rule.channel_code` 没有 FK。服务已有同租户通道查询；裸 Mapper/独立 SQL 可写孤儿。通道软删除后，enabled 规则被执行期 INNER JOIN 无声过滤。 | 补 `(tenant_id,channel_code)` FK以约束身份；另明确通道软删/停用时规则停用、受影响列表或不可投递状态。FK 本身不能限制 `is_deleted/enabled`。不能把关闭通道本身定性为错误；整改对象是依赖影响的可见性与合法关系。证据 E02。 |
+| C02 | P2（2026-12-02 已实施） | V394 使用既有渠道唯一键，增加同租户复合外键及子表索引；存在孤儿时迁移回滚。 | Console 停用或软删渠道时同事务保留并停用规则。恢复渠道后规则需显式启用。订阅写入先对渠道取共享行锁，并拒绝在已停用渠道创建或写回启用规则。迁移停用既有不可用渠道的规则，两条租户清理脚本先删规则。目标环境仍需迁移预检与应用升级。 |
 | C03 | P2（2026-11-29 V392/V393） | `V392__bind_webhook_delivery_log_to_tenant_subscription.sql` 新增 `(tenant_id, subscription_id)` → `webhook_subscription(tenant_id, id) ON DELETE RESTRICT` 复合外键和 `uq_webhook_subscription_tenant_id_id`。V45 的 `webhook_delivery_log_subscription_id_fkey` 只检查订阅 ID 存在，且触发器更早，缺失订阅、物理删除和并发插入会先报旧约束名。`V393__drop_webhook_delivery_log_legacy_subscription_fkey.sql` 删除该单列外键；复合外键继续拒绝跨租户关联、缺失订阅及物理删除/改写被引用订阅，软停用仍保留历史日志。租户清理仍先删 `webhook_delivery_log` 再删 `webhook_subscription`。 | 真实 PostgreSQL 17 的 `WebhookDeliveryLogTenantReferenceIntegrationTest` 断言拒绝路径报出 `fk_webhook_delivery_log_subscription_tenant`，且目录中不再存在单列外键。`LocalFlywayPlatformMigrationsIntegrationTest` 证明 V393 相对 V392 只删除该约束。空库结构清单的约束数量相应减 1。证据 E03。 |
 | C04 | P2 | `business_tenant_placement.placement_key` 无 FK；设计支持数据库 catalog 与 `routing.shards` 配置后备，不能直接一律 FK catalog。当前没有可校验拓扑时跳过合法性检查，catalog 删除也不检查现有 placement。 | 明确 catalog/config 事实来源模式：catalog 模式校验同一权威目录并禁止删除被引用片；配置模式校验已加载配置且未知拓扑 fail-closed 或显式待激活。需要模式/产品决定后实施，不为加 FK取消现有后备。验证删除/禁用被引用片、空拓扑、TTL窗口、进程重启与配置后备。证据 E04。 |
 | C05 | P2 | `resource_tag(resource_type,resource_code)` 是多态引用，不能声明单表FK。V314及§2.33–2.34已补四类同租户目标核验、父删除/改名清理及并发保护；disabled与可恢复软删除模板仍保留标签。 | 已验证不存在/异租户拒绝、自然键改名、Workflow多版本最后父身份清理、父删/改名竞争及disabled/软删除语义。仍需核对所有批量/运维写删入口、Workflow多版本并发增删和锁容量；证据 E05、§2.33–2.34；REF-07/08与DBSAFE-3整体不关闭。 |
 | C06 | P2 | 大多数 tenant_id 没有指向 tenant 的 FK；ConsoleTenantGuard只做格式/授权作用域，不检查租户注册存在。账号服务对业务角色检查 ACTIVE 租户，system 平台角色有意例外。 | 单列治理项：明确 system/default/外部租户的注册、停用、清理契约；对要求已注册租户的配置写入补存在性/状态校验或按表补 FK。禁止全库机械补；RLS不保证租户主数据存在。验收管理员误输租户、后台写入、系统租户与配置包导入。证据 E06。 |
 | C07 | P2/需约定 | AI owner_user_id 实际来自 principal.username，push也按username归属；没有账号 FK。账号可禁用，独立清理 SQL 可删除；历史/对象存储生命周期与账号不同。 | 当前不直接对名称加 FK。补账号删除/同名重建后的会话、附件、push订阅归属验收；如允许同名复用，应使用稳定 account_id / 外部 issuer+subject 或身份代际。未查到普通业务 API调用 deleteById，不能声称当前普通用户可直接利用。证据 E07。 |
 | C08 | P2/业务定义 | 业务库 settlement_detail.customer_no、transaction.account_no 与 customer_account 命名相关，但现有 DDL 没声明相同语义；导入/结算的外部业务键可能允许独立到达。 | 不擅自补客户 FK；由业务定义“必须本地已有客户”还是“外部标识/延迟对账”，对应复合 FK 或数据质量/对账规则。已有 settlement_detail→settlement_batch 租户复合 FK应保留；补引用失败/源数据迟到验收。证据 E10。 |
+
+2026-12-02 本地验证使用 PostgreSQL 17.11。两个 Flyway 用例通过，覆盖空库快照、V393 历史数据升级、孤儿导致回滚和处理后重跑。三个 Console 通知相关集成测试类共 19 项通过，覆盖新写入拒绝跨租户与缺失父记录、渠道停用及软删、保留订阅和显式再启用。
+
+C02 发布前应以可见全部租户的迁移角色执行以下只读查询。若有结果，先核对真实同租户目标，再由责任人修正引用或处置孤儿。迁移不会为孤儿补造渠道或自动删除规则。V394 有 5 秒锁等待上限，索引建立、校验和历史停用在同一事务。先应用兼容迁移，再升级 Console，并在旧 Console 下线前暂停渠道和规则修改。恢复或回滚时按变更前记录核对需要重新启用的规则。
+
+```sql
+SELECT r.tenant_id, r.rule_name, r.channel_code
+  FROM batch.subscription_rule r
+ WHERE NOT EXISTS (
+     SELECT 1 FROM batch.notification_channel c
+      WHERE c.tenant_id = r.tenant_id AND c.channel_code = r.channel_code
+ );
+```
 
 ### 平台 batch 逐表清单
 
@@ -750,7 +763,7 @@ V291基线中实际已有9条FK：`asset_partition` 2条、`data_quality_check` 
 | flyway_schema_history | version/script/installed_by | Flyway元数据，不是业务实体关系。 | 不加业务FK；版本校验由Flyway负责。 |
 | forensic_export_log | job_codes/scope/biz_date范围；storage_path；requested_by | 导出条件和对象存储产物快照。 | 不FK当前Job/账号或对象键，历史取证要能跨归档保存。`db/migration/V116__forensic_export_log.sql:17`。 |
 | idempotency_record | idempotency_key；result_payload | 请求幂等记录/结果快照；没有规范化父ID列。 | 不向payload中任意ID补FK；需TTL不短于重试窗口。`db/migration/V38__create_idempotency_record.sql:5`。 |
-| notification_channel | channel_code；config_json | UNIQUE(tenant_id,channel_code)；config_json含外部通知地址/凭据配置；软删除。 | 通道是父；C02补子引用。外部地址不FK；软删除依赖状态另管。 |
+| notification_channel | channel_code；config_json | UNIQUE(tenant_id,channel_code)；config_json含外部通知地址/凭据配置；软删除。 | 通道是 V394 外键的父表。外部地址不加外键；Console 停用或软删时停用依赖规则。 |
 | notification_delivery_log | rule_id/channel_code/alert_event_id；payload_json | 无FK；记录真实投递结果，规则可硬删、通道可软删、告警可归档；Alertmanager直投可无rule/alert。 | 不一律加FK，保留审计快照和可空来源；正常dispatcher从同tenant规则派生，其他写入口需同tenant校验。`NotificationDeliveryLogMapper.xml`；`SubscriptionRuleWebhookDispatcher.java:360`；`AlertmanagerNotifyService.java:168`。 |
 | process_staging（平台库） | batch_key；target_schema/target_table；payload | 实际目录存在，但代码约定真正WAP staging在业务库、共享目标表事务。 | 不向Job或biz_table_schema加FK；确认平台副本为兼容DDL/未使用，防误路由。业务库写入/发布核对同租户batch_key与目标白名单。E10/E11。 |
 | quota_runtime_state | quota_scope/owner_code | scope决定tenant/queue/group，owner_code多态；UNIQUE(tenant_id,scope,owner)。CAS version。 | 不向resource_queue单表FK；运行窗口状态允许延迟清理；按scope校验和策略删改时状态收敛。`QuotaRuntimeStateMapper.xml:30,57,60`。 |
@@ -761,7 +774,7 @@ V291基线中实际已有9条FK：`asset_partition` 2条、`data_quality_check` 
 | stateful_backend_binding | feature_key/backend_identity/last_cutover_id | feature为配置特性键；后端地址是外部资源；guard以同事务advisory+row lock写binding/history。 | 不外键到外部后端；last_cutover_id是可空审计token，不为此引循环FK；保留一致事务验收。E09。 |
 | stateful_backend_cutover_history | feature_key/cutover_id | 不可变切换审计；(feature_key,cutover_id)partial唯一；同事务写。 | 不向可退役binding级联；历史应独立留存，补检测不等于强制FK。E09。 |
 | step_registry | module/impl_code/impl_class | 应用启动上报bean白名单，不是关系父ID；last_seen心跳。 | 不加FK到Java类；使用配置校验识别当前可用impl_code。`db/migration/V65__create_step_registry.sql:7`。 |
-| subscription_rule | channel_code；job_code_filter；event_types | channel服务存在性校验+运行时同tenant JOIN；job_code_filter/event_types为筛选表达式。 | channel补FK C02；表达式不按每个token建FK。 |
+| subscription_rule | channel_code；job_code_filter；event_types | V394 保护同租户渠道引用，运行时 JOIN 还要求双方启用且渠道未软删。 | `job_code_filter` 和 `event_types` 是筛选表达式。 |
 | system_parameter | param_key/param_value | 动态参数键值；值可包含外部地址或配置，不是统一父键。 | 不泛化FK；按参数schema校验，tenant根见C06。`db/migration/V44__create_system_parameter.sql:5`。 |
 | tenant | tenant_id；created_by | tenant_id UNIQUE；只见状态停用、更新，没有普通删除Mapper。 | 根实体本身无需FK；created_by审计快照；停止级联清库假设，C06。 |
 | tenant_configuration_revision | tenant_id | 配置表变更触发器upsert revision；非业务状态。 | 不机械加tenant FK：先清system/global配置与登记顺序。revision用于并发版本，不替代配置关系校验。 |

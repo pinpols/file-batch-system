@@ -170,8 +170,8 @@ DELETE FROM batch.tenant_quota_policy       WHERE tenant_id IN (SELECT tenant_id
 
 -- ── 告警路由 / 通知 / 订阅 ────────────────────────────────────────────
 DELETE FROM batch.alert_routing_config      WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
-DELETE FROM batch.notification_channel      WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
 DELETE FROM batch.subscription_rule         WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
+DELETE FROM batch.notification_channel      WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
 DELETE FROM batch.webhook_subscription      WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
 
 -- ── 文件通道 / 模板 / 归档策略 ────────────────────────────────────────

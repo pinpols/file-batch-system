@@ -23,5 +23,10 @@ public interface SubscriptionRuleMapper {
 
     int update(SubscriptionRuleUpdateParam params);
 
+    int disableByChannel(
+            @Param("tenantId") String tenantId,
+            @Param("channelCode") String channelCode,
+            @Param("operator") String operator);
+
     int deleteById(@Param("tenantId") String tenantId, @Param("id") Long id);
 }
