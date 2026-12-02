@@ -281,7 +281,7 @@ class DefaultConsoleNotificationApplicationServiceTest {
     @Test
     @DisplayName("创建订阅规则时写入规则字段与创建人更新人")
     void shouldCreateRule() {
-        when(channelMapper.selectByCode("tenant-a", "email-1")).thenReturn(channelRow("email-1", "EMAIL", null));
+        when(channelMapper.selectEnabledForRuleWrite("tenant-a", "email-1")).thenReturn(true);
 
         service.createRule(
                 "tenant-a", ruleUpsert("default-rule", "email-1", "JOB_SUCCESS,JOB_FAILED", "HIGH", "JOB-*", true));
@@ -302,7 +302,7 @@ class DefaultConsoleNotificationApplicationServiceTest {
     @Test
     @DisplayName("订阅规则引用的渠道缺失时抛出未找到业务异常")
     void shouldRejectRuleWhenChannelMissing() {
-        when(channelMapper.selectByCode("tenant-a", "missing")).thenReturn(null);
+        when(channelMapper.selectEnabledForRuleWrite("tenant-a", "missing")).thenReturn(null);
 
         assertThatThrownBy(() -> service.createRule(
                         "tenant-a", ruleUpsert("default-rule", "missing", "JOB_SUCCESS", null, null, true)))
@@ -329,7 +329,7 @@ class DefaultConsoleNotificationApplicationServiceTest {
                 .thenReturn(new SubscriptionRuleRow(
                         7L, "tenant-a", null, null, null, null, null, true, null, null, null, null));
 
-        when(channelMapper.selectByCode("tenant-a", "email-1")).thenReturn(channelRow("email-1", "EMAIL", null));
+        when(channelMapper.selectEnabledForRuleWrite("tenant-a", "email-1")).thenReturn(true);
         service.updateRule("tenant-a", 7L, ruleUpsert("updated-rule", "email-1", "JOB_FAILED", "LOW", "JOB-1", false));
 
         ArgumentCaptor<SubscriptionRuleUpdateParam> captor = ArgumentCaptor.captor();
