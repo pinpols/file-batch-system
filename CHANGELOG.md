@@ -10,6 +10,7 @@
 
 ### Added
 - V394 为通知订阅增加同租户渠道复合外键。停用或软删渠道时保留并停用规则，恢复渠道后可显式重新启用规则（D2 C02）。
+- Worker 阶段进度区分实时处理量、检查点、心跳和最近推进时间，补充文件流水线里程碑与阶段延迟告警。Dispatch 回执仅在记录进入 ACKED 时计数。
 - Import 入口新增扫描结果、最近成功时间、通知合并、登记结果和登记延迟指标，并同步 Docker 与 Helm 告警规则（OBS-ENV-05）。
 - 新增对象存储不可用故障演练混沌回归 `ObjectStoreFaultDrillChaosIT` 及本地演练记录（`docs/verifications/object-store-fault-drill-2026-11-29.md`）：在 `AbstractChaosIntegrationTest` 补齐 `ProxyTarget.OBJECT_STORE`（Toxiproxy 代理 Testcontainers MinIO），实测停机与网络超时下的上传/下载/探针 fail-closed 行为及 Export `StoreStep → RegisterStep` 无脏登记与恢复重跑幂等收敛。
 - 收口 2026-11-13 架构与全面审查剩余本地项（`ARCH-20261113-03/-05/-10/-13/-14`）：在 `scripts/ci/check-production-overlay-safety.py` 增补 `worker-atomic` 入站 NetworkPolicy 覆盖与默认禁暴露可写 `loggers` 守卫（`-13`）；将 `batch-common` / `batch-console-api` / `batch-orchestrator` 中 7 处固定时序 `Thread.sleep` 替换为 `Awaitility` 条件等待（`-14`）；正式登记 `-03/-05/-10` 接受现状拍板结论并同步 `todo-master.md`、`hardening-backlog.md` 与 `java-readability-phase-9-plan-2026-11-11.md` 状态。

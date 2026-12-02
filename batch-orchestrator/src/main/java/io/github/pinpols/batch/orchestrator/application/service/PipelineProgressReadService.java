@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import lombok.RequiredArgsConstructor;
 
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.orchestrator.domain.view.PipelineProgressClaimView;
 import io.github.pinpols.batch.orchestrator.domain.view.PipelineProgressStageView;
@@ -36,10 +37,18 @@ public class PipelineProgressReadService {
                         snapshot.rowsProcessed(),
                         snapshot.totalRowsHint(),
                         snapshot.heartbeatAt(),
-                        snapshot.stepRunIds()))
+                        snapshot.stepRunIds(),
+                        snapshot.lastAdvanceAt(),
+                        snapshot.milestone()))
                 .toList();
     }
 
     public record PipelineProgressItem(
-            String stageCode, Long rowsProcessed, Long totalRowsHint, Instant heartbeatAt, List<Long> stepRunIds) {}
+            String stageCode,
+            Long rowsProcessed,
+            Long totalRowsHint,
+            Instant heartbeatAt,
+            List<Long> stepRunIds,
+            Instant lastAdvanceAt,
+            Milestone milestone) {}
 }

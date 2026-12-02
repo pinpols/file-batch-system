@@ -377,7 +377,8 @@ Go 三包及实际 Kafka 模块 race 回归通过, Helm 双 Release 2 项通过�
 | OBS-ENV-01 / 平台 SRE | Prometheus 或 Alertmanager 整体停止时，组件无法自报，需要独立于该栈的探测与通知路径 | 栈外探测能在目标环境发现进程/端点不可用，并通过独立渠道送达 |
 | OBS-ENV-02 / Kubernetes 平台 | 尚无各部署环境必需 exporter/依赖 target 清单；现有 up=0 不能发现完全未注册的目标 | 提供按环境生效的预期 target 清单，对必需目标消失告警，并排除明确未启用的依赖 |
 | OBS-ENV-03 / Kafka 平台 | Kafka 规则检测零 Broker；部分 Broker 故障阈值依赖站点拓扑，不能设通用数值 | 明确各环境 Broker 期望数及容忍阈值，并验证部分故障触发/恢复 |
-| OBS-ENV-04 / 应用与运维 | 尚未在 Docker、Helm 目标环境完成规则 firing/resolved 到最终收件人的联合演练 | 验证 Prometheus、Alertmanager、Console 鉴权、渠道、delivery log 与最终收件回执一致 |
+| OBS-ENV-04 / 应用与运维 | Worker 四类文件 Pipeline 已补统一低基数 stage 执行数/耗时、受限失败类别指标与 P95 规则；Prometheus firing/resolved fixture 已在 Compose 同版本镜像通过。仍未在 Docker、Helm 目标环境完成 target、OTLP、规则 firing/resolved 到最终收件人的联合验收 | 在目标环境核对 Prometheus targets、Collector 接收/拒收、Alertmanager firing/resolved、Console 鉴权、渠道 delivery log 和最终收件回执；扩缩容覆盖有副本、缩零、恢复三态。流程见[观测栈验收](../runbook/observability-stack.md#worker-可观测链路验收) |
+| Worker 进度 / P2 / Worker 与 Console | 2026-12-02 已落实实时处理量、检查点与推进时间的分离，补齐各类 Worker 的可用计数或里程碑、回执和未知结果展示。采用既有心跳、SSE、日志与业务记录 | 按[阶段进度验收](../design/pipeline-stage-progress-display.md#2026-12-02-五类-worker-进度细化)验证实际运行、阶段中断恢复及采集开销。 |
 | OBS-ENV-05 / Import 与运维 | 2026-12-02 已实施扫描结果、最近成功、通知合并、登记结果、对象修改到登记延迟及对应告警，Docker 与 Helm 共用规则。 | 剩余目标环境抓取及收件联验；按实际扫描窗口核对阈值，并验证对象迟于在途列表快照进入后续扫描的恢复时间。见[指标说明](../runbook/event-driven-arrival.md#指标)。 |
 | OBS-ENV-06 / 平台 SRE 与产品 | 服务级 5xx 告警不是用户可用性 SLO；未发现 DNS/Ingress/TLS/API 黑盒探测、通用 HTTP 延迟告警或量化目标/error-budget burn | 定义关键用户路径及可用性/延迟目标，部署端到端合成探测和延迟告警，验证依赖故障、路由/TLS 故障、恢复及独立通知 |
 

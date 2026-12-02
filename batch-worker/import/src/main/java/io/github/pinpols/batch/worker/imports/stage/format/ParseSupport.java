@@ -20,6 +20,8 @@ import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.PostgresqlJsonbTexts;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
+import io.github.pinpols.batch.worker.core.infrastructure.checkpoint.CheckpointPartitionGuard;
+import io.github.pinpols.batch.worker.core.support.StageProgress;
 import io.github.pinpols.batch.worker.imports.domain.ImportJobContext;
 import io.github.pinpols.batch.worker.imports.domain.ImportStage;
 import io.github.pinpols.batch.worker.imports.infrastructure.ImportRecordGovernanceService;
@@ -166,6 +168,12 @@ public class ParseSupport {
         long parsedCount = numberValue(rawParsedCount);
         long nextParsedCount = parsedCount + 1;
         param.context().getAttributes().put(KEY_PARSED_COUNT, nextParsedCount);
+        // 切片前每个分片都会解析整个文件，不能把这些计数聚合成真正的处理量。
+        if (nextParsedCount % 1024 == 0
+                && !CheckpointPartitionGuard.shouldDegrade(
+                        param.context().getAttributes().get(PipelineRuntimeKeys.PARTITION_COUNT))) {
+            StageProgress.report(param.context(), nextParsedCount, null, null);
+        }
     }
 
     @Builder

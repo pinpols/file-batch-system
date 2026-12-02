@@ -33,9 +33,10 @@
             <arg column="step_status" javaType="java.lang.String"/>
             <arg column="rows_processed" javaType="java.lang.Long"/>
             <arg column="total_rows_hint" javaType="java.lang.Long"/>
-            <arg column="last_heartbeat_at" javaType="java.time.Instant"/>
+            <arg column="checkpoint_updated_at" javaType="java.time.Instant"/>
             <arg column="run_seq" javaType="java.lang.Integer"/>
             <arg column="error_code" javaType="java.lang.String"/>
+            <arg column="checkpoint_rows" javaType="java.lang.Long"/>
         </constructor>
     </resultMap>
 
@@ -73,14 +74,20 @@
             s.step_status,
             <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.ProcessedRows"/>,
             null::bigint as total_rows_hint,
-            pr.updated_at as last_heartbeat_at, s.run_seq, s.error_code
+            pr.updated_at as checkpoint_updated_at, s.run_seq, s.error_code, pr.processed_count as checkpoint_rows
         from batch.pipeline_step_run s
         join batch.pipeline_instance p on p.id = s.pipeline_instance_id
-        <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.ProcessStageCountJoin"/>
+        <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.StageOutputCountJoin"/>
         left join batch.pipeline_progress pr
           on pr.tenant_id = p.tenant_id
          and pr.pipeline_instance_id = s.pipeline_instance_id
          and pr.stage = s.stage_code
+         and not exists (
+             select 1 from batch.pipeline_step_run newer
+             where newer.pipeline_instance_id = s.pipeline_instance_id
+               and newer.stage_code = s.stage_code
+               and (newer.run_seq, newer.id) > (s.run_seq, s.id)
+         )
         where p.tenant_id = #{tenantId}
           and s.pipeline_instance_id = #{pipelineInstanceId}
         order by s.run_seq asc, s.id asc
@@ -94,10 +101,10 @@
             s.step_status,
             <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.ProcessedRows"/>,
             null::bigint as total_rows_hint,
-            pr.updated_at as last_heartbeat_at, s.run_seq, s.error_code
+            pr.updated_at as checkpoint_updated_at, s.run_seq, s.error_code, pr.processed_count as checkpoint_rows
         from batch.pipeline_step_run s
         join batch.pipeline_instance p on p.id = s.pipeline_instance_id
-        <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.ProcessStageCountJoin"/>
+        <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.StageOutputCountJoin"/>
         left join batch.pipeline_progress pr
           on pr.tenant_id = p.tenant_id
          and pr.pipeline_instance_id = s.pipeline_instance_id

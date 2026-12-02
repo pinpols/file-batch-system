@@ -25,6 +25,7 @@ import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformFileRecordRepository;
+import io.github.pinpols.batch.worker.core.support.StageProgress;
 import io.github.pinpols.batch.worker.imports.config.ImportWorkerConfiguration;
 import io.github.pinpols.batch.worker.imports.domain.ImportJobContext;
 import io.github.pinpols.batch.worker.imports.domain.ImportStage;
@@ -320,6 +321,7 @@ public class ValidateStep implements ImportStageStep {
                     ChunkProcessResult result = processChunk(context, session, chunk, chunkStartRecordNo, writer);
                     validatedCount += result.validCount();
                     loadedCandidateCount += result.validCount();
+                    StageProgress.report(context, validatedCount, null, null);
                     if (!result.success()) {
                         ImportStageResult failureResult = chunkFailure(result);
                         return new StreamingValidationResult(validatedCount, loadedCandidateCount, failureResult);

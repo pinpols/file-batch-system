@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto;
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.orchestrator.domain.view.PipelineProgressClaimView;
 import io.github.pinpols.batch.orchestrator.domain.view.PipelineProgressStageView;
@@ -76,14 +77,8 @@ public class PipelineStageProgressCache {
                             workerCode,
                             item.partitionInvocationId(),
                             item.pipelineStepRunId());
-                    Snapshot snapshot = new Snapshot(item.rowsProcessed(), item.totalRowsHint(), heartbeatAt);
                     taskStore.compute(
-                            key,
-                            (ignored, old) -> old != null
-                                            && key.stepRunId() != null
-                                            && old.rowsProcessed() > snapshot.rowsProcessed()
-                                    ? old
-                                    : snapshot);
+                            key, (ignored, old) -> updateSample(old, item, heartbeatAt, key.stepRunId() != null));
                     taskOwners.put(key, workerKey);
                     return key;
                 })
@@ -95,6 +90,19 @@ public class PipelineStageProgressCache {
                     .filter(previous -> previous.stepRunId() == null || !EmptyValues.hasText(previous.invocationId()))
                     .forEach(previous -> removeIfOwnedBy(previous, workerKey));
         }
+    }
+
+    /** 同一步骤尝试内行数单调不退；已上报行数的阶段不应在同一尝试内回退为纯里程碑空行数样本。 */
+    private static Snapshot updateSample(
+            Snapshot old, WorkerPipelineProgressDto item, Instant receivedAt, boolean identified) {
+        Long rows = item.rowsProcessed();
+        if (identified && old != null && old.rowsProcessed() != null && (rows == null || old.rowsProcessed() > rows)) {
+            return old;
+        }
+        boolean advanced =
+                old == null || !Objects.equals(rows, old.rowsProcessed()) || item.milestone() != old.milestone();
+        return new Snapshot(
+                rows, item.totalRowsHint(), receivedAt, advanced ? receivedAt : old.lastAdvanceAt(), item.milestone());
     }
 
     /** 旧协议缓存行为的包内测试入口；生产查询必须传入数据库有效认领和阶段。 */
@@ -173,7 +181,9 @@ public class PipelineStageProgressCache {
                             aggregate.rowsProcessed(),
                             aggregate.totalRowsHint(),
                             aggregate.heartbeatAt(),
-                            ids);
+                            ids,
+                            aggregate.lastAdvanceAt(),
+                            aggregate.milestone());
                 })
                 .sorted(Comparator.comparing(PipelineSnapshot::stageCode))
                 .toList();
@@ -209,21 +219,29 @@ public class PipelineStageProgressCache {
         return item.taskId() != null
                 && item.pipelineInstanceId() != null
                 && EmptyValues.hasText(item.stageCode())
-                && item.rowsProcessed() != null;
+                && (item.rowsProcessed() != null && item.rowsProcessed() >= 0
+                        || item.rowsProcessed() == null && item.milestone() != null);
     }
 
     private static PipelineSnapshot aggregate(String stageCode, List<Snapshot> snapshots) {
         Snapshot aggregate = aggregateSnapshots(snapshots);
         return new PipelineSnapshot(
-                stageCode, aggregate.rowsProcessed(), aggregate.totalRowsHint(), aggregate.heartbeatAt(), List.of());
+                stageCode,
+                aggregate.rowsProcessed(),
+                aggregate.totalRowsHint(),
+                aggregate.heartbeatAt(),
+                List.of(),
+                aggregate.lastAdvanceAt(),
+                aggregate.milestone());
     }
 
     private static Snapshot aggregateSnapshots(List<Snapshot> snapshots) {
-        long rowsProcessed = snapshots.stream()
-                .map(Snapshot::rowsProcessed)
-                .filter(Objects::nonNull)
-                .mapToLong(Long::longValue)
-                .sum();
+        if (snapshots.size() == 1) {
+            return snapshots.getFirst();
+        }
+        Long rowsProcessed = snapshots.stream().allMatch(item -> item.rowsProcessed() != null)
+                ? snapshots.stream().mapToLong(Snapshot::rowsProcessed).sum()
+                : null;
         boolean allTotalsKnown = snapshots.stream().allMatch(item -> item.totalRowsHint() != null);
         Long totalRowsHint = allTotalsKnown
                 ? snapshots.stream().mapToLong(Snapshot::totalRowsHint).sum()
@@ -232,7 +250,14 @@ public class PipelineStageProgressCache {
                 .map(Snapshot::heartbeatAt)
                 .max(Instant::compareTo)
                 .orElse(null);
-        return new Snapshot(rowsProcessed, totalRowsHint, heartbeatAt);
+        Instant lastAdvanceAt = snapshots.stream()
+                .map(Snapshot::lastAdvanceAt)
+                .max(Instant::compareTo)
+                .orElse(null);
+        Milestone firstMilestone = snapshots.getFirst().milestone();
+        Milestone milestone =
+                snapshots.stream().allMatch(item -> firstMilestone == item.milestone()) ? firstMilestone : null;
+        return new Snapshot(rowsProcessed, totalRowsHint, heartbeatAt, lastAdvanceAt, milestone);
     }
 
     private record WorkerKey(String tenantId, String workerCode) {}
@@ -246,8 +271,15 @@ public class PipelineStageProgressCache {
             String invocationId,
             Long stepRunId) {}
 
-    public record Snapshot(Long rowsProcessed, Long totalRowsHint, Instant heartbeatAt) {}
+    public record Snapshot(
+            Long rowsProcessed, Long totalRowsHint, Instant heartbeatAt, Instant lastAdvanceAt, Milestone milestone) {}
 
     public record PipelineSnapshot(
-            String stageCode, Long rowsProcessed, Long totalRowsHint, Instant heartbeatAt, List<Long> stepRunIds) {}
+            String stageCode,
+            Long rowsProcessed,
+            Long totalRowsHint,
+            Instant heartbeatAt,
+            List<Long> stepRunIds,
+            Instant lastAdvanceAt,
+            Milestone milestone) {}
 }

@@ -376,6 +376,7 @@ public class SparkSubmitTaskExecutor implements BatchTaskExecutor {
             StreamCollector outCollector = StreamCollector.start(process.getInputStream(), props.getMaxStdoutBytes());
             StreamCollector errCollector = StreamCollector.start(process.getErrorStream(), props.getMaxStderrBytes());
 
+            log.debug("atomic execution milestone: SPARK_WAITING_EXIT");
             boolean finished = process.waitFor(inv.timeout.toSeconds(), TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();

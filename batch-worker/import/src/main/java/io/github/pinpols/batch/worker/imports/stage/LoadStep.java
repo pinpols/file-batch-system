@@ -291,18 +291,22 @@ public class LoadStep implements ImportStageStep {
             LoadExecution loadExecution, List<Map<String, Object>> chunk, long currentLineNo, long loadedCount)
             throws Exception {
         Object validatedCount = loadExecution.context().getAttributes().get(PipelineRuntimeKeys.IMPORT_VALIDATED_COUNT);
-        if (validatedCount != null) {
-            long expected = ImportStageSupport.numberValue(validatedCount);
-            if (loadedCount > expected || chunk.size() > expected - loadedCount) {
-                throw new IllegalStateException("Import LOAD chunk exceeds validated record count");
-            }
+        Long expected = validatedCount == null ? null : ImportStageSupport.numberValue(validatedCount);
+        if (expected != null && (loadedCount > expected || chunk.size() > expected - loadedCount)) {
+            throw new IllegalStateException("Import LOAD chunk exceeds validated record count");
         }
         int written = flushChunk(loadExecution, chunk);
         long updatedLoadedCount = loadedCount + written;
         advanceCheckpoint(loadExecution.checkpoint(), currentLineNo, written);
-        // 流式进度上报(docs/design/pipeline-stage-progress-display.md):totalRowsHint=null
-        // 因为预扫整文件估总行数代价大于收益(百万行+一次 O(n) I/O),FE 退化为只显计数器不显 ETA。
-        progressRegistry.publish(loadExecution.context(), stage().name(), updatedLoadedCount, null);
+        // 仅使用上游已有且同口径的计数。分片执行的快照只覆盖当前有样本的任务。
+        progressRegistry.publish(
+                loadExecution.context(),
+                stage().name(),
+                updatedLoadedCount,
+                CheckpointPartitionGuard.shouldDegrade(
+                                loadExecution.context().getAttributes().get(PipelineRuntimeKeys.PARTITION_COUNT))
+                        ? null
+                        : expected);
         chunk.clear();
         return updatedLoadedCount;
     }

@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
 import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto;
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.worker.core.support.ExecutionContext;
 
@@ -23,6 +24,11 @@ public class PipelineStageProgressRegistry {
     private final Map<Key, WorkerPipelineProgressDto> snapshots = new ConcurrentHashMap<>();
 
     public void publish(ExecutionContext context, String stageCode, long rowsProcessed, Long totalRowsHint) {
+        publish(context, stageCode, rowsProcessed, totalRowsHint, null);
+    }
+
+    public void publish(
+            ExecutionContext context, String stageCode, Long rowsProcessed, Long totalRowsHint, Milestone milestone) {
         Key key = key(context, stageCode);
         if (key == null) {
             return;
@@ -36,7 +42,8 @@ public class PipelineStageProgressRegistry {
                         rowsProcessed,
                         totalRowsHint,
                         key.invocationId(),
-                        key.stepRunId()));
+                        key.stepRunId(),
+                        milestone));
     }
 
     public void clear(ExecutionContext context, String stageCode) {

@@ -13,7 +13,35 @@ public record WorkerPipelineProgressDto(
         Long rowsProcessed,
         Long totalRowsHint,
         String partitionInvocationId,
-        Long pipelineStepRunId) {
+        Long pipelineStepRunId,
+        Milestone milestone) {
+    public enum Milestone {
+        COMPUTING,
+        WRITING_STAGING,
+        PUBLISHING,
+        CLEANING_STAGING,
+        SYNCING_FILE
+    }
+
+    public WorkerPipelineProgressDto(
+            Long taskId,
+            Long pipelineInstanceId,
+            String stageCode,
+            Long rowsProcessed,
+            Long totalRowsHint,
+            String partitionInvocationId,
+            Long pipelineStepRunId) {
+        this(
+                taskId,
+                pipelineInstanceId,
+                stageCode,
+                rowsProcessed,
+                totalRowsHint,
+                partitionInvocationId,
+                pipelineStepRunId,
+                null);
+    }
+
     public WorkerPipelineProgressDto(
             Long taskId,
             Long pipelineInstanceId,

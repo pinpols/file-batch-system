@@ -20,6 +20,7 @@ import io.github.pinpols.batch.worker.core.domain.PipelineStepTemplate;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformPipelineRunRepository;
 import io.github.pinpols.batch.worker.core.support.AbstractStageExecutor;
+import io.github.pinpols.batch.worker.core.support.PipelineStageMetrics;
 import io.github.pinpols.batch.worker.core.support.StageFailureCode;
 import io.github.pinpols.batch.worker.exports.domain.ExportJobContext;
 import io.github.pinpols.batch.worker.exports.domain.ExportStage;
@@ -132,8 +133,10 @@ public class DefaultExportStageExecutor extends AbstractStageExecutor<ExportJobC
     protected ExportStageResult executeOneStep(ExportJobContext context, PipelineStepDefinition step) {
         ExportStage stage = toStage(step.stageCode());
         ExportStageStep stageStep = stepsByImplCode.get(step.implCode());
+        long startedNanos = System.nanoTime();
+        ExportStageResult result;
         try {
-            return stageStep == null
+            result = stageStep == null
                     ? ExportStageResult.failure(
                             stage,
                             StageFailureCode.STEP_NOT_FOUND.name(),
@@ -153,7 +156,7 @@ public class DefaultExportStageExecutor extends AbstractStageExecutor<ExportJobC
                     context.getTenantId(),
                     context.getAttributes().get(PipelineRuntimeKeys.FILE_ID),
                     exception);
-            return ExportStageResult.failure(
+            result = ExportStageResult.failure(
                     stage, StageFailureCode.BUSINESS_ERROR.name(), exception, ERROR_OBJECT_MAPPER);
         } catch (Exception exception) {
             String failureSummary = SwallowedExceptionLogger.summary(exception);
@@ -165,7 +168,7 @@ public class DefaultExportStageExecutor extends AbstractStageExecutor<ExportJobC
                     LogSanitizer.value(context.getTenantId()),
                     LogSanitizer.value(context.getAttributes().get(PipelineRuntimeKeys.FILE_ID)),
                     failureSummary);
-            return ExportStageResult.failure(
+            result = ExportStageResult.failure(
                     stage,
                     StageFailureCode.INFRA_ERROR.name(),
                     "error.worker.stage_infra_error",
@@ -173,6 +176,14 @@ public class DefaultExportStageExecutor extends AbstractStageExecutor<ExportJobC
                     failureSummary,
                     ERROR_OBJECT_MAPPER);
         }
+        PipelineStageMetrics.record(
+                meterRegistryProvider.getIfAvailable(),
+                ExportWorkerType.EXPORT,
+                stage.name(),
+                result.success(),
+                result.code(),
+                System.nanoTime() - startedNanos);
+        return result;
     }
 
     @Override

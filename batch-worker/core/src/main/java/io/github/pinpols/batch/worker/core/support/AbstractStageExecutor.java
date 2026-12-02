@@ -17,6 +17,7 @@ import io.github.pinpols.batch.worker.core.domain.PipelineStepDefinition;
 import io.github.pinpols.batch.worker.core.domain.PipelineStepTemplate;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRunFence;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
+import io.github.pinpols.batch.worker.core.infrastructure.PipelineStageProgressRegistry;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformPipelineRunRepository;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformRuntimeValues;
 import io.github.pinpols.batch.worker.core.infrastructure.checkpoint.CheckpointPartitionGuard;
@@ -40,8 +41,16 @@ public abstract class AbstractStageExecutor<C extends ExecutionContext, R extend
 
     protected final PlatformPipelineRunRepository pipelineRuns;
 
+    private final PipelineStageProgressRegistry progressRegistry;
+
     protected AbstractStageExecutor(PlatformPipelineRunRepository pipelineRuns) {
+        this(pipelineRuns, null);
+    }
+
+    protected AbstractStageExecutor(
+            PlatformPipelineRunRepository pipelineRuns, PipelineStageProgressRegistry progressRegistry) {
         this.pipelineRuns = pipelineRuns;
+        this.progressRegistry = progressRegistry;
     }
 
     /** 执行阶段循环并返回累积结果；未配置步骤时直接返回 {@link #stepMissingFailure()}。 */
@@ -116,7 +125,7 @@ public abstract class AbstractStageExecutor<C extends ExecutionContext, R extend
                     pipelineInstanceId, currentStep.stepCode(), currentStep.stageCode(), inputSummary);
             context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_STEP_RUN_ID, stepRunId);
 
-            R result = executeOneStep(context, currentStep);
+            R result = executeWithProgress(context, currentStep);
             results.add(result);
 
             if (result.success()) {
@@ -143,6 +152,19 @@ public abstract class AbstractStageExecutor<C extends ExecutionContext, R extend
             }
         }
         return results;
+    }
+
+    private R executeWithProgress(C context, PipelineStepDefinition step) {
+        if (progressRegistry == null) {
+            return executeOneStep(context, step);
+        }
+        StageProgress progress = new StageProgress(progressRegistry, step.stageCode());
+        progress.bind(context);
+        try {
+            return executeOneStep(context, step);
+        } finally {
+            progress.clear(context);
+        }
     }
 
     /** 对不能继续执行任何后续步骤的领域失败，子类可以显式终止流程。 */

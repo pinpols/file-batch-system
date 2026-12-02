@@ -1,33 +1,33 @@
 # 精简代码量统计 — 当前快照
 
-> 口径：git 跟踪文件；排除 `docs/`、构建产物、生成物、依赖目录和 Flyway migration；主指标为 **Lean logical LOC**，用语句/块/配置项计数削弱格式化换行带来的膨胀。生成来源：HEAD `5d47263a7`。
+> 口径：git 跟踪文件；排除 `docs/`、构建产物、生成物、依赖目录和 Flyway migration；主指标为 **Lean logical LOC**，用语句/块/配置项计数削弱格式化换行带来的膨胀。生成来源：HEAD `e3b4b80bd`。
 
 ## 总览
 
 | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---:|---:|---:|---:|
-| 6,432 | 834,057 | 441,830 | 53.0% |
+| 6,436 | 834,926 | 442,252 | 53.0% |
 
 ## 按用途
 
 | Group | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---|---:|---:|---:|---:|
-| test | 1,970 | 416,192 | 228,464 | 54.9% |
-| prod | 3,536 | 328,266 | 157,708 | 48.0% |
+| test | 1,972 | 416,591 | 228,691 | 54.9% |
+| prod | 3,538 | 328,687 | 157,857 | 48.0% |
 | script | 746 | 70,341 | 43,097 | 61.3% |
-| config | 68 | 10,394 | 7,777 | 74.8% |
-| infra-config | 35 | 6,251 | 4,545 | 72.7% |
+| config | 68 | 10,432 | 7,813 | 74.9% |
+| infra-config | 35 | 6,262 | 4,555 | 72.7% |
 | sql | 77 | 2,613 | 239 | 9.1% |
 
 ## 按语言
 
 | Language | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---|---:|---:|---:|---:|
-| Java | 4,850 | 644,484 | 346,456 | 53.8% |
+| Java | 4,854 | 645,283 | 346,830 | 53.7% |
 | Python | 358 | 54,716 | 30,015 | 54.9% |
 | Shell | 221 | 36,560 | 28,954 | 79.2% |
-| YAML | 110 | 15,201 | 11,761 | 77.4% |
-| XML | 225 | 31,981 | 9,509 | 29.7% |
+| YAML | 110 | 15,250 | 11,807 | 77.4% |
+| XML | 225 | 32,002 | 9,511 | 29.7% |
 | TypeScript | 42 | 8,942 | 4,743 | 53.0% |
 | Rust | 24 | 10,096 | 3,621 | 35.9% |
 | Properties | 5 | 3,211 | 2,671 | 83.2% |
@@ -44,8 +44,8 @@
 | `batch-e2e-tests/src/test/java/io/github/pinpols/batch/e2e/WorkerReportLostAfterBusinessCommitE2eIT.java` | test | Java | 4,815 | 2,606 |
 | `batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/BatchDayMetricsMapperIntegrationTest.java` | test | Java | 3,611 | 1,790 |
 | `batch-trigger/src/test/java/io/github/pinpols/batch/trigger/integration/TriggerServiceIntegrationTest.java` | test | Java | 2,638 | 1,458 |
-| `deploy/docker/observability/prometheus-batch-rules.yml` | config | YAML | 1,674 | 1,405 |
-| `helm/batch-platform/files/prometheus-batch-rules.yml` | infra-config | YAML | 1,674 | 1,405 |
+| `deploy/docker/observability/prometheus-batch-rules.yml` | config | YAML | 1,685 | 1,415 |
+| `helm/batch-platform/files/prometheus-batch-rules.yml` | infra-config | YAML | 1,685 | 1,415 |
 | `batch-e2e-tests/src/test/java/io/github/pinpols/batch/e2e/SelfServiceJobCompensationHttpE2eIT.java` | test | Java | 2,780 | 1,389 |
 | `batch-console-api/src/test/java/io/github/pinpols/batch/console/integration/ConsoleTenantConfigPackageExcelUploadIntegrationTest.java` | test | Java | 2,984 | 1,346 |
 | `load-tests/scripts/run-p2-capacity-profile.sh` | script | Shell | 1,461 | 1,336 |
