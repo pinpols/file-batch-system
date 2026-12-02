@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
 import java.util.HashMap;
@@ -12,6 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 
 import io.github.pinpols.batch.common.constants.CommonConstants;
@@ -109,6 +111,73 @@ class ConsoleSubscriptionRuleTypedIntegrationTest extends AbstractMutationIntegr
         putRule(tenant, id, Map.of("ruleName", "不应写入", "channelCode", "missing", "eventTypes", "JOB_FAILED"), 404);
         putRule(tenant, id, Map.of("ruleName", "不应写入", "channelCode", "ops", "eventTypes", "JOB_SLA_BREACH"), 400);
         assertThat(state(tenant, id)).isEqualTo(changed);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("停用或软删除渠道时保留并停用规则，数据库拒绝跨租户和缺失渠道引用")
+    void shouldPreserveRulesWithoutDeliveryWhenChannelBecomesUnavailable(boolean delete) {
+        String tenant = "rule-channel-" + Long.toUnsignedString(System.nanoTime());
+        jdbcTemplate.update("""
+                INSERT INTO batch.notification_channel (tenant_id, channel_code, channel_name, channel_type)
+                VALUES (?, 'ops', '通知渠道', 'EMAIL')
+                """, tenant);
+        String ruleSql = """
+                INSERT INTO batch.subscription_rule (tenant_id, rule_name, channel_code, event_types)
+                VALUES (?, 'ops-rule', ?, 'JOB_SUCCESS')
+                """;
+        assertThatThrownBy(() -> jdbcTemplate.update(ruleSql, tenant + "-other", "ops"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_subscription_rule_channel_tenant");
+        assertThatThrownBy(() -> jdbcTemplate.update(ruleSql, tenant, "missing"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_subscription_rule_channel_tenant");
+        jdbcTemplate.update(ruleSql, tenant, "ops");
+        Long id = jdbcTemplate.queryForObject(
+                "SELECT id FROM batch.subscription_rule WHERE tenant_id = ?", Long.class, tenant);
+        String channelPath = "/api/console/notifications/channels/ops";
+        if (delete) {
+            client.delete()
+                    .uri(builder -> builder.path(channelPath)
+                            .queryParam("tenantId", tenant)
+                            .build())
+                    .header(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, operationKey())
+                    .exchange()
+                    .expectStatus()
+                    .isOk();
+        } else {
+            client.put()
+                    .uri(builder -> builder.path(channelPath)
+                            .queryParam("tenantId", tenant)
+                            .build())
+                    .header(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, operationKey())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(
+                            Map.of("channelName", "通知渠道", "channelType", "EMAIL", "configJson", "{}", "enabled", false))
+                    .exchange()
+                    .expectStatus()
+                    .isOk();
+            putRule(
+                    tenant,
+                    id,
+                    Map.of("ruleName", "ops-rule", "channelCode", "ops", "eventTypes", "JOB_SUCCESS", "enabled", true),
+                    400);
+        }
+        assertThat(state(tenant, id)).containsEntry("enabled", false);
+        assertThat(rules.selectEnabledByEventType(tenant, "JOB_SUCCESS")).isEmpty();
+        assertThatThrownBy(
+                        () -> jdbcTemplate.update("DELETE FROM batch.notification_channel WHERE tenant_id = ?", tenant))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_subscription_rule_channel_tenant");
+        jdbcTemplate.update(
+                "UPDATE batch.notification_channel SET is_deleted = false, enabled = true WHERE tenant_id = ?", tenant);
+        assertThat(rules.selectEnabledByEventType(tenant, "JOB_SUCCESS")).isEmpty();
+        putRule(
+                tenant,
+                id,
+                Map.of("ruleName", "ops-rule", "channelCode", "ops", "eventTypes", "JOB_SUCCESS", "enabled", true),
+                200);
+        assertThat(rules.selectEnabledByEventType(tenant, "JOB_SUCCESS")).hasSize(1);
     }
 
     @ParameterizedTest

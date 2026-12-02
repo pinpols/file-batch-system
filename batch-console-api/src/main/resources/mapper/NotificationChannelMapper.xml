@@ -37,6 +37,13 @@
            AND is_deleted = false
     </select>
 
+    <!-- 订阅写入先锁渠道，再修改规则，与停用路径使用相同锁顺序。 -->
+    <select id="selectEnabledForRuleWrite" resultType="java.lang.Boolean">
+        SELECT enabled FROM batch.notification_channel
+         WHERE tenant_id = #{tenantId} AND channel_code = #{channelCode} AND is_deleted = FALSE
+         FOR SHARE
+    </select>
+
     <!--
         同租户、同编码冲突时仅复活软删除行；活动行返回零行，由应用层报告创建冲突。
         防止两次创建都通过前置查重后，后写请求覆盖已生效的渠道配置。

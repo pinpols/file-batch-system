@@ -14,6 +14,8 @@ public interface NotificationChannelMapper {
 
     NotificationChannelRow selectByCode(@Param("tenantId") String tenantId, @Param("channelCode") String channelCode);
 
+    Boolean selectEnabledForRuleWrite(@Param("tenantId") String tenantId, @Param("channelCode") String channelCode);
+
     int insert(NotificationChannelInsertParam params);
 
     int update(NotificationChannelUpdateParam params);

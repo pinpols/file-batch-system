@@ -85,6 +85,12 @@
          WHERE tenant_id = #{tenantId} AND id = #{id}
     </update>
 
+    <update id="disableByChannel">
+        UPDATE batch.subscription_rule
+           SET enabled = FALSE, updated_by = #{operator}, updated_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = #{tenantId} AND channel_code = #{channelCode} AND enabled = TRUE
+    </update>
+
     <delete id="deleteById">
         DELETE FROM batch.subscription_rule
          WHERE tenant_id = #{tenantId} AND id = #{id}
