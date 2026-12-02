@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -31,6 +32,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -44,6 +47,7 @@ import io.github.pinpols.batch.worker.core.infrastructure.PlatformFileAuditRepos
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformFileRecordRepository;
 import io.github.pinpols.batch.worker.imports.config.ImportScannerProperties;
 import io.github.pinpols.batch.worker.imports.config.ImportWorkerConfiguration;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("导入入口扫描器单测:列举失败上抛,完成标记读取与兼容模式语义")
@@ -62,6 +66,8 @@ class ImportIngressScannerTest {
     private ImportScannerProperties scannerProperties;
     private S3StorageProperties s3StorageProperties;
     private ImportIngressScanner scanner;
+    private SimpleMeterRegistry registry;
+    private ImportIngressScanMetrics metrics;
     private InMemoryImportIngressScanRepository scans;
 
     @BeforeEach
@@ -87,6 +93,8 @@ class ImportIngressScannerTest {
         s3StorageProperties = new S3StorageProperties();
         s3StorageProperties.setBucket("batch-dev");
 
+        registry = new SimpleMeterRegistry();
+        metrics = new ImportIngressScanMetrics(registry, scannerProperties);
         scans = new InMemoryImportIngressScanRepository();
         scanner = new ImportIngressScanner(
                 runtimeRepository,
@@ -97,9 +105,110 @@ class ImportIngressScannerTest {
                 objectStore,
                 new ObjectMapper(),
                 scans,
-                ImportIngressIdentityFixtures.s3Identity());
+                ImportIngressIdentityFixtures.s3Identity(),
+                metrics);
         declareBindings(List.of());
         lenient().when(objectStore.exists(any(), any())).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("两个到达通知共享一次扫描，并单独记录被合并的通知")
+    void shouldCountCoalescedArrival() {
+        scannerProperties.getEventArrival().setEnabled(true);
+        ImportIngressScanner delegate = mock(ImportIngressScanner.class);
+        ImportEventArrivalService service = new ImportEventArrivalService(delegate, scannerProperties, registry);
+        when(delegate.scan()).thenAnswer(invocation -> {
+            assertThat(service.onArrival("t1", "bucket", "second.csv").reason()).isEqualTo("scan-already-in-flight");
+            return ImportIngressScanner.ScanResult.STARTED;
+        });
+
+        assertThat(service.onArrival("t1", "bucket", "first.csv").triggered()).isTrue();
+        assertThat(registry.get("batch.import.event_arrival.notifications")
+                        .counter()
+                        .count())
+                .isEqualTo(2);
+        assertThat(registry.get("batch.import.event_arrival.coalesced")
+                        .counter()
+                        .count())
+                .isEqualTo(1);
+        assertThat(registry.get("batch.import.event_arrival.scans").counter().count())
+                .isEqualTo(1);
+        verify(delegate).scan();
+    }
+
+    @Test
+    @DisplayName("登记事务回滚只计失败，提交才计成功和登记延迟")
+    void shouldMeasureRegistrationAfterTransactionCompletion() {
+        finishRegistration(TransactionSynchronization.STATUS_ROLLED_BACK);
+        assertThat(registry.get("batch.import.ingress.registration")
+                        .tag("outcome", "failure")
+                        .counter()
+                        .count())
+                .isEqualTo(1);
+        assertThat(registry.get("batch.import.ingress.registration.delay")
+                        .timer()
+                        .count())
+                .isZero();
+
+        finishRegistration(TransactionSynchronization.STATUS_COMMITTED);
+        assertThat(registry.get("batch.import.ingress.registration")
+                        .tag("outcome", "registered")
+                        .counter()
+                        .count())
+                .isEqualTo(1);
+        assertThat(registry.get("batch.import.ingress.registration.delay")
+                        .timer()
+                        .count())
+                .isEqualTo(1);
+    }
+
+    private void finishRegistration(int status) {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            assertThat(metrics.register(Instant.EPOCH, "registered", () -> true))
+                    .isTrue();
+            assertThat(registry.get("batch.import.ingress.registration.delay")
+                            .timer()
+                            .count())
+                    .isZero();
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(synchronization -> synchronization.afterCompletion(status));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    @DisplayName("关闭的扫描不计失败，异常扫描不推进最近成功时间，恢复后推进")
+    void shouldMeasureScanOutcomesAndFreshness() {
+        scannerProperties.setEnabled(false);
+        assertThat(scanner.scan()).isEqualTo(ImportIngressScanner.ScanResult.DISABLED);
+        assertThat(registry.get("batch.import.ingress.scan.enabled").gauge().value())
+                .isZero();
+        scannerProperties.setEnabled(true);
+        when(objectStore.list(any(), any(), any(), anyInt()))
+                .thenThrow(new IllegalStateException("storage unavailable"))
+                .thenReturn(new ObjectListing(List.of(), null));
+        assertThatThrownBy(scanner::scan).isInstanceOf(IllegalStateException.class);
+        assertThat(registry.get("batch.import.ingress.scan")
+                        .tag("outcome", "failure")
+                        .counter()
+                        .count())
+                .isEqualTo(1);
+        assertThat(registry.get("batch.import.ingress.scan.last.success.timestamp.seconds")
+                        .gauge()
+                        .value())
+                .isZero();
+        assertThat(scanner.scan()).isEqualTo(ImportIngressScanner.ScanResult.STARTED);
+        assertThat(registry.get("batch.import.ingress.scan")
+                        .tag("outcome", "success")
+                        .counter()
+                        .count())
+                .isEqualTo(1);
+        assertThat(registry.get("batch.import.ingress.scan.last.success.timestamp.seconds")
+                        .gauge()
+                        .value())
+                .isPositive();
     }
 
     @Test
@@ -148,11 +257,17 @@ class ImportIngressScannerTest {
         ObjectSummary unmatched = new ObjectSummary("ingress/t2/orders.csv", 1, Instant.now(), "b");
         when(objectStore.list(any(), any(), any(), anyInt()))
                 .thenReturn(new ObjectListing(List.of(matched, unmatched), null));
+        when(runtimeRepository.createFileRecord(any())).thenReturn(1L, 2L);
 
         scanner.scan();
 
         ArgumentCaptor<FileRecordParam> records = ArgumentCaptor.forClass(FileRecordParam.class);
         verify(runtimeRepository, times(2)).createFileRecord(records.capture());
+        assertThat(registry.get("batch.import.ingress.registration")
+                        .tag("outcome", "registered")
+                        .counter()
+                        .count())
+                .isEqualTo(2);
         assertThat(records.getAllValues())
                 .anySatisfy(record -> {
                     assertThat(record.getStoragePath()).isEqualTo(matched.key());
@@ -344,7 +459,8 @@ class ImportIngressScannerTest {
                 objectStore,
                 new ObjectMapper(),
                 scans,
-                ImportIngressIdentityFixtures.s3Identity());
+                ImportIngressIdentityFixtures.s3Identity(),
+                metrics);
         String directory = "ingress/wait-file-76ee0f1a/default-tenant/input/";
         List<ImportIngressOwnershipRepository.Binding> bindings = List.of(
                 new ImportIngressOwnershipRepository.Binding(

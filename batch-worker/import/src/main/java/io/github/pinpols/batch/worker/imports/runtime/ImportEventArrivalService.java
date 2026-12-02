@@ -30,6 +30,7 @@ public class ImportEventArrivalService {
         }
         if (!scanInFlight.compareAndSet(false, true)) {
             // 本轮快照未覆盖的对象由后续轮询发现。
+            meterRegistry.counter("batch.import.event_arrival.coalesced").increment();
             return new Result(false, "scan-already-in-flight");
         }
         try {

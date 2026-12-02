@@ -7,7 +7,7 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3130 |
+| 生产 Java 源文件 | 3131 |
 | CGLIB 自注入类 | 0 |
 | `Map<String, Object>` 出现次数 | 2112 |
 | 含 Map 的源文件 | 419 |
@@ -23,10 +23,10 @@
 
 | 指标 | 数量 |
 |---|---:|
-| `try` 语句 | 1488 |
-| `catch` 子句 | 1391 |
+| `try` 语句 | 1490 |
+| `catch` 子句 | 1393 |
 | `catch (Exception/Throwable)` | 328 |
-| `else` 分支 | 413 |
+| `else` 分支 | 414 |
 | `else if` 分支 | 125 |
 
 ## 模块源文件
@@ -37,7 +37,7 @@
 | `batch-console-api` | 1266 |
 | `batch-orchestrator` | 798 |
 | `batch-trigger` | 135 |
-| `batch-worker` | 458 |
+| `batch-worker` | 459 |
 | `sdk` | 96 |
 | `security-scan` | 9 |
 
@@ -50,7 +50,7 @@
 
 | 文件 | 行数 |
 |---|---:|
-| `batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/runtime/ImportIngressScanner.java` | 1593 |
+| `batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/runtime/ImportIngressScanner.java` | 1615 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageSheetSpecs.java` | 1449 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1281 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultCompensationService.java` | 1269 |
