@@ -280,6 +280,12 @@ class ConsoleFilePipelineProgressBridgeTest {
     @Test
     @DisplayName("作业详情读取步骤快照时透传最近推进时间与里程碑")
     void shouldForwardLastAdvanceAndMilestoneInAuthorizedStepSnapshots() {
+        var execution = new FilePipelineExecutionView();
+        execution.setPipelineInstanceId(PIPELINE_ID);
+        execution.setRunStatus("RUNNING");
+        execution.setSystemPipelineCode("IMPORT");
+        execution.setSystemPipelineVersion(1);
+        when(stepRunMapper.selectExecution(TENANT, PIPELINE_ID)).thenReturn(execution);
         Instant heartbeat = Instant.parse("2026-12-02T01:02:03Z");
         Instant lastAdvance = Instant.parse("2026-12-02T01:01:30Z");
         when(stepRunMapper.selectLatestProgressByPipelineInstance(TENANT, PIPELINE_ID))

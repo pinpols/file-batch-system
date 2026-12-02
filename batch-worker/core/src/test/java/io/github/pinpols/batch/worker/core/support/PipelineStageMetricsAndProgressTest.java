@@ -77,6 +77,14 @@ class PipelineStageMetricsAndProgressTest {
             public void setJobCode(String jobCode) {}
 
             @Override
+            public String getWorkerId() {
+                return "w1";
+            }
+
+            @Override
+            public void setWorkerId(String workerId) {}
+
+            @Override
             public Map<String, Object> getAttributes() {
                 return attrs;
             }
@@ -90,18 +98,16 @@ class PipelineStageMetricsAndProgressTest {
             public String getRawPayload() {
                 return "{}";
             }
+
+            @Override
+            public void setRawPayload(String rawPayload) {}
         };
         assertThat(bareContext.getStageProgress()).isNull();
         bareContext.setStageProgress(null);
         StageProgress.report(bareContext, 10L, null, Milestone.COMPUTING);
 
         PlatformPipelineRunRepository runs = Mockito.mock(PlatformPipelineRunRepository.class);
-        Mockito.when(runs.startStepRun(
-                        Mockito.eq("t1"),
-                        Mockito.eq(100L),
-                        Mockito.eq("COMPUTE"),
-                        Mockito.eq("COMPUTE"),
-                        Mockito.any()))
+        Mockito.when(runs.startStepRun(Mockito.eq(100L), Mockito.eq("COMPUTE"), Mockito.eq("COMPUTE"), Mockito.any()))
                 .thenReturn(501L);
         PipelineStageProgressRegistry registry = new PipelineStageProgressRegistry();
         TestExecutor executor = new TestExecutor(runs, registry);
@@ -109,41 +115,25 @@ class PipelineStageMetricsAndProgressTest {
         context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_INSTANCE_ID, 100L);
         context.getAttributes().put(PipelineRuntimeKeys.TASK_ID, 900L);
         context.getAttributes().put(PipelineRuntimeKeys.PARTITION_INVOCATION_ID, "inv-1");
+        context.getAttributes()
+                .put(
+                        PipelineRuntimeKeys.PIPELINE_STEP_DEFINITIONS,
+                        List.of(PipelineStepDefinition.builder()
+                                .stepCode("COMPUTE")
+                                .stageCode("COMPUTE")
+                                .implCode("impl")
+                                .enabled(true)
+                                .stepOrder(1)
+                                .build()));
 
         List<TestResult> results = executor.run(context);
         assertThat(results).hasSize(1);
         assertThat(executor.observedSnapshotCount).isEqualTo(1);
         assertThat(context.getStageProgress()).isNull();
-        assertThat(registry.drainSnapshots()).isEmpty();
+        assertThat(registry.snapshots()).isEmpty();
     }
 
-    private static final class TestResult implements StageResult {
-        private final boolean success;
-
-        private TestResult(boolean success) {
-            this.success = success;
-        }
-
-        @Override
-        public boolean success() {
-            return success;
-        }
-
-        @Override
-        public String stageCode() {
-            return "COMPUTE";
-        }
-
-        @Override
-        public String code() {
-            return success ? "OK" : "ERR";
-        }
-
-        @Override
-        public String message() {
-            return "";
-        }
-    }
+    private record TestResult(boolean success, String code, String message) implements StageExecutionResult {}
 
     private static final class TestContext implements ExecutionContext {
         private Map<String, Object> attributes = new HashMap<>();
@@ -166,6 +156,14 @@ class PipelineStageMetricsAndProgressTest {
         public void setJobCode(String jobCode) {}
 
         @Override
+        public String getWorkerId() {
+            return "w1";
+        }
+
+        @Override
+        public void setWorkerId(String workerId) {}
+
+        @Override
         public Map<String, Object> getAttributes() {
             return attributes;
         }
@@ -179,6 +177,9 @@ class PipelineStageMetricsAndProgressTest {
         public String getRawPayload() {
             return "{}";
         }
+
+        @Override
+        public void setRawPayload(String rawPayload) {}
 
         @Override
         public StageProgress getStageProgress() {
@@ -205,30 +206,30 @@ class PipelineStageMetricsAndProgressTest {
         }
 
         @Override
-        protected List<PipelineStepDefinition> resolveStepDefinitions(TestContext context) {
-            return List.of(new PipelineStepDefinition(1, "COMPUTE", "COMPUTE", "impl", false, 1, null));
-        }
-
-        @Override
         protected TestResult executeOneStep(TestContext context, PipelineStepDefinition step) {
             StageProgress.report(context, 42L, 100L, Milestone.COMPUTING);
-            observedSnapshotCount = registry.drainSnapshots().size();
-            return new TestResult(true);
+            observedSnapshotCount = registry.snapshots().size();
+            return new TestResult(true, "SUCCESS", "");
         }
 
         @Override
         protected TestResult stepMissingFailure() {
-            return new TestResult(false);
+            return new TestResult(false, "STEP_MISSING", "missing");
         }
 
         @Override
-        protected String buildInputSummary(TestContext context, PipelineStepDefinition step) {
-            return "{}";
+        protected Map<String, Object> buildInputSummary(TestContext context, PipelineStepDefinition step) {
+            return Map.of();
         }
 
         @Override
-        protected String buildOutputSummary(TestContext context, PipelineStepDefinition step, TestResult result) {
-            return "{}";
+        protected Map<String, Object> buildOutputSummary(TestContext context, TestResult result) {
+            return Map.of();
+        }
+
+        @Override
+        protected String cycleDetectedMessage() {
+            return "cycle";
         }
     }
 }
