@@ -115,16 +115,14 @@ class PipelineStageMetricsAndProgressTest {
         context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_INSTANCE_ID, 100L);
         context.getAttributes().put(PipelineRuntimeKeys.TASK_ID, 900L);
         context.getAttributes().put(PipelineRuntimeKeys.PARTITION_INVOCATION_ID, "inv-1");
-        context.getAttributes()
-                .put(
-                        PipelineRuntimeKeys.PIPELINE_STEP_DEFINITIONS,
-                        List.of(PipelineStepDefinition.builder()
-                                .stepCode("COMPUTE")
-                                .stageCode("COMPUTE")
-                                .implCode("impl")
-                                .enabled(true)
-                                .stepOrder(1)
-                                .build()));
+        PipelineStepDefinition step = PipelineStepDefinition.builder()
+                .stepCode("COMPUTE")
+                .stageCode("COMPUTE")
+                .implCode("impl")
+                .enabled(true)
+                .stepOrder(1)
+                .build();
+        context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_STEP_DEFINITIONS, List.of(step));
 
         List<TestResult> results = executor.run(context);
         assertThat(results).hasSize(1);
