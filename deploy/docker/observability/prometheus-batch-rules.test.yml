@@ -773,6 +773,60 @@ tests:
         alertname: BatchConsoleMaintenanceSuppressionUnavailable
         exp_alerts: []
 
+  - name: import ingress alerts distinguish failure, stale scans and registration delay, then resolve
+    interval: 1m
+    input_series:
+      - series: 'batch_import_ingress_scan_total{job="batch-worker-import",instance="active",outcome="failure"}'
+        values: '0 1+0x25'
+      - series: 'batch_import_ingress_scan_enabled{job="batch-worker-import",instance="active"}'
+        values: '1+0x25'
+      - series: 'batch_import_ingress_scan_last_success_timestamp_seconds{job="batch-worker-import",instance="active"}'
+        values: '0+0x16 1020+60x8'
+      - series: 'batch_import_ingress_scan_enabled{job="batch-worker-import-disabled",instance="disabled"}'
+        values: '0+0x25'
+      - series: 'batch_import_ingress_scan_last_success_timestamp_seconds{job="batch-worker-import-disabled",instance="disabled"}'
+        values: '0+0x25'
+      - series: 'batch_import_ingress_registration_delay_seconds_max{job="batch-worker-import",instance="active"}'
+        values: '0 1000 0+0x24'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: BatchImportIngressScanFailure
+        exp_alerts:
+          - exp_labels: &import_ingress_labels
+              job: batch-worker-import
+              severity: warning
+              team: batch-platform
+              alert_group: file-arrival
+            exp_annotations:
+              summary: Import 入口扫描失败
+              description: 检查 batch-worker-import 的入口归属、对象存储与数据库。按扫描失败日志定位本轮错误。
+      - eval_time: 6m
+        alertname: BatchImportIngressScanStale
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: BatchImportIngressRegistrationDelay
+        exp_alerts:
+          - exp_labels: *import_ingress_labels
+            exp_annotations:
+              summary: Import 入口文件登记延迟
+              description: batch-worker-import 近期有对象从存储修改到 file_record 登记超过 15 分钟。检查积压、轮询和完成标记等待。
+      - eval_time: 16m
+        alertname: BatchImportIngressScanFailure
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: BatchImportIngressScanStale
+        exp_alerts:
+          - exp_labels: *import_ingress_labels
+            exp_annotations:
+              summary: Import 入口扫描无近期成功记录
+              description: batch-worker-import 的启用扫描器没有近期成功扫描。检查入口归属、租约与周期扫描。
+      - eval_time: 18m
+        alertname: BatchImportIngressScanStale
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: BatchImportIngressRegistrationDelay
+        exp_alerts: []
+
   - name: worker stage latency alert fires while slow stages persist and resolves after recovery
     interval: 1m
     input_series:

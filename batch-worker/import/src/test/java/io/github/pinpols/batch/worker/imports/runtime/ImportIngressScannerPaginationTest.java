@@ -28,6 +28,7 @@ import io.github.pinpols.batch.worker.core.infrastructure.PlatformFileAuditRepos
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformFileRecordRepository;
 import io.github.pinpols.batch.worker.imports.config.ImportScannerProperties;
 import io.github.pinpols.batch.worker.imports.config.ImportWorkerConfiguration;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("导入扫描器分页发现")
@@ -78,7 +79,8 @@ class ImportIngressScannerPaginationTest {
                 objectStore,
                 new ObjectMapper(),
                 scans,
-                ImportIngressIdentityFixtures.s3Identity());
+                ImportIngressIdentityFixtures.s3Identity(),
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), properties));
         scans.declare(new ImportIngressOwnershipRepository.Scope(
                 scanner.scanScope(),
                 scanner.scanStorageIdentity(),
@@ -134,7 +136,8 @@ class ImportIngressScannerPaginationTest {
                 objectStore,
                 new ObjectMapper(),
                 scans,
-                ImportIngressIdentityFixtures.s3Identity());
+                ImportIngressIdentityFixtures.s3Identity(),
+                new ImportIngressScanMetrics(new SimpleMeterRegistry(), properties));
         scans.declare(new ImportIngressOwnershipRepository.Scope(
                 scanner.scanScope(),
                 scanner.scanStorageIdentity(),

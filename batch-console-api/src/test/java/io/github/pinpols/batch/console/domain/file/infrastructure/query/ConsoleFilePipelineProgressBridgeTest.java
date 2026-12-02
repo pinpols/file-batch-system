@@ -19,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import io.github.pinpols.batch.common.config.BatchSecurityProperties;
+import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.common.i18n.LocalizedErrorRenderer;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.application.ops.ConsoleOrchestratorPort;
@@ -274,5 +275,25 @@ class ConsoleFilePipelineProgressBridgeTest {
         var result = service.pipelineSnapshotAuthorized(TENANT, PIPELINE_ID);
         assertThat(result.steps().getFirst().rowsProcessed()).isNull();
         verify(orchestratorProxy, never()).pipelineProgressByInstance(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("作业详情读取步骤快照时透传最近推进时间与里程碑")
+    void shouldForwardLastAdvanceAndMilestoneInAuthorizedStepSnapshots() {
+        Instant heartbeat = Instant.parse("2026-12-02T01:02:03Z");
+        Instant lastAdvance = Instant.parse("2026-12-02T01:01:30Z");
+        when(stepRunMapper.selectLatestProgressByPipelineInstance(TENANT, PIPELINE_ID))
+                .thenReturn(List.of(step("RUNNING", null)));
+        when(orchestratorProxy.pipelineProgressByInstance(TENANT, PIPELINE_ID))
+                .thenReturn(List.of(new ConsolePipelineProgressItemResponse(
+                        "LOAD", 42L, 100L, heartbeat, List.of(1L), lastAdvance, Milestone.WRITING_STAGING)));
+
+        var snapshots = service.stepsAuthorized(TENANT, PIPELINE_ID);
+        assertThat(snapshots).singleElement().satisfies(snapshot -> {
+            assertThat(snapshot.rowsProcessed()).isEqualTo(42L);
+            assertThat(snapshot.lastHeartbeatAt()).isEqualTo(heartbeat.toEpochMilli());
+            assertThat(snapshot.lastAdvanceAt()).isEqualTo(lastAdvance.toEpochMilli());
+            assertThat(snapshot.milestone()).isEqualTo(Milestone.WRITING_STAGING);
+        });
     }
 }

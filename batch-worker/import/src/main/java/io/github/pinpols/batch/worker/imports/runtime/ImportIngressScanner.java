@@ -98,6 +98,7 @@ public class ImportIngressScanner {
     private final ObjectMapper objectMapper;
     private final ImportIngressScanRepository scanRepository;
     private final ImportIngressOwnershipIdentity ownershipIdentity;
+    private final ImportIngressScanMetrics metrics;
 
     /** sidecar manifest(.chk JSON)上限,防异常大对象拖垮扫描;manifest 本应是 KB 级小文件。 */
     private static final String KEY_REQUIRED_FILE_SET = "requiredFileSet";
@@ -116,6 +117,17 @@ public class ImportIngressScanner {
         if (!scannerProperties.isEnabled()) {
             return ScanResult.DISABLED;
         }
+        try {
+            ScanResult result = scanEnabled();
+            metrics.scanCompleted(result);
+            return result;
+        } catch (RuntimeException ex) {
+            metrics.scanFailed();
+            throw ex;
+        }
+    }
+
+    private ScanResult scanEnabled() {
         int batchSize = scannerProperties.getBatchSize();
         if (batchSize <= 0) {
             throw new IllegalStateException("导入扫描批次大小必须大于零");
@@ -153,8 +165,7 @@ public class ImportIngressScanner {
         }
         Lease acquired = lease.get();
         try {
-            scanCycle(acquired, batchSize, bindings, nestedScopes);
-            return ScanResult.STARTED;
+            return scanCycle(acquired, batchSize, bindings, nestedScopes) ? ScanResult.STARTED : ScanResult.LEASE_LOST;
         } finally {
             scanRepository.release(acquired);
         }
@@ -164,10 +175,11 @@ public class ImportIngressScanner {
         STARTED,
         DISABLED,
         OWNERSHIP_INACTIVE,
-        LEASE_UNAVAILABLE
+        LEASE_UNAVAILABLE,
+        LEASE_LOST
     }
 
-    private void scanCycle(
+    private boolean scanCycle(
             Lease initial,
             int batchSize,
             EffectiveBindings bindings,
@@ -182,13 +194,11 @@ public class ImportIngressScanner {
         if (current != null && "APPLY".equals(current.phase())) {
             current = applyPage(current, batchSize, bindings, nestedScopes);
         }
-        if (current != null && "CLEAN".equals(current.phase())) {
-            cleanPage(current, batchSize);
-        }
+        return current != null && (!"CLEAN".equals(current.phase()) || cleanPage(current, batchSize));
     }
 
-    private void cleanPage(Lease cleanLease, int batchSize) {
-        scanRepository.fenced(cleanLease, () -> {
+    private boolean cleanPage(Lease cleanLease, int batchSize) {
+        return scanRepository.fenced(cleanLease, () -> {
             int deleted = scanRepository.cleanOldObjects(cleanLease, batchSize);
             if (deleted < batchSize) {
                 Lease next = cleanLease.toBuilder()
@@ -296,7 +306,7 @@ public class ImportIngressScanner {
             current = current.toBuilder().afterObjectId(observed.id()).build();
         }
         if (page.size() > batchSize) {
-            return null;
+            return current;
         }
         Lease completed = current;
         Lease next = completed.toBuilder().phase("APPLY").afterObjectId(0).build();
@@ -863,7 +873,10 @@ public class ImportIngressScanner {
                 .traceId(exportTriggerTraceId)
                 .metadata(metadata)
                 .build();
-        fileRecords.createFileRecord(exportTriggerFileRecord);
+        metrics.register(
+                snapshot.lastModified(),
+                "registered",
+                () -> fileRecords.createFileRecord(exportTriggerFileRecord) != null);
         log.info(
                 "export bundle trigger registered: tenant={}, group={}, workflowCode={}, templateCount={},"
                         + " bizDate={}",
@@ -1025,10 +1038,16 @@ public class ImportIngressScanner {
                 checksumType,
                 checksumValue,
                 writeJson(metadata));
-        if (fileRecords.adoptReconciledFileRecord(adoption)) {
+        boolean adopted = metrics.register(snapshot.lastModified(), "adopted", () -> {
+            if (!fileRecords.adoptReconciledFileRecord(adoption)) {
+                return false;
+            }
             if (!Boolean.TRUE.equals(existing.get("scannerAccepted"))) {
                 appendImportAudits(snapshot, tenantId, fileId, auditMetadata);
             }
+            return true;
+        });
+        if (adopted) {
             log.info("扫描已接管对账文件身份: tenantId={}, fileId={}", tenantId, fileId);
             if (arrivalChannel == null) {
                 log.warn("导入扫描对象未配置可信渠道绑定: tenantId={}", tenantId);
@@ -1110,13 +1129,16 @@ public class ImportIngressScanner {
         String inputTraceId = "import-scan-" + sanitizeTrace(fileName);
         FileRecordParam inputFileRecord =
                 inputFileRecordBuilder.traceId(inputTraceId).metadata(metadata).build();
-        Long fileId = fileRecords.createFileRecord(inputFileRecord);
-        appendImportAudits(snapshot, resolvedTenant, fileId, metadata);
-        log.info(
-                "import file registered by scanner: tenantId={}, fileId={}, objectName={}",
-                resolvedTenant,
-                fileId,
-                snapshot.objectName());
+        metrics.register(snapshot.lastModified(), "registered", () -> {
+            Long fileId = fileRecords.createFileRecord(inputFileRecord);
+            appendImportAudits(snapshot, resolvedTenant, fileId, metadata);
+            log.info(
+                    "import file registered by scanner: tenantId={}, fileId={}, objectName={}",
+                    resolvedTenant,
+                    fileId,
+                    snapshot.objectName());
+            return fileId != null;
+        });
     }
 
     /** 统一记录到达组与扫描登记审计，并与文件身份更新处于同一事务。 */

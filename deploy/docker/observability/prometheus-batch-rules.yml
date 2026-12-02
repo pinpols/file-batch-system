@@ -1277,6 +1277,45 @@ groups:
           description: "近 1h 有 workflow 节点全跑完但 workflow_run 未 finalized。看 orchestrator finalize 调度 + retry。"
           runbook_url: "https://github.com/pinpols/file-batch-system/blob/main/docs/runbook/incident-response.md#workflow-stuck-finalized"
 
+  - name: batch.import-ingress
+    rules:
+      - alert: BatchImportIngressScanFailure
+        expr: sum by (job) (increase(batch_import_ingress_scan_total{outcome="failure"}[10m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          team: batch-platform
+          alert_group: file-arrival
+        annotations:
+          summary: "Import 入口扫描失败"
+          description: "检查 {{ $labels.job }} 的入口归属、对象存储与数据库。按扫描失败日志定位本轮错误。"
+
+      - alert: BatchImportIngressScanStale
+        expr: |
+          time() - max by (job) (
+            batch_import_ingress_scan_last_success_timestamp_seconds
+            and batch_import_ingress_scan_enabled == 1
+          ) > 600
+        for: 5m
+        labels:
+          severity: warning
+          team: batch-platform
+          alert_group: file-arrival
+        annotations:
+          summary: "Import 入口扫描无近期成功记录"
+          description: "{{ $labels.job }} 的启用扫描器没有近期成功扫描。检查入口归属、租约与周期扫描。"
+
+      - alert: BatchImportIngressRegistrationDelay
+        expr: max by (job) (max_over_time(batch_import_ingress_registration_delay_seconds_max[10m])) > 900
+        for: 5m
+        labels:
+          severity: warning
+          team: batch-platform
+          alert_group: file-arrival
+        annotations:
+          summary: "Import 入口文件登记延迟"
+          description: "{{ $labels.job }} 近期有对象从存储修改到 file_record 登记超过 15 分钟。检查积压、轮询和完成标记等待。"
+
   - name: batch.mainline-ext
     rules:
       - alert: TimeoutEnforcerFailed
