@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -276,6 +277,37 @@ class DefaultConsoleNotificationApplicationServiceTest {
                 .isEqualTo("{\"url\":\"https://example.com/old\",\"token\":\"stored-token\"}");
         assertThat(captor.getValue().enabled()).isEqualTo(false);
         assertThat(captor.getValue().updatedBy()).isEqualTo("operator-1");
+    }
+
+    @Test
+    @DisplayName("停用或删除已存在渠道时自动停用同租户订阅规则")
+    void shouldDisableRulesWhenChannelDisabledOrDeleted() {
+        when(channelMapper.selectByCode("tenant-a", "email-1")).thenReturn(channelRow("email-1", "EMAIL", "{}"));
+        when(channelMapper.update(any())).thenReturn(1);
+        NotificationChannelUpdateRequest update = new NotificationChannelUpdateRequest();
+        update.setChannelName("Email Disabled");
+        update.setChannelType("EMAIL");
+        update.setConfigJson("{}");
+        update.setEnabled(false);
+
+        service.updateChannel("tenant-a", "email-1", update);
+        verify(ruleMapper).disableByChannel("tenant-a", "email-1", "operator-1");
+
+        when(channelMapper.deleteByCode("tenant-a", "email-1")).thenReturn(1);
+        service.deleteChannel("tenant-a", "email-1");
+        verify(ruleMapper, times(2)).disableByChannel("tenant-a", "email-1", "operator-1");
+    }
+
+    @Test
+    @DisplayName("目标渠道已停用时拒绝创建启用态订阅规则")
+    void shouldRejectEnabledRuleWhenChannelDisabled() {
+        when(channelMapper.selectEnabledForRuleWrite("tenant-a", "email-1")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.createRule(
+                        "tenant-a", ruleUpsert("disabled-channel-rule", "email-1", "JOB_SUCCESS", null, null, true)))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("error.notification.channel_disabled");
+        verify(ruleMapper, never()).insert(any());
     }
 
     @Test
