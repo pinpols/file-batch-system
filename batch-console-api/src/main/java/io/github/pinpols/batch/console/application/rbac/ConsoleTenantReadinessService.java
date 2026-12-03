@@ -5,12 +5,12 @@ import java.util.List;
 import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import io.github.pinpols.batch.common.enums.WorkerRegistryStatus;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.Preconditions;
+import io.github.pinpols.batch.console.config.ConsoleResourceSchedulerProperties;
 import io.github.pinpols.batch.console.domain.file.mapper.FileChannelConfigMapper;
 import io.github.pinpols.batch.console.domain.file.mapper.FileTemplateConfigMapper;
 import io.github.pinpols.batch.console.domain.file.view.FileChannelConfigReadinessView;
@@ -59,7 +59,7 @@ public class ConsoleTenantReadinessService {
     private final ConsoleTenantGuard tenantGuard;
     private final WorkerRegistryMapper workerRegistryMapper;
     private final TenantDatabaseContext tenantDatabaseContext;
-    private final String sharedTenantFallback;
+    private final ConsoleResourceSchedulerProperties resourceSchedulerProperties;
 
     public ConsoleTenantReadinessService(
             TenantMapper tenantMapper,
@@ -77,7 +77,7 @@ public class ConsoleTenantReadinessService {
                 tenantGuard,
                 null,
                 null,
-                "");
+                new ConsoleResourceSchedulerProperties());
     }
 
     @Autowired
@@ -90,7 +90,7 @@ public class ConsoleTenantReadinessService {
             ConsoleTenantGuard tenantGuard,
             WorkerRegistryMapper workerRegistryMapper,
             TenantDatabaseContext tenantDatabaseContext,
-            @Value("${batch.resource-scheduler.shared-tenant-fallback:}") String sharedTenantFallback) {
+            ConsoleResourceSchedulerProperties resourceSchedulerProperties) {
         this.tenantMapper = tenantMapper;
         this.templateMapper = templateMapper;
         this.channelMapper = channelMapper;
@@ -99,7 +99,7 @@ public class ConsoleTenantReadinessService {
         this.tenantGuard = tenantGuard;
         this.workerRegistryMapper = workerRegistryMapper;
         this.tenantDatabaseContext = tenantDatabaseContext;
-        this.sharedTenantFallback = sharedTenantFallback == null ? "" : sharedTenantFallback.trim();
+        this.resourceSchedulerProperties = resourceSchedulerProperties;
     }
 
     public TenantReadinessResponse check(String tenantId) {
@@ -204,6 +204,7 @@ public class ConsoleTenantReadinessService {
             return;
         }
         boolean tenantAllowsFallback = !Boolean.FALSE.equals(tenant.allowSharedWorkerFallback());
+        String sharedTenantFallback = sharedTenantFallback();
         boolean platformFallbackActive = !isBlank(sharedTenantFallback) && !sharedTenantFallback.equals(tenantId);
         if (!tenantAllowsFallback || !platformFallbackActive) {
             String reason = !tenantAllowsFallback
@@ -227,6 +228,11 @@ public class ConsoleTenantReadinessService {
             warnings.add(new ReadinessItem(
                     "worker", "no online worker in tenant or shared pool '" + sharedTenantFallback + "'", tenantId));
         }
+    }
+
+    private String sharedTenantFallback() {
+        String value = resourceSchedulerProperties == null ? "" : resourceSchedulerProperties.getSharedTenantFallback();
+        return value == null ? "" : value.trim();
     }
 
     private static boolean isBlank(String v) {

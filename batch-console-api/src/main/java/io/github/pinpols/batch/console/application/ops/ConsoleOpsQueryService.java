@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
@@ -41,6 +40,7 @@ import io.github.pinpols.batch.console.application.contract.query.OutboxDelivery
 import io.github.pinpols.batch.console.application.contract.query.OutboxRetryLogQueryRequest;
 import io.github.pinpols.batch.console.application.contract.query.RetryScheduleQueryRequest;
 import io.github.pinpols.batch.console.application.contract.query.WorkerRegistryQueryRequest;
+import io.github.pinpols.batch.console.config.ConsoleResourceSchedulerProperties;
 import io.github.pinpols.batch.console.domain.audit.application.contract.query.ConsoleAiAuditLogQueryRequest;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiAuditLogResponse;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiAuditLogEntity;
@@ -119,7 +119,14 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
             ConsoleOpsQueryMappers opsMappers,
             LocalizedErrorRenderer localizedErrorRenderer,
             BatchTimezoneProvider timezoneProvider) {
-        this(tenantGuard, opsMappers, localizedErrorRenderer, timezoneProvider, null, null, "");
+        this(
+                tenantGuard,
+                opsMappers,
+                localizedErrorRenderer,
+                timezoneProvider,
+                null,
+                null,
+                new ConsoleResourceSchedulerProperties());
     }
 
     @Autowired
@@ -130,13 +137,15 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
             BatchTimezoneProvider timezoneProvider,
             TenantMapper tenantMapper,
             TenantDatabaseContext tenantDatabaseContext,
-            @Value("${batch.resource-scheduler.shared-tenant-fallback:}") String sharedTenantFallback) {
+            ConsoleResourceSchedulerProperties resourceSchedulerProperties) {
         this.tenantGuard = tenantGuard;
         this.opsMappers = opsMappers;
         this.localizedErrorRenderer = localizedErrorRenderer;
         this.timezoneProvider = timezoneProvider;
         this.tenantMapper = tenantMapper;
         this.tenantDatabaseContext = tenantDatabaseContext;
+        String sharedTenantFallback =
+                resourceSchedulerProperties == null ? "" : resourceSchedulerProperties.getSharedTenantFallback();
         this.sharedTenantFallback = sharedTenantFallback == null ? "" : sharedTenantFallback.trim();
     }
 

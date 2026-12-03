@@ -53,6 +53,11 @@ class JdbcTemplateBoundaryGuardTest {
         List<String> violations = new ArrayList<>();
         try (Stream<Path> files = Files.walk(repoRoot)) {
             files.filter(Files::isRegularFile)
+                    // 本地 pre-push 缓存 worktree 位于 .git/ 下，整份源码副本不是工作区输入。
+                    .filter(path -> {
+                        String relative = repoRoot.relativize(path).toString().replace('\\', '/');
+                        return !relative.startsWith(".git/");
+                    })
                     .filter(path -> path.toString().endsWith(".java"))
                     .filter(JdbcTemplateBoundaryGuardTest::isMainJava)
                     .forEach(path -> scan(path, repoRoot, violations));

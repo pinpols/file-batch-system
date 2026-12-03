@@ -2,6 +2,7 @@ package io.github.pinpols.batch.console.domain.rbac.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -22,6 +23,7 @@ import org.mockito.quality.Strictness;
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.console.application.rbac.ConsoleTenantReadinessService;
+import io.github.pinpols.batch.console.config.ConsoleResourceSchedulerProperties;
 import io.github.pinpols.batch.console.domain.file.mapper.FileChannelConfigMapper;
 import io.github.pinpols.batch.console.domain.file.mapper.FileTemplateConfigMapper;
 import io.github.pinpols.batch.console.domain.file.view.FileChannelConfigReadinessView;
@@ -29,10 +31,12 @@ import io.github.pinpols.batch.console.domain.file.view.FileTemplateConfigReadin
 import io.github.pinpols.batch.console.domain.job.mapper.JobDefinitionMapper;
 import io.github.pinpols.batch.console.domain.job.view.JobDefinitionQueueRefView;
 import io.github.pinpols.batch.console.domain.ops.mapper.ResourceQueueMapper;
+import io.github.pinpols.batch.console.domain.ops.mapper.WorkerRegistryMapper;
 import io.github.pinpols.batch.console.domain.rbac.application.contract.response.TenantReadinessResponse;
 import io.github.pinpols.batch.console.domain.rbac.mapper.TenantMapper;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleTenantGuard;
 import io.github.pinpols.batch.console.domain.rbac.view.TenantRow;
+import io.github.pinpols.batch.console.support.persistence.TenantDatabaseContext;
 
 /** 租户就绪自检:验证 template / channel / queue 三类阻断与警告判定。 */
 @ExtendWith(MockitoExtension.class)
@@ -59,6 +63,15 @@ class ConsoleTenantReadinessServiceTest {
     @Mock
     private ConsoleTenantGuard tenantGuard;
 
+    @Mock
+    private WorkerRegistryMapper workerRegistryMapper;
+
+    @Mock
+    private TenantDatabaseContext tenantDatabaseContext;
+
+    @Mock
+    private ConsoleResourceSchedulerProperties resourceSchedulerProperties;
+
     @InjectMocks
     private ConsoleTenantReadinessService service;
 
@@ -70,6 +83,7 @@ class ConsoleTenantReadinessServiceTest {
         when(channelMapper.selectReadinessRows("t1")).thenReturn(List.of());
         when(resourceQueueMapper.selectQueueCodes("t1")).thenReturn(List.of());
         when(jobDefinitionMapper.selectEnabledJobQueueRefs("t1")).thenReturn(List.of());
+        when(workerRegistryMapper.countByStatus(any(), any())).thenReturn(1L);
     }
 
     @Test
@@ -199,5 +213,72 @@ class ConsoleTenantReadinessServiceTest {
     void shouldThrow_whenTenantNotFound() {
         when(tenantMapper.selectByTenantId("nope")).thenReturn(null);
         assertThatThrownBy(() -> service.check("nope")).isInstanceOf(BizException.class);
+    }
+
+    @Test
+    @DisplayName("无专属 Worker 且共享池无在线 Worker 时给出告警并回绑租户")
+    void shouldWarnWhenSharedPoolHasNoOnlineWorker() {
+        when(resourceSchedulerProperties.getSharedTenantFallback()).thenReturn("shared");
+        when(tenantMapper.selectByTenantId("t1"))
+                .thenReturn(new TenantRow(1L, "t1", "T1", "ACTIVE", null, "admin", null, null, Boolean.TRUE));
+        when(workerRegistryMapper.countByStatus("t1", "ONLINE")).thenReturn(0L);
+        when(workerRegistryMapper.countByStatus("shared", "ONLINE")).thenReturn(0L);
+
+        TenantReadinessResponse r = service.check("t1");
+
+        assertThat(r.ready()).isTrue();
+        assertThat(r.warnings()).anySatisfy(w -> {
+            assertThat(w.item()).isEqualTo("worker");
+            assertThat(w.ref()).isEqualTo("t1");
+            assertThat(w.reason()).contains("shared pool 'shared'");
+        });
+        verify(tenantDatabaseContext).bind("shared");
+        verify(tenantDatabaseContext).bind("t1");
+    }
+
+    @Test
+    @DisplayName("共享池有在线 Worker 时不产生 Worker 告警")
+    void shouldNotWarnWhenSharedPoolHasOnlineWorker() {
+        when(resourceSchedulerProperties.getSharedTenantFallback()).thenReturn("shared");
+        when(tenantMapper.selectByTenantId("t1"))
+                .thenReturn(new TenantRow(1L, "t1", "T1", "ACTIVE", null, "admin", null, null, Boolean.TRUE));
+        when(workerRegistryMapper.countByStatus("t1", "ONLINE")).thenReturn(0L);
+        when(workerRegistryMapper.countByStatus("shared", "ONLINE")).thenReturn(1L);
+
+        TenantReadinessResponse r = service.check("t1");
+
+        assertThat(r.warnings()).noneMatch(w -> "worker".equals(w.item()));
+    }
+
+    @Test
+    @DisplayName("租户关闭共享池回退时给出对应告警")
+    void shouldWarnWhenTenantDisablesSharedFallback() {
+        when(resourceSchedulerProperties.getSharedTenantFallback()).thenReturn("shared");
+        when(tenantMapper.selectByTenantId("t1"))
+                .thenReturn(new TenantRow(1L, "t1", "T1", "ACTIVE", null, "admin", null, null, Boolean.FALSE));
+        when(workerRegistryMapper.countByStatus("t1", "ONLINE")).thenReturn(0L);
+
+        TenantReadinessResponse r = service.check("t1");
+
+        assertThat(r.warnings()).anySatisfy(w -> {
+            assertThat(w.item()).isEqualTo("worker");
+            assertThat(w.reason()).contains("tenant disabled shared worker fallback");
+        });
+    }
+
+    @Test
+    @DisplayName("平台未配置共享池时按平台回退关闭给出告警")
+    void shouldWarnWhenPlatformSharedFallbackDisabled() {
+        when(resourceSchedulerProperties.getSharedTenantFallback()).thenReturn("");
+        when(tenantMapper.selectByTenantId("t1"))
+                .thenReturn(new TenantRow(1L, "t1", "T1", "ACTIVE", null, "admin", null, null, Boolean.TRUE));
+        when(workerRegistryMapper.countByStatus("t1", "ONLINE")).thenReturn(0L);
+
+        TenantReadinessResponse r = service.check("t1");
+
+        assertThat(r.warnings()).anySatisfy(w -> {
+            assertThat(w.item()).isEqualTo("worker");
+            assertThat(w.reason()).contains("platform shared worker fallback is disabled");
+        });
     }
 }

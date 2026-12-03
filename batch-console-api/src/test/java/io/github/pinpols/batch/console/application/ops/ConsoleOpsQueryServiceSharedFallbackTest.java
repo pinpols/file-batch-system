@@ -19,6 +19,7 @@ import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
 import io.github.pinpols.batch.common.i18n.LocalizedErrorRenderer;
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.console.application.contract.query.WorkerRegistryQueryRequest;
+import io.github.pinpols.batch.console.config.ConsoleResourceSchedulerProperties;
 import io.github.pinpols.batch.console.domain.ops.mapper.WorkerRegistryMapper;
 import io.github.pinpols.batch.console.domain.ops.query.WorkerRegistryQuery;
 import io.github.pinpols.batch.console.domain.ops.view.WorkerRegistryView;
@@ -57,7 +58,7 @@ class ConsoleOpsQueryServiceSharedFallbackTest {
                 mock(BatchTimezoneProvider.class),
                 tenantMapper,
                 dbContext,
-                "default-tenant");
+                sharedFallbackProperties("default-tenant"));
 
         WorkerRegistryQueryRequest request = new WorkerRegistryQueryRequest();
         request.setTenantId("ta");
@@ -100,7 +101,7 @@ class ConsoleOpsQueryServiceSharedFallbackTest {
                 mock(BatchTimezoneProvider.class),
                 tenantMapper,
                 dbContext,
-                "default-tenant");
+                sharedFallbackProperties("default-tenant"));
 
         WorkerRegistryQueryRequest request = new WorkerRegistryQueryRequest();
         request.setTenantId("ta");
@@ -129,5 +130,44 @@ class ConsoleOpsQueryServiceSharedFallbackTest {
         view.setStatus(status);
         view.setHeartbeatAt(Instant.parse("2026-12-03T12:00:00Z"));
         return view;
+    }
+
+    private static ConsoleResourceSchedulerProperties sharedFallbackProperties(String tenant) {
+        ConsoleResourceSchedulerProperties properties = new ConsoleResourceSchedulerProperties();
+        properties.setSharedTenantFallback(tenant);
+        return properties;
+    }
+
+    @Test
+    @DisplayName("平台未配置共享池时只返回专属 Worker")
+    void shouldReturnOnlyDedicatedWhenPlatformFallbackBlank() {
+        WorkerRegistryMapper workerMapper = mock(WorkerRegistryMapper.class);
+        TenantMapper tenantMapper = mock(TenantMapper.class);
+        TenantIdResolver tenantResolver = requested -> requested;
+        WorkerRegistryView dedicated = worker(1L, "ta", "ta-offline-1", "OFFLINE");
+        when(tenantMapper.selectByTenantId("ta"))
+                .thenReturn(new TenantRow(1L, "ta", "TA", "ACTIVE", null, "admin", null, null, Boolean.TRUE));
+        when(workerMapper.selectByQuery(any(WorkerRegistryQuery.class))).thenReturn(List.of(dedicated));
+        when(workerMapper.countByQuery(any(WorkerRegistryQuery.class))).thenReturn(1L);
+
+        ConsoleOpsQueryService service = new ConsoleOpsQueryService(
+                tenantResolver,
+                mappersWith(workerMapper),
+                mock(LocalizedErrorRenderer.class),
+                mock(BatchTimezoneProvider.class),
+                tenantMapper,
+                mock(TenantDatabaseContext.class),
+                new ConsoleResourceSchedulerProperties());
+
+        WorkerRegistryQueryRequest request = new WorkerRegistryQueryRequest();
+        request.setTenantId("ta");
+        request.setPageNo(1);
+        request.setPageSize(20);
+
+        PageResponse<ConsoleWorkerRegistryResponse> result = service.workers(request);
+
+        assertThat(result.total()).isEqualTo(1L);
+        assertThat(result.items()).hasSize(1);
+        assertThat(result.items().get(0).sharedFallback()).isFalse();
     }
 }

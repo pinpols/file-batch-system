@@ -315,6 +315,14 @@
       "sensitivity": "PUBLIC"
     },
     {
+      "id": "batch-console-api/src/main/java/io/github/pinpols/batch/console/config/ConsoleResourceSchedulerProperties.java#ConsoleResourceSchedulerProperties",
+      "className": "ConsoleResourceSchedulerProperties",
+      "prefix": "batch.resource-scheduler",
+      "source": "STATIC",
+      "activation": "RESTART_REQUIRED",
+      "sensitivity": "PUBLIC"
+    },
+    {
       "id": "batch-console-api/src/main/java/io/github/pinpols/batch/console/config/ConsoleSecurityProperties.java#ConsoleSecurityProperties",
       "className": "ConsoleSecurityProperties",
       "prefix": "batch.console.security",
