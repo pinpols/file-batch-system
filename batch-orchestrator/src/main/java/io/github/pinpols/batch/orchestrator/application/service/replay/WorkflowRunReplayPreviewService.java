@@ -300,13 +300,7 @@ public class WorkflowRunReplayPreviewService {
         if (operation == null || !ReplayOperationType.WORKFLOW_RUN.code().equals(operation.operationType())) {
             throw BizException.of(ResultCode.NOT_FOUND, "error.workflow.workflow_run_replay_operation_not_found");
         }
-        ApprovalCommandEntity approval = requireBoundWorkflowRunReplayApproval(operation);
-        boolean approved = ApprovalCommandStatus.APPROVED.code().equals(approval.getApprovalStatus())
-                || ApprovalCommandStatus.EXECUTED.code().equals(approval.getApprovalStatus());
-        if (!approved || EmptyValues.isBlank(approval.getApproverId())) {
-            throw invalidApprovalDecision();
-        }
-        String normalizedApprover = approval.getApproverId().trim();
+        String normalizedApprover = requireApprovedOperator(operation);
         String requestId = WORKFLOW_REPLAY_REQUEST_PREFIX + operation.id();
         if (!ReplayOperationStatus.PENDING_APPROVAL.code().equals(operation.status())) {
             if (normalizedApprover.equals(operation.approvedBy()) && requestId.equals(operation.targetRequestId())) {
@@ -319,45 +313,29 @@ public class WorkflowRunReplayPreviewService {
         WorkflowRunReplaySnapshotResolver.Snapshot snapshot = snapshotResolver.resolve(operation, requestId);
         Instant approvedAt = dateTimeSupport.nowInstant();
         String dedupKey = tenantId + WORKFLOW_REPLAY_DEDUP_PREFIX + operation.id();
-        LaunchRequest launchRequest = LaunchRequest.builder()
-                .tenantId(tenantId)
-                .workflowDefinitionId(snapshot.workflowDefinitionId())
-                .bizDate(snapshot.bizDate())
-                .triggerType(TriggerType.RERUN)
-                .requestId(requestId)
-                .traceId(operation.traceId())
-                .params(Map.of())
-                .dataIntervalStart(snapshot.dataIntervalStart())
-                .dataIntervalEnd(snapshot.dataIntervalEnd())
-                .dryRun(snapshot.dryRun())
-                .build();
-        TriggerRequestEntity triggerRequest = new TriggerRequestEntity();
-        triggerRequest.setTenantId(tenantId);
-        triggerRequest.setRequestId(requestId);
-        triggerRequest.setTriggerType(TriggerType.RERUN.code());
-        triggerRequest.setWorkflowDefinitionId(snapshot.workflowDefinitionId());
-        triggerRequest.setBizDate(snapshot.bizDate());
-        triggerRequest.setDedupKey(dedupKey);
-        triggerRequest.setRequestStatus(TriggerRequestStatus.ACCEPTED.code());
-        triggerRequest.setTraceId(operation.traceId());
-        triggerRequest.setDryRun(snapshot.dryRun());
-        triggerRequest.setLaunchPayload(JsonUtils.toJson(launchRequest));
-        triggerRequest.setCreatedAt(approvedAt);
+        TriggerRequestEntity triggerRequest =
+                buildReplayTriggerRequest(tenantId, operation, snapshot, requestId, dedupKey, approvedAt);
 
-        ReplayOperationStartParam startParam = ReplayOperationStartParam.builder()
-                .tenantId(tenantId)
-                .operationId(operationId)
-                .targetRequestId(requestId)
-                .approver(normalizedApprover)
-                .now(approvedAt)
-                .build();
-        if (operationMapper.startApprovedWorkflowRunReplay(startParam) != 1) {
-            throw BizException.of(
-                    ResultCode.STATE_CONFLICT, "error.workflow.workflow_run_replay_approval_state_invalid");
-        }
+        startApprovedReplay(tenantId, operationId, requestId, normalizedApprover, approvedAt);
         if (triggerRequestMapper.insert(triggerRequest) != 1) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.trigger_target_mismatch");
         }
+        publishAcceptedReplay(tenantId, requestId, snapshot, dedupKey);
+        return operationMapper.selectById(tenantId, operationId);
+    }
+
+    private String requireApprovedOperator(ReplayOperationEntity operation) {
+        ApprovalCommandEntity approval = requireBoundWorkflowRunReplayApproval(operation);
+        boolean approved = ApprovalCommandStatus.APPROVED.code().equals(approval.getApprovalStatus())
+                || ApprovalCommandStatus.EXECUTED.code().equals(approval.getApprovalStatus());
+        if (!approved || EmptyValues.isBlank(approval.getApproverId())) {
+            throw invalidApprovalDecision();
+        }
+        return approval.getApproverId().trim();
+    }
+
+    private void publishAcceptedReplay(
+            String tenantId, String requestId, WorkflowRunReplaySnapshotResolver.Snapshot snapshot, String dedupKey) {
         TriggerRequestEntity accepted = triggerRequestMapper.selectByTenantAndRequestId(tenantId, requestId);
         boolean acceptedReplayLaunchIsIncomplete =
                 accepted == null || accepted.getId() == null || EmptyValues.isBlank(accepted.getLaunchPayload());
@@ -383,7 +361,55 @@ public class WorkflowRunReplayPreviewService {
                 .traceId(frozen.traceId())
                 .build();
         domainEventPublisher.publish(launchEvent);
-        return operationMapper.selectById(tenantId, operationId);
+    }
+
+    private void startApprovedReplay(
+            String tenantId, Long operationId, String requestId, String normalizedApprover, Instant approvedAt) {
+        ReplayOperationStartParam startParam = ReplayOperationStartParam.builder()
+                .tenantId(tenantId)
+                .operationId(operationId)
+                .targetRequestId(requestId)
+                .approver(normalizedApprover)
+                .now(approvedAt)
+                .build();
+        if (operationMapper.startApprovedWorkflowRunReplay(startParam) != 1) {
+            throw BizException.of(
+                    ResultCode.STATE_CONFLICT, "error.workflow.workflow_run_replay_approval_state_invalid");
+        }
+    }
+
+    private TriggerRequestEntity buildReplayTriggerRequest(
+            String tenantId,
+            ReplayOperationEntity operation,
+            WorkflowRunReplaySnapshotResolver.Snapshot snapshot,
+            String requestId,
+            String dedupKey,
+            Instant approvedAt) {
+        LaunchRequest launchRequest = LaunchRequest.builder()
+                .tenantId(tenantId)
+                .workflowDefinitionId(snapshot.workflowDefinitionId())
+                .bizDate(snapshot.bizDate())
+                .triggerType(TriggerType.RERUN)
+                .requestId(requestId)
+                .traceId(operation.traceId())
+                .params(Map.of())
+                .dataIntervalStart(snapshot.dataIntervalStart())
+                .dataIntervalEnd(snapshot.dataIntervalEnd())
+                .dryRun(snapshot.dryRun())
+                .build();
+        TriggerRequestEntity triggerRequest = new TriggerRequestEntity();
+        triggerRequest.setTenantId(tenantId);
+        triggerRequest.setRequestId(requestId);
+        triggerRequest.setTriggerType(TriggerType.RERUN.code());
+        triggerRequest.setWorkflowDefinitionId(snapshot.workflowDefinitionId());
+        triggerRequest.setBizDate(snapshot.bizDate());
+        triggerRequest.setDedupKey(dedupKey);
+        triggerRequest.setRequestStatus(TriggerRequestStatus.ACCEPTED.code());
+        triggerRequest.setTraceId(operation.traceId());
+        triggerRequest.setDryRun(snapshot.dryRun());
+        triggerRequest.setLaunchPayload(JsonUtils.toJson(launchRequest));
+        triggerRequest.setCreatedAt(approvedAt);
+        return triggerRequest;
     }
 
     /** operationKey 已作为审批来源键唯一持久化，批准与拒绝都读取同一真实决策。 */

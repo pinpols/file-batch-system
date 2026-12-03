@@ -62,7 +62,12 @@ public class ConsoleProgressSnapshotPublisher {
     public <T> SseEmitter subscribe(
             String tenant, String stream, String event, T initial, Supplier<T> loader, Function<T, ?> fingerprint) {
         Key key = new Key(tenant, stream, event);
-        Watch attached;
+        Watch attached = attachWatch(key, initial, loader, fingerprint);
+        Runnable close = releaseWatchOnClose(key, attached);
+        return subscribeWithWatch(key, initial, close);
+    }
+
+    private <T> Watch attachWatch(Key key, T initial, Supplier<T> loader, Function<T, ?> fingerprint) {
         synchronized (watches) {
             Watch watch = watches.get(key);
             if (watch == null) {
@@ -79,22 +84,28 @@ public class ConsoleProgressSnapshotPublisher {
                 }
             }
             watch.references++;
-            attached = watch;
+            return watch;
         }
+    }
+
+    private Runnable releaseWatchOnClose(Key key, Watch attached) {
         AtomicBoolean released = new AtomicBoolean();
-        Runnable close = () -> {
+        return () -> {
             if (!released.compareAndSet(false, true)) return;
             synchronized (watches) {
                 if (--attached.references <= 0 && watches.remove(key, attached)) attached.timer.cancel(false);
             }
         };
+    }
+
+    private <T> SseEmitter subscribeWithWatch(Key key, T initial, Runnable close) {
         SseEmitter emitter = null;
         try {
-            emitter = subscriptions.subscribe(tenant, stream, null, null, null);
+            emitter = subscriptions.subscribe(key.tenant(), key.stream(), null, null, null);
             emitter.onCompletion(close);
             emitter.onTimeout(close);
             emitter.onError(error -> close.run());
-            events.publishChanged(tenant, stream, event, initial);
+            events.publishChanged(key.tenant(), key.stream(), key.event(), initial);
             return emitter;
         } catch (RuntimeException failure) {
             if (emitter != null) {

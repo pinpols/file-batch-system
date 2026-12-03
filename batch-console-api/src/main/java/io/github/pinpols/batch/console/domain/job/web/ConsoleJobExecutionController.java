@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.domain.job.web;
 
 import java.util.Arrays;
+import java.util.List;
 
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -48,20 +49,24 @@ public class ConsoleJobExecutionController {
                 "job-execution-progress",
                 initial,
                 () -> queries.queryAuthorized(initial.tenantId(), id),
-                snapshot -> Arrays.asList(
-                        snapshot.instanceStatus(),
-                        snapshot.startedAt(),
-                        snapshot.finishedAt(),
-                        snapshot.expectedPartitions(),
-                        snapshot.workflowRunId(),
-                        snapshot.nodeCode(),
-                        snapshot.pipelineInstanceId(),
-                        snapshot.pipelineStatus(),
-                        snapshot.currentStage(),
-                        snapshot.systemPipelineCode(),
-                        snapshot.systemPipelineVersion(),
-                        snapshot.stageGraphAvailable(),
-                        snapshot.counts(),
-                        snapshot.stages()));
+                this::progressEventIdentity);
+    }
+
+    private List<Object> progressEventIdentity(JobExecutionProgressResponse snapshot) {
+        return Arrays.asList(
+                snapshot.instanceStatus(),
+                snapshot.startedAt(),
+                snapshot.finishedAt(),
+                snapshot.expectedPartitions(),
+                snapshot.workflowRunId(),
+                snapshot.nodeCode(),
+                snapshot.pipelineInstanceId(),
+                snapshot.pipelineStatus(),
+                snapshot.currentStage(),
+                snapshot.systemPipelineCode(),
+                snapshot.systemPipelineVersion(),
+                snapshot.stageGraphAvailable(),
+                snapshot.counts(),
+                snapshot.stages());
     }
 }

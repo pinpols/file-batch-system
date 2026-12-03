@@ -98,27 +98,7 @@ final class TenantWorkflowDefinitionApplySupport {
         }
         String workflowCode = current == null ? spec.getWorkflowCode() : current.getWorkflowCode();
         param.setWorkflowCode(workflowCode);
-        param.setVersion(current == null ? 1 : current.getVersion());
-        param.setEnabled(spec.getEnabled() != null && spec.getEnabled());
-        param.setSingleJobDefinitionId(singleJobDefinitionId);
-        param.setScheduleEnabled(scheduleEnabledForUpsert(spec, current));
-        String scheduleType = Nullables.coalesce(spec.getScheduleType(), "MANUAL");
-        param.setScheduleType(scheduleType);
-        param.setScheduleExpr(spec.getScheduleExpr());
-        param.setTimezone(Nullables.coalesce(spec.getTimezone(), CommonConstants.DEFAULT_TIMEZONE_ID));
-        String requestedTriggerMode = spec.getTriggerMode();
-        String defaultTriggerMode =
-                switch (scheduleType) {
-                    case "CRON", "FIXED_RATE" -> "SCHEDULED";
-                    case "EVENT" -> "EVENT";
-                    default -> "MANUAL";
-                };
-        String resolvedTriggerMode = Nullables.coalesce(requestedTriggerMode, defaultTriggerMode);
-        param.setTriggerMode(resolvedTriggerMode);
-        param.setCalendarCode(spec.getCalendarCode());
-        param.setDependsOnJobCode(spec.getDependsOnJobCode());
-        param.setCreatedBy(operator);
-        param.setUpdatedBy(operator);
+        String scheduleType = populateWorkflowSettings(spec, current, param, singleJobDefinitionId, operator);
         definitionMappers.workflowDefinition.upsertWorkflowDefinition(param);
 
         WorkflowDefinitionEntity saved = current == null
@@ -143,42 +123,95 @@ final class TenantWorkflowDefinitionApplySupport {
 
         int nextVersion = current == null ? 1 : current.getVersion() + 1;
         if (current != null) {
-            WorkflowDefinitionVersionUpdateParam versionedUpdate = WorkflowDefinitionVersionUpdateParam.builder()
-                    .tenantId(tenantId)
-                    .id(defId)
-                    .expectedVersion(current.getVersion())
-                    .workflowName(Nullables.coalesce(spec.getWorkflowName(), current.getWorkflowName()))
-                    .workflowType(Nullables.coalesce(spec.getWorkflowType(), current.getWorkflowType()))
-                    .enabled(Nullables.coalesce(spec.getEnabled(), current.getEnabled()))
-                    .scheduleEnabled(spec.getScheduleEnabled())
-                    .scheduleType(scheduleType)
-                    .scheduleExpr(spec.getScheduleExpr())
-                    .timezone(param.getTimezone())
-                    .triggerMode(param.getTriggerMode())
-                    .calendarCode(spec.getCalendarCode())
-                    .dependsOnJobCode(spec.getDependsOnJobCode())
-                    .description(current.getDescription())
-                    .build();
-            int rows = definitionMappers.workflowDefinition.updateAndBumpVersion(versionedUpdate);
-            if (rows == 0) {
-                throw BizException.of(
-                        ResultCode.CONFLICT,
-                        "error.workflow_full_update.version_conflict",
-                        current.getVersion(),
-                        current.getVersion());
-            }
+            bumpWorkflowDefinitionVersion(tenantId, spec, current, param, scheduleType, defId);
         }
         WorkflowDefinitionSaveRequest snapshot = buildWorkflowVersionSnapshot(tenantId, spec, param, scheduleType);
-        WorkflowVersionSnapshotCommand snapshotCommand = WorkflowVersionSnapshotCommand.builder()
+        WorkflowVersionSnapshotCommand snapshotCommand = buildSnapshotCommand(
+                tenantId,
+                defId,
+                workflowCode,
+                nextVersion,
+                new WorkflowSnapshotDetails(snapshot, effectiveScheduleEnabled, operator));
+        workflowWriteSupport.appendVersionSnapshot(snapshotCommand);
+    }
+
+    private String populateWorkflowSettings(
+            WorkflowDefinitionSpec spec,
+            WorkflowDefinitionEntity current,
+            WorkflowDefinitionUpsertParam param,
+            Long singleJobDefinitionId,
+            String operator) {
+        param.setVersion(current == null ? 1 : current.getVersion());
+        param.setEnabled(spec.getEnabled() != null && spec.getEnabled());
+        param.setSingleJobDefinitionId(singleJobDefinitionId);
+        param.setScheduleEnabled(scheduleEnabledForUpsert(spec, current));
+        String scheduleType = Nullables.coalesce(spec.getScheduleType(), "MANUAL");
+        param.setScheduleType(scheduleType);
+        param.setScheduleExpr(spec.getScheduleExpr());
+        param.setTimezone(Nullables.coalesce(spec.getTimezone(), CommonConstants.DEFAULT_TIMEZONE_ID));
+        String requestedTriggerMode = spec.getTriggerMode();
+        String defaultTriggerMode =
+                switch (scheduleType) {
+                    case "CRON", "FIXED_RATE" -> "SCHEDULED";
+                    case "EVENT" -> "EVENT";
+                    default -> "MANUAL";
+                };
+        String resolvedTriggerMode = Nullables.coalesce(requestedTriggerMode, defaultTriggerMode);
+        param.setTriggerMode(resolvedTriggerMode);
+        param.setCalendarCode(spec.getCalendarCode());
+        param.setDependsOnJobCode(spec.getDependsOnJobCode());
+        param.setCreatedBy(operator);
+        param.setUpdatedBy(operator);
+        return scheduleType;
+    }
+
+    private void bumpWorkflowDefinitionVersion(
+            String tenantId,
+            WorkflowDefinitionSpec spec,
+            WorkflowDefinitionEntity current,
+            WorkflowDefinitionUpsertParam param,
+            String scheduleType,
+            Long defId) {
+        WorkflowDefinitionVersionUpdateParam versionedUpdate = WorkflowDefinitionVersionUpdateParam.builder()
+                .tenantId(tenantId)
+                .id(defId)
+                .expectedVersion(current.getVersion())
+                .workflowName(Nullables.coalesce(spec.getWorkflowName(), current.getWorkflowName()))
+                .workflowType(Nullables.coalesce(spec.getWorkflowType(), current.getWorkflowType()))
+                .enabled(Nullables.coalesce(spec.getEnabled(), current.getEnabled()))
+                .scheduleEnabled(spec.getScheduleEnabled())
+                .scheduleType(scheduleType)
+                .scheduleExpr(spec.getScheduleExpr())
+                .timezone(param.getTimezone())
+                .triggerMode(param.getTriggerMode())
+                .calendarCode(spec.getCalendarCode())
+                .dependsOnJobCode(spec.getDependsOnJobCode())
+                .description(current.getDescription())
+                .build();
+        int rows = definitionMappers.workflowDefinition.updateAndBumpVersion(versionedUpdate);
+        if (rows == 0) {
+            throw BizException.of(
+                    ResultCode.CONFLICT,
+                    "error.workflow_full_update.version_conflict",
+                    current.getVersion(),
+                    current.getVersion());
+        }
+    }
+
+    private record WorkflowSnapshotDetails(
+            WorkflowDefinitionSaveRequest body, Boolean scheduleEnabled, String operator) {}
+
+    private WorkflowVersionSnapshotCommand buildSnapshotCommand(
+            String tenantId, Long defId, String workflowCode, int nextVersion, WorkflowSnapshotDetails details) {
+        return WorkflowVersionSnapshotCommand.builder()
                 .tenantId(tenantId)
                 .definitionId(defId)
                 .workflowCode(workflowCode)
                 .version(nextVersion)
-                .body(snapshot)
-                .scheduleEnabled(effectiveScheduleEnabled)
-                .savedBy(operator)
+                .body(details.body())
+                .scheduleEnabled(details.scheduleEnabled())
+                .savedBy(details.operator())
                 .build();
-        workflowWriteSupport.appendVersionSnapshot(snapshotCommand);
     }
 
     /** 新定义按显式值或默认关闭落库；已有定义只在配置包显式给出时写开关，避免 upsert 覆盖并发暂停。 */

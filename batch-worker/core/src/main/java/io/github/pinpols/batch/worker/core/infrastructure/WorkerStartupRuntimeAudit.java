@@ -78,6 +78,15 @@ public class WorkerStartupRuntimeAudit {
         if (configurations.isEmpty()) {
             issues.add("workerConfiguration missing");
         }
+        auditRegistrations(details, issues);
+        auditExecutionCapacity(details, issues);
+        put(details, "reportOutbox", auditReportOutbox(issues));
+        put(details, "issues", issues);
+        put(details, "healthy", issues.isEmpty());
+        return details;
+    }
+
+    private void auditRegistrations(Map<String, Object> details, List<String> issues) {
         Collection<WorkerRegistration> registrations = workerRuntimeState.snapshot();
         put(details, "registeredWorkers", registrations.size());
         put(
@@ -94,6 +103,9 @@ public class WorkerStartupRuntimeAudit {
         if (decommissioned > 0) {
             issues.add("registered worker status is DECOMMISSIONED");
         }
+    }
+
+    private void auditExecutionCapacity(Map<String, Object> details, List<String> issues) {
         int maxConcurrentTasks = concurrencyProperties.getMaxConcurrentTasks();
         put(details, "maxConcurrentTasks", maxConcurrentTasks);
         put(details, "executionPoolSize", executionProperties.getPoolSize());
@@ -103,10 +115,6 @@ public class WorkerStartupRuntimeAudit {
         if (executionProperties.getPoolSize() < maxConcurrentTasks) {
             issues.add("execution poolSize < maxConcurrentTasks");
         }
-        put(details, "reportOutbox", auditReportOutbox(issues));
-        put(details, "issues", issues);
-        put(details, "healthy", issues.isEmpty());
-        return details;
     }
 
     private List<Map<String, Object>> auditConfigurations(

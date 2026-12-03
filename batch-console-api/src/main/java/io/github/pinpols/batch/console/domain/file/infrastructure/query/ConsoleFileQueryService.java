@@ -116,6 +116,16 @@ public class ConsoleFileQueryService implements FilePipelineProgressSnapshotServ
         PageRequest pageRequest = cursorMode
                 ? new PageRequest(1, request.getPageSize())
                 : new PageRequest(request.getPageNo(), request.getPageSize());
+        FileRecordQuery query = fileChainQuery(request, pageRequest);
+        List<FileRecordView> rows = fileMappers.fileRecordMapper.selectByQuery(query);
+        if (cursorMode) {
+            return cursorPage(pageRequest, rows, this::toFileRecordResponse, FileRecordView::getId);
+        }
+        long total = fileMappers.fileRecordMapper.countByQuery(query);
+        return page(pageRequest, total, rows, this::toFileRecordResponse);
+    }
+
+    private FileRecordQuery fileChainQuery(FileChainQueryRequest request, PageRequest pageRequest) {
         String tenantId = resolveTenant(tenantGuard, request.getTenantId());
         boolean usePipelineTypeFallback = !EmptyValues.hasText(request.getBizType());
         String bizType = usePipelineTypeFallback ? request.getPipelineType() : request.getBizType();
@@ -152,12 +162,7 @@ public class ConsoleFileQueryService implements FilePipelineProgressSnapshotServ
                 .pageRequest(pageRequest)
                 .cursorId(cursorId)
                 .build();
-        List<FileRecordView> rows = fileMappers.fileRecordMapper.selectByQuery(query);
-        if (cursorMode) {
-            return cursorPage(pageRequest, rows, this::toFileRecordResponse, FileRecordView::getId);
-        }
-        long total = fileMappers.fileRecordMapper.countByQuery(query);
-        return page(pageRequest, total, rows, this::toFileRecordResponse);
+        return query;
     }
 
     /** 文件列表统计：今日到达、待处理、已处理和失败数量。 */

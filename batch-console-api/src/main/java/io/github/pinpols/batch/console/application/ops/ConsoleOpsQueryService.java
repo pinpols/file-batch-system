@@ -112,6 +112,16 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
         PageRequest pageRequest = cursorMode
                 ? new PageRequest(1, request.getPageSize())
                 : new PageRequest(request.getPageNo(), request.getPageSize());
+        AuditLogQuery query = buildAuditLogQuery(request, pageRequest);
+        List<FileAuditLogRow> rows = opsMappers.auditLogMapper.selectByQuery(query);
+        if (cursorMode) {
+            return cursorPage(pageRequest, rows, this::toAuditLogResponse, FileAuditLogRow::id);
+        }
+        long total = opsMappers.auditLogMapper.countByQuery(query);
+        return page(pageRequest, total, rows, this::toAuditLogResponse);
+    }
+
+    private AuditLogQuery buildAuditLogQuery(AuditLogQueryRequest request, PageRequest pageRequest) {
         AuditLogQuery query = new AuditLogQuery();
         String tenantId = resolveTenant(tenantGuard, request.getTenantId());
         query.setTenantId(tenantId);
@@ -134,12 +144,7 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
         String cursor = request.getCursor();
         Long cursorId = decodeCursorId(cursor);
         query.setCursorId(cursorId);
-        List<FileAuditLogRow> rows = opsMappers.auditLogMapper.selectByQuery(query);
-        if (cursorMode) {
-            return cursorPage(pageRequest, rows, this::toAuditLogResponse, FileAuditLogRow::id);
-        }
-        long total = opsMappers.auditLogMapper.countByQuery(query);
-        return page(pageRequest, total, rows, this::toAuditLogResponse);
+        return query;
     }
 
     @Override
@@ -180,6 +185,30 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
         PageRequest pageRequest = cursorMode
                 ? new PageRequest(1, request.getPageSize())
                 : new PageRequest(request.getPageNo(), request.getPageSize());
+        OutboxDeliveryLogQuery query = buildOutboxDeliveryLogQuery(request, pageRequest);
+        List<OutboxDeliveryLogRow> rows = opsMappers.outboxDeliveryLogMapper.selectByQuery(query);
+        if (cursorMode) {
+            return cursorPage(pageRequest, rows, this::toOutboxDeliveryResponse, OutboxDeliveryLogRow::id);
+        }
+        OutboxDeliveryLogCountQuery outboxDeliveryLogCountQuery = toOutboxDeliveryCountQuery(query);
+        long total = opsMappers.outboxDeliveryLogMapper.countByQuery(outboxDeliveryLogCountQuery);
+        return page(pageRequest, total, rows, this::toOutboxDeliveryResponse);
+    }
+
+    private OutboxDeliveryLogCountQuery toOutboxDeliveryCountQuery(OutboxDeliveryLogQuery query) {
+        return OutboxDeliveryLogCountQuery.builder()
+                .tenantId(query.tenantId())
+                .deliveryStatus(query.deliveryStatus())
+                .eventType(query.eventType())
+                .eventKey(query.eventKey())
+                .targetTopic(query.targetTopic())
+                .traceId(query.traceId())
+                .pageRequest(query.pageRequest())
+                .build();
+    }
+
+    private OutboxDeliveryLogQuery buildOutboxDeliveryLogQuery(
+            OutboxDeliveryLogQueryRequest request, PageRequest pageRequest) {
         String tenantId = resolveTenant(tenantGuard, request.getTenantId());
         String deliveryStatus = request.getDeliveryStatus();
         String eventType = request.getEventType();
@@ -187,7 +216,7 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
         String traceId = request.getTraceId();
         String cursor = request.getCursor();
         Long cursorId = decodeCursorId(cursor);
-        OutboxDeliveryLogQuery query = OutboxDeliveryLogQuery.builder()
+        return OutboxDeliveryLogQuery.builder()
                 .tenantId(tenantId)
                 .deliveryStatus(deliveryStatus)
                 .eventType(eventType)
@@ -197,21 +226,6 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
                 .pageRequest(pageRequest)
                 .cursorId(cursorId)
                 .build();
-        List<OutboxDeliveryLogRow> rows = opsMappers.outboxDeliveryLogMapper.selectByQuery(query);
-        if (cursorMode) {
-            return cursorPage(pageRequest, rows, this::toOutboxDeliveryResponse, OutboxDeliveryLogRow::id);
-        }
-        OutboxDeliveryLogCountQuery outboxDeliveryLogCountQuery = OutboxDeliveryLogCountQuery.builder()
-                .tenantId(query.tenantId())
-                .deliveryStatus(query.deliveryStatus())
-                .eventType(query.eventType())
-                .eventKey(query.eventKey())
-                .targetTopic(query.targetTopic())
-                .traceId(query.traceId())
-                .pageRequest(query.pageRequest())
-                .build();
-        long total = opsMappers.outboxDeliveryLogMapper.countByQuery(outboxDeliveryLogCountQuery);
-        return page(pageRequest, total, rows, this::toOutboxDeliveryResponse);
     }
 
     @Override
@@ -220,6 +234,17 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
         PageRequest pageRequest = cursorMode
                 ? new PageRequest(1, request.getPageSize())
                 : new PageRequest(request.getPageNo(), request.getPageSize());
+        ConsoleAiAuditLogQuery query = buildConsoleAiAuditLogQuery(request, pageRequest);
+        List<ConsoleAiAuditLogEntity> rows = opsMappers.consoleAiAuditLogMapper.selectByQuery(query);
+        if (cursorMode) {
+            return cursorPage(pageRequest, rows, this::toAiAuditLogResponse, ConsoleAiAuditLogEntity::getId);
+        }
+        long total = opsMappers.consoleAiAuditLogMapper.countByQuery(query);
+        return page(pageRequest, total, rows, this::toAiAuditLogResponse);
+    }
+
+    private ConsoleAiAuditLogQuery buildConsoleAiAuditLogQuery(
+            ConsoleAiAuditLogQueryRequest request, PageRequest pageRequest) {
         String requestedTenantId = request.getTenantId();
         String tenantId = resolveTenant(tenantGuard, requestedTenantId);
         String sessionId = request.getSessionId();
@@ -231,7 +256,7 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
         String toTimeText = request.getToTime();
         Instant toTime = parseInstant(toTimeText, "toTime");
         Long cursorId = decodeCursorId(request.getCursor());
-        ConsoleAiAuditLogQuery query = new ConsoleAiAuditLogQuery(
+        return new ConsoleAiAuditLogQuery(
                 tenantId,
                 sessionId,
                 operatorId,
@@ -241,12 +266,6 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
                 toTime,
                 pageRequest,
                 cursorId);
-        List<ConsoleAiAuditLogEntity> rows = opsMappers.consoleAiAuditLogMapper.selectByQuery(query);
-        if (cursorMode) {
-            return cursorPage(pageRequest, rows, this::toAiAuditLogResponse, ConsoleAiAuditLogEntity::getId);
-        }
-        long total = opsMappers.consoleAiAuditLogMapper.countByQuery(query);
-        return page(pageRequest, total, rows, this::toAiAuditLogResponse);
     }
 
     @Override
@@ -335,6 +354,17 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
         PageRequest pageRequest = cursorMode
                 ? new PageRequest(1, request.getPageSize())
                 : new PageRequest(request.getPageNo(), request.getPageSize());
+        AlertEventQuery query = buildAlertEventQuery(request, pageRequest, cursorMode);
+        List<AlertEventEntity> rows = opsMappers.alertEventMapper.selectByQuery(query);
+        if (cursorMode) {
+            return cursorPage(pageRequest, rows, this::toAlertEventResponse, AlertEventEntity::getId);
+        }
+        long total = opsMappers.alertEventMapper.countByQuery(query);
+        return page(pageRequest, total, rows, this::toAlertEventResponse);
+    }
+
+    private AlertEventQuery buildAlertEventQuery(
+            AlertEventQueryRequest request, PageRequest pageRequest, boolean cursorMode) {
         String tenantId = resolveTenant(tenantGuard, request.getTenantId());
         String severity = request.getSeverity();
         String status = request.getStatus();
@@ -348,14 +378,8 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
         Instant endDate = parseFlexibleInstant(endDateText, "endDate", endDateZone);
         String cursor = request.getCursor();
         Long cursorId = decodeCursorId(cursor);
-        AlertEventQuery query = new AlertEventQuery(
+        return new AlertEventQuery(
                 tenantId, severity, status, alertType, traceId, startDate, endDate, pageRequest, cursorId, cursorMode);
-        List<AlertEventEntity> rows = opsMappers.alertEventMapper.selectByQuery(query);
-        if (cursorMode) {
-            return cursorPage(pageRequest, rows, this::toAlertEventResponse, AlertEventEntity::getId);
-        }
-        long total = opsMappers.alertEventMapper.countByQuery(query);
-        return page(pageRequest, total, rows, this::toAlertEventResponse);
     }
 
     @Override

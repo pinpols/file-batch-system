@@ -169,7 +169,10 @@ public class OutboxPublishCircuitBreaker {
         if (snapshot.openUntilMs() == 0 && now < snapshot.closedCacheExpiresAt()) {
             return true;
         }
-        // 慢速路径：查询 Redis，原子发布新快照
+        return refreshClusterCircuit(snapshot, now);
+    }
+
+    private boolean refreshClusterCircuit(CircuitState snapshot, long now) {
         Long openUntilMs;
         try {
             openUntilMs = redis.evalLong(ALLOW_SCRIPT, BatchRedisKeys.outboxCircuit(), FIELD_OPEN_UNTIL_MS);

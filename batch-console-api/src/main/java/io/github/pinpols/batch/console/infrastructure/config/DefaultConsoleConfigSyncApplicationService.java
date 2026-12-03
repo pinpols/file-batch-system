@@ -142,9 +142,24 @@ public class DefaultConsoleConfigSyncApplicationService implements ConsoleConfig
         String batchOperationId = operationId.toString();
         String requestKeyHash = requestKeyHash(metadata.idempotencyKey());
         InitialAuditIdentity identity = new InitialAuditIdentity(tenantId, operator, batchOperationId, requestKeyHash);
-        Long logId;
+        Long logId = createInitialAudit(identity, request, tenantId, requestKeyHash, batchOperationId);
+        TenantConfigBatchInitResponse response =
+                applyWithUnknownOutcomeAudit(tenantId, logId, operator, batchOperationId, initRequest);
+        // 已得到各目标的提交结果；此后只能重试审计，不能重做业务或伪造全部失败。
+        finishAudit(logId, tenantId, request, response);
+        ConfigSyncBundlePayload bundle = request.getBundle();
+        ConfigSyncSummaryResponse summary = ConfigSyncSummaryResponse.from(bundle);
+        return new ConfigSyncImportResponse(logId, summary, response);
+    }
+
+    private Long createInitialAudit(
+            InitialAuditIdentity identity,
+            ConfigSyncImportRequest request,
+            String tenantId,
+            String requestKeyHash,
+            String batchOperationId) {
         try {
-            logId = auditTransaction(tenantId, () -> createLog(identity, request));
+            return auditTransaction(tenantId, () -> createLog(identity, request));
         } catch (DuplicateKeyException duplicateRequest) {
             Long existingLogId = requestKeyHash == null
                     ? null
@@ -163,10 +178,17 @@ public class DefaultConsoleConfigSyncApplicationService implements ConsoleConfig
                     auditFailure);
             throw BizException.of(ResultCode.SYSTEM_ERROR, SYSTEM_ERROR, auditFailure);
         }
-        TenantConfigBatchInitResponse response;
+    }
+
+    private TenantConfigBatchInitResponse applyWithUnknownOutcomeAudit(
+            String tenantId,
+            Long logId,
+            String operator,
+            String batchOperationId,
+            TenantConfigBatchInitRequest initRequest) {
         try {
             ImportContext context = new ImportContext(tenantId, logId, operator, batchOperationId);
-            response = importExecutor.execute(context, initRequest);
+            return importExecutor.execute(context, initRequest);
         } catch (RuntimeException ex) {
             try {
                 auditTransaction(tenantId, () -> markLogUnresolved(logId, tenantId));
@@ -181,11 +203,6 @@ public class DefaultConsoleConfigSyncApplicationService implements ConsoleConfig
             log.error("config sync apply outcome unknown tenant={} logId={}", LogSanitizer.value(tenantId), logId, ex);
             throw BizException.of(ResultCode.SYSTEM_ERROR, SYSTEM_ERROR, ex);
         }
-        // 已得到各目标的提交结果；此后只能重试审计，不能重做业务或伪造全部失败。
-        finishAudit(logId, tenantId, request, response);
-        ConfigSyncBundlePayload bundle = request.getBundle();
-        ConfigSyncSummaryResponse summary = ConfigSyncSummaryResponse.from(bundle);
-        return new ConfigSyncImportResponse(logId, summary, response);
     }
 
     @Override

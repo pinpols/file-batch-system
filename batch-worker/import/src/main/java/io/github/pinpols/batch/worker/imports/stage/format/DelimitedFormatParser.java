@@ -63,66 +63,91 @@ public class DelimitedFormatParser implements FormatParser {
         // 无表头时按位置绑定:列名取模板 field_mappings 的 name 顺序(模板缺省才回退硬编码示例 schema);
         // 有表头时此初值会被文件首行覆盖(见下方 withHeader 分支)。
         List<String> headers = support.positionalHeaders(templateConfig);
-        long recordNo = 0L;
+        DelimitedParseOptions options =
+                new DelimitedParseOptions(templateConfig, footerRows, headerRows, withHeader, preserveLogicalRow);
         List<String[]> footerBuffer = footerRows > 0 ? new ArrayList<>(footerRows + 1) : null;
-
         try (BufferedReader reader = request.openTextReader()) {
             parser.beginParsing(reader);
-            String[] row;
-            int nonBlankLineNo = 0;
-            while ((row = parser.parseNext()) != null) {
-                nonBlankLineNo++;
-                boolean lineBelongsToHeader =
-                        (withHeader || headerRows > 0) && nonBlankLineNo <= Math.max(headerRows, 1);
-                if (lineBelongsToHeader) {
-                    if (nonBlankLineNo == 1) {
-                        headers = toHeaders(row);
-                        // 与 Excel 对齐:配了 field_mappings 时,required 列必须在文件表头里找到——
-                        // 缺列即 PARSE 期 fail-fast 报"缺哪列",而非静默整列 null 让 VALIDATE 误报"字段缺失"。
-                        validateRequiredHeaders(headers, templateConfig);
-                        context.getAttributes().put(KEY_SCHEMA_FIELDS, new ArrayList<>(headers));
-                    }
-                    continue;
-                }
-                if (footerRows > 0) {
-                    footerBuffer.add(row);
-                    if (footerBuffer.size() <= footerRows) {
-                        continue;
-                    }
-                    row = footerBuffer.remove(0);
-                }
-                recordNo++;
-                try {
-                    if (row.length == 0 || isAllBlank(row)) {
-                        support.recordParseError(context, recordNo, ERROR_CODE_LINE_INVALID, "empty line", "");
-                        continue;
-                    }
-                    Map<String, String> rowMap = new LinkedHashMap<>();
-                    for (int i = 0; i < headers.size(); i++) {
-                        rowMap.put(headers.get(i), i < row.length ? row[i] : null);
-                    }
-                    support.collectSchemaFields(context, rowMap);
-                    ParseSupport.ParsedRecordWriteParam writeParam = ParseSupport.ParsedRecordWriteParam.builder()
-                            .context(context)
-                            .writer(writer)
-                            .row(rowMap)
-                            .preserveLogicalRow(preserveLogicalRow)
-                            .recordNo(recordNo)
-                            .errorCode(ERROR_CODE_LINE_INVALID)
-                            .rawRecord(rowMap)
-                            .build();
-                    support.writeParsedRecord(writeParam);
-                } catch (Exception exception) {
-                    SwallowedExceptionLogger.warn(DelimitedFormatParser.class, "catch:Exception", exception);
-
-                    support.recordParseError(context, recordNo, ERROR_CODE_LINE_INVALID, exception.getMessage(), row);
-                }
-            }
+            return parseRows(context, writer, parser, options, headers, footerBuffer);
         } finally {
             parser.stopParsing();
         }
+    }
+
+    private long parseRows(
+            ImportJobContext context,
+            BufferedWriter writer,
+            CsvParser parser,
+            DelimitedParseOptions options,
+            List<String> headers,
+            List<String[]> footerBuffer) {
+        long recordNo = 0L;
+
+        String[] row;
+        int nonBlankLineNo = 0;
+        while ((row = parser.parseNext()) != null) {
+            nonBlankLineNo++;
+            boolean lineBelongsToHeader = (options.withHeader() || options.headerRows() > 0)
+                    && nonBlankLineNo <= Math.max(options.headerRows(), 1);
+            if (lineBelongsToHeader) {
+                if (nonBlankLineNo == 1) {
+                    headers = toHeaders(row);
+                    // 与 Excel 对齐:配了 field_mappings 时,required 列必须在文件表头里找到——
+                    // 缺列即 PARSE 期 fail-fast 报"缺哪列",而非静默整列 null 让 VALIDATE 误报"字段缺失"。
+                    validateRequiredHeaders(headers, options.templateConfig());
+                    context.getAttributes().put(KEY_SCHEMA_FIELDS, new ArrayList<>(headers));
+                }
+                continue;
+            }
+            if (options.footerRows() > 0) {
+                footerBuffer.add(row);
+                if (footerBuffer.size() <= options.footerRows()) {
+                    continue;
+                }
+                row = footerBuffer.remove(0);
+            }
+            recordNo++;
+            parseRecord(context, writer, options.preserveLogicalRow(), headers, recordNo, row);
+        }
         return recordNo;
     }
+
+    private void parseRecord(
+            ImportJobContext context,
+            BufferedWriter writer,
+            boolean preserveLogicalRow,
+            List<String> headers,
+            long recordNo,
+            String[] row) {
+        try {
+            if (row.length == 0 || isAllBlank(row)) {
+                support.recordParseError(context, recordNo, ERROR_CODE_LINE_INVALID, "empty line", "");
+                return;
+            }
+            Map<String, String> rowMap = new LinkedHashMap<>();
+            for (int i = 0; i < headers.size(); i++) {
+                rowMap.put(headers.get(i), i < row.length ? row[i] : null);
+            }
+            support.collectSchemaFields(context, rowMap);
+            ParseSupport.ParsedRecordWriteParam writeParam = ParseSupport.ParsedRecordWriteParam.builder()
+                    .context(context)
+                    .writer(writer)
+                    .row(rowMap)
+                    .preserveLogicalRow(preserveLogicalRow)
+                    .recordNo(recordNo)
+                    .errorCode(ERROR_CODE_LINE_INVALID)
+                    .rawRecord(rowMap)
+                    .build();
+            support.writeParsedRecord(writeParam);
+        } catch (Exception exception) {
+            SwallowedExceptionLogger.warn(DelimitedFormatParser.class, "catch:Exception", exception);
+
+            support.recordParseError(context, recordNo, ERROR_CODE_LINE_INVALID, exception.getMessage(), row);
+        }
+    }
+
+    private record DelimitedParseOptions(
+            Object templateConfig, int footerRows, int headerRows, boolean withHeader, boolean preserveLogicalRow) {}
 
     // CPD-ON
     private static CsvParserSettings buildSettings(String delimiter) {

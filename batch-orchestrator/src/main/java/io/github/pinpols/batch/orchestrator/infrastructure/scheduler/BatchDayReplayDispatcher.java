@@ -79,29 +79,33 @@ public class BatchDayReplayDispatcher {
             return;
         }
         for (BatchDayReplaySessionEntity session : running) {
-            if (session == null || session.id() == null) {
-                continue;
-            }
-            if (BatchDayReplayScope.OUTPUTS_ONLY.code().equals(session.scope())) {
-                // OUTPUTS_ONLY 走同步 promote 路径（BatchDayReplayService.executeOutputsOnly），dispatcher 不接管
-                continue;
-            }
-            String tenantId = session.tenantId();
-            if (EmptyValues.isBlank(tenantId)) {
-                continue;
-            }
-            // RLS Phase B：dispatchSession → dispatchEntry → compensationService.submit 全链路要带租户，
-            // 否则 REQUIRES_NEW entry 事务起点拿不到 app.tenant_id。try/catch 包在 runWithTenant 外以隔离单
-            // session 故障。
-            try {
-                RlsTenantContextHolder.runWithTenant(tenantId, () -> dispatchSession(session));
-            } catch (Exception failure) {
-                log.warn(
-                        "batch_day_replay dispatch session error: tenantId={}, sessionId={}, msg={}",
-                        session.tenantId(),
-                        session.id(),
-                        SwallowedExceptionLogger.summary(failure));
-            }
+            dispatchEligibleSession(session);
+        }
+    }
+
+    private void dispatchEligibleSession(BatchDayReplaySessionEntity session) {
+        if (session == null || session.id() == null) {
+            return;
+        }
+        if (BatchDayReplayScope.OUTPUTS_ONLY.code().equals(session.scope())) {
+            // OUTPUTS_ONLY 走同步 promote 路径（BatchDayReplayService.executeOutputsOnly），dispatcher 不接管
+            return;
+        }
+        String tenantId = session.tenantId();
+        if (EmptyValues.isBlank(tenantId)) {
+            return;
+        }
+        // RLS Phase B：dispatchSession → dispatchEntry → compensationService.submit 全链路要带租户，
+        // 否则 REQUIRES_NEW entry 事务起点拿不到 app.tenant_id。try/catch 包在 runWithTenant 外以隔离单
+        // session 故障。
+        try {
+            RlsTenantContextHolder.runWithTenant(tenantId, () -> dispatchSession(session));
+        } catch (Exception failure) {
+            log.warn(
+                    "batch_day_replay dispatch session error: tenantId={}, sessionId={}, msg={}",
+                    session.tenantId(),
+                    session.id(),
+                    SwallowedExceptionLogger.summary(failure));
         }
     }
 

@@ -56,27 +56,33 @@ public class WorkflowValidatorReconciler {
         }
         int invalidCount = 0;
         for (WorkflowDefinitionView wf : enabled) {
-            if (wf == null || wf.id() == null) continue;
-            String tenantId = wf.tenantId();
-            if (EmptyValues.isBlank(tenantId)) {
-                continue;
-            }
-            try {
-                // RLS Phase B：validator.validate 走 workflow_node / job_definition / calendar mapper，
-                // emitInvalid 写 alert_event；都依赖 holder。try/catch 包在 runWithTenant 外保证 finally 清。
-                boolean hasErrors = RlsTenantContextHolder.runWithTenant(tenantId, () -> validateAndEmitInTenant(wf));
-                if (hasErrors) {
-                    invalidCount++;
-                }
-            } catch (Exception failure) {
-                Long workflowDefId = wf.id();
-                String causeSummary = SwallowedExceptionLogger.summary(failure);
-                log.warn("workflow_validator reconcile error: workflowDefId={}, msg={}", workflowDefId, causeSummary);
+            if (reconcileWorkflow(wf)) {
+                invalidCount++;
             }
         }
         if (invalidCount > 0) {
             log.warn("workflow_validator reconcile finished: total={}, invalid={}", enabled.size(), invalidCount);
         }
+    }
+
+    private boolean reconcileWorkflow(WorkflowDefinitionView wf) {
+        if (wf == null || wf.id() == null) {
+            return false;
+        }
+        String tenantId = wf.tenantId();
+        if (EmptyValues.isBlank(tenantId)) {
+            return false;
+        }
+        try {
+            // RLS Phase B：validator.validate 走 workflow_node / job_definition / calendar mapper，
+            // emitInvalid 写 alert_event；都依赖 holder。try/catch 包在 runWithTenant 外保证 finally 清。
+            return RlsTenantContextHolder.runWithTenant(tenantId, () -> validateAndEmitInTenant(wf));
+        } catch (Exception failure) {
+            Long workflowDefId = wf.id();
+            String causeSummary = SwallowedExceptionLogger.summary(failure);
+            log.warn("workflow_validator reconcile error: workflowDefId={}, msg={}", workflowDefId, causeSummary);
+        }
+        return false;
     }
 
     private boolean validateAndEmitInTenant(WorkflowDefinitionView workflow) {

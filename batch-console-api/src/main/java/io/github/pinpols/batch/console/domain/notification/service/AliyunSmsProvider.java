@@ -128,12 +128,7 @@ public class AliyunSmsProvider implements SmsProvider {
             return WebhookDeliveryResult.failure(null, "missing sms endpoint");
         }
 
-        SortedMap<String, String> queryParams = new TreeMap<>();
-        queryParams.put("PhoneNumbers", joinedPhoneNumbers);
-        queryParams.put("SignName", signName);
-        queryParams.put("TemplateCode", templateCode);
-        String templateParam = buildTemplateParam(message);
-        queryParams.put("TemplateParam", templateParam);
+        SortedMap<String, String> queryParams = smsQueryParams(joinedPhoneNumbers, signName, templateCode, message);
 
         String authorization;
         String canonicalQuery;
@@ -150,7 +145,13 @@ public class AliyunSmsProvider implements SmsProvider {
         }
 
         String url = "https://" + endpoint + CANONICAL_URI + "?" + canonicalQuery;
-        Map<String, String> headers = Map.of(
+        Map<String, String> headers = signedHeaders(endpoint, acsDate, nonce, authorization);
+
+        return deliverSignedRequest(phoneNumbers, message, url, headers);
+    }
+
+    private Map<String, String> signedHeaders(String endpoint, String acsDate, String nonce, String authorization) {
+        return Map.of(
                 "host", endpoint,
                 "x-acs-action", ACTION,
                 "x-acs-version", VERSION,
@@ -158,8 +159,17 @@ public class AliyunSmsProvider implements SmsProvider {
                 "x-acs-signature-nonce", nonce,
                 "x-acs-content-sha256", Hashes.sha256Hex(""),
                 "Authorization", authorization);
+    }
 
-        return deliverSignedRequest(phoneNumbers, message, url, headers);
+    private SortedMap<String, String> smsQueryParams(
+            String joinedPhoneNumbers, String signName, String templateCode, NotificationMessage message) {
+        SortedMap<String, String> queryParams = new TreeMap<>();
+        queryParams.put("PhoneNumbers", joinedPhoneNumbers);
+        queryParams.put("SignName", signName);
+        queryParams.put("TemplateCode", templateCode);
+        String templateParam = buildTemplateParam(message);
+        queryParams.put("TemplateParam", templateParam);
+        return queryParams;
     }
 
     /** 签名完成后统一处理发送结果，保留中断标记及原有脱敏错误分类。 */

@@ -80,6 +80,12 @@ public class CompensateDispatchStep implements DispatchStageStep {
         String channelCode = Objects.requireNonNullElse(dispatchPayload.channelCode(), "");
         fileRecords.updateFileStatus(
                 fileId, FileStatus.FAILED.code(), Map.of(DispatchRuntimeKeys.CHANNEL_CODE, channelCode));
+        appendCompensationAudit(context, dispatchPayload, attrs, fileId);
+        return DispatchStageResult.success(stage());
+    }
+
+    private void appendCompensationAudit(
+            DispatchJobContext context, DispatchPayload dispatchPayload, Map<String, Object> attrs, Long fileId) {
         Map<String, Object> detailSummary = new LinkedHashMap<>();
         detailSummary.put(DispatchRuntimeKeys.CHANNEL_CODE, dispatchPayload.channelCode());
         detailSummary.put(DispatchRuntimeKeys.DISPATCH_TARGET, dispatchPayload.dispatchTarget());
@@ -99,6 +105,5 @@ public class CompensateDispatchStep implements DispatchStageStep {
                 .detailSummary(detailSummary)
                 .build();
         fileAudits.appendAudit(audit);
-        return DispatchStageResult.success(stage());
     }
 }

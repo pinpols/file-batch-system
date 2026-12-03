@@ -44,6 +44,14 @@ public class WorkflowRunResumeProgressor {
         if (run == null) {
             return;
         }
+        Map<String, WorkflowNodeRunEntity> latestRuns = loadLatestNodeRuns(workflowRunId);
+        for (WorkflowNodeRunEntity source : List.copyOf(latestRuns.values())) {
+            resumeFromNode(run, source, latestRuns);
+        }
+        terminalFinalizer.finalizeIfAllNodesTerminal(run);
+    }
+
+    private Map<String, WorkflowNodeRunEntity> loadLatestNodeRuns(Long workflowRunId) {
         Map<String, WorkflowNodeRunEntity> latestRuns = new HashMap<>();
         List<WorkflowNodeRunEntity> nodeRuns =
                 workflowMappers.workflowNodeRunMapper.selectByWorkflowRunId(workflowRunId);
@@ -53,33 +61,35 @@ public class WorkflowRunResumeProgressor {
                     nodeRun,
                     (left, right) -> left.getRunSeq() >= right.getRunSeq() ? left : right);
         }
-        for (WorkflowNodeRunEntity source : List.copyOf(latestRuns.values())) {
-            String sourceStatus = source.getNodeStatus();
-            if (!isReplayableOutcome(sourceStatus)) {
+        return latestRuns;
+    }
+
+    private void resumeFromNode(
+            WorkflowRunEntity run, WorkflowNodeRunEntity source, Map<String, WorkflowNodeRunEntity> latestRuns) {
+        String sourceStatus = source.getNodeStatus();
+        if (!isReplayableOutcome(sourceStatus)) {
+            return;
+        }
+        boolean success = followsSuccessEdge(sourceStatus);
+        String sourcePayload = source.getSourcePayloadProtected() == null
+                ? null
+                : secretPayloadProtector.reveal(source.getSourcePayloadProtected());
+        List<WorkflowDagService.DagNodeResolution> nextNodes =
+                workflowDagService.resolveNextNodesForRun(run, source.getNodeCode(), success, sourcePayload);
+        for (WorkflowDagService.DagNodeResolution next : nextNodes) {
+            boolean nextNodeCannotBeDispatched = next == null
+                    || isTerminal(latestRuns.get(next.nodeCode()))
+                    || !workflowDagService.isNodeReadyForRunDispatch(run, next.nodeCode(), sourcePayload);
+            if (nextNodeCannotBeDispatched) {
                 continue;
             }
-            boolean success = followsSuccessEdge(sourceStatus);
-            String sourcePayload = source.getSourcePayloadProtected() == null
-                    ? null
-                    : secretPayloadProtector.reveal(source.getSourcePayloadProtected());
-            List<WorkflowDagService.DagNodeResolution> nextNodes =
-                    workflowDagService.resolveNextNodesForRun(run, source.getNodeCode(), success, sourcePayload);
-            for (WorkflowDagService.DagNodeResolution next : nextNodes) {
-                boolean nextNodeCannotBeDispatched = next == null
-                        || isTerminal(latestRuns.get(next.nodeCode()))
-                        || !workflowDagService.isNodeReadyForRunDispatch(run, next.nodeCode(), sourcePayload);
-                if (nextNodeCannotBeDispatched) {
-                    continue;
-                }
-                if (WorkflowNodeCode.END.code().equals(next.nodeCode())) {
-                    completeEndIfMissing(run, next, latestRuns);
-                } else {
-                    workflowNodeDispatchService.dispatchNode(null, run, next, sourcePayload, run.getTraceId());
-                }
+            if (WorkflowNodeCode.END.code().equals(next.nodeCode())) {
+                completeEndIfMissing(run, next, latestRuns);
+            } else {
+                workflowNodeDispatchService.dispatchNode(null, run, next, sourcePayload, run.getTraceId());
             }
-            workflowDagService.cascadeSkipDownstreamForRun(run, source.getNodeCode(), sourcePayload);
         }
-        terminalFinalizer.finalizeIfAllNodesTerminal(run);
+        workflowDagService.cascadeSkipDownstreamForRun(run, source.getNodeCode(), sourcePayload);
     }
 
     private boolean isReplayableOutcome(String status) {

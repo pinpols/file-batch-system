@@ -230,13 +230,7 @@ public class SftpDispatchChannelAdapter implements DispatchChannelAdapter {
             try {
                 String remotePath = ctx.remoteTarget().remotePath();
                 tempRemotePath = remotePath + ".tmp-" + UUID.randomUUID();
-                DispatchManifestSupport.PayloadDigest payloadDigest;
-                try (InputStream in = fileContentResolver.openInputStream(ctx.fileRecord());
-                        DispatchManifestSupport.DigestingInputStream digesting =
-                                DispatchManifestSupport.digesting(in)) {
-                    sftp.put(digesting, tempRemotePath, ChannelSftp.OVERWRITE);
-                    payloadDigest = digesting.finish();
-                }
+                DispatchManifestSupport.PayloadDigest payloadDigest = uploadPayload(ctx, sftp, tempRemotePath);
                 publicationAttempted = true;
                 publishRemoteFile(sftp, tempRemotePath, remotePath);
                 publicationConfirmed = true;
@@ -246,15 +240,8 @@ public class SftpDispatchChannelAdapter implements DispatchChannelAdapter {
                 if (DispatchManifestSupport.enabled(ctx.channelConfig())) {
                     String manifestRemotePath = remotePath + DispatchManifestSupport.suffix(ctx.channelConfig());
                     manifestTempRemotePath = manifestRemotePath + ".tmp-" + UUID.randomUUID();
-                    String manifestRef = "sftp://" + ctx.connConfig().host() + manifestRemotePath;
-                    DispatchManifestSupport.ManifestTarget manifestTarget = new DispatchManifestSupport.ManifestTarget(
-                            evidence, ctx.remoteTarget().remoteName(), manifestRef);
-                    manifest = DispatchManifestSupport.manifestPayload(
-                            ctx.command(), manifestTarget, ctx.externalRequestId(), ctx.receiptCode(), payloadDigest);
-                    byte[] manifestBytes = manifest.bytes();
-                    ByteArrayInputStream manifestStream = new ByteArrayInputStream(manifestBytes);
-                    sftp.put(manifestStream, manifestTempRemotePath, ChannelSftp.OVERWRITE);
-                    publishRemoteFile(sftp, manifestTempRemotePath, manifestRemotePath);
+                    manifest = publishDeliveryManifest(
+                            ctx, sftp, evidence, manifestRemotePath, manifestTempRemotePath, payloadDigest);
                     manifestTempRemotePath = null;
                 }
                 if (manifest != null) {
@@ -310,6 +297,35 @@ public class SftpDispatchChannelAdapter implements DispatchChannelAdapter {
                     SwallowedExceptionLogger.summary(ex),
                     null);
         }
+    }
+
+    private DispatchManifestSupport.PayloadDigest uploadPayload(
+            SftpUploadContext ctx, ChannelSftp sftp, String tempRemotePath) throws Exception {
+        try (InputStream in = fileContentResolver.openInputStream(ctx.fileRecord());
+                DispatchManifestSupport.DigestingInputStream digesting = DispatchManifestSupport.digesting(in)) {
+            sftp.put(digesting, tempRemotePath, ChannelSftp.OVERWRITE);
+            return digesting.finish();
+        }
+    }
+
+    private DispatchManifestSupport.ManifestPayload publishDeliveryManifest(
+            SftpUploadContext ctx,
+            ChannelSftp sftp,
+            String evidence,
+            String manifestRemotePath,
+            String manifestTempRemotePath,
+            DispatchManifestSupport.PayloadDigest payloadDigest)
+            throws Exception {
+        String manifestRef = "sftp://" + ctx.connConfig().host() + manifestRemotePath;
+        DispatchManifestSupport.ManifestTarget manifestTarget = new DispatchManifestSupport.ManifestTarget(
+                evidence, ctx.remoteTarget().remoteName(), manifestRef);
+        DispatchManifestSupport.ManifestPayload manifest = DispatchManifestSupport.manifestPayload(
+                ctx.command(), manifestTarget, ctx.externalRequestId(), ctx.receiptCode(), payloadDigest);
+        byte[] manifestBytes = manifest.bytes();
+        ByteArrayInputStream manifestStream = new ByteArrayInputStream(manifestBytes);
+        sftp.put(manifestStream, manifestTempRemotePath, ChannelSftp.OVERWRITE);
+        publishRemoteFile(sftp, manifestTempRemotePath, manifestRemotePath);
+        return manifest;
     }
 
     static boolean isAmbiguousPublicationFailure(Exception failure) {

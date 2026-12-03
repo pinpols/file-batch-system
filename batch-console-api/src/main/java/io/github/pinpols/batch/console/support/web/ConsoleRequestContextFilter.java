@@ -66,23 +66,27 @@ public class ConsoleRequestContextFilter extends OncePerRequestFilter {
         request.setAttribute(REQUEST_METADATA_ATTRIBUTE, metadata);
         Map<String, String> previousContext = BatchMdc.snapshot();
         try {
-            BatchMdc.put(StructuredLogField.SERVICE, applicationNameProvider.name("batch-console-api"));
-            BatchMdc.put(StructuredLogField.REQUEST_ID, requestId);
-            BatchMdc.put(StructuredLogField.TRACE_ID, traceId);
-            if (EmptyValues.isNotBlank(tenantId)) {
-                BatchMdc.put(StructuredLogField.TENANT_ID, tenantId);
-            }
-            // AuditFieldsInterceptor 拦截 insert/update 时读 MDC operatorId 自动填 created_by/updated_by
-            if (EmptyValues.isNotBlank(operatorId)) {
-                BatchMdc.put(StructuredLogField.OPERATOR_ID, operatorId);
-            }
-            // P1(2026-05-23 audit):XFF 仅写入 audit 日志,不参与身份绑定;按 trusted-proxy 实际部署可观察伪造。
-            if (EmptyValues.isNotBlank(xffHeaderValue)) {
-                BatchMdc.put(StructuredLogField.XFF_HEADER_VALUE, xffHeaderValue);
-            }
+            populateRequestMdc(metadata, xffHeaderValue);
             filterChain.doFilter(request, response);
         } finally {
             BatchMdc.restore(previousContext);
+        }
+    }
+
+    private void populateRequestMdc(ConsoleRequestMetadata metadata, String xffHeaderValue) {
+        BatchMdc.put(StructuredLogField.SERVICE, applicationNameProvider.name("batch-console-api"));
+        BatchMdc.put(StructuredLogField.REQUEST_ID, metadata.requestId());
+        BatchMdc.put(StructuredLogField.TRACE_ID, metadata.traceId());
+        if (EmptyValues.isNotBlank(metadata.tenantId())) {
+            BatchMdc.put(StructuredLogField.TENANT_ID, metadata.tenantId());
+        }
+        // AuditFieldsInterceptor 拦截 insert/update 时读 MDC operatorId 自动填 created_by/updated_by
+        if (EmptyValues.isNotBlank(metadata.operatorId())) {
+            BatchMdc.put(StructuredLogField.OPERATOR_ID, metadata.operatorId());
+        }
+        // P1(2026-05-23 audit):XFF 仅写入 audit 日志,不参与身份绑定;按 trusted-proxy 实际部署可观察伪造。
+        if (EmptyValues.isNotBlank(xffHeaderValue)) {
+            BatchMdc.put(StructuredLogField.XFF_HEADER_VALUE, xffHeaderValue);
         }
     }
 

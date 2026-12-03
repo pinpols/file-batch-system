@@ -86,6 +86,21 @@ public class DataQualityCheckExecutor {
             return DataQualityGateOutcome.noRules();
         }
 
+        DataQualityGateOutcome evaluated = evaluateRules(instance, rules);
+        GateStatus status = evaluated.status();
+        if (properties.getMode() == DataQualityProperties.Mode.SHADOW && status == GateStatus.BLOCKED) {
+            log.warn(
+                    "DQ blocker findings observed in SHADOW mode; result promotion remains unchanged:"
+                            + " tenantId={}, jobInstanceId={}, businessKey={}",
+                    instance.getTenantId(),
+                    instance.getId(),
+                    businessKey);
+            return new DataQualityGateOutcome(GateStatus.WARN, evaluated.findings());
+        }
+        return evaluated;
+    }
+
+    private DataQualityGateOutcome evaluateRules(JobInstanceEntity instance, List<DataQualityRuleEntity> rules) {
         List<RuleFinding> findings = new ArrayList<>(rules.size());
         boolean anyBlocker = false;
         boolean anyWarn = false;
@@ -103,18 +118,8 @@ public class DataQualityCheckExecutor {
             }
         }
 
-        GateStatus status = gateStatus(anyBlocker, anyWarn);
-        if (properties.getMode() == DataQualityProperties.Mode.SHADOW && status == GateStatus.BLOCKED) {
-            log.warn(
-                    "DQ blocker findings observed in SHADOW mode; result promotion remains unchanged:"
-                            + " tenantId={}, jobInstanceId={}, businessKey={}",
-                    instance.getTenantId(),
-                    instance.getId(),
-                    businessKey);
-            status = GateStatus.WARN;
-        }
         return DataQualityGateOutcome.builder()
-                .status(status)
+                .status(gateStatus(anyBlocker, anyWarn))
                 .findings(findings)
                 .build();
     }

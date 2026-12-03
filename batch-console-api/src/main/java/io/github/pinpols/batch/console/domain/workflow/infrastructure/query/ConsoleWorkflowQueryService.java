@@ -201,6 +201,12 @@ public class ConsoleWorkflowQueryService {
                 .enabled(true)
                 .build();
         List<WorkflowEdgeEntity> edges = workflowMappers.workflowEdgeMapper.selectByQuery(edgeQuery);
+        TopologyRun topologyRun = loadTopologyRun(request, selectedDefinition);
+        return assembleTopology(selectedDefinition, nodes, edges, topologyRun);
+    }
+
+    private TopologyRun loadTopologyRun(
+            WorkflowTopologyQueryRequest request, WorkflowDefinitionEntity selectedDefinition) {
         List<WorkflowRunEntity> workflowRuns = List.of();
         List<WorkflowNodeRunEntity> nodeRuns = List.of();
         if (request.getWorkflowRunId() != null) {
@@ -219,18 +225,30 @@ public class ConsoleWorkflowQueryService {
                 nodeRuns = workflowMappers.workflowNodeRunMapper.selectByQuery(nodeRunQuery);
             }
         }
+        return new TopologyRun(workflowRuns, nodeRuns);
+    }
+
+    private ConsoleWorkflowTopologyResponse assembleTopology(
+            WorkflowDefinitionEntity selectedDefinition,
+            List<WorkflowNodeEntity> nodes,
+            List<WorkflowEdgeEntity> edges,
+            TopologyRun topologyRun) {
         ConsoleWorkflowDefinitionResponse definitionResponse = toWorkflowDefinitionResponse(selectedDefinition);
         List<ConsoleWorkflowNodeResponse> nodeResponses =
                 nodes.stream().map(this::toWorkflowNodeResponse).toList();
         List<ConsoleWorkflowEdgeResponse> edgeResponses =
                 edges.stream().map(this::toWorkflowEdgeResponse).toList();
-        List<ConsoleWorkflowRunResponse> workflowRunResponses =
-                workflowRuns.stream().map(this::toWorkflowRunResponse).toList();
-        List<ConsoleWorkflowNodeRunResponse> nodeRunResponses =
-                nodeRuns.stream().map(this::toWorkflowNodeRunResponse).toList();
+        List<ConsoleWorkflowRunResponse> workflowRunResponses = topologyRun.workflowRuns().stream()
+                .map(this::toWorkflowRunResponse)
+                .toList();
+        List<ConsoleWorkflowNodeRunResponse> nodeRunResponses = topologyRun.nodeRuns().stream()
+                .map(this::toWorkflowNodeRunResponse)
+                .toList();
         return new ConsoleWorkflowTopologyResponse(
                 definitionResponse, nodeResponses, edgeResponses, workflowRunResponses, nodeRunResponses);
     }
+
+    private record TopologyRun(List<WorkflowRunEntity> workflowRuns, List<WorkflowNodeRunEntity> nodeRuns) {}
 
     private ConsoleWorkflowDefinitionResponse toWorkflowDefinitionResponse(WorkflowDefinitionEntity entity) {
         ConsoleWorkflowDefinitionResponse response = ConsoleWorkflowDefinitionResponse.builder()

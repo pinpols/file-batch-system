@@ -127,6 +127,15 @@ public class DefaultLaunchService implements LaunchService {
         LaunchRequest launchRequestWithDependencySnapshot = routedRequest.toBuilder()
                 .dependencyResultSnapshot(dependencySnapshot.get())
                 .build();
+        return prepareAndDispatchLaunch(request, launchRequestWithDependencySnapshot, loaded, effectiveParams, traceId);
+    }
+
+    private LaunchResponse prepareAndDispatchLaunch(
+            LaunchRequest request,
+            LaunchRequest launchRequestWithDependencySnapshot,
+            LaunchLoadResult loaded,
+            Map<String, Object> effectiveParams,
+            String traceId) {
         // T1：先把 instance/workflow 写入数据库并提交，避免 T2 执行期间持有更长时间锁。
         PreparedLaunch prepared;
         try {
@@ -394,49 +403,13 @@ public class DefaultLaunchService implements LaunchService {
     public PreparedLaunch prepareJobInstance(
             LaunchRequest request, LaunchLoadResult loaded, Map<String, Object> effectiveParams, String traceId) {
         ReplayExecutionGuard replayExecutionGuard = resolveReplayExecutionGuard(request, loaded);
-        LaunchValidationService.WorkflowReplayExecutionBinding replayBinding = loaded.workflowReplayExecutionBinding();
-        Map<String, Object> executionParams;
-        try {
-            Map<String, Object> credentialParams = replayBinding == null
-                    ? dispatchSecretSnapshotResolver.pin(
-                            request.tenantId(), loaded.jobDefinition().jobType(), effectiveParams)
-                    : effectiveParams;
-            if (replayBinding != null) {
-                if (replayExecutionGuard == null
-                        || !Objects.equals(
-                                replayBinding.replayOperationId(), replayExecutionGuard.replayOperationId())) {
-                    throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.execution_snapshot_invalid");
-                }
-                Map<String, Object> dispatchParams = dispatchChannelSnapshotService.pinWorkflowReplay(
-                        request.tenantId(),
-                        loaded.jobDefinition().jobType(),
-                        credentialParams,
-                        replayBinding.protectedDispatchChannelSnapshots(),
-                        replayBinding.dispatchSecretBindings());
-                executionParams = fileTemplateSnapshotService.pinWorkflowReplay(
-                        request, loaded.jobDefinition(), dispatchParams, replayBinding);
-            } else {
-                Map<String, Object> dispatchParams = dispatchChannelSnapshotService.pin(
-                        request.tenantId(), loaded.jobDefinition().jobType(), credentialParams);
-                executionParams = fileTemplateSnapshotService.pin(request, loaded.jobDefinition(), dispatchParams);
-            }
-        } catch (BizException rejectedTemplate) {
-            // 必须先回滚 T1，再由调用方事务把请求标为拒绝。
-            throw new TemplateCaptureRejected(rejectedTemplate);
-        }
+        Map<String, Object> executionParams =
+                pinExecutionConfiguration(request, loaded, effectiveParams, replayExecutionGuard);
         Instant batchDaySlaDeadlineAt = launchBatchDayService.resolveBatchDaySlaDeadlineAt(
                 request.tenantId(), loaded.effectiveCalendarCode(), request.bizDate());
         JobInstanceEntity jobInstance = buildJobInstanceEntity(
                 request, loaded, executionParams, traceId, batchDaySlaDeadlineAt, replayExecutionGuard);
-        int inserted = jobMappers.jobInstanceMapper.insert(jobInstance);
-        if (inserted <= 0) {
-            throw new DuplicateKeyException("duplicate job_instance idempotency key: tenant="
-                    + request.tenantId()
-                    + ", dedupKey="
-                    + jobInstance.getDedupKey()
-                    + ", runAttempt="
-                    + jobInstance.getRunAttempt());
-        }
+        insertPreparedJobInstance(request, jobInstance);
         if (!Boolean.TRUE.equals(request.dryRun())) {
             launchBatchDayService.upsertBatchDayInstance(
                     request,
@@ -448,6 +421,66 @@ public class DefaultLaunchService implements LaunchService {
 
         Instant startedAt = BatchDateTimeSupport.utcNow();
         return new PreparedLaunch(jobInstance, null, List.of(), startedAt, executionParams);
+    }
+
+    private Map<String, Object> pinExecutionConfiguration(
+            LaunchRequest request,
+            LaunchLoadResult loaded,
+            Map<String, Object> effectiveParams,
+            ReplayExecutionGuard replayExecutionGuard) {
+        LaunchValidationService.WorkflowReplayExecutionBinding replayBinding = loaded.workflowReplayExecutionBinding();
+        try {
+            Map<String, Object> credentialParams = replayBinding == null
+                    ? dispatchSecretSnapshotResolver.pin(
+                            request.tenantId(), loaded.jobDefinition().jobType(), effectiveParams)
+                    : effectiveParams;
+            if (replayBinding == null) {
+                return pinCurrentConfiguration(request, loaded, credentialParams);
+            }
+            return pinReplayConfiguration(request, loaded, credentialParams, replayBinding, replayExecutionGuard);
+        } catch (BizException rejectedTemplate) {
+            // 必须先回滚 T1，再由调用方事务把请求标为拒绝。
+            throw new TemplateCaptureRejected(rejectedTemplate);
+        }
+    }
+
+    private Map<String, Object> pinCurrentConfiguration(
+            LaunchRequest request, LaunchLoadResult loaded, Map<String, Object> credentialParams) {
+        Map<String, Object> dispatchParams = dispatchChannelSnapshotService.pin(
+                request.tenantId(), loaded.jobDefinition().jobType(), credentialParams);
+        return fileTemplateSnapshotService.pin(request, loaded.jobDefinition(), dispatchParams);
+    }
+
+    private Map<String, Object> pinReplayConfiguration(
+            LaunchRequest request,
+            LaunchLoadResult loaded,
+            Map<String, Object> credentialParams,
+            LaunchValidationService.WorkflowReplayExecutionBinding replayBinding,
+            ReplayExecutionGuard replayExecutionGuard) {
+        if (replayExecutionGuard == null
+                || !Objects.equals(replayBinding.replayOperationId(), replayExecutionGuard.replayOperationId())) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.execution_snapshot_invalid");
+        }
+        Map<String, Object> dispatchParams = dispatchChannelSnapshotService.pinWorkflowReplay(
+                request.tenantId(),
+                loaded.jobDefinition().jobType(),
+                credentialParams,
+                replayBinding.protectedDispatchChannelSnapshots(),
+                replayBinding.dispatchSecretBindings());
+        return fileTemplateSnapshotService.pinWorkflowReplay(
+                request, loaded.jobDefinition(), dispatchParams, replayBinding);
+    }
+
+    private void insertPreparedJobInstance(LaunchRequest request, JobInstanceEntity jobInstance) {
+        int inserted = jobMappers.jobInstanceMapper.insert(jobInstance);
+        if (inserted <= 0) {
+            throw new DuplicateKeyException("duplicate job_instance idempotency key: tenant="
+                    + request.tenantId()
+                    + ", dedupKey="
+                    + jobInstance.getDedupKey()
+                    + ", runAttempt="
+                    + jobInstance.getRunAttempt());
+        }
     }
 
     private PreparedLaunch prepareJobInstanceInTransaction(

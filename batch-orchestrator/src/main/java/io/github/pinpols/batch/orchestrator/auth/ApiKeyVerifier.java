@@ -205,6 +205,10 @@ public class ApiKeyVerifier {
             }
         }
 
+        return verifyCandidateAndCache(rawKey, claimedTenantId, cacheKey);
+    }
+
+    private Optional<ApiKeyCandidate> verifyCandidateAndCache(String rawKey, String claimedTenantId, String cacheKey) {
         String prefix = rawKey.substring(0, KEY_PREFIX_LEN);
         List<ApiKeyCandidate> candidates = mapper.findActiveCandidatesByPrefixAndTenant(prefix, claimedTenantId);
         if (EmptyValues.isEmpty(candidates)) return Optional.empty();

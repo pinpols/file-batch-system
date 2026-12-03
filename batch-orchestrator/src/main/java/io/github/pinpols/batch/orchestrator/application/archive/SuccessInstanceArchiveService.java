@@ -86,6 +86,13 @@ public class SuccessInstanceArchiveService {
         }
         List<Long> pipelineIds = archiveMapper.selectPipelineInstanceIdsForUpdate(ids);
         archiveMapper.lockRuntimeTreeRows(ids);
+        ArchivedRuntimeTree archived = copyRuntimeTree(ids, pipelineIds);
+        DeletedRuntimeTree deleted = removeArchivedRuntimeTree(ids, pipelineIds);
+        reportRuntimeTreeArchive(cutoff, retention, archived, deleted);
+        return new ArchiveBatchResult(true, cutoff, ids.size(), (int) deleted.instances());
+    }
+
+    private ArchivedRuntimeTree copyRuntimeTree(List<Long> ids, List<Long> pipelineIds) {
         // 先复制到冷表；任一步失败都会回滚事务，避免只删热表丢历史。
         archiveMapper.selectDataQualityCheckIdsForUpdate(ids);
         long archivedQualityChecks = archiveMapper.archiveDataQualityChecksByInstanceIds(ids);
@@ -114,7 +121,24 @@ public class SuccessInstanceArchiveService {
         if (archiveMapper.countRuntimeTreeArchiveMismatches(ids) > 0) {
             throw new IllegalStateException("Runtime tree archive copy verification failed; hot data retained");
         }
+        return new ArchivedRuntimeTree(
+                archivedQualityChecks,
+                archivedInstances,
+                archivedPartitions,
+                archivedJobTasks,
+                archivedStepInstances,
+                archivedPipelineInstances,
+                archivedPipelineProgress,
+                archivedPipelineStepRuns,
+                archivedFileRecords,
+                archivedFileDispatchRecords,
+                archivedWorkflowRuns,
+                archivedWorkflowNodeRuns,
+                archivedExecutionLogs,
+                archivedCompensations);
+    }
 
+    private DeletedRuntimeTree removeArchivedRuntimeTree(List<Long> ids, List<Long> pipelineIds) {
         // 归档后清除热表运行树及其告警幂等 claim，避免 claim 脱离源实例长期增长。
         // 级联清理顺序按当前外键依赖安排，与独立清理脚本的执行范围不同。
         // FK 依赖：job_execution_log.job_partition_id 在 V119 之前没有 ON DELETE CASCADE，必须在
@@ -137,7 +161,24 @@ public class SuccessInstanceArchiveService {
         long monitoringClaims = archiveMapper.deleteJobMonitoringAlertClaimsByInstanceIds(ids);
         archiveMapper.nullifyParentInstanceIdByParentIds(ids);
         long instances = archiveMapper.deleteJobInstancesByIds(ids);
+        return new DeletedRuntimeTree(
+                qualityChecks,
+                stepInstances,
+                jobTasks,
+                pipelineStepRuns,
+                fileDispatchRecords,
+                pipelineInstances,
+                executionLogs,
+                partitions,
+                workflowNodeRuns,
+                workflowRuns,
+                compensations,
+                monitoringClaims,
+                instances);
+    }
 
+    private void reportRuntimeTreeArchive(
+            Instant cutoff, int retention, ArchivedRuntimeTree archived, DeletedRuntimeTree deleted) {
         log.info(
                 "success-instance archive tick: cutoff={}, retention={}d, archivedInstances={},"
                         + " archivedPartitions={}, archivedStepInstances={}, archivedJobTasks={},"
@@ -149,35 +190,65 @@ public class SuccessInstanceArchiveService {
                         + " compensations={}, monitoringClaims={}, archivedQualityChecks={}, qualityChecks={}",
                 cutoff,
                 retention,
-                archivedInstances,
-                archivedPartitions,
-                archivedStepInstances,
-                archivedJobTasks,
-                archivedPipelineInstances,
-                archivedPipelineProgress,
-                archivedPipelineStepRuns,
-                archivedFileRecords,
-                archivedFileDispatchRecords,
-                archivedWorkflowRuns,
-                archivedWorkflowNodeRuns,
-                archivedExecutionLogs,
-                archivedCompensations,
-                instances,
-                partitions,
-                stepInstances,
-                jobTasks,
-                pipelineInstances,
-                pipelineStepRuns,
-                fileDispatchRecords,
-                workflowRuns,
-                workflowNodeRuns,
-                executionLogs,
-                compensations,
-                monitoringClaims,
-                archivedQualityChecks,
-                qualityChecks);
-        return new ArchiveBatchResult(true, cutoff, ids.size(), (int) instances);
+                archived.archivedInstances(),
+                archived.archivedPartitions(),
+                archived.archivedStepInstances(),
+                archived.archivedJobTasks(),
+                archived.archivedPipelineInstances(),
+                archived.archivedPipelineProgress(),
+                archived.archivedPipelineStepRuns(),
+                archived.archivedFileRecords(),
+                archived.archivedFileDispatchRecords(),
+                archived.archivedWorkflowRuns(),
+                archived.archivedWorkflowNodeRuns(),
+                archived.archivedExecutionLogs(),
+                archived.archivedCompensations(),
+                deleted.instances(),
+                deleted.partitions(),
+                deleted.stepInstances(),
+                deleted.jobTasks(),
+                deleted.pipelineInstances(),
+                deleted.pipelineStepRuns(),
+                deleted.fileDispatchRecords(),
+                deleted.workflowRuns(),
+                deleted.workflowNodeRuns(),
+                deleted.executionLogs(),
+                deleted.compensations(),
+                deleted.monitoringClaims(),
+                archived.archivedQualityChecks(),
+                deleted.qualityChecks());
     }
+
+    private record ArchivedRuntimeTree(
+            long archivedQualityChecks,
+            long archivedInstances,
+            long archivedPartitions,
+            long archivedJobTasks,
+            long archivedStepInstances,
+            long archivedPipelineInstances,
+            long archivedPipelineProgress,
+            long archivedPipelineStepRuns,
+            long archivedFileRecords,
+            long archivedFileDispatchRecords,
+            long archivedWorkflowRuns,
+            long archivedWorkflowNodeRuns,
+            long archivedExecutionLogs,
+            long archivedCompensations) {}
+
+    private record DeletedRuntimeTree(
+            long qualityChecks,
+            long stepInstances,
+            long jobTasks,
+            long pipelineStepRuns,
+            long fileDispatchRecords,
+            long pipelineInstances,
+            long executionLogs,
+            long partitions,
+            long workflowNodeRuns,
+            long workflowRuns,
+            long compensations,
+            long monitoringClaims,
+            long instances) {}
 
     private int archivePipelineCheckpoints(List<Long> pipelineIds) {
         if (EmptyValues.isEmpty(Objects.requireNonNull(pipelineIds))) {

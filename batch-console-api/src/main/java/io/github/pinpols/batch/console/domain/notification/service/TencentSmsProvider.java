@@ -144,7 +144,13 @@ public class TencentSmsProvider implements SmsProvider {
         }
 
         String url = "https://" + endpoint + CANONICAL_URI;
-        Map<String, String> headers = Map.of(
+        Map<String, String> headers = signedHeaders(endpoint, timestamp, authorization);
+
+        return deliverSignedRequest(phoneNumbers, message, url, headers, payload);
+    }
+
+    private Map<String, String> signedHeaders(String endpoint, long timestamp, String authorization) {
+        return Map.of(
                 "Host", endpoint,
                 "Content-Type", CONTENT_TYPE,
                 "X-TC-Action", ACTION,
@@ -152,8 +158,6 @@ public class TencentSmsProvider implements SmsProvider {
                 "X-TC-Timestamp", Long.toString(timestamp),
                 "X-TC-Region", properties.getTencentRegion(),
                 "Authorization", authorization);
-
-        return deliverSignedRequest(phoneNumbers, message, url, headers, payload);
     }
 
     /** 签名完成后统一处理发送结果，保留中断标记及原有脱敏错误分类。 */

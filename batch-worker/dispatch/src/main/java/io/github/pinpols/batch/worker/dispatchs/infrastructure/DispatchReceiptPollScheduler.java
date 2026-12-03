@@ -1,5 +1,6 @@
 package io.github.pinpols.batch.worker.dispatchs.infrastructure;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.InetAddress;
@@ -171,34 +172,45 @@ public class DispatchReceiptPollScheduler {
             throw exception;
         }
         for (PendingReceiptPollRow row : rows) {
-            if (stopping.get()) {
+            if (!pollReceiptWhileRunning(row)) {
                 return;
             }
-            try {
-                pollOne(row);
-            } catch (Exception exception) {
-                if (stopping.get()) {
-                    log.info(
-                            "dispatch receipt poll interrupted during shutdown: error={}",
-                            SwallowedExceptionLogger.summary(exception));
-                    return;
-                }
-                pollFailures.incrementAndGet();
-                if (isTransientConnectivityFailure(exception)) {
-                    // 已知瞬时连通性异常 (上游不可达 / 超时 / DNS) — 仅 message,不打 stack。
-                    // 否则每分钟同一个 PENDING 受体会刷一次 ~66 行 stack trace 把日志淹掉。
-                    log.warn(
-                            "dispatch receipt poll failed (transient): error={}, row={}",
-                            SwallowedExceptionLogger.summary(exception),
-                            row);
-                } else {
-                    log.warn(
-                            "dispatch receipt poll failed: error={}, row={}",
-                            SwallowedExceptionLogger.summary(exception),
-                            row,
-                            exception);
-                }
+        }
+    }
+
+    private boolean pollReceiptWhileRunning(PendingReceiptPollRow row) {
+        if (stopping.get()) {
+            return false;
+        }
+        try {
+            pollOne(row);
+        } catch (Exception exception) {
+            if (stopping.get()) {
+                log.info(
+                        "dispatch receipt poll interrupted during shutdown: error={}",
+                        SwallowedExceptionLogger.summary(exception));
+                return false;
             }
+            recordPollFailure(row, exception);
+        }
+        return true;
+    }
+
+    private void recordPollFailure(PendingReceiptPollRow row, Exception exception) {
+        pollFailures.incrementAndGet();
+        if (isTransientConnectivityFailure(exception)) {
+            // 已知瞬时连通性异常 (上游不可达 / 超时 / DNS) — 仅 message,不打 stack。
+            // 否则每分钟同一个 PENDING 受体会刷一次 ~66 行 stack trace 把日志淹掉。
+            log.warn(
+                    "dispatch receipt poll failed (transient): error={}, row={}",
+                    SwallowedExceptionLogger.summary(exception),
+                    row);
+        } else {
+            log.warn(
+                    "dispatch receipt poll failed: error={}, row={}",
+                    SwallowedExceptionLogger.summary(exception),
+                    row,
+                    exception);
         }
     }
 
@@ -254,49 +266,57 @@ public class DispatchReceiptPollScheduler {
                 pollFailures.incrementAndGet();
                 return;
             }
-            // L-4：之前 response.body().string() 把整个响应一次性读进堆内存，异常响应体（如
-            // 上游误返回大量调试信息）可能耗尽 JVM 内存。改流式读取 + maxReceiptBodyBytes 硬上限
-            JsonNode root;
-            try (InputStream bodyStream = response.body().byteStream()) {
-                byte[] limited = bodyStream.readNBytes(MAX_RECEIPT_BODY_BYTES);
-                if (limited.length == MAX_RECEIPT_BODY_BYTES && bodyStream.read() != -1) {
-                    log.warn(
-                            "receipt poll response body exceeds {} bytes — truncating: externalRequestId={}",
-                            MAX_RECEIPT_BODY_BYTES,
-                            externalRequestId);
-                }
-                root = objectMapper.readTree(limited);
-            }
+            JsonNode root = readReceiptBody(response, externalRequestId);
             if (!isAcknowledged(root)) {
                 return;
             }
-            String receiptCode = root.path(DispatchRuntimeKeys.RECEIPT_CODE).asText(null);
-            if (!EmptyValues.hasText(receiptCode)) {
-                receiptCode = externalRequestId;
-            }
-            int n = fileDispatchRepository.markAcked(tenantId, fileId, channelCode, receiptCode);
-            if (n > 0) {
-                pollSuccesses.incrementAndGet();
-                Map<String, Object> meta = new LinkedHashMap<>();
-                meta.put(DispatchRuntimeKeys.CHANNEL_CODE, channelCode);
-                meta.put(DispatchRuntimeKeys.EXTERNAL_REQUEST_ID, externalRequestId);
-                meta.put(DispatchRuntimeKeys.RECEIPT_CODE, receiptCode);
-                fileRecords.updateFileStatus(fileId, FileStatus.DISPATCHED.code(), meta);
-                log.info(
-                        "dispatch receipt acknowledged: tenantId={}, fileId={}, channelCode={}, receiptCode={}",
-                        tenantId,
-                        fileId,
-                        channelCode,
-                        receiptCode);
-            } else {
+            recordAcknowledgement(root, tenantId, fileId, channelCode, externalRequestId);
+        }
+    }
+
+    private JsonNode readReceiptBody(Response response, String externalRequestId) throws IOException {
+        // L-4：之前 response.body().string() 把整个响应一次性读进堆内存，异常响应体（如
+        // 上游误返回大量调试信息）可能耗尽 JVM 内存。改流式读取 + maxReceiptBodyBytes 硬上限
+        try (InputStream bodyStream = response.body().byteStream()) {
+            byte[] limited = bodyStream.readNBytes(MAX_RECEIPT_BODY_BYTES);
+            if (limited.length == MAX_RECEIPT_BODY_BYTES && bodyStream.read() != -1) {
                 log.warn(
-                        "dispatch receipt ack skipped by state conflict: tenantId={}, fileId={},"
-                                + " channelCode={}, receiptCode={}",
-                        tenantId,
-                        fileId,
-                        channelCode,
-                        receiptCode);
+                        "receipt poll response body exceeds {} bytes — truncating: externalRequestId={}",
+                        MAX_RECEIPT_BODY_BYTES,
+                        externalRequestId);
             }
+            return objectMapper.readTree(limited);
+        }
+    }
+
+    private void recordAcknowledgement(
+            JsonNode root, String tenantId, Long fileId, String channelCode, String externalRequestId) {
+        String receiptCode = root.path(DispatchRuntimeKeys.RECEIPT_CODE).asText(null);
+        if (!EmptyValues.hasText(receiptCode)) {
+            receiptCode = externalRequestId;
+        }
+        int n = fileDispatchRepository.markAcked(tenantId, fileId, channelCode, receiptCode);
+        if (n > 0) {
+            pollSuccesses.incrementAndGet();
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put(DispatchRuntimeKeys.CHANNEL_CODE, channelCode);
+            meta.put(DispatchRuntimeKeys.EXTERNAL_REQUEST_ID, externalRequestId);
+            meta.put(DispatchRuntimeKeys.RECEIPT_CODE, receiptCode);
+            fileRecords.updateFileStatus(fileId, FileStatus.DISPATCHED.code(), meta);
+            log.info(
+                    "dispatch receipt acknowledged: tenantId={}, fileId={}, channelCode={}, receiptCode={}",
+                    tenantId,
+                    fileId,
+                    channelCode,
+                    receiptCode);
+        } else {
+            log.warn(
+                    "dispatch receipt ack skipped by state conflict: tenantId={}, fileId={},"
+                            + " channelCode={}, receiptCode={}",
+                    tenantId,
+                    fileId,
+                    channelCode,
+                    receiptCode);
         }
     }
 

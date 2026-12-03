@@ -77,51 +77,69 @@ public class TerminalNotificationRecoveryService {
         String aggregateId = source.name() + ":" + id;
         RlsTenantContextHolder.runWithTenant(
                 tenant,
-                () -> transaction.executeWithoutResult(status -> {
-                    mapper.bindTenant(tenant);
-                    TerminalDeliveryRecoveryResponse row = mapper.lock(tenant, source.name(), id);
-                    if (row == null) {
-                        // 归档仅移动已闭合投递；原人工请求仍须通过冷审计识别幂等。
-                        row = mapper.archived(tenant, source.name(), id);
-                    }
-                    if (row == null) {
-                        throw BizException.of(ResultCode.NOT_FOUND, "error.notification.delivery_not_found");
-                    }
-                    String reason = request.reason().trim();
-                    String reconciliationReference =
-                            request.reconciliationReference().trim();
-                    RecoveryAuditEvidence evidence = new RecoveryAuditEvidence(
-                            reason, reconciliationReference, request.expectedAttempt(), true, row.terminalEventKey());
-                    String existing = mapper.replayAudit(tenant, aggregateId, request.requestId());
-                    if (existing != null) {
-                        Map<?, ?> existingEvidence = JsonUtils.fromJson(existing, Map.class);
-                        // 保留完整 JSON 字段集合比较，不能因 DTO 忽略未知字段而误判为同一人工请求。
-                        Map<String, Object> requestedEvidenceFields = JsonUtils.toMap(evidence);
-                        if (!requestedEvidenceFields.equals(existingEvidence)) {
-                            throw BizException.of(
-                                    ResultCode.STATE_CONFLICT, "error.notification.recovery_request_conflict");
-                        }
-                        return;
-                    }
-                    if (row.attempt() != request.expectedAttempt() || mapper.rearm(tenant, source.name(), id) != 1) {
-                        throw BizException.of(ResultCode.STATE_CONFLICT, "error.notification.delivery_not_recoverable");
-                    }
-                    String evidenceJson = JsonUtils.toJson(evidence);
-                    OperationAuditEvent notificationRetryAuditEvent = OperationAuditEvent.builder()
-                            .tenantId(tenant)
-                            .aggregateType("NOTIFICATION_DELIVERY")
-                            .aggregateId(aggregateId)
-                            .action("NOTIFICATION_DELIVERY_RETRY")
-                            .operatorId(metadata.operatorId())
-                            .result("SUCCESS")
-                            .paramsJson(evidenceJson)
-                            .traceId(metadata.traceId())
-                            .requestId(request.requestId())
-                            .eventVersion(1)
-                            .createdAt(BatchDateTimeSupport.utcNow())
-                            .build();
-                    int written = audit.insert(notificationRetryAuditEvent);
-                    if (written != 1) throw new IllegalStateException("notification recovery audit was not persisted");
-                }));
+                () -> transaction.executeWithoutResult(
+                        status -> retryDeliveryInTenant(tenant, source, id, request, metadata, aggregateId)));
+    }
+
+    private void retryDeliveryInTenant(
+            String tenant,
+            Source source,
+            Long id,
+            TerminalDeliveryRetryRequest request,
+            ConsoleRequestMetadata metadata,
+            String aggregateId) {
+        mapper.bindTenant(tenant);
+        TerminalDeliveryRecoveryResponse row = mapper.lock(tenant, source.name(), id);
+        if (row == null) {
+            // 归档仅移动已闭合投递；原人工请求仍须通过冷审计识别幂等。
+            row = mapper.archived(tenant, source.name(), id);
+        }
+        if (row == null) {
+            throw BizException.of(ResultCode.NOT_FOUND, "error.notification.delivery_not_found");
+        }
+        String reason = request.reason().trim();
+        String reconciliationReference = request.reconciliationReference().trim();
+        RecoveryAuditEvidence evidence = new RecoveryAuditEvidence(
+                reason, reconciliationReference, request.expectedAttempt(), true, row.terminalEventKey());
+        String existing = mapper.replayAudit(tenant, aggregateId, request.requestId());
+        if (existing != null) {
+            Map<?, ?> existingEvidence = JsonUtils.fromJson(existing, Map.class);
+            // 保留完整 JSON 字段集合比较，不能因 DTO 忽略未知字段而误判为同一人工请求。
+            Map<String, Object> requestedEvidenceFields = JsonUtils.toMap(evidence);
+            if (!requestedEvidenceFields.equals(existingEvidence)) {
+                throw BizException.of(ResultCode.STATE_CONFLICT, "error.notification.recovery_request_conflict");
+            }
+            return;
+        }
+        if (row.attempt() != request.expectedAttempt() || mapper.rearm(tenant, source.name(), id) != 1) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.notification.delivery_not_recoverable");
+        }
+        appendRetryAudit(tenant, aggregateId, request.requestId(), metadata, evidence);
+    }
+
+    private void appendRetryAudit(
+            String tenant,
+            String aggregateId,
+            String requestId,
+            ConsoleRequestMetadata metadata,
+            RecoveryAuditEvidence evidence) {
+        String evidenceJson = JsonUtils.toJson(evidence);
+        OperationAuditEvent notificationRetryAuditEvent = OperationAuditEvent.builder()
+                .tenantId(tenant)
+                .aggregateType("NOTIFICATION_DELIVERY")
+                .aggregateId(aggregateId)
+                .action("NOTIFICATION_DELIVERY_RETRY")
+                .operatorId(metadata.operatorId())
+                .result("SUCCESS")
+                .paramsJson(evidenceJson)
+                .traceId(metadata.traceId())
+                .requestId(requestId)
+                .eventVersion(1)
+                .createdAt(BatchDateTimeSupport.utcNow())
+                .build();
+        int written = audit.insert(notificationRetryAuditEvent);
+        if (written != 1) {
+            throw new IllegalStateException("notification recovery audit was not persisted");
+        }
     }
 }

@@ -876,92 +876,110 @@ public class TenantConfigPackageExcelApplyService {
         Map<String, List<Map<String, String>>> edgesByWf = edgeRows.stream()
                 .collect(Collectors.groupingBy(r ->
                         normalize(r.get(COL_WORKFLOW_CODE)) + KEY_SEP_COLON + normalize(r.get(COL_WORKFLOW_VERSION))));
+        WorkflowGraphRows graphRows = new WorkflowGraphRows(nodesByWf, edgesByWf);
         int inserted = 0;
         int updated = 0;
         for (Map<String, String> row : defRows) {
-            String sourceWorkflowCode = normalize(row.get(COL_WORKFLOW_CODE));
-            String sourceVersionText = normalize(row.get(COL_VERSION));
-            int sourceVersion = Integer.parseInt(sourceVersionText);
-            String singleJobCode = normalize(row.get(COL_SINGLE_JOB_CODE));
-            JobDefinitionView singleJob = EmptyValues.hasText(singleJobCode)
-                    ? jobDefinitionMapper.selectByUniqueKey(ctx.tenantId(), singleJobCode)
-                    : null;
-            if (EmptyValues.hasText(singleJobCode) && singleJob == null) {
-                throw BizException.of(ResultCode.NOT_FOUND, "error.job.definition_not_found");
-            }
-            WorkflowDefinitionEntity existing =
-                    workflowDefinitionMapper.selectByUniqueKey(ctx.tenantId(), sourceWorkflowCode, sourceVersion);
-            if (existing == null && singleJob != null) {
-                existing = workflowDefinitionMapper.selectBySingleJobDefinitionId(ctx.tenantId(), singleJob.getId());
-            }
-            boolean existingSingleJobBindingWouldChange = existing != null
-                    && singleJob != null
-                    && !singleJob.getId().equals(existing.getSingleJobDefinitionId());
-            if (existingSingleJobBindingWouldChange) {
-                throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.single_job_relation_conflict");
-            }
-            String targetWorkflowCode = existing == null ? sourceWorkflowCode : existing.getWorkflowCode();
-            int currentVersion = existing == null ? sourceVersion : existing.getVersion();
-            WorkflowDefinitionUpsertParam defParam = new WorkflowDefinitionUpsertParam();
-            defParam.setTenantId(ctx.tenantId());
-            defParam.setWorkflowCode(targetWorkflowCode);
-            defParam.setVersion(currentVersion);
-            populateWorkflowDefinitionFields(defParam, row, existing, singleJob, ctx.operatorId());
-            if (existing != null) {
-                String existingCalendarCode = CodeNormalizer.toConfigFormOrNull(existing.getCalendarCode());
-                String requestedCalendarCode = CodeNormalizer.toConfigFormOrNull(defParam.getCalendarCode());
-                boolean calendarCodeChanged = !Objects.equals(existingCalendarCode, requestedCalendarCode);
-                if (calendarCodeChanged
-                        && workflowDefinitionMapper.hasCalendarScopedExpectations(ctx.tenantId(), existing.getId())) {
-                    throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.calendar_has_expectations");
-                }
-            }
-            if (existing == null) {
-                workflowDefinitionMapper.upsertWorkflowDefinition(defParam);
+            if (applyWorkflow(row, graphRows, ctx)) {
                 inserted++;
             } else {
-                WorkflowDefinitionVersionUpdateParam versionedUpdate = WorkflowDefinitionVersionUpdateParam.builder()
-                        .tenantId(ctx.tenantId())
-                        .id(existing.getId())
-                        .expectedVersion(currentVersion)
-                        .workflowName(defParam.getWorkflowName())
-                        .workflowType(defParam.getWorkflowType())
-                        .enabled(defParam.getEnabled())
-                        // 只有配置包显式提供开关列时才改定时开关；省略时交给显式启停入口，避免覆盖并发暂停。
-                        .scheduleEnabled(
-                                EmptyValues.hasText(row.get(COL_SCHEDULE_ENABLED))
-                                        ? defParam.getScheduleEnabled()
-                                        : null)
-                        .scheduleType(defParam.getScheduleType())
-                        .scheduleExpr(defParam.getScheduleExpr())
-                        .timezone(defParam.getTimezone())
-                        .triggerMode(defParam.getTriggerMode())
-                        .calendarCode(defParam.getCalendarCode())
-                        .dependsOnJobCode(defParam.getDependsOnJobCode())
-                        .description(defParam.getDescription())
-                        .build();
-                int rows = workflowDefinitionMapper.updateAndBumpVersion(versionedUpdate);
-                if (rows == 0) {
-                    throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.definition_version_conflict");
-                }
                 updated++;
             }
-
-            WorkflowDefinitionEntity saved = existing == null
-                    ? workflowDefinitionMapper.selectByUniqueKey(ctx.tenantId(), targetWorkflowCode, currentVersion)
-                    : existing;
-            if (saved == null || saved.getId() == null) {
-                continue;
-            }
-            Long defId = saved.getId();
-            String wfKey = sourceWorkflowCode + KEY_SEP_COLON + sourceVersion;
-            applyWfNodes(ctx.tenantId(), defId, nodesByWf.getOrDefault(wfKey, List.of()));
-            applyWfEdges(ctx.tenantId(), defId, edgesByWf.getOrDefault(wfKey, List.of()));
-            cacheInvalidationService.evictWorkflowDefinition(ctx.tenantId(), targetWorkflowCode);
-            int snapshotVersion = existing == null ? currentVersion : currentVersion + 1;
-            appendAppliedWorkflowSnapshot(ctx, defId, targetWorkflowCode, snapshotVersion, defParam);
         }
         return new ApplyStats(inserted, updated);
+    }
+
+    private record WorkflowGraphRows(
+            Map<String, List<Map<String, String>>> nodesByWorkflow,
+            Map<String, List<Map<String, String>>> edgesByWorkflow) {}
+
+    private boolean applyWorkflow(Map<String, String> row, WorkflowGraphRows graphRows, ApplyContext ctx) {
+        String sourceWorkflowCode = normalize(row.get(COL_WORKFLOW_CODE));
+        String sourceVersionText = normalize(row.get(COL_VERSION));
+        int sourceVersion = Integer.parseInt(sourceVersionText);
+        String singleJobCode = normalize(row.get(COL_SINGLE_JOB_CODE));
+        JobDefinitionView singleJob = EmptyValues.hasText(singleJobCode)
+                ? jobDefinitionMapper.selectByUniqueKey(ctx.tenantId(), singleJobCode)
+                : null;
+        if (EmptyValues.hasText(singleJobCode) && singleJob == null) {
+            throw BizException.of(ResultCode.NOT_FOUND, "error.job.definition_not_found");
+        }
+        WorkflowDefinitionEntity existing =
+                workflowDefinitionMapper.selectByUniqueKey(ctx.tenantId(), sourceWorkflowCode, sourceVersion);
+        if (existing == null && singleJob != null) {
+            existing = workflowDefinitionMapper.selectBySingleJobDefinitionId(ctx.tenantId(), singleJob.getId());
+        }
+        boolean existingSingleJobBindingWouldChange =
+                existing != null && singleJob != null && !singleJob.getId().equals(existing.getSingleJobDefinitionId());
+        if (existingSingleJobBindingWouldChange) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.single_job_relation_conflict");
+        }
+        String targetWorkflowCode = existing == null ? sourceWorkflowCode : existing.getWorkflowCode();
+        int currentVersion = existing == null ? sourceVersion : existing.getVersion();
+        WorkflowDefinitionUpsertParam defParam = new WorkflowDefinitionUpsertParam();
+        defParam.setTenantId(ctx.tenantId());
+        defParam.setWorkflowCode(targetWorkflowCode);
+        defParam.setVersion(currentVersion);
+        populateWorkflowDefinitionFields(defParam, row, existing, singleJob, ctx.operatorId());
+        if (existing != null) {
+            String existingCalendarCode = CodeNormalizer.toConfigFormOrNull(existing.getCalendarCode());
+            String requestedCalendarCode = CodeNormalizer.toConfigFormOrNull(defParam.getCalendarCode());
+            boolean calendarCodeChanged = !Objects.equals(existingCalendarCode, requestedCalendarCode);
+            if (calendarCodeChanged
+                    && workflowDefinitionMapper.hasCalendarScopedExpectations(ctx.tenantId(), existing.getId())) {
+                throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.calendar_has_expectations");
+            }
+        }
+        if (existing == null) {
+            workflowDefinitionMapper.upsertWorkflowDefinition(defParam);
+        } else {
+            updateWorkflowVersion(row, ctx, existing, currentVersion, defParam);
+        }
+
+        WorkflowDefinitionEntity saved = existing == null
+                ? workflowDefinitionMapper.selectByUniqueKey(ctx.tenantId(), targetWorkflowCode, currentVersion)
+                : existing;
+        if (saved == null || saved.getId() == null) {
+            return existing == null;
+        }
+        Long defId = saved.getId();
+        String wfKey = sourceWorkflowCode + KEY_SEP_COLON + sourceVersion;
+        applyWfNodes(ctx.tenantId(), defId, graphRows.nodesByWorkflow().getOrDefault(wfKey, List.of()));
+        applyWfEdges(ctx.tenantId(), defId, graphRows.edgesByWorkflow().getOrDefault(wfKey, List.of()));
+        cacheInvalidationService.evictWorkflowDefinition(ctx.tenantId(), targetWorkflowCode);
+        int snapshotVersion = existing == null ? currentVersion : currentVersion + 1;
+        appendAppliedWorkflowSnapshot(ctx, defId, targetWorkflowCode, snapshotVersion, defParam);
+        return existing == null;
+    }
+
+    private void updateWorkflowVersion(
+            Map<String, String> row,
+            ApplyContext ctx,
+            WorkflowDefinitionEntity existing,
+            int currentVersion,
+            WorkflowDefinitionUpsertParam defParam) {
+        WorkflowDefinitionVersionUpdateParam versionedUpdate = WorkflowDefinitionVersionUpdateParam.builder()
+                .tenantId(ctx.tenantId())
+                .id(existing.getId())
+                .expectedVersion(currentVersion)
+                .workflowName(defParam.getWorkflowName())
+                .workflowType(defParam.getWorkflowType())
+                .enabled(defParam.getEnabled())
+                // 只有配置包显式提供开关列时才改定时开关；省略时交给显式启停入口，避免覆盖并发暂停。
+                .scheduleEnabled(
+                        EmptyValues.hasText(row.get(COL_SCHEDULE_ENABLED)) ? defParam.getScheduleEnabled() : null)
+                .scheduleType(defParam.getScheduleType())
+                .scheduleExpr(defParam.getScheduleExpr())
+                .timezone(defParam.getTimezone())
+                .triggerMode(defParam.getTriggerMode())
+                .calendarCode(defParam.getCalendarCode())
+                .dependsOnJobCode(defParam.getDependsOnJobCode())
+                .description(defParam.getDescription())
+                .build();
+        int rows = workflowDefinitionMapper.updateAndBumpVersion(versionedUpdate);
+        if (rows == 0) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.definition_version_conflict");
+        }
     }
 
     /** 节点与边应用完成后再写版本快照，保证审批和运行读取到同一份完整定义。 */

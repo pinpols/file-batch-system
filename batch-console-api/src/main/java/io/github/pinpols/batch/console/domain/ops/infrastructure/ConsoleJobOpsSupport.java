@@ -121,17 +121,7 @@ public class ConsoleJobOpsSupport implements ConsoleJobOperationsPort {
         // X-Internal-Secret,生产 bypass=false 后 trigger 侧 401。换走
         // TriggerInternalRestClient 统一注入 secret + 超时。
         RestClient restClient = triggerInternalRestClient.client();
-        String tenantId = command.tenantId();
-        Long workflowDefinitionId = command.workflowDefinitionId();
-        String businessDateText = command.bizDate();
-        LocalDate businessDate = parseBizDate(businessDateText);
-        TriggerType triggerType = command.triggerType();
-        TriggerLaunchPayload launchPayload = new TriggerLaunchPayload(
-                tenantId,
-                workflowDefinitionId,
-                businessDate,
-                triggerType,
-                command.params() == null ? Map.of() : command.params());
+        TriggerLaunchPayload launchPayload = launchPayload(command);
         CommonResponse<LaunchResponse> response = restClient
                 .post()
                 .uri("/api/triggers/launch")
@@ -149,6 +139,20 @@ public class ConsoleJobOpsSupport implements ConsoleJobOperationsPort {
             throw BizException.of(ResultCode.SYSTEM_ERROR, "error.trigger.empty_response");
         }
         return launchResponse.instanceNo();
+    }
+
+    private TriggerLaunchPayload launchPayload(ConsoleLaunchCommand command) {
+        String tenantId = command.tenantId();
+        Long workflowDefinitionId = command.workflowDefinitionId();
+        String businessDateText = command.bizDate();
+        LocalDate businessDate = parseBizDate(businessDateText);
+        TriggerType triggerType = command.triggerType();
+        return new TriggerLaunchPayload(
+                tenantId,
+                workflowDefinitionId,
+                businessDate,
+                triggerType,
+                command.params() == null ? Map.of() : command.params());
     }
 
     @Override
@@ -274,31 +278,7 @@ public class ConsoleJobOpsSupport implements ConsoleJobOperationsPort {
     @Override
     public Long createPendingWorkflowNodeReplay(CompensationCommandRequest request) {
         ConsoleRequestMetadata requestMetadata = requestMetadataResolver.current();
-        String resolvedTenantId = resolveTenant(request.getTenantId());
-        Long sourceWorkflowRunId = request.getSourceWorkflowRunId();
-        Long sourceWorkflowNodeRunId = request.getSourceWorkflowNodeRunId();
-        String reason = request.getReason();
-        String requestedBy = requestMetadata.operatorId();
-        String resultPolicy = request.getResultPolicy();
-        String configVersionPolicy = request.getConfigVersionPolicy();
-        Integer configVersion = request.getConfigVersion();
-        String traceId = requestMetadata.traceId();
-        String operationKeyText = request.getOperationKey();
-        UUID operationKey = UUID.fromString(operationKeyText);
-        String previewToken = request.getPreviewToken();
-        WorkflowNodeReplayCommand command = WorkflowNodeReplayCommand.builder()
-                .tenantId(resolvedTenantId)
-                .workflowRunId(sourceWorkflowRunId)
-                .workflowNodeRunId(sourceWorkflowNodeRunId)
-                .reason(reason)
-                .requestedBy(requestedBy)
-                .resultPolicy(resultPolicy)
-                .configVersionPolicy(configVersionPolicy)
-                .configVersion(configVersion)
-                .traceId(traceId)
-                .operationKey(operationKey)
-                .previewToken(previewToken)
-                .build();
+        WorkflowNodeReplayCommand command = workflowNodeReplayCommand(request, requestMetadata);
         WorkflowNodeReplayAdmissionResponse response = orchestratorInternalRestClient
                 .client()
                 .post()
@@ -313,6 +293,35 @@ public class ConsoleJobOpsSupport implements ConsoleJobOperationsPort {
             throw BizException.of(ResultCode.SYSTEM_ERROR, "error.workflow.replay_operation_not_persisted");
         }
         return response.replayOperationId();
+    }
+
+    private WorkflowNodeReplayCommand workflowNodeReplayCommand(
+            CompensationCommandRequest request, ConsoleRequestMetadata requestMetadata) {
+        String resolvedTenantId = resolveTenant(request.getTenantId());
+        Long sourceWorkflowRunId = request.getSourceWorkflowRunId();
+        Long sourceWorkflowNodeRunId = request.getSourceWorkflowNodeRunId();
+        String reason = request.getReason();
+        String requestedBy = requestMetadata.operatorId();
+        String resultPolicy = request.getResultPolicy();
+        String configVersionPolicy = request.getConfigVersionPolicy();
+        Integer configVersion = request.getConfigVersion();
+        String traceId = requestMetadata.traceId();
+        String operationKeyText = request.getOperationKey();
+        UUID operationKey = UUID.fromString(operationKeyText);
+        String previewToken = request.getPreviewToken();
+        return WorkflowNodeReplayCommand.builder()
+                .tenantId(resolvedTenantId)
+                .workflowRunId(sourceWorkflowRunId)
+                .workflowNodeRunId(sourceWorkflowNodeRunId)
+                .reason(reason)
+                .requestedBy(requestedBy)
+                .resultPolicy(resultPolicy)
+                .configVersionPolicy(configVersionPolicy)
+                .configVersion(configVersion)
+                .traceId(traceId)
+                .operationKey(operationKey)
+                .previewToken(previewToken)
+                .build();
     }
 
     @Override

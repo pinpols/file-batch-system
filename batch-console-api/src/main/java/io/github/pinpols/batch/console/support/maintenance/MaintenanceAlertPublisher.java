@@ -130,19 +130,7 @@ public class MaintenanceAlertPublisher {
         }
         List<MaintenanceSignal> signals = buildSignals(state, window, now, active);
         try {
-            String body = JsonUtils.toJson(signals);
-            String baseUrl = properties.getApiBaseUrl().replaceAll("/+$", "");
-            Duration connectTimeout = Duration.ofMillis(properties.getConnectTimeoutMillis());
-            Duration requestTimeout = Duration.ofMillis(properties.getTimeoutMillis());
-            OutboundHttpContent content = new OutboundHttpContent(body, "application/json; charset=utf-8");
-            OutboundHttpRequest request = OutboundHttpRequest.post(
-                    baseUrl + "/api/v2/alerts",
-                    Map.of(),
-                    content,
-                    connectTimeout,
-                    requestTimeout,
-                    OutboundAddressPolicy.TRUSTED);
-            OutboundHttpResponse response = transport.execute(request);
+            OutboundHttpResponse response = publishSignals(signals);
             if (!response.isSuccessful()) {
                 lastPublishSucceeded = false;
                 log.warn(
@@ -162,6 +150,22 @@ public class MaintenanceAlertPublisher {
                     state.version(),
                     SwallowedExceptionLogger.summary(failure));
         }
+    }
+
+    private OutboundHttpResponse publishSignals(List<MaintenanceSignal> signals) throws IOException {
+        String body = JsonUtils.toJson(signals);
+        String baseUrl = properties.getApiBaseUrl().replaceAll("/+$", "");
+        Duration connectTimeout = Duration.ofMillis(properties.getConnectTimeoutMillis());
+        Duration requestTimeout = Duration.ofMillis(properties.getTimeoutMillis());
+        OutboundHttpContent content = new OutboundHttpContent(body, "application/json; charset=utf-8");
+        OutboundHttpRequest request = OutboundHttpRequest.post(
+                baseUrl + "/api/v2/alerts",
+                Map.of(),
+                content,
+                connectTimeout,
+                requestTimeout,
+                OutboundAddressPolicy.TRUSTED);
+        return transport.execute(request);
     }
 
     private List<MaintenanceSignal> buildSignals(

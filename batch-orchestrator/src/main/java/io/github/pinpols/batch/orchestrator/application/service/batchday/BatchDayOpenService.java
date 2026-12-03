@@ -290,29 +290,35 @@ public class BatchDayOpenService {
         }
         for (CalendarDependencyEntity dep : deps) {
             if (dep == null || !Boolean.TRUE.equals(dep.enabled())) continue;
-            String rule = dep.rule() == null ? CalendarDependencyEntity.RULE_WAIT_SETTLED : dep.rule();
-            if (CalendarDependencyEntity.RULE_SAME_DAY_PARALLEL.equals(rule)) {
-                // v1 占位：不阻塞
-                continue;
+            String blockedReason = dependencyBlockReason(calendar, dep, bizDate, now);
+            if (blockedReason != null) {
+                return blockedReason;
             }
-            BatchDayInstanceEntity upstream = batchDayInstanceMapper.selectByTenantCalendarBizDate(
-                    calendar.tenantId(), dep.upstreamCode(), bizDate);
-            if (upstream == null) {
-                return "BLOCKED_BY_UPSTREAM_CALENDAR:upstream=" + dep.upstreamCode() + ":missing";
-            }
-            if (CalendarDependencyEntity.RULE_WAIT_SETTLED.equals(rule)
-                    && !"SETTLED".equalsIgnoreCase(upstream.dayStatus())) {
-                return "BLOCKED_BY_UPSTREAM_CALENDAR:upstream="
-                        + dep.upstreamCode()
-                        + ":status="
-                        + upstream.dayStatus();
-            }
-            if (CalendarDependencyEntity.RULE_WAIT_CUTOFF.equals(rule)) {
-                Instant upstreamCutoffAt = upstream.cutoffAt();
-                boolean upstreamCutoffIsPending = upstreamCutoffAt == null || now.isBefore(upstreamCutoffAt);
-                if (upstreamCutoffIsPending) {
-                    return "BLOCKED_BY_UPSTREAM_CALENDAR:upstream=" + dep.upstreamCode() + ":cutoff_pending";
-                }
+        }
+        return null;
+    }
+
+    private String dependencyBlockReason(
+            BusinessCalendarEntity calendar, CalendarDependencyEntity dep, LocalDate bizDate, Instant now) {
+        String rule = dep.rule() == null ? CalendarDependencyEntity.RULE_WAIT_SETTLED : dep.rule();
+        if (CalendarDependencyEntity.RULE_SAME_DAY_PARALLEL.equals(rule)) {
+            // v1 占位：不阻塞。
+            return null;
+        }
+        BatchDayInstanceEntity upstream =
+                batchDayInstanceMapper.selectByTenantCalendarBizDate(calendar.tenantId(), dep.upstreamCode(), bizDate);
+        if (upstream == null) {
+            return "BLOCKED_BY_UPSTREAM_CALENDAR:upstream=" + dep.upstreamCode() + ":missing";
+        }
+        if (CalendarDependencyEntity.RULE_WAIT_SETTLED.equals(rule)
+                && !"SETTLED".equalsIgnoreCase(upstream.dayStatus())) {
+            return "BLOCKED_BY_UPSTREAM_CALENDAR:upstream=" + dep.upstreamCode() + ":status=" + upstream.dayStatus();
+        }
+        if (CalendarDependencyEntity.RULE_WAIT_CUTOFF.equals(rule)) {
+            Instant upstreamCutoffAt = upstream.cutoffAt();
+            boolean upstreamCutoffIsPending = upstreamCutoffAt == null || now.isBefore(upstreamCutoffAt);
+            if (upstreamCutoffIsPending) {
+                return "BLOCKED_BY_UPSTREAM_CALENDAR:upstream=" + dep.upstreamCode() + ":cutoff_pending";
             }
         }
         return null;
@@ -398,44 +404,49 @@ public class BatchDayOpenService {
                 calendar.tenantId(), calendar.calendarCode(), now, DEPENDENCY_WAIT_BATCH_SIZE);
         if (EmptyValues.isEmpty(pending)) return;
         for (CalendarDependencyWaitEntity wait : pending) {
-            BatchDayInstanceEntity existing = batchDayInstanceMapper.selectByTenantCalendarBizDate(
-                    wait.tenantId(), wait.calendarCode(), wait.bizDate());
-            if (existing != null) {
-                markDependencyWait(wait, CalendarDependencyWaitEntity.STATUS_OPENED, now);
-                continue;
+            reconcileDependencyWait(calendar, wait, now);
+        }
+    }
+
+    private void reconcileDependencyWait(
+            BusinessCalendarEntity calendar, CalendarDependencyWaitEntity wait, Instant now) {
+        BatchDayInstanceEntity existing = batchDayInstanceMapper.selectByTenantCalendarBizDate(
+                wait.tenantId(), wait.calendarCode(), wait.bizDate());
+        if (existing != null) {
+            markDependencyWait(wait, CalendarDependencyWaitEntity.STATUS_OPENED, now);
+            return;
+        }
+        DisasterDayOverrideEntity disaster = disasterDayOverrideMapper.selectActiveByCalendarBizDate(
+                wait.tenantId(), wait.calendarCode(), wait.bizDate(), now);
+        if (disaster != null) {
+            boolean handled = handleDisasterOverride(calendar, wait.bizDate(), disaster, now);
+            if (handled && DisasterDayOverrideEntity.ACTION_SKIP.equals(disaster.action())) {
+                markDependencyWait(wait, CalendarDependencyWaitEntity.STATUS_SKIPPED, now);
+            } else {
+                calendarDependencyWaitMapper.updateCheckResult(
+                        wait.tenantId(), wait.id(), "DISASTER_DAY_DEFERRED", now);
             }
-            DisasterDayOverrideEntity disaster = disasterDayOverrideMapper.selectActiveByCalendarBizDate(
-                    wait.tenantId(), wait.calendarCode(), wait.bizDate(), now);
-            if (disaster != null) {
-                boolean handled = handleDisasterOverride(calendar, wait.bizDate(), disaster, now);
-                if (handled && DisasterDayOverrideEntity.ACTION_SKIP.equals(disaster.action())) {
-                    markDependencyWait(wait, CalendarDependencyWaitEntity.STATUS_SKIPPED, now);
-                } else {
-                    calendarDependencyWaitMapper.updateCheckResult(
-                            wait.tenantId(), wait.id(), "DISASTER_DAY_DEFERRED", now);
-                }
-                continue;
+            return;
+        }
+        if (CalendarDependencyWaitEntity.MANUAL_ACTION_SKIP.equals(wait.manualAction())) {
+            if (openManuallySkippedDay(calendar, wait, now)) {
+                markDependencyWait(wait, CalendarDependencyWaitEntity.STATUS_SKIPPED, now);
             }
-            if (CalendarDependencyWaitEntity.MANUAL_ACTION_SKIP.equals(wait.manualAction())) {
-                if (openManuallySkippedDay(calendar, wait, now)) {
-                    markDependencyWait(wait, CalendarDependencyWaitEntity.STATUS_SKIPPED, now);
-                }
-                continue;
-            }
-            if (CalendarDependencyWaitEntity.MANUAL_ACTION_RELEASE.equals(wait.manualAction())) {
-                openWaitingBatchDay(calendar, wait, now);
-                markDependencyWait(wait, CalendarDependencyWaitEntity.STATUS_OPENED, now);
-                continue;
-            }
-            String blockedReason = checkCalendarDependencies(calendar, wait.bizDate(), now);
-            if (blockedReason != null) {
-                calendarDependencyWaitMapper.updateCheckResult(wait.tenantId(), wait.id(), blockedReason, now);
-                maybeEmitDependencyWaitTimeout(calendar, wait, blockedReason, now);
-                continue;
-            }
+            return;
+        }
+        if (CalendarDependencyWaitEntity.MANUAL_ACTION_RELEASE.equals(wait.manualAction())) {
             openWaitingBatchDay(calendar, wait, now);
             markDependencyWait(wait, CalendarDependencyWaitEntity.STATUS_OPENED, now);
+            return;
         }
+        String blockedReason = checkCalendarDependencies(calendar, wait.bizDate(), now);
+        if (blockedReason != null) {
+            calendarDependencyWaitMapper.updateCheckResult(wait.tenantId(), wait.id(), blockedReason, now);
+            maybeEmitDependencyWaitTimeout(calendar, wait, blockedReason, now);
+            return;
+        }
+        openWaitingBatchDay(calendar, wait, now);
+        markDependencyWait(wait, CalendarDependencyWaitEntity.STATUS_OPENED, now);
     }
 
     private void markDependencyWait(CalendarDependencyWaitEntity wait, String status, Instant now) {

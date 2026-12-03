@@ -69,6 +69,13 @@ public class FileTemplateSnapshotService {
             // Job 定义版本不是文件模板版本，不能推断两者相等。
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.rerun.file_template_version_unavailable");
         }
+        Map<String, Object> snapshots = captureLaunchTemplates(request, type, codes, policy, original);
+        pinCapturedTemplates(pinned, type, snapshots);
+        return pinned;
+    }
+
+    private Map<String, Object> captureLaunchTemplates(
+            LaunchRequest request, JobType type, Set<String> codes, ConfigVersionPolicy policy, Map<?, ?> original) {
         Map<String, Object> snapshots = new LinkedHashMap<>();
         for (String code : codes) {
             String protectedSnapshot = policy == ConfigVersionPolicy.USE_ORIGINAL_CONFIG
@@ -78,15 +85,19 @@ public class FileTemplateSnapshotService {
                 snapshots.put(code, protectedSnapshot);
             }
         }
-        if (type.isBundle()) {
-            if (EmptyValues.isNotEmpty(snapshots)) {
-                pinned.put(FrozenFileTemplateSnapshot.COLLECTION_KEY, snapshots);
-            }
-        } else if (EmptyValues.isNotEmpty(snapshots)) {
-            Object firstPayloadSnapshot = snapshots.values().iterator().next();
-            pinned.put(FrozenFileTemplateSnapshot.PAYLOAD_KEY, firstPayloadSnapshot);
+        return snapshots;
+    }
+
+    private void pinCapturedTemplates(Map<String, Object> pinned, JobType type, Map<String, Object> snapshots) {
+        if (EmptyValues.isEmpty(snapshots)) {
+            return;
         }
-        return pinned;
+        if (type.isBundle()) {
+            pinned.put(FrozenFileTemplateSnapshot.COLLECTION_KEY, snapshots);
+            return;
+        }
+        Object firstPayloadSnapshot = snapshots.values().iterator().next();
+        pinned.put(FrozenFileTemplateSnapshot.PAYLOAD_KEY, firstPayloadSnapshot);
     }
 
     /** 只应用与当前已批准重放节点绑定的模板快照。 */
@@ -157,6 +168,15 @@ public class FileTemplateSnapshotService {
             throw invalidSnapshot();
         }
 
+        return captureReplayTemplateSelection(tenantId, type, policy, originalEffectiveParams, codes);
+    }
+
+    private ReplayTemplateSelection captureReplayTemplateSelection(
+            String tenantId,
+            JobType type,
+            ConfigVersionPolicy policy,
+            Map<?, ?> originalEffectiveParams,
+            Set<String> codes) {
         Map<String, String> protectedSnapshots = new LinkedHashMap<>();
         Set<String> selectedPlugins = new LinkedHashSet<>();
         boolean everyTemplateSelectsPlugin = true;

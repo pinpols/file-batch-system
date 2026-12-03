@@ -61,6 +61,29 @@ public class WorkflowTerminalOutboxService {
             return;
         }
         updateReplayOperationOutcome(workflowRun, terminalStatus, finishedAt);
+        DomainEvent terminalEvent = terminalEvent(workflowRun, terminalStatus, finishedAt);
+        domainEventPublisher.publish(terminalEvent);
+        launchWaitResumeTrigger.resumeAfterCommit(workflowRun.getTenantId());
+    }
+
+    private DomainEvent terminalEvent(WorkflowRunEntity workflowRun, String terminalStatus, Instant finishedAt) {
+        Map<String, Object> payload = terminalPayload(workflowRun, terminalStatus, finishedAt);
+        DomainEvent.Builder eventBuilder = DomainEvent.builder(workflowRun.getTenantId());
+        Long aggregateId = workflowRun.getId();
+        eventBuilder.aggregate("WORKFLOW_RUN", aggregateId);
+        eventBuilder.type("WORKFLOW_TERMINAL");
+        String eventKeyTenantId = workflowRun.getTenantId();
+        Long eventKeyWorkflowRunId = workflowRun.getId();
+        String eventKey = eventKeyTenantId + ":workflow:" + eventKeyWorkflowRunId + ":terminal";
+        eventBuilder.key(eventKey);
+        eventBuilder.payload(payload);
+        String eventTraceId = workflowRun.getTraceId();
+        eventBuilder.traceId(eventTraceId);
+        return eventBuilder.build();
+    }
+
+    private Map<String, Object> terminalPayload(
+            WorkflowRunEntity workflowRun, String terminalStatus, Instant finishedAt) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("schemaVersion", "v2");
         payload.put("tenantId", workflowRun.getTenantId());
@@ -78,21 +101,7 @@ public class WorkflowTerminalOutboxService {
         payload.put("finishedAt", finishedAtText);
         payload.put("traceId", workflowRun.getTraceId());
 
-        String eventTenantId = workflowRun.getTenantId();
-        DomainEvent.Builder eventBuilder = DomainEvent.builder(eventTenantId);
-        Long aggregateId = workflowRun.getId();
-        eventBuilder.aggregate("WORKFLOW_RUN", aggregateId);
-        eventBuilder.type("WORKFLOW_TERMINAL");
-        String eventKeyTenantId = workflowRun.getTenantId();
-        Long eventKeyWorkflowRunId = workflowRun.getId();
-        String eventKey = eventKeyTenantId + ":workflow:" + eventKeyWorkflowRunId + ":terminal";
-        eventBuilder.key(eventKey);
-        eventBuilder.payload(payload);
-        String eventTraceId = workflowRun.getTraceId();
-        eventBuilder.traceId(eventTraceId);
-        DomainEvent terminalEvent = eventBuilder.build();
-        domainEventPublisher.publish(terminalEvent);
-        launchWaitResumeTrigger.resumeAfterCommit(workflowRun.getTenantId());
+        return payload;
     }
 
     private void updateReplayOperationOutcome(

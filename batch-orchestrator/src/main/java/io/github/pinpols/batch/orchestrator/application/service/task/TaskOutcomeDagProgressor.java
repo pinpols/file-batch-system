@@ -67,6 +67,26 @@ final class TaskOutcomeDagProgressor {
     void advance(Context ctx) {
         String sourcePayload = resolveSourcePayload(ctx);
         ctx.activeNodes().remove(ctx.currentNodeCode());
+        finishCurrentNode(ctx);
+
+        // 暂停会保留进行中的工作并记录其结果，但不得推进任何边。
+        // 恢复进度器会在 PAUSED → RUNNING 后重新处理此持久化的 SUCCESS/FAILED 节点。
+        // 状态转换提交后再继续处理。
+        if (WorkflowRunStatus.PAUSED.code().equals(ctx.workflowRun().getRunStatus())) {
+            return;
+        }
+
+        List<WorkflowDagService.DagNodeResolution> nextNodes = workflowDagService.resolveNextNodesForRun(
+                ctx.workflowRun(), ctx.currentNodeCode(), ctx.nodeProgress().unsuccessfulCount() == 0, sourcePayload);
+        for (WorkflowDagService.DagNodeResolution nextNode : nextNodes) {
+            dispatchNextNode(ctx, nextNode, sourcePayload);
+        }
+        // 完成节点后统一记录再无机会触发的分支；失败边、未命中条件边和级联下游共用同一
+        // terminal/match 谓词，避免未选分支没有状态而让运行时间线与日结算看不见它。
+        workflowDagService.cascadeSkipDownstreamForRun(ctx.workflowRun(), ctx.currentNodeCode(), sourcePayload);
+    }
+
+    private void finishCurrentNode(Context ctx) {
         TaskOutcomeService.NodeRunOutcome.NodeRunOutcomeBuilder currentOutcomeBuilder = NodeRunOutcome.builder()
                 .success(ctx.nodeProgress().unsuccessfulCount() == 0)
                 .errorCode(ctx.command().errorCode())
@@ -88,42 +108,30 @@ final class TaskOutcomeDagProgressor {
         String currentNodeType = resolveCurrentNodeType(ctx.task());
         NodeRunKey currentKey = new NodeRunKey(workflowRunId, currentNodeCode, currentNodeType);
         recordFinish(NodeRunFinishCommand.of(currentKey, currentOutcome));
+    }
 
-        // 暂停会保留进行中的工作并记录其结果，但不得推进任何边。
-        // 恢复进度器会在 PAUSED → RUNNING 后重新处理此持久化的 SUCCESS/FAILED 节点。
-        // 状态转换提交后再继续处理。
-        if (WorkflowRunStatus.PAUSED.code().equals(ctx.workflowRun().getRunStatus())) {
+    private void dispatchNextNode(Context ctx, WorkflowDagService.DagNodeResolution nextNode, String sourcePayload) {
+        if (nextNode == null) {
             return;
         }
-
-        List<WorkflowDagService.DagNodeResolution> nextNodes = workflowDagService.resolveNextNodesForRun(
-                ctx.workflowRun(), ctx.currentNodeCode(), ctx.nodeProgress().unsuccessfulCount() == 0, sourcePayload);
-        for (WorkflowDagService.DagNodeResolution nextNode : nextNodes) {
-            if (nextNode == null) {
-                continue;
-            }
-            if (WorkflowNodeCode.END.code().equals(nextNode.nodeCode())) {
-                completeEndNodeIfReady(ctx, nextNode, sourcePayload);
-                continue;
-            }
-            int dispatched = dispatchServiceProvider
-                    .getObject()
-                    .dispatchNode(
-                            ctx.jobInstance(),
-                            ctx.workflowRun(),
-                            nextNode,
-                            sourcePayload,
-                            ctx.jobInstance().getTraceId());
-            // 只有真正创建分区且节点仍处于 READY/RUNNING，才把节点写入活跃集合，避免游标残留。
-            boolean dispatchedNodeRemainsActive =
-                    dispatched > 0 && isActiveNode(ctx.workflowRun().getId(), nextNode.nodeCode());
-            if (dispatchedNodeRemainsActive) {
-                ctx.activeNodes().add(nextNode.nodeCode());
-            }
+        if (WorkflowNodeCode.END.code().equals(nextNode.nodeCode())) {
+            completeEndNodeIfReady(ctx, nextNode, sourcePayload);
+            return;
         }
-        // 完成节点后统一记录再无机会触发的分支；失败边、未命中条件边和级联下游共用同一
-        // terminal/match 谓词，避免未选分支没有状态而让运行时间线与日结算看不见它。
-        workflowDagService.cascadeSkipDownstreamForRun(ctx.workflowRun(), ctx.currentNodeCode(), sourcePayload);
+        int dispatched = dispatchServiceProvider
+                .getObject()
+                .dispatchNode(
+                        ctx.jobInstance(),
+                        ctx.workflowRun(),
+                        nextNode,
+                        sourcePayload,
+                        ctx.jobInstance().getTraceId());
+        // 只有真正创建分区且节点仍处于 READY/RUNNING，才把节点写入活跃集合，避免游标残留。
+        boolean dispatchedNodeRemainsActive =
+                dispatched > 0 && isActiveNode(ctx.workflowRun().getId(), nextNode.nodeCode());
+        if (dispatchedNodeRemainsActive) {
+            ctx.activeNodes().add(nextNode.nodeCode());
+        }
     }
 
     private String resolveSourcePayload(Context ctx) {

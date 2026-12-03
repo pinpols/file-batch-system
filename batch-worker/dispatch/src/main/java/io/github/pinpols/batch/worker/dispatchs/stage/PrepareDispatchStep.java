@@ -72,24 +72,7 @@ public class PrepareDispatchStep implements DispatchStageStep {
         }
         try {
             Map<String, Object> attrs = context.getAttributes();
-            Object existingPayload = attrs.get(DispatchRuntimeKeys.DISPATCH_PAYLOAD);
-            JsonNode rawPayload = readOptionalPayload(context.getRawPayload(), existingPayload);
-            DispatchPayload payload;
-            if (existingPayload instanceof DispatchPayload dispatchPayload) {
-                payload = dispatchPayload;
-            } else {
-                payload = objectMapper.treeToValue(rawPayload, DispatchPayload.class);
-            }
-            if (rawPayload != null) { // empty-check: allow - Sonar S2259
-                JsonNode secretBindings = rawPayload.get(DispatchRuntimeKeys.DISPATCH_SECRET_BINDINGS);
-                if (secretBindings != null && secretBindings.isObject()) {
-                    Map<String, Object> secretBindingValues =
-                            objectMapper.convertValue(secretBindings, new TypeReference<Map<String, Object>>() {});
-                    attrs.put(DispatchRuntimeKeys.DISPATCH_SECRET_BINDINGS, secretBindingValues);
-                }
-            }
-            payload = withStableExternalRequestId(context, payload);
-            attrs.put(DispatchRuntimeKeys.DISPATCH_PAYLOAD, payload);
+            DispatchPayload payload = loadPreparedPayload(context, attrs);
             Long fileId =
                     payload.fileId() == null || payload.fileId().isBlank() ? null : Long.valueOf(payload.fileId());
             if (fileId == null) {
@@ -112,49 +95,22 @@ public class PrepareDispatchStep implements DispatchStageStep {
                         objectMapper);
             }
             if (!EmptyValues.hasText(payload.channelCode())) {
-                return DispatchStageResult.failure(
-                        stage(),
-                        "DISPATCH_PREPARE_CHANNEL_NOT_FOUND",
-                        "error.dispatch.prepare.channel_not_found",
-                        new Object[0],
-                        "channel code missing",
-                        objectMapper);
+                return channelNotFound("channel code missing");
             }
             Optional<Map<String, Object>> frozenChannelConfig = frozenDispatchChannelResolver.resolve(
                     context.getTenantId(), payload.channelCode(), context.getRawPayload());
-            Map<String, Object> channelRow;
-            if (frozenChannelConfig.isPresent()) {
-                if (!fileDispatchRepository.isChannelActive(context.getTenantId(), payload.channelCode())) {
-                    return DispatchStageResult.failure(
-                            stage(),
-                            "DISPATCH_PREPARE_CHANNEL_NOT_FOUND",
-                            "error.dispatch.prepare.channel_not_found",
-                            new Object[0],
-                            "channel config is no longer active",
-                            objectMapper);
-                }
-                channelRow = frozenChannelConfig.orElseThrow();
-            } else {
-                channelRow = fileDispatchRepository.loadChannel(context.getTenantId(), payload.channelCode());
+            boolean hasFrozenChannelConfig = frozenChannelConfig.isPresent();
+            if (hasFrozenChannelConfig
+                    && !fileDispatchRepository.isChannelActive(context.getTenantId(), payload.channelCode())) {
+                return channelNotFound("channel config is no longer active");
             }
+            Map<String, Object> channelRow = hasFrozenChannelConfig
+                    ? frozenChannelConfig.orElseThrow()
+                    : fileDispatchRepository.loadChannel(context.getTenantId(), payload.channelCode());
             if (channelRow.isEmpty()) {
-                return DispatchStageResult.failure(
-                        stage(),
-                        "DISPATCH_PREPARE_CHANNEL_NOT_FOUND",
-                        "error.dispatch.prepare.channel_not_found",
-                        new Object[0],
-                        "channel config not found",
-                        objectMapper);
+                return channelNotFound("channel config not found");
             }
-            Map<String, Object> channelConfig = ChannelConfigMerge.merge(channelRow, objectMapper);
-            attrs.put(PipelineRuntimeKeys.FILE_ID, fileId);
-            attrs.put(PipelineRuntimeKeys.FILE_RECORD, fileRecord);
-            attrs.put(PipelineRuntimeKeys.CHANNEL_CONFIG, channelConfig);
-            attrs.put(DispatchRuntimeKeys.RETRY_REQUESTED, Boolean.TRUE.equals(payload.forceRetry()));
-            Object receiptPolicy = channelConfig.getOrDefault("receipt_policy", FileReceiptPolicy.NONE.code());
-            attrs.put(DispatchRuntimeKeys.RECEIPT_STATUS, receiptPolicy);
-            PipelineRunFence pipelineRun = PipelineRunFence.fromAttributes(attrs);
-            pipelineRuns.bindFileToPipelineInstance(context.getTenantId(), pipelineRun, fileId);
+            bindFileAndChannel(context, attrs, payload, fileId, fileRecord, channelRow);
         } catch (Exception ex) {
             SwallowedExceptionLogger.warn(PrepareDispatchStep.class, "catch:Exception", ex);
             String failureSummary = SwallowedExceptionLogger.summary(ex);
@@ -168,6 +124,57 @@ public class PrepareDispatchStep implements DispatchStageStep {
                     objectMapper);
         }
         return DispatchStageResult.success(stage());
+    }
+
+    private DispatchPayload loadPreparedPayload(DispatchJobContext context, Map<String, Object> attrs)
+            throws JsonProcessingException {
+        Object existingPayload = attrs.get(DispatchRuntimeKeys.DISPATCH_PAYLOAD);
+        JsonNode rawPayload = readOptionalPayload(context.getRawPayload(), existingPayload);
+        DispatchPayload payload;
+        if (existingPayload instanceof DispatchPayload dispatchPayload) {
+            payload = dispatchPayload;
+        } else {
+            payload = objectMapper.treeToValue(rawPayload, DispatchPayload.class);
+        }
+        if (rawPayload != null) { // empty-check: allow - Sonar S2259
+            JsonNode secretBindings = rawPayload.get(DispatchRuntimeKeys.DISPATCH_SECRET_BINDINGS);
+            if (secretBindings != null && secretBindings.isObject()) {
+                Map<String, Object> secretBindingValues =
+                        objectMapper.convertValue(secretBindings, new TypeReference<Map<String, Object>>() {});
+                attrs.put(DispatchRuntimeKeys.DISPATCH_SECRET_BINDINGS, secretBindingValues);
+            }
+        }
+        payload = withStableExternalRequestId(context, payload);
+        attrs.put(DispatchRuntimeKeys.DISPATCH_PAYLOAD, payload);
+        return payload;
+    }
+
+    private DispatchStageResult channelNotFound(String message) {
+        return DispatchStageResult.failure(
+                stage(),
+                "DISPATCH_PREPARE_CHANNEL_NOT_FOUND",
+                "error.dispatch.prepare.channel_not_found",
+                new Object[0],
+                message,
+                objectMapper);
+    }
+
+    private void bindFileAndChannel(
+            DispatchJobContext context,
+            Map<String, Object> attrs,
+            DispatchPayload payload,
+            Long fileId,
+            Map<String, Object> fileRecord,
+            Map<String, Object> channelRow) {
+        Map<String, Object> channelConfig = ChannelConfigMerge.merge(channelRow, objectMapper);
+        attrs.put(PipelineRuntimeKeys.FILE_ID, fileId);
+        attrs.put(PipelineRuntimeKeys.FILE_RECORD, fileRecord);
+        attrs.put(PipelineRuntimeKeys.CHANNEL_CONFIG, channelConfig);
+        attrs.put(DispatchRuntimeKeys.RETRY_REQUESTED, Boolean.TRUE.equals(payload.forceRetry()));
+        Object receiptPolicy = channelConfig.getOrDefault("receipt_policy", FileReceiptPolicy.NONE.code());
+        attrs.put(DispatchRuntimeKeys.RECEIPT_STATUS, receiptPolicy);
+        PipelineRunFence pipelineRun = PipelineRunFence.fromAttributes(attrs);
+        pipelineRuns.bindFileToPipelineInstance(context.getTenantId(), pipelineRun, fileId);
     }
 
     private JsonNode readOptionalPayload(String rawPayload, Object existingPayload) throws JsonProcessingException {

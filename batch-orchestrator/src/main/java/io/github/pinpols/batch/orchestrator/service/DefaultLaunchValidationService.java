@@ -71,60 +71,13 @@ public class DefaultLaunchValidationService implements LaunchValidationService {
                 parentNodeLaunch ? loadJobDefinitionFromWorkflowSnapshot(request, triggerRequest) : null;
         JobDefinitionView jobDefinition = parentJobSnapshot == null ? null : parentJobSnapshot.jobDefinition();
         String workflowCalendarCode = parentJobSnapshot == null ? null : parentJobSnapshot.workflowCalendarCode();
-        if (jobDefinition == null) {
-            jobDefinition = configCacheService.findEnabledJobDefinition(request.tenantId(), request.jobCode());
-        }
-        if (jobDefinition == null) {
-            int updatedRows = triggerRequestMapper.updateAcceptance(
-                    request.tenantId(), request.requestId(), TriggerRequestStatus.REJECTED.code(), null);
-            warnIfNotUpdated(updatedRows, request);
-            throw BizException.of(ResultCode.NOT_FOUND, "error.job.definition_not_found");
-        }
-
-        if ("WORKFLOW".equals(jobDefinition.jobType())) {
-            int updatedRows = triggerRequestMapper.updateAcceptance(
-                    request.tenantId(), request.requestId(), TriggerRequestStatus.REJECTED.code(), null);
-            warnIfNotUpdated(updatedRows, request);
-            throw BizException.of(ResultCode.VALIDATION_ERROR, "error.workflow.wrapper_job_retired");
-        }
-
-        if (!parentNodeLaunch) {
-            int updatedRows = triggerRequestMapper.updateAcceptance(
-                    request.tenantId(), request.requestId(), TriggerRequestStatus.REJECTED.code(), null);
-            warnIfNotUpdated(updatedRows, request);
-            throw BizException.of(ResultCode.VALIDATION_ERROR, "error.workflow.root_job_launch_retired");
-        }
-
-        if (parentNodeLaunch
+        jobDefinition = requireLaunchableDefinition(request, jobDefinition, parentNodeLaunch);
+        boolean parentNodeIsInvalid = parentNodeLaunch
                 && !isValidParentWorkflowNodeLaunch(
-                        request, triggerRequest, persistenceContext, parentJobSnapshot != null)) {
-            JobInstanceEntity concurrentLaunch = findConcurrentLaunchOfSameRequest(request, triggerRequest);
-            if (concurrentLaunch != null) {
-                // 并发恢复器可能已用同一 trigger_request 落库实例但尚未回写 LAUNCHED；此时节点校验会因
-                // job_instance_id 已被抢占而失败。不能把请求覆盖为 REJECTED，否则胜者稍后的
-                // updateAcceptance(LAUNCHED) 会因终态保护写不进去，留下“实例已启动、请求 REJECTED”的不一致。
-                log.warn(
-                        "parent node already bound to the same trigger request's job instance; treat as"
-                                + " concurrent duplicate: tenantId={}, requestId={}, jobInstanceId={}",
-                        LogSanitizer.value(request.tenantId()),
-                        LogSanitizer.value(request.requestId()),
-                        concurrentLaunch.getId());
-                return new LaunchLoadResult(
-                        triggerRequest,
-                        jobDefinition,
-                        null,
-                        workflowCalendarCode,
-                        concurrentLaunch,
-                        parentJobSnapshot == null ? null : parentJobSnapshot.workflowReplayExecutionBinding());
-            }
-            int updatedRows = triggerRequestMapper.updateAcceptance(
-                    request.tenantId(), request.requestId(), TriggerRequestStatus.REJECTED.code(), null);
-            warnIfNotUpdated(updatedRows, request);
-            throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.parent_node_launch_invalid");
-        }
-
-        JobInstanceEntity existingInstance = persistenceContext.getExistingInstance();
-
+                        request, triggerRequest, persistenceContext, parentJobSnapshot != null);
+        JobInstanceEntity existingInstance = parentNodeIsInvalid
+                ? resolveConcurrentParentLaunch(request, triggerRequest)
+                : persistenceContext.getExistingInstance();
         return new LaunchLoadResult(
                 triggerRequest,
                 jobDefinition,
@@ -132,6 +85,54 @@ public class DefaultLaunchValidationService implements LaunchValidationService {
                 workflowCalendarCode,
                 existingInstance,
                 parentJobSnapshot == null ? null : parentJobSnapshot.workflowReplayExecutionBinding());
+    }
+
+    private JobDefinitionView requireLaunchableDefinition(
+            LaunchRequest request, JobDefinitionView jobDefinition, boolean parentNodeLaunch) {
+        if (jobDefinition == null) {
+            jobDefinition = configCacheService.findEnabledJobDefinition(request.tenantId(), request.jobCode());
+        }
+        if (jobDefinition == null) {
+            rejectLaunchRequest(request);
+            throw BizException.of(ResultCode.NOT_FOUND, "error.job.definition_not_found");
+        }
+
+        if ("WORKFLOW".equals(jobDefinition.jobType())) {
+            rejectLaunchRequest(request);
+            throw BizException.of(ResultCode.VALIDATION_ERROR, "error.workflow.wrapper_job_retired");
+        }
+
+        if (!parentNodeLaunch) {
+            rejectLaunchRequest(request);
+            throw BizException.of(ResultCode.VALIDATION_ERROR, "error.workflow.root_job_launch_retired");
+        }
+
+        return jobDefinition;
+    }
+
+    private JobInstanceEntity resolveConcurrentParentLaunch(
+            LaunchRequest request, TriggerRequestEntity triggerRequest) {
+        JobInstanceEntity concurrentLaunch = findConcurrentLaunchOfSameRequest(request, triggerRequest);
+        if (concurrentLaunch != null) {
+            // 并发恢复器可能已用同一 trigger_request 落库实例但尚未回写 LAUNCHED；此时节点校验会因
+            // job_instance_id 已被抢占而失败。不能把请求覆盖为 REJECTED，否则胜者稍后的
+            // updateAcceptance(LAUNCHED) 会因终态保护写不进去，留下“实例已启动、请求 REJECTED”的不一致。
+            log.warn(
+                    "parent node already bound to the same trigger request's job instance; treat as"
+                            + " concurrent duplicate: tenantId={}, requestId={}, jobInstanceId={}",
+                    LogSanitizer.value(request.tenantId()),
+                    LogSanitizer.value(request.requestId()),
+                    concurrentLaunch.getId());
+            return concurrentLaunch;
+        }
+        rejectLaunchRequest(request);
+        throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.parent_node_launch_invalid");
+    }
+
+    private void rejectLaunchRequest(LaunchRequest request) {
+        int updatedRows = triggerRequestMapper.updateAcceptance(
+                request.tenantId(), request.requestId(), TriggerRequestStatus.REJECTED.code(), null);
+        warnIfNotUpdated(updatedRows, request);
     }
 
     /** 并发恢复场景下，同一 dedup_key 的实例可能已由原 trigger_request 创建但请求状态尚未回写。 */

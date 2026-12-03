@@ -69,23 +69,9 @@ public class QuartzMisfireRecoveryListener implements TriggerListener {
         if (!TriggerSchedulerFacade.JOB_GROUP.equals(trigger.getKey().getGroup())) {
             return;
         }
-        Date originalFireTime = trigger.getNextFireTime();
+        Date originalFireTime = resolveOriginalMisfireTime(trigger);
         if (originalFireTime == null) {
-            originalFireTime = trigger.getPreviousFireTime();
-            if (originalFireTime == null) {
-                log.warn(
-                        "skipping Quartz misfire recovery because original fire time is unavailable:"
-                                + " triggerKey={}, jobKey={}",
-                        trigger.getKey(),
-                        trigger.getJobKey());
-                return;
-            }
-            log.warn(
-                    "Quartz misfire recovery using previousFireTime fallback: triggerKey={}, jobKey={},"
-                            + " previousFireTime={}",
-                    trigger.getKey(),
-                    trigger.getJobKey(),
-                    originalFireTime);
+            return;
         }
         TriggerKey recoveryTriggerKey = trigger.getKey();
         JobKey recoveryJobKey = trigger.getJobKey();
@@ -121,6 +107,28 @@ public class QuartzMisfireRecoveryListener implements TriggerListener {
                 () -> scheduleRecovery(
                         recoveryTriggerKey, recoveryJobKey, workflowDefinitionId, recoveryOriginalFireTime),
                 Instant.now());
+    }
+
+    private Date resolveOriginalMisfireTime(Trigger trigger) {
+        Date originalFireTime = trigger.getNextFireTime();
+        if (originalFireTime == null) {
+            originalFireTime = trigger.getPreviousFireTime();
+            if (originalFireTime == null) {
+                log.warn(
+                        "skipping Quartz misfire recovery because original fire time is unavailable:"
+                                + " triggerKey={}, jobKey={}",
+                        trigger.getKey(),
+                        trigger.getJobKey());
+                return null;
+            }
+            log.warn(
+                    "Quartz misfire recovery using previousFireTime fallback: triggerKey={}, jobKey={},"
+                            + " previousFireTime={}",
+                    trigger.getKey(),
+                    trigger.getJobKey(),
+                    originalFireTime);
+        }
+        return originalFireTime;
     }
 
     public void restorePendingMisfires(String tenantId, Long workflowDefinitionId, String workflowCode) {

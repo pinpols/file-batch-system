@@ -178,23 +178,10 @@ public class ConsoleUserBatchProvisioningService {
         if (EmptyValues.isNotEmpty(checked.issues())) {
             throw BizException.of(ResultCode.CONFLICT, "Preview has validation errors; refresh and correct it");
         }
-        String applying = APPLYING_PREFIX + UUID.randomUUID();
-        if (!store.replacePreview(PREFIX + token, stored.json(), applying, PREVIEW_TTL)) {
-            throw BizException.of(ResultCode.CONFLICT, "preview version changed");
-        }
+        String applying = reservePreviewForApply(token, stored);
         boolean managedTransaction = TransactionSynchronizationManager.isSynchronizationActive();
         if (managedTransaction) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCompletion(int status) {
-                    if (status == STATUS_UNKNOWN) {
-                        // 提交结果不确定时不能恢复可编辑状态，保留冻结态并通过操作记录核实。
-                        log.error("batch preview transaction outcome unknown: requestId={}", requestId);
-                        return;
-                    }
-                    finishApply(token, applying, stored.json(), status == STATUS_COMMITTED, requestId);
-                }
-            });
+            registerApplyCompletion(token, applying, stored, requestId);
         }
         boolean succeeded = false;
         try {
@@ -207,6 +194,28 @@ public class ConsoleUserBatchProvisioningService {
                 finishApply(token, applying, stored.json(), succeeded, requestId);
             }
         }
+    }
+
+    private String reservePreviewForApply(String token, StoredSession stored) {
+        String applying = APPLYING_PREFIX + UUID.randomUUID();
+        if (!store.replacePreview(PREFIX + token, stored.json(), applying, PREVIEW_TTL)) {
+            throw BizException.of(ResultCode.CONFLICT, "preview version changed");
+        }
+        return applying;
+    }
+
+    private void registerApplyCompletion(String token, String applying, StoredSession stored, UUID requestId) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_UNKNOWN) {
+                    // 提交结果不确定时不能恢复可编辑状态，保留冻结态并通过操作记录核实。
+                    log.error("batch preview transaction outcome unknown: requestId={}", requestId);
+                    return;
+                }
+                finishApply(token, applying, stored.json(), status == STATUS_COMMITTED, requestId);
+            }
+        });
     }
 
     private void finishApply(String token, String applying, String original, boolean committed, UUID requestId) {

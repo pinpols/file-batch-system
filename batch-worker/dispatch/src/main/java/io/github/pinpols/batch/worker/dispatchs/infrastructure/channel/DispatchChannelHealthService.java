@@ -197,6 +197,10 @@ public class DispatchChannelHealthService {
         if (now.isBefore(snapshot.nextProbeAt())) {
             return false; // 仍在 backoff 窗口
         }
+        return claimHalfOpenProbe(channel, now);
+    }
+
+    private boolean claimHalfOpenProbe(ChannelIdentity channel, Instant now) {
         // A-3.9：半开阶段只让一个线程拿到探针机会——CAS 把 next_probe_at 推到未来，
         // 失败即说明另一线程已抢到通行证。holdMillis 覆盖典型 dispatch 最长耗时，
         // 防止本线程还没 recordDispatchOutcome 就又有新线程通过。
@@ -225,23 +229,31 @@ public class DispatchChannelHealthService {
         }
         Instant now = BatchDateTimeSupport.utcNow();
         if (success) {
-            // P2：成功走原子 upsert——HEALTHY + failures=0 + next_probe=now+probeInterval
-            DispatchHealthUpsertCommand.DispatchHealthUpsertCommandBuilder successCommand =
-                    DispatchHealthUpsertCommand.builder()
-                            .tenantId(channel.tenantId())
-                            .channelCode(channel.channelCode())
-                            .channelType(channel.channelType())
-                            .now(now);
-            long probeIntervalMillis = properties.getProbeIntervalMillis();
-            Instant nextProbeAt = now.plusMillis(probeIntervalMillis);
-            DispatchHealthUpsertCommand successCmd = successCommand
-                    .nextProbeAt(nextProbeAt)
-                    .probeMessage(message)
-                    .probeEvidence(evidence)
-                    .build();
-            repository.upsertSuccess(successCmd);
+            recordHealthyDelivery(channel, message, evidence, now);
             return;
         }
+        recordFailedDelivery(channel, message, evidence, now);
+    }
+
+    private void recordHealthyDelivery(ChannelIdentity channel, String message, String evidence, Instant now) {
+        // P2：成功走原子 upsert——HEALTHY + failures=0 + next_probe=now+probeInterval
+        DispatchHealthUpsertCommand.DispatchHealthUpsertCommandBuilder successCommand =
+                DispatchHealthUpsertCommand.builder()
+                        .tenantId(channel.tenantId())
+                        .channelCode(channel.channelCode())
+                        .channelType(channel.channelType())
+                        .now(now);
+        long probeIntervalMillis = properties.getProbeIntervalMillis();
+        Instant nextProbeAt = now.plusMillis(probeIntervalMillis);
+        DispatchHealthUpsertCommand successCmd = successCommand
+                .nextProbeAt(nextProbeAt)
+                .probeMessage(message)
+                .probeEvidence(evidence)
+                .build();
+        repository.upsertSuccess(successCmd);
+    }
+
+    private void recordFailedDelivery(ChannelIdentity channel, String message, String evidence, Instant now) {
         // P2：失败两步走。
         // 第 1 步 upsert：先占一个条目 + failures 由 COALESCE(count,0)+1 在 SQL 侧递增，
         // 首次失败（INSERT 路径）用 base probeInterval 做 placeholder。
@@ -307,80 +319,92 @@ public class DispatchChannelHealthService {
         // 每批最多占满线程池；同批共享 5s 截止时间，避免逐个 get(5s) 把阻塞时间累加到渠道数。
         // 每次只提交一批；取消不响应中断的 I/O 仍可能留下未结束的线程，需由客户端超时兜底。
         for (int start = 0; start < rows.size(); start += PROBE_PARALLELISM) {
-            if (stopping.get()) {
-                return;
-            }
-            if (System.nanoTime() >= roundDeadlineNanos) {
-                log.warn(
-                        "dispatch channel probe round budget exhausted after {}ms: probed {}/{} candidates",
-                        roundBudgetMillis,
-                        start,
-                        rows.size());
+            if (stopping.get()
+                    || probeRoundBudgetExhausted(roundDeadlineNanos, roundBudgetMillis, start, rows.size())) {
                 return;
             }
             List<Map<String, Object>> batch = rows.subList(start, Math.min(start + PROBE_PARALLELISM, rows.size()));
-            List<Callable<Void>> tasks = new ArrayList<>(batch.size());
-            for (Map<String, Object> row : batch) {
-                tasks.add(() -> {
-                    probeOne(row);
-                    return null;
-                });
-            }
-            List<Future<Void>> futures;
-            try {
-                futures = probeExecutor.invokeAll(tasks, PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            } catch (RejectedExecutionException rejected) {
-                log.warn(
-                        "dispatch channel probe queue is full after {} in-flight tasks; remaining candidates stay due",
-                        PROBE_QUEUE_CAPACITY);
+            if (!probeChannelBatch(batch)) {
                 return;
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                if (stopping.get()) {
-                    log.info("dispatch channel probe interrupted during shutdown");
-                    return;
-                }
-                log.warn("dispatch channel probe interrupted");
-                return;
-            }
-            for (int index = 0; index < futures.size(); index++) {
-                if (stopping.get()) {
-                    futures.forEach(future -> future.cancel(true));
-                    return;
-                }
-                Future<Void> future = futures.get(index);
-                Map<String, Object> row = batch.get(index);
-                if (future.isCancelled()) {
-                    recordProbeTimeout(row);
-                    continue;
-                }
-                try {
-                    future.get();
-                } catch (CancellationException cancelled) {
-                    recordProbeTimeout(row);
-                } catch (ExecutionException executionEx) {
-                    probeFailureCount.incrementAndGet();
-                    Throwable probeCause = executionEx.getCause();
-                    Throwable reportedFailure = probeCause == null ? executionEx : probeCause;
-                    String errorSummary = SwallowedExceptionLogger.summary(reportedFailure);
-                    log.warn(
-                            "dispatch channel probe exception: error={}, channel={}",
-                            errorSummary,
-                            probeLogIdentity(row));
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    futures.forEach(pending -> pending.cancel(true));
-                    if (stopping.get()) {
-                        log.info(
-                                "dispatch channel probe interrupted during shutdown: channel={}",
-                                probeLogIdentity(row));
-                    } else {
-                        log.warn("dispatch channel probe interrupted: channel={}", probeLogIdentity(row));
-                    }
-                    return;
-                }
             }
         }
+    }
+
+    private boolean probeRoundBudgetExhausted(
+            long roundDeadlineNanos, long roundBudgetMillis, int probed, int candidates) {
+        if (System.nanoTime() < roundDeadlineNanos) {
+            return false;
+        }
+        log.warn(
+                "dispatch channel probe round budget exhausted after {}ms: probed {}/{} candidates",
+                roundBudgetMillis,
+                probed,
+                candidates);
+        return true;
+    }
+
+    private boolean probeChannelBatch(List<Map<String, Object>> batch) {
+        List<Callable<Void>> tasks = new ArrayList<>(batch.size());
+        for (Map<String, Object> row : batch) {
+            tasks.add(() -> {
+                probeOne(row);
+                return null;
+            });
+        }
+        List<Future<Void>> futures;
+        try {
+            futures = probeExecutor.invokeAll(tasks, PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (RejectedExecutionException rejected) {
+            log.warn(
+                    "dispatch channel probe queue is full after {} in-flight tasks; remaining candidates stay due",
+                    PROBE_QUEUE_CAPACITY);
+            return false;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            if (stopping.get()) {
+                log.info("dispatch channel probe interrupted during shutdown");
+                return false;
+            }
+            log.warn("dispatch channel probe interrupted");
+            return false;
+        }
+        return collectProbeResults(batch, futures);
+    }
+
+    private boolean collectProbeResults(List<Map<String, Object>> batch, List<Future<Void>> futures) {
+        for (int index = 0; index < futures.size(); index++) {
+            if (stopping.get()) {
+                futures.forEach(future -> future.cancel(true));
+                return false;
+            }
+            Future<Void> future = futures.get(index);
+            Map<String, Object> row = batch.get(index);
+            if (future.isCancelled()) {
+                recordProbeTimeout(row);
+                continue;
+            }
+            try {
+                future.get();
+            } catch (CancellationException cancelled) {
+                recordProbeTimeout(row);
+            } catch (ExecutionException executionEx) {
+                probeFailureCount.incrementAndGet();
+                Throwable probeCause = executionEx.getCause();
+                Throwable reportedFailure = probeCause == null ? executionEx : probeCause;
+                String errorSummary = SwallowedExceptionLogger.summary(reportedFailure);
+                log.warn("dispatch channel probe exception: error={}, channel={}", errorSummary, probeLogIdentity(row));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                futures.forEach(pending -> pending.cancel(true));
+                if (stopping.get()) {
+                    log.info("dispatch channel probe interrupted during shutdown: channel={}", probeLogIdentity(row));
+                } else {
+                    log.warn("dispatch channel probe interrupted: channel={}", probeLogIdentity(row));
+                }
+                return false;
+            }
+        }
+        return true;
     }
 
     private void recordProbeTimeout(Map<String, Object> row) {

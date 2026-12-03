@@ -111,30 +111,36 @@ public class DefaultConsoleWorkflowTriggerService implements ConsoleWorkflowTrig
         ScheduledOccurrenceCatchUpResponse result = operations.delegateScheduledOccurrenceCatchUp(command);
         String approvalId = null;
         if ("PENDING_APPROVAL".equals(result.status())) {
-            ConsoleCatchUpApprovalRequest approvalRequest = new ConsoleCatchUpApprovalRequest();
-            approvalRequest.setTenantId(tenantId);
-            approvalRequest.setWorkflowDefinitionId(workflowDefinitionId);
-            approvalRequest.setRequestId(result.requestId());
-            approvalRequest.setBizDate(request.bizDate().toString());
-            approvalRequest.setReason(request.reason().trim());
-            ApprovalSubmitContext.ApprovalSubmitContextBuilder approvalBuilder = ApprovalSubmitContext.builder()
-                    .approvalType("CATCH_UP")
-                    .actionType("CATCH_UP")
-                    .targetType("CATCH_UP")
-                    .targetId(result.requestId())
-                    .payload(approvalRequest)
-                    .approvalReason(request.reason().trim());
-            String approvalKey = approvalIdempotencyKey(result.requestId());
-            ApprovalSubmitContext approval =
-                    approvalBuilder.idempotencyKey(approvalKey).build();
-            approvalId = operations.submitApproval(approval);
-            if (EmptyValues.isBlank(approvalId)) {
-                throw BizException.of(ResultCode.SYSTEM_ERROR, "error.approval.submit_failed");
-            }
+            approvalId = submitCatchUpApproval(tenantId, workflowDefinitionId, request, result.requestId());
         }
         operations.publishRefresh(tenantId);
         return new io.github.pinpols.batch.console.domain.workflow.application.contract.response
                 .ScheduledOccurrenceCatchUpResponse(result.requestId(), result.status(), approvalId);
+    }
+
+    private String submitCatchUpApproval(
+            String tenantId, Long workflowDefinitionId, ScheduledOccurrenceCatchUpRequest request, String requestId) {
+        ConsoleCatchUpApprovalRequest approvalRequest = new ConsoleCatchUpApprovalRequest();
+        approvalRequest.setTenantId(tenantId);
+        approvalRequest.setWorkflowDefinitionId(workflowDefinitionId);
+        approvalRequest.setRequestId(requestId);
+        approvalRequest.setBizDate(request.bizDate().toString());
+        approvalRequest.setReason(request.reason().trim());
+        ApprovalSubmitContext.ApprovalSubmitContextBuilder approvalBuilder = ApprovalSubmitContext.builder()
+                .approvalType("CATCH_UP")
+                .actionType("CATCH_UP")
+                .targetType("CATCH_UP")
+                .targetId(requestId)
+                .payload(approvalRequest)
+                .approvalReason(request.reason().trim());
+        String approvalKey = approvalIdempotencyKey(requestId);
+        ApprovalSubmitContext approval =
+                approvalBuilder.idempotencyKey(approvalKey).build();
+        String approvalId = operations.submitApproval(approval);
+        if (EmptyValues.isBlank(approvalId)) {
+            throw BizException.of(ResultCode.SYSTEM_ERROR, "error.approval.submit_failed");
+        }
+        return approvalId;
     }
 
     private String approvalIdempotencyKey(String requestId) {

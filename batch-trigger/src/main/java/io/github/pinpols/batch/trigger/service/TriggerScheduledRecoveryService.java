@@ -112,65 +112,90 @@ final class TriggerScheduledRecoveryService {
                 buildRejectedOccurrenceLaunch(command, request, catchUpPolicy, scheduledFireTime, requestedBy, reason);
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        return tx.execute(ignored -> {
-            triggerRequestMapper.acquireBatchDaySettlementFence(
-                    request.tenantId(), request.workflowDefinitionId(), null, request.bizDate());
-            String occurrenceStatus = occurrenceRecorder.lockAndReadStatus(
-                    request.tenantId(), request.workflowDefinitionId(), scheduledFireTime, request.bizDate());
-            if (ScheduledOccurrenceStatus.REQUESTED.code().equals(occurrenceStatus)
-                    || ScheduledOccurrenceStatus.MISFIRE_PENDING.code().equals(occurrenceStatus)) {
-                String acceptedRequestId = occurrenceRecorder.catchUpRequestId(
-                        request.tenantId(), request.workflowDefinitionId(), scheduledFireTime);
-                if (EmptyValues.isNotBlank(acceptedRequestId)) {
-                    TriggerRequestEntity accepted =
-                            triggerRequestMapper.selectByTenantAndRequestId(request.tenantId(), acceptedRequestId);
-                    return occurrenceCatchUpResponse(accepted.getRequestId(), occurrenceStatus);
-                }
+        PreparedCatchUp prepared =
+                new PreparedCatchUp(launchRequest, dedupKey, catchUpPolicy, scheduledFireTime, requestedBy, reason);
+        return tx.execute(ignored -> acceptRejectedOccurrence(command, request, descriptor, prepared));
+    }
+
+    private record PreparedCatchUp(
+            LaunchRequest launchRequest,
+            String dedupKey,
+            CatchUpPolicyType policy,
+            Instant scheduledFireTime,
+            String requestedBy,
+            String reason) {}
+
+    private ScheduledOccurrenceCatchUpResponse acceptRejectedOccurrence(
+            ScheduledOccurrenceCatchUpCommand command,
+            ScheduledOccurrenceCatchUpInput request,
+            TriggerDescriptor descriptor,
+            PreparedCatchUp prepared) {
+        triggerRequestMapper.acquireBatchDaySettlementFence(
+                request.tenantId(), request.workflowDefinitionId(), null, request.bizDate());
+        String occurrenceStatus = occurrenceRecorder.lockAndReadStatus(
+                request.tenantId(), request.workflowDefinitionId(), prepared.scheduledFireTime(), request.bizDate());
+        if (ScheduledOccurrenceStatus.REQUESTED.code().equals(occurrenceStatus)
+                || ScheduledOccurrenceStatus.MISFIRE_PENDING.code().equals(occurrenceStatus)) {
+            String acceptedRequestId = occurrenceRecorder.catchUpRequestId(
+                    request.tenantId(), request.workflowDefinitionId(), prepared.scheduledFireTime());
+            if (EmptyValues.isNotBlank(acceptedRequestId)) {
+                TriggerRequestEntity accepted =
+                        triggerRequestMapper.selectByTenantAndRequestId(request.tenantId(), acceptedRequestId);
+                return occurrenceCatchUpResponse(accepted.getRequestId(), occurrenceStatus);
             }
-            if (!ScheduledOccurrenceStatus.CLOSED_DAY_REJECTED.code().equals(occurrenceStatus)) {
-                throw BizException.of(ResultCode.STATE_CONFLICT, "error.trigger.occurrence_not_rejected");
-            }
-            TriggerRequestEntity existing =
-                    triggerRequestMapper.selectByTenantAndDedupKey(request.tenantId(), dedupKey);
-            if (existing != null) {
-                return occurrenceCatchUpResponse(existing.getRequestId(), occurrenceStatus);
-            }
-            TriggerRequestEntity accepted = requestPersistence.buildAcceptedEntity(launchRequest, dedupKey);
-            triggerRequestMapper.insert(accepted);
-            if (catchUpPolicy == CatchUpPolicyType.MANUAL_APPROVAL) {
-                TriggerMisfirePendingEntity pending = new TriggerMisfirePendingEntity();
-                pending.setTenantId(request.tenantId());
-                pending.setWorkflowDefinitionId(request.workflowDefinitionId());
-                pending.setJobCode(descriptor.getJobCode());
-                pending.setScheduledFireTime(scheduledFireTime);
-                Duration pendingRetention = Duration.ofDays(triggerRuntimeProperties.getMisfirePendingRetentionDays());
-                Instant pendingExpiresAt = BatchDateTimeSupport.utcNow().plus(pendingRetention);
-                pending.setExpiresAt(pendingExpiresAt);
-                if (triggerMisfirePendingMapper.insertPending(pending) == 0) {
-                    pending = triggerMisfirePendingMapper.selectBySchedule(
-                            request.tenantId(), request.workflowDefinitionId(), scheduledFireTime);
-                }
-                Preconditions.requireFound(pending, "misfire pending occurrence not found");
-                triggerMisfirePendingMapper.linkCatchUpRequest(pending.getId(), accepted.getId());
-            } else {
-                requestPersistence.publishLaunchOutbox(launchRequest, dedupKey);
-            }
-            if (!occurrenceRecorder.acceptRejectedOccurrence(
-                    command,
-                    scheduledFireTime,
-                    requestedBy,
-                    reason,
-                    catchUpPolicy == CatchUpPolicyType.MANUAL_APPROVAL
-                            ? ScheduledOccurrenceStatus.MISFIRE_PENDING
-                            : ScheduledOccurrenceStatus.REQUESTED)) {
-                throw BizException.of(ResultCode.STATE_CONFLICT, "error.trigger.occurrence_not_rejected");
-            }
-            return occurrenceCatchUpResponse(
-                    command.requestId(),
-                    catchUpPolicy == CatchUpPolicyType.MANUAL_APPROVAL
-                            ? ScheduledOccurrenceStatus.MISFIRE_PENDING.code()
-                            : ScheduledOccurrenceStatus.REQUESTED.code());
-        });
+        }
+        if (!ScheduledOccurrenceStatus.CLOSED_DAY_REJECTED.code().equals(occurrenceStatus)) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.trigger.occurrence_not_rejected");
+        }
+        TriggerRequestEntity existing =
+                triggerRequestMapper.selectByTenantAndDedupKey(request.tenantId(), prepared.dedupKey());
+        if (existing != null) {
+            return occurrenceCatchUpResponse(existing.getRequestId(), occurrenceStatus);
+        }
+        TriggerRequestEntity accepted =
+                requestPersistence.buildAcceptedEntity(prepared.launchRequest(), prepared.dedupKey());
+        triggerRequestMapper.insert(accepted);
+        if (prepared.policy() == CatchUpPolicyType.MANUAL_APPROVAL) {
+            registerPendingCatchUp(request, descriptor, prepared.scheduledFireTime(), accepted);
+        } else {
+            requestPersistence.publishLaunchOutbox(prepared.launchRequest(), prepared.dedupKey());
+        }
+        if (!occurrenceRecorder.acceptRejectedOccurrence(
+                command,
+                prepared.scheduledFireTime(),
+                prepared.requestedBy(),
+                prepared.reason(),
+                prepared.policy() == CatchUpPolicyType.MANUAL_APPROVAL
+                        ? ScheduledOccurrenceStatus.MISFIRE_PENDING
+                        : ScheduledOccurrenceStatus.REQUESTED)) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.trigger.occurrence_not_rejected");
+        }
+        return occurrenceCatchUpResponse(
+                command.requestId(),
+                prepared.policy() == CatchUpPolicyType.MANUAL_APPROVAL
+                        ? ScheduledOccurrenceStatus.MISFIRE_PENDING.code()
+                        : ScheduledOccurrenceStatus.REQUESTED.code());
+    }
+
+    private void registerPendingCatchUp(
+            ScheduledOccurrenceCatchUpInput request,
+            TriggerDescriptor descriptor,
+            Instant scheduledFireTime,
+            TriggerRequestEntity accepted) {
+        TriggerMisfirePendingEntity pending = new TriggerMisfirePendingEntity();
+        pending.setTenantId(request.tenantId());
+        pending.setWorkflowDefinitionId(request.workflowDefinitionId());
+        pending.setJobCode(descriptor.getJobCode());
+        pending.setScheduledFireTime(scheduledFireTime);
+        Duration pendingRetention = Duration.ofDays(triggerRuntimeProperties.getMisfirePendingRetentionDays());
+        Instant pendingExpiresAt = BatchDateTimeSupport.utcNow().plus(pendingRetention);
+        pending.setExpiresAt(pendingExpiresAt);
+        if (triggerMisfirePendingMapper.insertPending(pending) == 0) {
+            pending = triggerMisfirePendingMapper.selectBySchedule(
+                    request.tenantId(), request.workflowDefinitionId(), scheduledFireTime);
+        }
+        Preconditions.requireFound(pending, "misfire pending occurrence not found");
+        triggerMisfirePendingMapper.linkCatchUpRequest(pending.getId(), accepted.getId());
     }
 
     private LaunchRequest buildRejectedOccurrenceLaunch(

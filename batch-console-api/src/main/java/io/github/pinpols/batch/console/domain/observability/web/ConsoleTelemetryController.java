@@ -52,39 +52,43 @@ public class ConsoleTelemetryController {
             if (EmptyValues.isEmpty(props)) {
                 continue;
             }
-            if (props.size() > MAX_PROPS_KEYS_PER_EVENT) {
-                throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.telemetry.props_too_large");
-            }
-            if (depth(props, 1) > MAX_PROPS_DEPTH) {
-                throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.telemetry.props_too_deep");
-            }
-            String serializedProps = JsonUtils.toJson(props);
-            byte[] serializedPropsBytes = serializedProps.getBytes(StandardCharsets.UTF_8);
-            int bytes = serializedPropsBytes.length;
-            if (bytes > MAX_PROPS_BYTES_PER_EVENT) {
-                throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.telemetry.props_too_large");
-            }
+            validateEventProps(props);
+        }
+    }
+
+    private void validateEventProps(Map<String, Object> props) {
+        if (props.size() > MAX_PROPS_KEYS_PER_EVENT) {
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.telemetry.props_too_large");
+        }
+        if (depth(props, 1) > MAX_PROPS_DEPTH) {
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.telemetry.props_too_deep");
+        }
+        String serializedProps = JsonUtils.toJson(props);
+        byte[] serializedPropsBytes = serializedProps.getBytes(StandardCharsets.UTF_8);
+        int bytes = serializedPropsBytes.length;
+        if (bytes > MAX_PROPS_BYTES_PER_EVENT) {
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.telemetry.props_too_large");
         }
     }
 
     private int depth(Object value, int currentDepth) {
         if (value instanceof Map<?, ?> map) {
-            int max = currentDepth;
-            for (Object child : map.values()) {
-                max = Math.max(max, depth(child, currentDepth + 1));
-            }
-            return max;
+            return maximumChildDepth(map.values(), currentDepth);
         }
         if (value instanceof List<?> list) {
             if (list.size() > MAX_PROPS_LIST_ITEMS) {
                 throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.telemetry.props_too_large");
             }
-            int max = currentDepth;
-            for (Object child : list) {
-                max = Math.max(max, depth(child, currentDepth + 1));
-            }
-            return max;
+            return maximumChildDepth(list, currentDepth);
         }
         return currentDepth;
+    }
+
+    private int maximumChildDepth(Iterable<?> children, int currentDepth) {
+        int max = currentDepth;
+        for (Object child : children) {
+            max = Math.max(max, depth(child, currentDepth + 1));
+        }
+        return max;
     }
 }

@@ -123,19 +123,10 @@ public class TaskControllerApplicationService {
         // PERF(5.2c): 请求级 memo —— 同一批内同 (tenant,workerCode) 的 worker_registry 解析只查一次库。
         TaskAssignmentService.WorkerLookupMemo workerMemo = new TaskAssignmentService.WorkerLookupMemo();
         for (TaskClaimItemCommand item : items) {
-            if (item == null) {
-                results.add(new TaskClaimItemResult(null, false, null));
-                continue;
-            }
-            JobTaskEntity task =
-                    taskAssignmentService.assignWorker(item.tenantId(), item.taskId(), item.workerId(), workerMemo);
-            if (task != null && isClaimedBy(task, item.workerId())) {
-                // PERF(5.2b): 复用 assignWorker 返回的最新 task 行,省掉重复 selectById。
-                EffectiveTaskConfig config = taskAssignmentService.loadEffectiveConfig(item.tenantId(), task);
-                results.add(new TaskClaimItemResult(item.taskId(), true, config));
+            TaskClaimItemResult result = claimItem(item, workerMemo);
+            results.add(result);
+            if (result.claimed()) {
                 claimed++;
-            } else {
-                results.add(new TaskClaimItemResult(item.taskId(), false, null));
             }
         }
         // 2.4 观测:批大小分布(看 K 实际多大=churn 省多少)+ 逐项 outcome 计数
@@ -149,6 +140,21 @@ public class TaskControllerApplicationService {
                     .increment((double) items.size() - claimed);
         }
         return new TaskClaimBatchResult(results);
+    }
+
+    private TaskClaimItemResult claimItem(
+            TaskClaimItemCommand item, TaskAssignmentService.WorkerLookupMemo workerMemo) {
+        if (item == null) {
+            return new TaskClaimItemResult(null, false, null);
+        }
+        JobTaskEntity task =
+                taskAssignmentService.assignWorker(item.tenantId(), item.taskId(), item.workerId(), workerMemo);
+        if (task != null && isClaimedBy(task, item.workerId())) {
+            // 复用认领后返回的任务行，避免在同一批内重复查任务。
+            EffectiveTaskConfig config = taskAssignmentService.loadEffectiveConfig(item.tenantId(), task);
+            return new TaskClaimItemResult(item.taskId(), true, config);
+        }
+        return new TaskClaimItemResult(item.taskId(), false, null);
     }
 
     public void report(Long taskId, TaskExecutionReportCommand request) {
@@ -188,19 +194,10 @@ public class TaskControllerApplicationService {
         List<TaskReportItemResult> results = new ArrayList<>(items.size());
         int ok = 0;
         for (TaskExecutionReportCommand item : items) {
-            if (item == null) {
-                results.add(new TaskReportItemResult(null, false, "batch item is null"));
-                continue;
-            }
-            Long taskId = item.taskId();
-            try {
-                reportRetryExecutor.report(taskId, item);
-                results.add(new TaskReportItemResult(taskId, true, null));
+            TaskReportItemResult result = reportItem(item);
+            results.add(result);
+            if (result.ok()) {
                 ok++;
-            } catch (RuntimeException e) {
-                // 逐项独立:该项失败不影响其余项;worker 只重报 ok=false 的项
-                log.warn("batch report item failed: taskId={} err={}", taskId, SwallowedExceptionLogger.summary(e));
-                results.add(new TaskReportItemResult(taskId, false, e.getMessage()));
             }
         }
         // 2.4 观测:批大小分布 + 逐项 outcome(批内部分失败可观测)
@@ -214,6 +211,21 @@ public class TaskControllerApplicationService {
                     .increment((double) items.size() - ok);
         }
         return new TaskReportBatchResult(results);
+    }
+
+    private TaskReportItemResult reportItem(TaskExecutionReportCommand item) {
+        if (item == null) {
+            return new TaskReportItemResult(null, false, "batch item is null");
+        }
+        Long taskId = item.taskId();
+        try {
+            reportRetryExecutor.report(taskId, item);
+            return new TaskReportItemResult(taskId, true, null);
+        } catch (RuntimeException e) {
+            // 逐项独立：失败项不影响其余项，Worker 只重报失败项。
+            log.warn("batch report item failed: taskId={} err={}", taskId, SwallowedExceptionLogger.summary(e));
+            return new TaskReportItemResult(taskId, false, e.getMessage());
+        }
     }
 
     /**
@@ -272,6 +284,20 @@ public class TaskControllerApplicationService {
         // 丢租约的项按原逐项语义返回 renewed=false(结果与入参逐位对齐)。
         List<TaskAssignmentService.LeaseRenewCommand> commands = new ArrayList<>(items.size());
         List<TaskLeaseRenewItemResult> results = new ArrayList<>(items.size());
+        prepareLeaseRenewals(items, commands, results);
+        List<TaskAssignmentService.TaskHeartbeatResult> outcomes =
+                EmptyValues.isEmpty(commands) ? List.of() : taskAssignmentService.renewLeaseBatch(commands);
+        if (outcomes == null) {
+            outcomes = List.of();
+        }
+        alignLeaseRenewalResults(items, outcomes, results);
+        return new TaskLeaseRenewBatchResult(results);
+    }
+
+    private void prepareLeaseRenewals(
+            List<TaskLeaseRenewItemCommand> items,
+            List<TaskAssignmentService.LeaseRenewCommand> commands,
+            List<TaskLeaseRenewItemResult> results) {
         for (TaskLeaseRenewItemCommand item : items) {
             if (item == null) {
                 results.add(new TaskLeaseRenewItemResult(null, false, false));
@@ -282,11 +308,12 @@ public class TaskControllerApplicationService {
             commands.add(command);
             results.add(null);
         }
-        List<TaskAssignmentService.TaskHeartbeatResult> outcomes =
-                EmptyValues.isEmpty(commands) ? List.of() : taskAssignmentService.renewLeaseBatch(commands);
-        if (outcomes == null) {
-            outcomes = List.of();
-        }
+    }
+
+    private void alignLeaseRenewalResults(
+            List<TaskLeaseRenewItemCommand> items,
+            List<TaskAssignmentService.TaskHeartbeatResult> outcomes,
+            List<TaskLeaseRenewItemResult> results) {
         int outcomeIndex = 0;
         for (int i = 0; i < items.size(); i++) {
             if (items.get(i) == null) {
@@ -303,7 +330,6 @@ public class TaskControllerApplicationService {
                     new TaskLeaseRenewItemResult(
                             items.get(i).taskId(), result.leaseRenewed(), result.cancelRequested()));
         }
-        return new TaskLeaseRenewBatchResult(results);
     }
 
     private boolean isClaimedBy(JobTaskEntity task, String workerId) {

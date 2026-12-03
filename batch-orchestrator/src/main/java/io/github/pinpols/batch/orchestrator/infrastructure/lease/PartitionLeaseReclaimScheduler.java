@@ -80,48 +80,56 @@ public class PartitionLeaseReclaimScheduler {
             return;
         }
         try {
-            int batchSize = governance.partitionLease().getReclaimBatchSize();
-            List<JobPartitionEntity> expiredPartitions = jobPartitionMapper.selectExpiredLeasesGlobal(
-                    PartitionStatus.READY.code(), PartitionStatus.RUNNING.code(), batchSize > 0 ? batchSize : null);
-            if (batchSize > 0 && expiredPartitions.size() >= batchSize) {
-                log.warn(
-                        "partition reclaim hit batch ceiling: scanned={}, batchSize={}; either lease window"
-                                + " too short, worker capacity insufficient, or scheduler lagging — investigate",
-                        expiredPartitions.size(),
-                        batchSize);
-            }
-            long deadlineNanos = System.nanoTime() + LOOP_BUDGET_MILLIS * 1_000_000L;
-            int processed = 0;
-            for (JobPartitionEntity partition : expiredPartitions) {
-                // P1-5：占用持锁时间预算前主动让出，避免 lock 过期 → 第二实例并发 reclaim 双 dispatch
-                if (System.nanoTime() > deadlineNanos) {
-                    log.warn(
-                            "partition reclaim yielded after {}/{}: lock budget {}ms exhausted, deferring"
-                                    + " {} partitions to next tick",
-                            processed,
-                            expiredPartitions.size(),
-                            LOOP_BUDGET_MILLIS,
-                            expiredPartitions.size() - processed);
-                    break;
-                }
-                try {
-                    RlsTenantContextHolder.runWithTenant(partition.getTenantId(), () -> reclaimUnit.reclaim(partition));
-                } catch (ReclaimRetryableException retryable) {
-                    log.warn(
-                            "partition reclaim rolled back, will retry next cycle: {}",
-                            SwallowedExceptionLogger.summary(retryable));
-                } catch (RuntimeException unexpected) {
-                    // 单条 partition 异常不影响后续行处理：下一行继续。
-                    log.error(
-                            "partition reclaim unexpected error: tenantId={}, partitionId={}",
-                            partition.getTenantId(),
-                            partition.getId(),
-                            unexpected);
-                }
-                processed++;
-            }
+            reclaimExpiredLeaseBatch();
         } finally {
             reclaimRunning.set(false);
+        }
+    }
+
+    private void reclaimExpiredLeaseBatch() {
+        int batchSize = governance.partitionLease().getReclaimBatchSize();
+        List<JobPartitionEntity> expiredPartitions = jobPartitionMapper.selectExpiredLeasesGlobal(
+                PartitionStatus.READY.code(), PartitionStatus.RUNNING.code(), batchSize > 0 ? batchSize : null);
+        if (batchSize > 0 && expiredPartitions.size() >= batchSize) {
+            log.warn(
+                    "partition reclaim hit batch ceiling: scanned={}, batchSize={}; either lease window"
+                            + " too short, worker capacity insufficient, or scheduler lagging — investigate",
+                    expiredPartitions.size(),
+                    batchSize);
+        }
+        long deadlineNanos = System.nanoTime() + LOOP_BUDGET_MILLIS * 1_000_000L;
+        int processed = 0;
+        for (JobPartitionEntity partition : expiredPartitions) {
+            // P1-5：占用持锁时间预算前主动让出，避免 lock 过期 → 第二实例并发 reclaim 双 dispatch
+            if (System.nanoTime() > deadlineNanos) {
+                log.warn(
+                        "partition reclaim yielded after {}/{}: lock budget {}ms exhausted, deferring"
+                                + " {} partitions to next tick",
+                        processed,
+                        expiredPartitions.size(),
+                        LOOP_BUDGET_MILLIS,
+                        expiredPartitions.size() - processed);
+                break;
+            }
+            reclaimPartition(partition);
+            processed++;
+        }
+    }
+
+    private void reclaimPartition(JobPartitionEntity partition) {
+        try {
+            RlsTenantContextHolder.runWithTenant(partition.getTenantId(), () -> reclaimUnit.reclaim(partition));
+        } catch (ReclaimRetryableException retryable) {
+            log.warn(
+                    "partition reclaim rolled back, will retry next cycle: {}",
+                    SwallowedExceptionLogger.summary(retryable));
+        } catch (RuntimeException unexpected) {
+            // 单条 partition 异常不影响后续行处理：下一行继续。
+            log.error(
+                    "partition reclaim unexpected error: tenantId={}, partitionId={}",
+                    partition.getTenantId(),
+                    partition.getId(),
+                    unexpected);
         }
     }
 

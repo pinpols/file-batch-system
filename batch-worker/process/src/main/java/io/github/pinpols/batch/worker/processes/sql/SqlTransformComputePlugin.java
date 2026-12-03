@@ -149,59 +149,13 @@ public class SqlTransformComputePlugin implements ProcessComputePlugin {
         // buildSqlParams 已经注入 batchKey / targetSchema / targetTable,这里不再重复 put。
         Map<String, Object> params = buildSqlParams(context, spec);
         if (spec.stagingMode() == SqlTransformComputeSpec.StagingMode.DIRECT) {
-            attrs.put(ProcessRuntimeKeys.PROCESS_STAGED_COUNT, 0);
-            attrs.put(ProcessRuntimeKeys.PROCESS_PROCESSED_COUNT, 0);
-            attrs.put(
-                    ProcessRuntimeKeys.PROCESS_STAGING_MODE, spec.stagingMode().name());
-            log.info(
-                    "sqlTransformCompute direct fast path prepared: tenantId={}, batchKey={}, target={}.{}",
-                    context.getTenantId(),
-                    batchKey,
-                    spec.targetSchema(),
-                    spec.targetTable());
-            return ProcessStageResult.success(ProcessStage.COMPUTE);
+            return recordDirectCompute(context, attrs, spec, batchKey);
         }
 
         ensureOpenStagingGeneration(context, batchKey);
         applyStagingGenerationScope(context);
 
-        // Pre-DELETE:吃掉同 (batchKey, tenantId, targetSchema, targetTable) 上一轮 crash-mid-flow
-        // 留下的 staging 行。稳定 batchKey 重跑路径(ProcessStepExecutionAdapter:74-77 由 payload 显式
-        // 携带 batchKey)若不清,COMPUTE 重 INSERT 会与旧行累加,COMMIT publish 把两轮并集都搬到 target。
-        // 默认每次 task 生成新 batchKey 时 DELETE 0 行,代价可忽略。
-        Map<String, Object> preCleanParams = new LinkedHashMap<>();
-        preCleanParams.put(PARAM_BATCH_KEY, batchKey);
-        UUID preCleanGenerationId = requireStagingGenerationUuid(context);
-        preCleanParams.put(PARAM_STAGING_GENERATION_ID, preCleanGenerationId);
-        preCleanParams.put(PARAM_TENANT_ID, context.getTenantId());
-        preCleanParams.put(PARAM_TARGET_SCHEMA, spec.targetSchema());
-        preCleanParams.put(PARAM_TARGET_TABLE, spec.targetTable());
-        String preCleanSql = "DELETE FROM "
-                + STAGING_TABLE
-                + " WHERE batch_key = :batchKey"
-                + " AND staging_generation_id = :stagingGenerationId"
-                + " AND tenant_id = :tenantId"
-                + " AND target_schema = :targetSchema"
-                + " AND target_table = :targetTable";
-        int leftover = jdbc.update(preCleanSql, preCleanParams);
-        if (leftover > 0) {
-            String warningKey =
-                    context.getTenantId() + ':' + batchKey + ':' + spec.targetSchema() + '.' + spec.targetTable();
-            ThrottledLogger.Decision decision = leftoverLogThrottle.evaluate(warningKey);
-            if (decision.shouldLog()) {
-                log.warn(
-                        "sqlTransformCompute pre-compute cleared leftover staging: tenantId={}, batchKey={},"
-                                + " target={}.{}, leftover={}, suppressedSincePrevious={}"
-                                + " (likely prior attempt crashed mid-flow)",
-                        context.getTenantId(),
-                        batchKey,
-                        spec.targetSchema(),
-                        spec.targetTable(),
-                        leftover,
-                        decision.suppressedSincePrevious());
-            }
-        }
-
+        cleanLeftoverStaging(context, spec, batchKey);
         String stageSql = SqlTransformComputeSqlBuilder.buildStagingInsertSql(spec);
         StageProgress.report(context, null, null, Milestone.WRITING_STAGING);
         int stagedRows = jdbc.update(stageSql, params);
@@ -213,42 +167,7 @@ public class SqlTransformComputePlugin implements ProcessComputePlugin {
         // 在事务边界外删除即可,因 PR-3 P0-3 已让 commit+cleanup 同事务,这里只是补"提前刹车"。
         int maxStagedRows = spec.maxStagedRows();
         if (stagedRows > maxStagedRows) {
-            Map<String, Object> cleanParams = new LinkedHashMap<>();
-            cleanParams.put(PARAM_BATCH_KEY, batchKey);
-            UUID failureCleanupGenerationId = requireStagingGenerationUuid(context);
-            cleanParams.put(PARAM_STAGING_GENERATION_ID, failureCleanupGenerationId);
-            cleanParams.put(PARAM_TENANT_ID, context.getTenantId());
-            cleanParams.put(PARAM_TARGET_SCHEMA, spec.targetSchema());
-            cleanParams.put(PARAM_TARGET_TABLE, spec.targetTable());
-            String overflowCleanupSql = "DELETE FROM "
-                    + STAGING_TABLE
-                    + " WHERE batch_key = :batchKey"
-                    + " AND staging_generation_id = :stagingGenerationId"
-                    + " AND tenant_id = :tenantId"
-                    + " AND target_schema = :targetSchema"
-                    + " AND target_table = :targetTable";
-            jdbc.update(overflowCleanupSql, cleanParams);
-            log.warn(
-                    "sqlTransformCompute staged rows exceeded limit: tenantId={}, batchKey={}, target={}.{},"
-                            + " stagedRows={}, maxStagedRows={}, cleaned",
-                    context.getTenantId(),
-                    batchKey,
-                    spec.targetSchema(),
-                    spec.targetTable(),
-                    stagedRows,
-                    maxStagedRows);
-            return ProcessStageResult.failure(
-                    ProcessStage.COMPUTE,
-                    "PROCESS_STAGED_OVERFLOW",
-                    "error.process.staged.overflow",
-                    new Object[] {stagedRows, maxStagedRows, batchKey},
-                    "staged rows "
-                            + stagedRows
-                            + " exceeded maxStagedRows "
-                            + maxStagedRows
-                            + " for batchKey="
-                            + batchKey,
-                    objectMapper);
+            return rejectStagingOverflow(context, spec, batchKey, stagedRows, maxStagedRows);
         }
 
         if (EmptyValues.hasText(spec.watermarkColumn())) {
@@ -266,6 +185,88 @@ public class SqlTransformComputePlugin implements ProcessComputePlugin {
                 spec.targetTable(),
                 stagedRows);
         return ProcessStageResult.success(ProcessStage.COMPUTE);
+    }
+
+    private ProcessStageResult recordDirectCompute(
+            ProcessJobContext context, Map<String, Object> attrs, SqlTransformComputeSpec spec, String batchKey) {
+        attrs.put(ProcessRuntimeKeys.PROCESS_STAGED_COUNT, 0);
+        attrs.put(ProcessRuntimeKeys.PROCESS_PROCESSED_COUNT, 0);
+        attrs.put(ProcessRuntimeKeys.PROCESS_STAGING_MODE, spec.stagingMode().name());
+        log.info(
+                "sqlTransformCompute direct fast path prepared: tenantId={}, batchKey={}, target={}.{}",
+                context.getTenantId(),
+                batchKey,
+                spec.targetSchema(),
+                spec.targetTable());
+        return ProcessStageResult.success(ProcessStage.COMPUTE);
+    }
+
+    private void cleanLeftoverStaging(ProcessJobContext context, SqlTransformComputeSpec spec, String batchKey) {
+        // Pre-DELETE:吃掉同 (batchKey, tenantId, targetSchema, targetTable) 上一轮 crash-mid-flow
+        // 留下的 staging 行。稳定 batchKey 重跑路径(ProcessStepExecutionAdapter:74-77 由 payload 显式
+        // 携带 batchKey)若不清,COMPUTE 重 INSERT 会与旧行累加,COMMIT publish 把两轮并集都搬到 target。
+        // 默认每次 task 生成新 batchKey 时 DELETE 0 行,代价可忽略。
+        int leftover = deleteStagingRows(context, spec, batchKey);
+        if (leftover > 0) {
+            String warningKey =
+                    context.getTenantId() + ':' + batchKey + ':' + spec.targetSchema() + '.' + spec.targetTable();
+            ThrottledLogger.Decision decision = leftoverLogThrottle.evaluate(warningKey);
+            if (decision.shouldLog()) {
+                log.warn(
+                        "sqlTransformCompute pre-compute cleared leftover staging: tenantId={}, batchKey={},"
+                                + " target={}.{}, leftover={}, suppressedSincePrevious={}"
+                                + " (likely prior attempt crashed mid-flow)",
+                        context.getTenantId(),
+                        batchKey,
+                        spec.targetSchema(),
+                        spec.targetTable(),
+                        leftover,
+                        decision.suppressedSincePrevious());
+            }
+        }
+    }
+
+    private ProcessStageResult rejectStagingOverflow(
+            ProcessJobContext context,
+            SqlTransformComputeSpec spec,
+            String batchKey,
+            int stagedRows,
+            int maxStagedRows) {
+        deleteStagingRows(context, spec, batchKey);
+        log.warn(
+                "sqlTransformCompute staged rows exceeded limit: tenantId={}, batchKey={}, target={}.{},"
+                        + " stagedRows={}, maxStagedRows={}, cleaned",
+                context.getTenantId(),
+                batchKey,
+                spec.targetSchema(),
+                spec.targetTable(),
+                stagedRows,
+                maxStagedRows);
+        return ProcessStageResult.failure(
+                ProcessStage.COMPUTE,
+                "PROCESS_STAGED_OVERFLOW",
+                "error.process.staged.overflow",
+                new Object[] {stagedRows, maxStagedRows, batchKey},
+                "staged rows " + stagedRows + " exceeded maxStagedRows " + maxStagedRows + " for batchKey=" + batchKey,
+                objectMapper);
+    }
+
+    private int deleteStagingRows(ProcessJobContext context, SqlTransformComputeSpec spec, String batchKey) {
+        Map<String, Object> preCleanParams = new LinkedHashMap<>();
+        preCleanParams.put(PARAM_BATCH_KEY, batchKey);
+        UUID preCleanGenerationId = requireStagingGenerationUuid(context);
+        preCleanParams.put(PARAM_STAGING_GENERATION_ID, preCleanGenerationId);
+        preCleanParams.put(PARAM_TENANT_ID, context.getTenantId());
+        preCleanParams.put(PARAM_TARGET_SCHEMA, spec.targetSchema());
+        preCleanParams.put(PARAM_TARGET_TABLE, spec.targetTable());
+        String preCleanSql = "DELETE FROM "
+                + STAGING_TABLE
+                + " WHERE batch_key = :batchKey"
+                + " AND staging_generation_id = :stagingGenerationId"
+                + " AND tenant_id = :tenantId"
+                + " AND target_schema = :targetSchema"
+                + " AND target_table = :targetTable";
+        return jdbc.update(preCleanSql, preCleanParams);
     }
 
     // ─── VALIDATE ────────────────────────────────────────────────────────────────

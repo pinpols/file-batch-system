@@ -26,6 +26,12 @@ final class NodePartitionProgressCalculator {
             return new Result(0, 0, 0, 0, 0, Set.of());
         }
 
+        Map<Long, String> statusById = indexPartitionStatuses(statusRefs);
+        Set<Long> nodePartitionIds = resolveNodePartitionIds(assignments, nodeCode, workflowRun);
+        return countNodeOutcomes(nodePartitionIds, statusById);
+    }
+
+    private static Map<Long, String> indexPartitionStatuses(List<PartitionStatusRef> statusRefs) {
         Map<Long, String> statusById = new LinkedHashMap<>();
         for (PartitionStatusRef ref : statusRefs) {
             if (ref != null && ref.id() != null) {
@@ -33,6 +39,11 @@ final class NodePartitionProgressCalculator {
             }
         }
 
+        return statusById;
+    }
+
+    private static Set<Long> resolveNodePartitionIds(
+            List<NodePartitionAssignment> assignments, String nodeCode, WorkflowRunEntity workflowRun) {
         Set<Long> nodePartitionIds = new LinkedHashSet<>();
         for (NodePartitionAssignment assignment : assignments) {
             if (assignment == null || assignment.jobPartitionId() == null) {
@@ -44,6 +55,10 @@ final class NodePartitionProgressCalculator {
             }
         }
 
+        return nodePartitionIds;
+    }
+
+    private static Result countNodeOutcomes(Set<Long> nodePartitionIds, Map<Long, String> statusById) {
         long successCount = 0L;
         long failedCount = 0L;
         long cancelledCount = 0L;

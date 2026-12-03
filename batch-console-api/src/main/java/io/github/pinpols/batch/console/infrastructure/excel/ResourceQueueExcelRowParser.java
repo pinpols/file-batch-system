@@ -70,12 +70,7 @@ public final class ResourceQueueExcelRowParser {
         rowBuilder.queueName(queueName);
         String queueType = requireEnum(values, "queue_type", QUEUE_TYPES, QUEUE_TYPE_MAX_LENGTH, issues);
         rowBuilder.queueType(queueType);
-        Integer maxRunningJobs = requireInteger(values, "max_running_jobs", 0, issues);
-        rowBuilder.maxRunningJobs(maxRunningJobs);
-        Integer maxRunningPartitions = requireInteger(values, "max_running_partitions", 0, issues);
-        rowBuilder.maxRunningPartitions(maxRunningPartitions);
-        Integer maxQps = requireInteger(values, "max_qps", 0, issues);
-        rowBuilder.maxQps(maxQps);
+        readResourceLimits(values, issues, rowBuilder);
         String workerGroup = optionalText(values, "worker_group", WORKER_GROUP_MAX_LENGTH, issues);
         rowBuilder.workerGroup(workerGroup);
         String resourceTag = optionalText(values, "resource_tag", RESOURCE_TAG_MAX_LENGTH, issues);
@@ -90,6 +85,16 @@ public final class ResourceQueueExcelRowParser {
         String description = optionalText(values, "description", DESCRIPTION_MAX_LENGTH, issues);
         rowBuilder.description(description);
         return rowBuilder.build();
+    }
+
+    private static void readResourceLimits(
+            Map<String, String> values, List<String> issues, QueueRow.QueueRowBuilder rowBuilder) {
+        Integer maxRunningJobs = requireInteger(values, "max_running_jobs", 0, issues);
+        rowBuilder.maxRunningJobs(maxRunningJobs);
+        Integer maxRunningPartitions = requireInteger(values, "max_running_partitions", 0, issues);
+        rowBuilder.maxRunningPartitions(maxRunningPartitions);
+        Integer maxQps = requireInteger(values, "max_qps", 0, issues);
+        rowBuilder.maxQps(maxQps);
     }
 
     public static ResourceQueueUpsertParam toUpsertParam(QueueRow row, String operatorId) {

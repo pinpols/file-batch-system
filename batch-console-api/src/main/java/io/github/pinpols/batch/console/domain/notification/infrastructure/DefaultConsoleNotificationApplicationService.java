@@ -417,33 +417,14 @@ public class DefaultConsoleNotificationApplicationService implements ConsoleNoti
         String channelType = channel.channelType();
         String configJson = channel.configJson();
 
-        String testMessage = "[BATCH] 测试通知 " + BatchDateTimeSupport.utcNow();
-        Map<String, Object> payloadFields = Map.of(KEY_MESSAGE, testMessage, "test", Boolean.TRUE);
-        String payloadJson = JsonUtils.toJson(payloadFields);
-        Instant occurredAt = BatchDateTimeSupport.utcNow();
-        Map<String, Object> eventFields = Map.of(KEY_MESSAGE, testMessage);
-        WebhookEventPayload payload =
-                new WebhookEventPayload(resolved, TEST_EVENT_TYPE, "notification-test", null, occurredAt, eventFields);
+        TestDeliveryPayload testPayload = buildTestPayload(resolved);
 
         WebhookDeliveryResult result =
-                deliverTest(resolved, channelCode, channelType, configJson, payload, payloadJson);
+                deliverTest(resolved, channelCode, channelType, configJson, testPayload.payload(), testPayload.json());
         String safeErrorSummary = safeTestError(result.errorSummary());
         String displayErrorSummary = ConsoleTextSanitizer.safeDisplay(safeErrorSummary, TEST_ERROR_SUMMARY_MAX_LENGTH);
 
-        // 真实投递结果落审计日志(成功 SUCCESS / 失败 FAILED + 错误摘要)。
-        String deliveryStatus = result.success() ? "SUCCESS" : "FAILED";
-        NotificationDeliveryLogInsertParam deliveryLogFields = NotificationDeliveryLogInsertParam.builder()
-                .tenantId(resolved)
-                .ruleId(0L)
-                .channelCode(channelCode)
-                .eventType(TEST_EVENT_TYPE)
-                .alertEventId(null)
-                .payloadJson(payloadJson)
-                .deliveryStatus(deliveryStatus)
-                .errorMessage(safeErrorSummary)
-                .attempt(1)
-                .build();
-        deliveryLogMapper.insert(deliveryLogFields);
+        appendTestDeliveryAudit(resolved, channelCode, testPayload.json(), result.success(), safeErrorSummary);
 
         String message =
                 result.success() ? "test notification delivered" : "test notification failed: " + displayErrorSummary;
@@ -455,6 +436,37 @@ public class DefaultConsoleNotificationApplicationService implements ConsoleNoti
                 message,
                 result.httpStatus(),
                 displayErrorSummary);
+    }
+
+    private TestDeliveryPayload buildTestPayload(String tenantId) {
+        String testMessage = "[BATCH] 测试通知 " + BatchDateTimeSupport.utcNow();
+        Map<String, Object> payloadFields = Map.of(KEY_MESSAGE, testMessage, "test", Boolean.TRUE);
+        String payloadJson = JsonUtils.toJson(payloadFields);
+        Instant occurredAt = BatchDateTimeSupport.utcNow();
+        Map<String, Object> eventFields = Map.of(KEY_MESSAGE, testMessage);
+        WebhookEventPayload payload =
+                new WebhookEventPayload(tenantId, TEST_EVENT_TYPE, "notification-test", null, occurredAt, eventFields);
+        return new TestDeliveryPayload(payload, payloadJson);
+    }
+
+    private record TestDeliveryPayload(WebhookEventPayload payload, String json) {}
+
+    private void appendTestDeliveryAudit(
+            String tenantId, String channelCode, String payloadJson, boolean success, String safeErrorSummary) {
+        // 真实投递结果落审计日志(成功 SUCCESS / 失败 FAILED + 错误摘要)。
+        String deliveryStatus = success ? "SUCCESS" : "FAILED";
+        NotificationDeliveryLogInsertParam deliveryLogFields = NotificationDeliveryLogInsertParam.builder()
+                .tenantId(tenantId)
+                .ruleId(0L)
+                .channelCode(channelCode)
+                .eventType(TEST_EVENT_TYPE)
+                .alertEventId(null)
+                .payloadJson(payloadJson)
+                .deliveryStatus(deliveryStatus)
+                .errorMessage(safeErrorSummary)
+                .attempt(1)
+                .build();
+        deliveryLogMapper.insert(deliveryLogFields);
     }
 
     private static String safeTestError(String errorSummary) {

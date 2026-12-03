@@ -115,49 +115,22 @@ public class TerminalNotificationDeliveryService {
         UUID tokenId = UUID.randomUUID();
         String token = tokenId.toString();
         int maxAttempts = Math.max(1, properties.getAbsoluteMaxAttempts());
-        String tenantId = row.tenantId();
-        Integer claimResult = inTenant(tenantId, () -> {
-            Instant leaseExpiresAt = now.plus(Duration.ofMinutes(2));
-            WorkflowTerminalNotificationClaimParam workflowTerminalNotificationClaimParam =
-                    WorkflowTerminalNotificationClaimParam.builder()
-                            .row(row)
-                            .token(token)
-                            .now(now)
-                            .until(leaseExpiresAt)
-                            .maxAttempts(maxAttempts)
-                            .build();
-            return deliveries.claim(workflowTerminalNotificationClaimParam);
-        });
+        Integer claimResult = claim(row, token, now, maxAttempts);
         if (!Integer.valueOf(1).equals(claimResult)) {
             return;
         }
         if (row.attempt() >= maxAttempts) {
-            inTenant(row.tenantId(), () -> {
-                WorkflowTerminalNotificationFinishParam workflowTerminalNotificationFinishParam =
-                        WorkflowTerminalNotificationFinishParam.builder()
-                                .row(row)
-                                .token(token)
-                                .status("EXHAUSTED")
-                                .error("delivery attempt budget exhausted; manual reconciliation required")
-                                .nextRetry(null)
-                                .build();
-                return deliveries.finish(workflowTerminalNotificationFinishParam);
-            });
+            finish(row, token, "EXHAUSTED", "delivery attempt budget exhausted; manual reconciliation required", null);
             return;
         }
         Destination destination = inTenant(row.tenantId(), () -> destination(row));
         if (row.attempt() > 0 && destination.message() != null) {
-            inTenant(row.tenantId(), () -> {
-                WorkflowTerminalNotificationFinishParam workflowTerminalNotificationFinishParam2 =
-                        WorkflowTerminalNotificationFinishParam.builder()
-                                .row(row)
-                                .token(token)
-                                .status("EXHAUSTED")
-                                .error("previous provider delivery outcome unknown; manual reconciliation required")
-                                .nextRetry(null)
-                                .build();
-                return deliveries.finish(workflowTerminalNotificationFinishParam2);
-            });
+            finish(
+                    row,
+                    token,
+                    "EXHAUSTED",
+                    "previous provider delivery outcome unknown; manual reconciliation required",
+                    null);
             return;
         }
         WebhookDeliveryResult result = deliverToDestination(destination, row);
@@ -165,27 +138,9 @@ public class TerminalNotificationDeliveryService {
         // Webhook 协议携带稳定的 Idempotency-Key。其他服务方未声明
         // 幂等能力，因此结果不确定的失败必须保留并供人工协调。
         boolean retry = !success && destination.webhook() != null && row.attempt() + 1 < maxAttempts;
-        Instant nextRetry = null;
-        if (retry) {
-            Instant retryScheduledAt = BatchDateTimeSupport.utcNow();
-            int boundedBackoffExponent = Math.min(row.attempt(), MAX_RETRY_BACKOFF_EXPONENT);
-            long retryDelaySeconds =
-                    Math.min(MAX_RETRY_DELAY_SECONDS, RETRY_BACKOFF_BASE_SECONDS << boundedBackoffExponent);
-            nextRetry = retryScheduledAt.plusSeconds(retryDelaySeconds);
-        }
+        Instant retryAt = retry ? nextRetryAt(row) : null;
         String boundedError = safeDeliveryError(result.errorSummary());
-        Instant retryAt = nextRetry;
-        int completed = inTenant(row.tenantId(), () -> {
-            WorkflowTerminalNotificationFinishParam workflowTerminalNotificationFinishParam3 =
-                    WorkflowTerminalNotificationFinishParam.builder()
-                            .row(row)
-                            .token(token)
-                            .status(success ? "SUCCESS" : "EXHAUSTED")
-                            .error(boundedError)
-                            .nextRetry(retryAt)
-                            .build();
-            return deliveries.finish(workflowTerminalNotificationFinishParam3);
-        });
+        int completed = finish(row, token, success ? "SUCCESS" : "EXHAUSTED", boundedError, retryAt);
         if (completed == 0) {
             log.info(
                     "Terminal notification completion fenced: tenant={} id={} source={}",
@@ -201,6 +156,43 @@ public class TerminalNotificationDeliveryService {
                     retry,
                     boundedError);
         }
+    }
+
+    private Integer claim(TerminalNotificationDelivery row, String token, Instant now, int maxAttempts) {
+        String tenantId = row.tenantId();
+        return inTenant(tenantId, () -> {
+            Instant leaseExpiresAt = now.plus(Duration.ofMinutes(2));
+            WorkflowTerminalNotificationClaimParam claim = WorkflowTerminalNotificationClaimParam.builder()
+                    .row(row)
+                    .token(token)
+                    .now(now)
+                    .until(leaseExpiresAt)
+                    .maxAttempts(maxAttempts)
+                    .build();
+            return deliveries.claim(claim);
+        });
+    }
+
+    private Integer finish(
+            TerminalNotificationDelivery row, String token, String status, String error, Instant nextRetry) {
+        return inTenant(row.tenantId(), () -> {
+            WorkflowTerminalNotificationFinishParam finish = WorkflowTerminalNotificationFinishParam.builder()
+                    .row(row)
+                    .token(token)
+                    .status(status)
+                    .error(error)
+                    .nextRetry(nextRetry)
+                    .build();
+            return deliveries.finish(finish);
+        });
+    }
+
+    private Instant nextRetryAt(TerminalNotificationDelivery row) {
+        Instant retryScheduledAt = BatchDateTimeSupport.utcNow();
+        int boundedBackoffExponent = Math.min(row.attempt(), MAX_RETRY_BACKOFF_EXPONENT);
+        long retryDelaySeconds =
+                Math.min(MAX_RETRY_DELAY_SECONDS, RETRY_BACKOFF_BASE_SECONDS << boundedBackoffExponent);
+        return retryScheduledAt.plusSeconds(retryDelaySeconds);
     }
 
     private WebhookDeliveryResult deliverToDestination(Destination destination, TerminalNotificationDelivery row) {

@@ -97,30 +97,7 @@ public abstract class SdkAbstractTypedExportHandler<I, O, R> extends SdkAbstract
         try {
             openSink(input, ctx);
             String q = buildQuery(input, ctx);
-            int interval = Math.max(1, commitIntervalRows());
-            long sinceCommit = 0;
-            R lastRow = null;
-            try (Stream<R> rows = streamRows(input, ctx, q)) {
-                Iterator<R> it = rows.iterator();
-                while (it.hasNext()) {
-                    R row = it.next();
-                    formatRow(input, ctx, row);
-                    counts.incSuccess();
-                    lastRow = row;
-                    if (++sinceCommit >= interval) {
-                        // ADR-037 决策二 + 三:断点保存 + 限流上报三合一;提交后命中取消则安全点抛停止。
-                        ctx.commitCoordinator().recordBatch(sinceCommit, 0);
-                        Map<String, Object> batchBreakPosition = breakPosition(input, row);
-                        ctx.commit(batchBreakPosition);
-                        sinceCommit = 0;
-                    }
-                }
-            }
-            if (sinceCommit > 0) {
-                ctx.commitCoordinator().recordBatch(sinceCommit, 0);
-                Map<String, Object> batchBreakPosition = breakPosition(input, lastRow);
-                ctx.commit(batchBreakPosition);
-            }
+            R lastRow = formatAndCommitBatches(input, ctx, counts, q);
             SdkCommitCoordinator commitCoordinator = ctx.commitCoordinator();
             Map<String, Object> completedBreakPosition = breakPosition(input, lastRow);
             commitCoordinator.markCompleted(completedBreakPosition);
@@ -134,6 +111,34 @@ public abstract class SdkAbstractTypedExportHandler<I, O, R> extends SdkAbstract
         } catch (Exception e) {
             return SdkTaskResult.fail(e);
         }
+    }
+
+    private R formatAndCommitBatches(I input, SdkTaskContext ctx, SdkRowResult counts, String query) throws Exception {
+        int interval = Math.max(1, commitIntervalRows());
+        long sinceCommit = 0;
+        R lastRow = null;
+        try (Stream<R> rows = streamRows(input, ctx, query)) {
+            Iterator<R> it = rows.iterator();
+            while (it.hasNext()) {
+                R row = it.next();
+                formatRow(input, ctx, row);
+                counts.incSuccess();
+                lastRow = row;
+                if (++sinceCommit >= interval) {
+                    // ADR-037 决策二 + 三:断点保存 + 限流上报三合一;提交后命中取消则安全点抛停止。
+                    ctx.commitCoordinator().recordBatch(sinceCommit, 0);
+                    Map<String, Object> batchBreakPosition = breakPosition(input, row);
+                    ctx.commit(batchBreakPosition);
+                    sinceCommit = 0;
+                }
+            }
+        }
+        if (sinceCommit > 0) {
+            ctx.commitCoordinator().recordBatch(sinceCommit, 0);
+            Map<String, Object> batchBreakPosition = breakPosition(input, lastRow);
+            ctx.commit(batchBreakPosition);
+        }
+        return lastRow;
     }
 
     private SdkTaskResult result(I input, SdkRowResult counts, String defaultMessage) {

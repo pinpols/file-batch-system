@@ -76,6 +76,21 @@ final class TenantFileConfigApplySupport {
         param.setTenantId(tenantId);
         param.setTemplateCode(spec.getTemplateCode());
 
+        param.setBasicInfo(toBasicInfo(spec));
+        param.setFormat(toFormatOptions(spec));
+        param.setQuery(toQueryOptions(spec));
+        param.setRuntime(toRuntimeOptions(spec));
+        param.setSecurity(toSecurityOptions(spec));
+
+        FileTemplateConfigUpsertParam.AuditOptions audit = new FileTemplateConfigUpsertParam.AuditOptions();
+        audit.setCreatedBy(operator);
+        audit.setUpdatedBy(operator);
+        param.setAudit(audit);
+        ImportEncryptTypeValidation.validate(fileTemplateConfigMapper, tenantId, param);
+        fileTemplateConfigMapper.upsertFileTemplateConfig(param);
+    }
+
+    private FileTemplateConfigUpsertParam.BasicInfo toBasicInfo(FileTemplateSpec spec) {
         FileTemplateConfigUpsertParam.BasicInfo basicInfo = new FileTemplateConfigUpsertParam.BasicInfo();
         basicInfo.setTemplateName(spec.getTemplateName());
         basicInfo.setTemplateType(spec.getTemplateType());
@@ -83,8 +98,10 @@ final class TenantFileConfigApplySupport {
         basicInfo.setEnabled(Nullables.coalesce(spec.getEnabled(), true));
         basicInfo.setVersion(Nullables.coalesce(spec.getVersion(), 1));
         basicInfo.setDescription(spec.getDescription());
-        param.setBasicInfo(basicInfo);
+        return basicInfo;
+    }
 
+    private FileTemplateConfigUpsertParam.FormatOptions toFormatOptions(FileTemplateSpec spec) {
         FileTemplateConfigUpsertParam.FormatOptions format = new FileTemplateConfigUpsertParam.FormatOptions();
         format.setFileFormatType(spec.getFileFormatType());
         format.setCharset(spec.getCharset());
@@ -105,21 +122,27 @@ final class TenantFileConfigApplySupport {
         format.setNamingRule(spec.getNamingRule());
         format.setFieldMappingsJson(spec.getFieldMappingsJson());
         format.setValidationRuleSetJson(spec.getValidationRuleSetJson());
-        param.setFormat(format);
+        return format;
+    }
 
+    private FileTemplateConfigUpsertParam.QueryOptions toQueryOptions(FileTemplateSpec spec) {
         FileTemplateConfigUpsertParam.QueryOptions query = new FileTemplateConfigUpsertParam.QueryOptions();
         query.setDefaultQueryCode(spec.getDefaultQueryCode());
         query.setDefaultQuerySql(spec.getDefaultQuerySql());
         query.setQueryParamSchemaJson(spec.getQueryParamSchemaJson());
-        param.setQuery(query);
+        return query;
+    }
 
+    private FileTemplateConfigUpsertParam.RuntimeOptions toRuntimeOptions(FileTemplateSpec spec) {
         FileTemplateConfigUpsertParam.RuntimeOptions runtime = new FileTemplateConfigUpsertParam.RuntimeOptions();
         runtime.setStreamingEnabled(spec.getStreamingEnabled());
         runtime.setPageSize(spec.getPageSize());
         runtime.setFetchSize(spec.getFetchSize());
         runtime.setChunkSize(spec.getChunkSize());
-        param.setRuntime(runtime);
+        return runtime;
+    }
 
+    private FileTemplateConfigUpsertParam.SecurityOptions toSecurityOptions(FileTemplateSpec spec) {
         FileTemplateConfigUpsertParam.SecurityOptions security = new FileTemplateConfigUpsertParam.SecurityOptions();
         security.setPreviewMaskingEnabled(spec.getPreviewMaskingEnabled());
         security.setErrorLineMaskingEnabled(spec.getErrorLineMaskingEnabled());
@@ -128,13 +151,6 @@ final class TenantFileConfigApplySupport {
         security.setEncryptionKeyRef(spec.getEncryptionKeyRef());
         security.setDownloadRequiresApproval(spec.getDownloadRequiresApproval());
         security.setMaskingRuleSet(spec.getMaskingRuleSet());
-        param.setSecurity(security);
-
-        FileTemplateConfigUpsertParam.AuditOptions audit = new FileTemplateConfigUpsertParam.AuditOptions();
-        audit.setCreatedBy(operator);
-        audit.setUpdatedBy(operator);
-        param.setAudit(audit);
-        ImportEncryptTypeValidation.validate(fileTemplateConfigMapper, tenantId, param);
-        fileTemplateConfigMapper.upsertFileTemplateConfig(param);
+        return security;
     }
 }

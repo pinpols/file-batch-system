@@ -127,25 +127,7 @@ public class StoredProcTaskExecutor implements BatchTaskExecutor {
             SensitiveDataValidator.rejectIfContainsSensitiveKeys(ctx.parameters(), "atomic.storedproc.parameters");
             Invocation inv = parseInvocation(ctx);
             if (ctx.isDryRun()) {
-                // ADR-026 §dry-run:不开 CallableStatement,不触 DB,只回传将要 CALL 的过程 + 输入参数个数 + dataSource bean。
-                // 不暴露 inParams value(可能含业务敏感数据)。
-                String requestedDsBean = stringParam(ctx.parameters(), PARAM_DS_BEAN, null);
-                String dsBean = resolveDataSourceBean(requestedDsBean);
-                Map<String, Object> planned = new LinkedHashMap<>();
-                planned.put(PipelineRuntimeKeys.DRY_RUN, true);
-                planned.put("plannedAction", "storedProc");
-                planned.put(PARAM_PROC, inv.procName);
-                planned.put("inParamCount", inv.inParams.size());
-                planned.put("outParamTypes", inv.outTypes);
-                planned.put(PARAM_DS_BEAN, dsBean == null ? "<default>" : dsBean);
-                planned.put(PARAM_AUTO_COMMIT, inv.autoCommit);
-                planned.put(PARAM_TIMEOUT, inv.timeoutSec);
-                log.info(
-                        "stored proc executor dry-run skipped real CALL: tenantId={}, jobCode={}, proc={}",
-                        ctx.tenantId(),
-                        ctx.jobCode(),
-                        inv.procName);
-                return TaskResult.ok("dry-run: CALL " + inv.procName + " (not invoked)", planned);
+                return planDryRun(ctx, inv);
             }
             return runCall(inv);
         } catch (StoredProcValidationException ex) {
@@ -177,6 +159,79 @@ public class StoredProcTaskExecutor implements BatchTaskExecutor {
             String failureMessage = exceptionMessage == null ? ex.getClass().getSimpleName() : exceptionMessage;
             return AtomicErrorCode.fail(AtomicErrorCode.EXECUTION_FAILED, failureMessage, ex);
         }
+    }
+
+    private TaskResult planDryRun(TaskContext ctx, Invocation inv) {
+        // ADR-026 §dry-run:不开 CallableStatement,不触 DB,只回传将要 CALL 的过程 + 输入参数个数 + dataSource bean。
+        // 不暴露 inParams value(可能含业务敏感数据)。
+        String requestedDsBean = stringParam(ctx.parameters(), PARAM_DS_BEAN, null);
+        String dsBean = resolveDataSourceBean(requestedDsBean);
+        Map<String, Object> planned = new LinkedHashMap<>();
+        planned.put(PipelineRuntimeKeys.DRY_RUN, true);
+        planned.put("plannedAction", "storedProc");
+        planned.put(PARAM_PROC, inv.procName);
+        planned.put("inParamCount", inv.inParams.size());
+        planned.put("outParamTypes", inv.outTypes);
+        planned.put(PARAM_DS_BEAN, dsBean == null ? "<default>" : dsBean);
+        planned.put(PARAM_AUTO_COMMIT, inv.autoCommit);
+        planned.put(PARAM_TIMEOUT, inv.timeoutSec);
+        log.info(
+                "stored proc executor dry-run skipped real CALL: tenantId={}, jobCode={}, proc={}",
+                ctx.tenantId(),
+                ctx.jobCode(),
+                inv.procName);
+        return TaskResult.ok("dry-run: CALL " + inv.procName + " (not invoked)", planned);
+    }
+
+    private void bindProcedureParameters(CallableStatement cs, Invocation inv) throws SQLException {
+        for (int i = 0; i < inv.inParams.size(); i++) {
+            cs.setObject(i + 1, inv.inParams.get(i));
+        }
+        for (int i = 0; i < inv.outTypes.size(); i++) {
+            int position = inv.inParams.size() + i + 1;
+            String outputType = inv.outTypes.get(i);
+            int sqlType = toSqlType(outputType);
+            cs.registerOutParameter(position, sqlType);
+        }
+    }
+
+    private TaskResult readProcedureResult(CallableStatement cs, Invocation inv, long start) throws SQLException {
+        Map<String, Object> outValues = new LinkedHashMap<>();
+        List<List<Map<String, Object>>> resultSets = new ArrayList<>();
+        boolean outputTruncated = false;
+        for (int i = 0; i < inv.outTypes.size(); i++) {
+            int pos = inv.inParams.size() + i + 1;
+            String key = "p" + (i + 1);
+            String type = inv.outTypes.get(i);
+            if ("REF_CURSOR".equals(type)) {
+                Object cursor = cs.getObject(pos);
+                if (cursor instanceof ResultSet resultSet) {
+                    RefCursorResult rc = readRefCursor(resultSet);
+                    resultSets.add(rc.rows());
+                    if (rc.truncated()) {
+                        outValues.put(key, "<REF_CURSOR truncated>");
+                        outputTruncated = true;
+                    } else {
+                        outValues.put(key, "<REF_CURSOR>");
+                    }
+                } else {
+                    outValues.put(key, "<REF_CURSOR>");
+                }
+            } else {
+                Object outputValue = cs.getObject(pos);
+                Object truncatedOutputValue = truncateIfNeeded(outputValue);
+                outValues.put(key, truncatedOutputValue);
+            }
+        }
+
+        Map<String, Object> output = new HashMap<>();
+        output.put("outValues", outValues);
+        output.put("resultSets", resultSets);
+        output.put("truncated", outputTruncated);
+        output.put("durationMillis", System.currentTimeMillis() - start);
+        return TaskResult.ok(
+                "called " + inv.procName + " (in=" + inv.inParams.size() + ", out=" + inv.outTypes.size() + ")",
+                output);
     }
 
     // ─── parsing + validation ────────────────────────────────────────────────────
@@ -384,54 +439,11 @@ public class StoredProcTaskExecutor implements BatchTaskExecutor {
             throws SQLException {
         try (CallableStatement cs = conn.prepareCall(call)) {
             cs.setQueryTimeout(inv.timeoutSec);
-            for (int i = 0; i < inv.inParams.size(); i++) {
-                cs.setObject(i + 1, inv.inParams.get(i));
-            }
-            for (int i = 0; i < inv.outTypes.size(); i++) {
-                int position = inv.inParams.size() + i + 1;
-                String outputType = inv.outTypes.get(i);
-                int sqlType = toSqlType(outputType);
-                cs.registerOutParameter(position, sqlType);
-            }
+            bindProcedureParameters(cs, inv);
             log.debug("atomic execution milestone: STORED_PROC_WAITING_RESULT");
             cs.execute();
 
-            Map<String, Object> outValues = new LinkedHashMap<>();
-            List<List<Map<String, Object>>> resultSets = new ArrayList<>();
-            boolean outputTruncated = false;
-            for (int i = 0; i < inv.outTypes.size(); i++) {
-                int pos = inv.inParams.size() + i + 1;
-                String key = "p" + (i + 1);
-                String type = inv.outTypes.get(i);
-                if ("REF_CURSOR".equals(type)) {
-                    Object cursor = cs.getObject(pos);
-                    if (cursor instanceof ResultSet resultSet) {
-                        RefCursorResult rc = readRefCursor(resultSet);
-                        resultSets.add(rc.rows());
-                        if (rc.truncated()) {
-                            outValues.put(key, "<REF_CURSOR truncated>");
-                            outputTruncated = true;
-                        } else {
-                            outValues.put(key, "<REF_CURSOR>");
-                        }
-                    } else {
-                        outValues.put(key, "<REF_CURSOR>");
-                    }
-                } else {
-                    Object outputValue = cs.getObject(pos);
-                    Object truncatedOutputValue = truncateIfNeeded(outputValue);
-                    outValues.put(key, truncatedOutputValue);
-                }
-            }
-
-            Map<String, Object> output = new HashMap<>();
-            output.put("outValues", outValues);
-            output.put("resultSets", resultSets);
-            output.put("truncated", outputTruncated);
-            output.put("durationMillis", System.currentTimeMillis() - start);
-            return TaskResult.ok(
-                    "called " + inv.procName + " (in=" + inv.inParams.size() + ", out=" + inv.outTypes.size() + ")",
-                    output);
+            return readProcedureResult(cs, inv, start);
         }
     }
 

@@ -191,19 +191,35 @@ public class DefaultCompensationService implements CompensationService {
         String traceId = attempt.traceId;
         CompensationCommandEntity entity = buildCommandEntity(command, commandNo, traceId);
         entity.setRequestFingerprint(attempt.requestFingerprint);
-        String resolvedCommandNo = commandNo;
-        String resolvedTraceId = traceId;
+        CompensationCommandEntity concurrentCommand = insertOrFindPriorApprovedCommand(command, attempt, entity);
+        if (concurrentCommand != null) {
+            return resolvePriorApprovedCommand(concurrentCommand, attempt.requestFingerprint);
+        }
+        executeInsertedCompensation(command, commandNo, traceId, entity);
+        return commandNo;
+    }
+
+    private CompensationCommandEntity insertOrFindPriorApprovedCommand(
+            CompensationSubmitCommand command, PreInsertAttempt attempt, CompensationCommandEntity entity) {
         try {
             transactionExecutor.requiresNew(() -> compensationCommandMapper.insert(entity));
         } catch (DataIntegrityViolationException ex) {
             CompensationCommandEntity concurrentCommand = findPriorApprovedCommand(command);
             if (concurrentCommand != null) {
-                return resolvePriorApprovedCommand(concurrentCommand, attempt.requestFingerprint);
+                return concurrentCommand;
             }
             BizException wrapped = BizException.of(ResultCode.CONFLICT, "error.compensation.already_running", ex);
-            appendPreInsertFailureLogInNewTx(command, traceId, commandNo, wrapped);
+            appendPreInsertFailureLogInNewTx(command, attempt.traceId, attempt.commandNo, wrapped);
             throw wrapped;
         }
+        return null;
+    }
+
+    private void executeInsertedCompensation(
+            CompensationSubmitCommand command,
+            String resolvedCommandNo,
+            String resolvedTraceId,
+            CompensationCommandEntity entity) {
         boolean executed;
         try {
             executed = transactionExecutor.required(() -> {
@@ -230,7 +246,6 @@ public class DefaultCompensationService implements CompensationService {
                     entity,
                     new IllegalStateException("caller transaction rolled back after compensation"));
         }
-        return resolvedCommandNo;
     }
 
     private CompensationCommandEntity prepareBeforeInsert(CompensationSubmitCommand command, PreInsertAttempt attempt) {
@@ -855,6 +870,83 @@ public class DefaultCompensationService implements CompensationService {
         if (sourceInstance == null) {
             throw BizException.of(ResultCode.NOT_FOUND, "error.job.instance_not_found");
         }
+        JobTaskEntity task = requireFailedTaskWithUnknownOutcome(tenantId, deadLetter, sourceInstance, partition);
+        if (deadLetterTaskMapper.markReplaying(
+                        tenantId, deadLetterId, deadLetter.getReplayStatus(), DeadLetterReplayStatus.REPLAYING.code())
+                <= 0) {
+            throw BizException.of(ResultCode.CONFLICT, "error.dead_letter.replay_conflict");
+        }
+        if (jobMappers.jobTaskMapper.markExternalOutcomeResolution(tenantId, task.getId(), task.getVersion()) <= 0) {
+            throw BizException.of(ResultCode.CONFLICT, "error.dead_letter.replay_conflict");
+        }
+
+        CompensationSubmitCommand rerun = buildVerifiedOutcomeRerun(command, sourceInstance, task);
+        Map<String, Object> result = rerunJob(rerun, commandNo, traceId, entity);
+        bindVerifiedOutcomeToRerun(tenantId, task, result);
+        result.put(KEY_ACTION, "DLQ_VERIFIED_UNKNOWN_OUTCOME_NEW_WORKFLOW");
+        result.put("deadLetterId", deadLetterId);
+        result.put("sourceTaskId", task.getId());
+        markVerifiedOutcomeReplaySucceeded(tenantId, deadLetterId, deadLetter);
+        return result;
+    }
+
+    private void markVerifiedOutcomeReplaySucceeded(
+            String tenantId, Long deadLetterId, DeadLetterTaskEntity deadLetter) {
+        int replayCount = Objects.requireNonNullElse(deadLetter.getReplayCount(), 0) + 1;
+        DeadLetterTaskMarkReplaySuccessParam deadLetterTaskMarkReplaySuccessParam =
+                DeadLetterTaskMarkReplaySuccessParam.builder()
+                        .tenantId(tenantId)
+                        .id(deadLetterId)
+                        .successStatus(DeadLetterReplayStatus.SUCCESS.code())
+                        .replayCount(replayCount)
+                        .lastReplayAt(BatchDateTimeSupport.utcNow())
+                        .lastReplayResult("VERIFIED_NOT_EXECUTED_NEW_WORKFLOW")
+                        .build();
+        if (deadLetterTaskMapper.markReplaySuccess(deadLetterTaskMarkReplaySuccessParam) <= 0) {
+            throw BizException.of(ResultCode.CONFLICT, "error.dead_letter.replay_conflict");
+        }
+    }
+
+    private void bindVerifiedOutcomeToRerun(String tenantId, JobTaskEntity task, Map<String, Object> result) {
+        String launchRequestId = (String) result.get("launchRequestId");
+        TriggerRequestEntity retryRequest =
+                jobMappers.triggerRequestMapper.selectByTenantAndRequestId(tenantId, launchRequestId);
+        boolean externalOutcomeResolutionWasNotBound = retryRequest == null
+                || retryRequest.getId() == null
+                || jobMappers.jobTaskMapper.bindExternalOutcomeResolutionToWorkflowRequest(
+                                tenantId, task.getId(), task.getVersion(), retryRequest.getId())
+                        <= 0;
+        if (externalOutcomeResolutionWasNotBound) {
+            throw BizException.of(ResultCode.CONFLICT, "error.dead_letter.replay_conflict");
+        }
+    }
+
+    private CompensationSubmitCommand buildVerifiedOutcomeRerun(
+            CompensationSubmitCommand command, JobInstanceEntity sourceInstance, JobTaskEntity task) {
+        return CompensationSubmitCommand.builder()
+                .tenantId(command.tenantId())
+                .compensationType("JOB")
+                .targetId(sourceInstance.getId())
+                .jobCode(sourceInstance.getJobCode())
+                .bizDate(sourceInstance.getBizDate())
+                .batchNo(sourceInstance.getBatchNo())
+                .relatedFileId(sourceInstance.getRelatedFileId())
+                .reason(command.reason())
+                .operatorId(command.operatorId())
+                .approvalId(command.approvalId())
+                .strategy(command.strategy())
+                .launchParams(
+                        externalOutcomeResolutionLaunchParams(command.launchParams(), task.getId(), task.getVersion()))
+                .externalActionVerifiedNotExecuted(true)
+                .externalOutcomeEvidenceReference(command.externalOutcomeEvidenceReference())
+                .build();
+    }
+
+    private JobTaskEntity requireFailedTaskWithUnknownOutcome(
+            String tenantId,
+            DeadLetterTaskEntity deadLetter,
+            JobInstanceEntity sourceInstance,
+            JobPartitionEntity partition) {
         JobTaskMapper taskMapper = jobMappers.jobTaskMapper;
         Long sourceJobInstanceId = sourceInstance.getId();
         Long sourcePartitionId = partition.getId();
@@ -876,61 +968,7 @@ public class DefaultCompensationService implements CompensationService {
             throw BizException.of(
                     ResultCode.STATE_CONFLICT, "error.dead_letter.external_outcome_resolution_not_applicable");
         }
-        if (deadLetterTaskMapper.markReplaying(
-                        tenantId, deadLetterId, deadLetter.getReplayStatus(), DeadLetterReplayStatus.REPLAYING.code())
-                <= 0) {
-            throw BizException.of(ResultCode.CONFLICT, "error.dead_letter.replay_conflict");
-        }
-        if (jobMappers.jobTaskMapper.markExternalOutcomeResolution(tenantId, task.getId(), task.getVersion()) <= 0) {
-            throw BizException.of(ResultCode.CONFLICT, "error.dead_letter.replay_conflict");
-        }
-
-        CompensationSubmitCommand rerun = CompensationSubmitCommand.builder()
-                .tenantId(tenantId)
-                .compensationType("JOB")
-                .targetId(sourceInstance.getId())
-                .jobCode(sourceInstance.getJobCode())
-                .bizDate(sourceInstance.getBizDate())
-                .batchNo(sourceInstance.getBatchNo())
-                .relatedFileId(sourceInstance.getRelatedFileId())
-                .reason(command.reason())
-                .operatorId(command.operatorId())
-                .approvalId(command.approvalId())
-                .strategy(command.strategy())
-                .launchParams(
-                        externalOutcomeResolutionLaunchParams(command.launchParams(), task.getId(), task.getVersion()))
-                .externalActionVerifiedNotExecuted(true)
-                .externalOutcomeEvidenceReference(command.externalOutcomeEvidenceReference())
-                .build();
-        Map<String, Object> result = rerunJob(rerun, commandNo, traceId, entity);
-        String launchRequestId = (String) result.get("launchRequestId");
-        TriggerRequestEntity retryRequest =
-                jobMappers.triggerRequestMapper.selectByTenantAndRequestId(tenantId, launchRequestId);
-        boolean externalOutcomeResolutionWasNotBound = retryRequest == null
-                || retryRequest.getId() == null
-                || jobMappers.jobTaskMapper.bindExternalOutcomeResolutionToWorkflowRequest(
-                                tenantId, task.getId(), task.getVersion(), retryRequest.getId())
-                        <= 0;
-        if (externalOutcomeResolutionWasNotBound) {
-            throw BizException.of(ResultCode.CONFLICT, "error.dead_letter.replay_conflict");
-        }
-        result.put(KEY_ACTION, "DLQ_VERIFIED_UNKNOWN_OUTCOME_NEW_WORKFLOW");
-        result.put("deadLetterId", deadLetterId);
-        result.put("sourceTaskId", task.getId());
-        int replayCount = Objects.requireNonNullElse(deadLetter.getReplayCount(), 0) + 1;
-        DeadLetterTaskMarkReplaySuccessParam deadLetterTaskMarkReplaySuccessParam =
-                DeadLetterTaskMarkReplaySuccessParam.builder()
-                        .tenantId(tenantId)
-                        .id(deadLetterId)
-                        .successStatus(DeadLetterReplayStatus.SUCCESS.code())
-                        .replayCount(replayCount)
-                        .lastReplayAt(BatchDateTimeSupport.utcNow())
-                        .lastReplayResult("VERIFIED_NOT_EXECUTED_NEW_WORKFLOW")
-                        .build();
-        if (deadLetterTaskMapper.markReplaySuccess(deadLetterTaskMarkReplaySuccessParam) <= 0) {
-            throw BizException.of(ResultCode.CONFLICT, "error.dead_letter.replay_conflict");
-        }
-        return result;
+        return task;
     }
 
     private record CompensationLaunchResult(String requestId, String traceId, JobInstanceEntity job) {}

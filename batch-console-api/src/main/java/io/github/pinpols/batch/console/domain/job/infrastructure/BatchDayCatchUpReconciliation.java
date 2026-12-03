@@ -185,49 +185,64 @@ public class BatchDayCatchUpReconciliation {
                     || !snapshot.path("calendarCode").isTextual()) {
                 throw conflict();
             }
-            JsonNode match = null;
-            for (JsonNode target : targets) {
-                if (sourceKey.equals(target.path("sourceKey").asText())) {
-                    if (match != null) {
-                        throw conflict();
-                    }
-                    match = target;
-                }
-            }
-            if (match == null
-                    || !match.path("jobCode").isTextual()
-                    || !match.path("approval").isObject()) {
-                throw conflict();
-            }
+            JsonNode match = findApprovalTarget(targets, sourceKey);
             ApprovalSubmitCommand command =
                     JsonUtils.fromJsonStrict(match.path("approval").toString(), ApprovalSubmitCommand.class);
             JsonNode payload = JsonUtils.fromJsonStrict(command.payloadJson(), JsonNode.class);
-            boolean approvalIdentityIsInvalid = !operation.tenantId().equals(command.tenantId())
-                    || !sourceKey.equals(command.idempotencyKey())
-                    || !"CATCH_UP".equals(command.approvalType())
-                    || !"CATCH_UP".equals(command.actionType())
-                    || !"CATCH_UP".equals(command.targetType())
-                    || command.targetId() != null
-                    || !EmptyValues.hasText(command.requesterId());
-            if (approvalIdentityIsInvalid
-                    || payload == null
-                    || !payload.isObject()
-                    || !operation.tenantId().equals(payload.path("tenantId").asText())
-                    || !match.path("jobCode")
-                            .asText()
-                            .equals(payload.path("jobCode").asText())
-                    || !snapshot.path(BIZ_DATE_FIELD)
-                            .asText()
-                            .equals(payload.path(BIZ_DATE_FIELD).asText())
-                    || !snapshot.path("calendarCode")
-                            .asText()
-                            .equals(payload.path("batchDayCalendarCode").asText())) {
-                throw conflict();
-            }
+            requireFrozenApprovalIdentity(operation, sourceKey, snapshot, match, command, payload);
             return command;
         } catch (BizException expected) {
             throw expected;
         } catch (RuntimeException invalidSnapshot) {
+            throw conflict();
+        }
+    }
+
+    private static JsonNode findApprovalTarget(JsonNode targets, String sourceKey) {
+        JsonNode match = null;
+        for (JsonNode target : targets) {
+            if (sourceKey.equals(target.path("sourceKey").asText())) {
+                if (match != null) {
+                    throw conflict();
+                }
+                match = target;
+            }
+        }
+        if (match == null
+                || !match.path("jobCode").isTextual()
+                || !match.path("approval").isObject()) {
+            throw conflict();
+        }
+        return match;
+    }
+
+    private static void requireFrozenApprovalIdentity(
+            BatchDayCatchUpOperation operation,
+            String sourceKey,
+            JsonNode snapshot,
+            JsonNode match,
+            ApprovalSubmitCommand command,
+            JsonNode payload) {
+        boolean approvalIdentityIsInvalid = !operation.tenantId().equals(command.tenantId())
+                || !sourceKey.equals(command.idempotencyKey())
+                || !"CATCH_UP".equals(command.approvalType())
+                || !"CATCH_UP".equals(command.actionType())
+                || !"CATCH_UP".equals(command.targetType())
+                || command.targetId() != null
+                || !EmptyValues.hasText(command.requesterId());
+        if (approvalIdentityIsInvalid
+                || payload == null
+                || !payload.isObject()
+                || !operation.tenantId().equals(payload.path("tenantId").asText())
+                || !match.path("jobCode")
+                        .asText()
+                        .equals(payload.path("jobCode").asText())
+                || !snapshot.path(BIZ_DATE_FIELD)
+                        .asText()
+                        .equals(payload.path(BIZ_DATE_FIELD).asText())
+                || !snapshot.path("calendarCode")
+                        .asText()
+                        .equals(payload.path("batchDayCalendarCode").asText())) {
             throw conflict();
         }
     }

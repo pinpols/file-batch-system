@@ -79,6 +79,13 @@ public class DefaultWorkerRegistryService implements WorkerRegistryServerService
         WorkerRegistryEntity registry =
                 workerRegistryMapper.selectByTenantAndWorkerCode(request.tenantId(), request.workerCode());
         String expectedStatus = registry == null ? null : registry.status();
+        WorkerRegistryEntity registration = registrationSnapshot(request, registry);
+        WorkerRegistryEntity saved = persistRegistration(registration, expectedStatus);
+        persistRegistrationCapabilities(request);
+        return saved;
+    }
+
+    private WorkerRegistryEntity registrationSnapshot(WorkerHeartbeatDto request, WorkerRegistryEntity registry) {
         String newStatus = resolveRegisterStatus(request, registry);
         // 首次注册用本机时钟，忽略 worker 上报的 heartbeatAt，避免 NTP 漂移写入 heartbeat_at。
         Instant heartbeatAt = BatchDateTimeSupport.utcNow();
@@ -106,7 +113,7 @@ public class DefaultWorkerRegistryService implements WorkerRegistryServerService
             // 缺口②:仅对新 worker_code 做 per-tenant 数量配额校验(opt-in,默认 max<=0 不限);
             // 幂等重注册已存在的 worker_code 走 else 分支,永不被配额拦截。
             rejectIfTenantWorkerQuotaExceeded(request.tenantId());
-            registry = WorkerRegistryEntity.builder()
+            WorkerRegistryEntity created = WorkerRegistryEntity.builder()
                     .tenantId(request.tenantId())
                     .workerCode(request.workerCode())
                     .workerGroup(request.workerGroup())
@@ -124,21 +131,23 @@ public class DefaultWorkerRegistryService implements WorkerRegistryServerService
                     .workerPoolCode(resolveWorkerPoolCode(request))
                     .taskCapabilities(newTaskCapabilities)
                     .build();
-        } else {
-            // SDK-P5-3:register 刷新运行指纹(worker 重启可能换 host / 升 SDK 版本);request 未带的字段 mapper 端 coalesce
-            // 保留旧值。
-            registry = registry.withHeartbeat(newStatus, heartbeatAt, newLoad, newTags, newMaxConcurrent)
-                    .withFingerprint(
-                            request.hostName(),
-                            request.hostIp(),
-                            request.processId(),
-                            request.port(),
-                            request.buildId(),
-                            request.sdkVersion())
-                    .withWorkerPoolCode(resolveWorkerPoolCode(request))
-                    .withTaskCapabilities(newTaskCapabilities);
+            return created;
         }
-        WorkerRegistryEntity saved = persistRegistration(registry, expectedStatus);
+        // SDK-P5-3:register 刷新运行指纹(worker 重启可能换 host / 升 SDK 版本);request 未带的字段 mapper 端 coalesce
+        // 保留旧值。
+        return registry.withHeartbeat(newStatus, heartbeatAt, newLoad, newTags, newMaxConcurrent)
+                .withFingerprint(
+                        request.hostName(),
+                        request.hostIp(),
+                        request.processId(),
+                        request.port(),
+                        request.buildId(),
+                        request.sdkVersion())
+                .withWorkerPoolCode(resolveWorkerPoolCode(request))
+                .withTaskCapabilities(newTaskCapabilities);
+    }
+
+    private void persistRegistrationCapabilities(WorkerHeartbeatDto request) {
         if (request.replayCapabilities() != null) {
             String replayCapabilitiesJson = JsonUtils.toJson(request.replayCapabilities());
             int updatedRows = workerRegistryMapper.updateReplayCapabilities(
@@ -154,7 +163,6 @@ public class DefaultWorkerRegistryService implements WorkerRegistryServerService
             workerRegistryMapper.markSelfHosted(request.tenantId(), request.workerCode());
         }
         upsertDeclaredTaskTypes(request);
-        return saved;
     }
 
     /**

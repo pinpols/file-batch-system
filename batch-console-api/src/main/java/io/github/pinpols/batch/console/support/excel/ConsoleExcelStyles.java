@@ -440,15 +440,7 @@ public final class ConsoleExcelStyles {
             for (String column : entry.getValue()) {
                 ColumnGuide guide = guides.get(column);
                 Row row = sheet.createRow(rowIndex++);
-                writeCell(row, 0, sheetName);
-                writeCell(row, 1, column);
-                writeCell(row, 2, guide != null && guide.required() ? "是" : "否");
-                writeCell(row, 3, guide != null && guide.readOnly() ? "否" : "是");
-                writeCell(row, 4, guide == null ? "" : guide.formatHint());
-                writeCell(row, 5, guide == null ? "" : guide.example());
-                writeCell(row, 6, guide == null ? "" : String.join(" / ", guide.allowedValues()));
-                writeCell(row, 7, "");
-                writeCell(row, 8, guide == null ? "" : guide.description());
+                writeFieldGuideRow(row, sheetName, column, guide);
             }
         }
         int[] widths = {20, 32, 12, 12, 18, 36, 44, 18, 60};
@@ -457,6 +449,18 @@ public final class ConsoleExcelStyles {
         }
         int lastFilterRow = Math.max(0, rowIndex - 1);
         sheet.setAutoFilter(new CellRangeAddress(0, lastFilterRow, 0, headers.size() - 1));
+    }
+
+    private static void writeFieldGuideRow(Row row, String sheetName, String column, ColumnGuide guide) {
+        writeCell(row, 0, sheetName);
+        writeCell(row, 1, column);
+        writeCell(row, 2, guide != null && guide.required() ? "是" : "否");
+        writeCell(row, 3, guide != null && guide.readOnly() ? "否" : "是");
+        writeCell(row, 4, guide == null ? "" : guide.formatHint());
+        writeCell(row, 5, guide == null ? "" : guide.example());
+        writeCell(row, 6, guide == null ? "" : String.join(" / ", guide.allowedValues()));
+        writeCell(row, 7, "");
+        writeCell(row, 8, guide == null ? "" : guide.description());
     }
 
     private static CellStyle resolveTemplateHeaderStyle(

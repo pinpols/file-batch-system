@@ -55,6 +55,26 @@ public class PlatformProcessInvocationFence implements ProcessInvocationFence {
             throw staleInvocation();
         }
 
+        verifyCurrentInvocation(tenantId, taskId, jobInstanceId, jobPartitionId, workerId, invocationId);
+        ProcessInvocationIdentity identity = ProcessInvocationIdentity.builder()
+                .tenantId(tenantId)
+                .taskId(taskId)
+                .jobInstanceId(jobInstanceId)
+                .jobPartitionId(jobPartitionId)
+                .workerId(workerId)
+                .invocationId(invocationId)
+                .build();
+        applyStageGeneration(context, stage, identity);
+        return stageExecution.get();
+    }
+
+    private void verifyCurrentInvocation(
+            String tenantId,
+            Long taskId,
+            Long jobInstanceId,
+            Long jobPartitionId,
+            String workerId,
+            String invocationId) {
         mapper.acquireInstanceFence(tenantId, jobInstanceId);
         ProcessInvocationFenceCurrentInvocationIdQuery processInvocationFenceCurrentInvocationIdQuery =
                 ProcessInvocationFenceCurrentInvocationIdQuery.builder()
@@ -68,14 +88,10 @@ public class PlatformProcessInvocationFence implements ProcessInvocationFence {
         if (!invocationId.equals(currentInvocationId)) {
             throw staleInvocation();
         }
-        ProcessInvocationIdentity identity = ProcessInvocationIdentity.builder()
-                .tenantId(tenantId)
-                .taskId(taskId)
-                .jobInstanceId(jobInstanceId)
-                .jobPartitionId(jobPartitionId)
-                .workerId(workerId)
-                .invocationId(invocationId)
-                .build();
+    }
+
+    private void applyStageGeneration(
+            ProcessJobContext context, ProcessStage stage, ProcessInvocationIdentity identity) {
         if (stage == ProcessStage.COMPUTE) {
             String batchKey = context.getBatchKey();
             String generationId = generationCoordinator.startComputeGeneration(identity, batchKey);
@@ -84,7 +100,6 @@ public class PlatformProcessInvocationFence implements ProcessInvocationFence {
             String generationId = generationCoordinator.currentGeneration(identity);
             context.setStagingGenerationId(generationId);
         }
-        return stageExecution.get();
     }
 
     private static Long requiredId(Object value) {

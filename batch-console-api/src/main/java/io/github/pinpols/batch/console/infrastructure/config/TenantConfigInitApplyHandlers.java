@@ -257,24 +257,25 @@ public class TenantConfigInitApplyHandlers {
                                 workflowDefinitionSupport.upsertWorkflowDefinition(c.tenantId(), null, s, c.operator()),
                         (c, s, existing) -> workflowDefinitionSupport.upsertWorkflowDefinition(
                                 c.tenantId(), existing.getId(), s, c.operator())),
-                spec -> {
-                    if (spec.getNodes() != null) {
-                        for (WorkflowDefinitionSpec.NodeSpec node : spec.getNodes()) {
-                            if (node.getNodeName() == null
-                                    || WorkflowTextLimits.exceeds(node.getNodeName(), WorkflowTextLimits.NODE_NAME)) {
-                                throw new IllegalArgumentException("error.common.invalid_argument");
-                            }
-                        }
-                        if (spec.getEdges() != null) {
-                            for (WorkflowDefinitionSpec.EdgeSpec edge : spec.getEdges()) {
-                                if (WorkflowTextLimits.exceeds(
-                                        edge.getConditionExpr(), WorkflowTextLimits.CONDITION_EXPR)) {
-                                    throw new IllegalArgumentException("error.common.invalid_argument");
-                                }
-                            }
-                        }
+                this::validateWorkflowGraphText);
+    }
+
+    private void validateWorkflowGraphText(WorkflowDefinitionSpec spec) {
+        if (spec.getNodes() != null) {
+            for (WorkflowDefinitionSpec.NodeSpec node : spec.getNodes()) {
+                if (node.getNodeName() == null
+                        || WorkflowTextLimits.exceeds(node.getNodeName(), WorkflowTextLimits.NODE_NAME)) {
+                    throw new IllegalArgumentException("error.common.invalid_argument");
+                }
+            }
+            if (spec.getEdges() != null) {
+                for (WorkflowDefinitionSpec.EdgeSpec edge : spec.getEdges()) {
+                    if (WorkflowTextLimits.exceeds(edge.getConditionExpr(), WorkflowTextLimits.CONDITION_EXPR)) {
+                        throw new IllegalArgumentException("error.common.invalid_argument");
                     }
-                });
+                }
+            }
+        }
     }
 
     ItemStats applyFileChannels(List<FileChannelSpec> specs, ApplyContext ctx) {

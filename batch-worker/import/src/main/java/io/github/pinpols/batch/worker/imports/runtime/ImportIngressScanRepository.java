@@ -67,64 +67,73 @@ public class ImportIngressScanRepository {
             long pollIntervalMillis) {
         UUID owner = UUID.randomUUID();
         ScanStart start = new ScanStart(storageId, scopeId, bucket, prefix, configDigest);
-        Optional<Lease> claimed = transaction.execute(status -> {
-            mapper.ensureStorage(storageId);
-            List<Boolean> storageReady = mapper.lockStorage(storageId);
-            if (EmptyValues.isEmpty(storageReady)) {
-                throw new IllegalStateException("无法读取存储扫描租约，请检查数据库及 Import 角色授权");
-            }
-            mapper.ensureScope(start);
-            mapper.setInitialDigest(start);
-            List<Configuration> configurations = mapper.configurations(scopeId);
-            if (EmptyValues.isEmpty(configurations)) {
-                throw new IllegalStateException("无法读取入站扫描状态，请检查数据库及 Import 角色授权");
-            }
-            Configuration configuration = configurations.get(0);
-            if (!storageId.equals(configuration.storageId())) {
-                throw new IllegalStateException("扫描范围摘要冲突，无法安全认领存储租约");
-            }
-            if ("MAINTENANCE".equals(configuration.phase())) {
-                return Optional.empty();
-            }
-            if (!configDigest.equals(configuration.digest())) {
-                throw new IllegalStateException("同一入站存储范围存在不一致的扫描规则，须停止扫描后完成配置切换");
-            }
-            long interval = Math.max(0, pollIntervalMillis);
-            long grace = Math.max(interval, MIN_QUEUE_GRACE_MILLIS);
-            long waitingMillis = interval > Long.MAX_VALUE - grace ? Long.MAX_VALUE : interval + grace;
-            mapper.queueScope(scopeId, waitingMillis);
-            List<String> eligible = mapper.eligibleScopes(storageId);
-            if (EmptyValues.isEmpty(eligible) || !scopeId.equals(eligible.get(0)) || !storageReady.get(0)) {
-                return Optional.empty();
-            }
-            List<LeaseRow> rows = mapper.acquireScope(start, owner);
-            if (EmptyValues.isEmpty(rows)) {
-                return Optional.empty();
-            }
-            List<Long> storageFences = mapper.acquireStorage(storageId, owner);
-            LeaseRow row = rows.get(0);
-            Lease lease = Lease.builder()
-                    .storageId(storageId)
-                    .storageFence(storageFences.get(0))
-                    .scopeId(scopeId)
-                    .owner(owner)
-                    .fence(row.fence())
-                    .phase(row.phase())
-                    .cycle(row.cycle())
-                    .listMarker(row.listMarker())
-                    .afterObjectId(row.afterObjectId())
-                    .windowId(row.windowId())
-                    .revisitMarker(row.revisitMarker())
-                    .revisitBudget(row.revisitBudget())
-                    .revisitRemaining(row.revisitRemaining())
-                    .nextLane(row.nextLane())
-                    .cleanupRequired(row.cleanupRequired())
-                    .applyAfterId(row.applyAfterId())
-                    .applyUpperId(row.applyUpperId())
-                    .build();
-            return Optional.of(lease);
-        });
+        Optional<Lease> claimed = transaction.execute(status -> claimLease(start, owner, pollIntervalMillis));
         return claimed == null ? Optional.empty() : claimed;
+    }
+
+    private Optional<Lease> claimLease(ScanStart start, UUID owner, long pollIntervalMillis) {
+        String storageId = start.storageId();
+        String scopeId = start.scopeId();
+        String configDigest = start.digest();
+        mapper.ensureStorage(storageId);
+        List<Boolean> storageReady = mapper.lockStorage(storageId);
+        if (EmptyValues.isEmpty(storageReady)) {
+            throw new IllegalStateException("无法读取存储扫描租约，请检查数据库及 Import 角色授权");
+        }
+        mapper.ensureScope(start);
+        mapper.setInitialDigest(start);
+        List<Configuration> configurations = mapper.configurations(scopeId);
+        if (EmptyValues.isEmpty(configurations)) {
+            throw new IllegalStateException("无法读取入站扫描状态，请检查数据库及 Import 角色授权");
+        }
+        Configuration configuration = configurations.get(0);
+        if (!storageId.equals(configuration.storageId())) {
+            throw new IllegalStateException("扫描范围摘要冲突，无法安全认领存储租约");
+        }
+        if ("MAINTENANCE".equals(configuration.phase())) {
+            return Optional.empty();
+        }
+        if (!configDigest.equals(configuration.digest())) {
+            throw new IllegalStateException("同一入站存储范围存在不一致的扫描规则，须停止扫描后完成配置切换");
+        }
+        long interval = Math.max(0, pollIntervalMillis);
+        long grace = Math.max(interval, MIN_QUEUE_GRACE_MILLIS);
+        long waitingMillis = interval > Long.MAX_VALUE - grace ? Long.MAX_VALUE : interval + grace;
+        mapper.queueScope(scopeId, waitingMillis);
+        List<String> eligible = mapper.eligibleScopes(storageId);
+        if (EmptyValues.isEmpty(eligible) || !scopeId.equals(eligible.get(0)) || !storageReady.get(0)) {
+            return Optional.empty();
+        }
+        List<LeaseRow> rows = mapper.acquireScope(start, owner);
+        if (EmptyValues.isEmpty(rows)) {
+            return Optional.empty();
+        }
+        List<Long> storageFences = mapper.acquireStorage(storageId, owner);
+        LeaseRow row = rows.get(0);
+        Lease lease = buildLease(storageId, scopeId, owner, row, storageFences);
+        return Optional.of(lease);
+    }
+
+    private Lease buildLease(String storageId, String scopeId, UUID owner, LeaseRow row, List<Long> storageFences) {
+        return Lease.builder()
+                .storageId(storageId)
+                .storageFence(storageFences.get(0))
+                .scopeId(scopeId)
+                .owner(owner)
+                .fence(row.fence())
+                .phase(row.phase())
+                .cycle(row.cycle())
+                .listMarker(row.listMarker())
+                .afterObjectId(row.afterObjectId())
+                .windowId(row.windowId())
+                .revisitMarker(row.revisitMarker())
+                .revisitBudget(row.revisitBudget())
+                .revisitRemaining(row.revisitRemaining())
+                .nextLane(row.nextLane())
+                .cleanupRequired(row.cleanupRequired())
+                .applyAfterId(row.applyAfterId())
+                .applyUpperId(row.applyUpperId())
+                .build();
     }
 
     public void release(Lease lease) {

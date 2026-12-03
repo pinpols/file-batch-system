@@ -47,26 +47,9 @@ public class WorkflowNodeTerminalFinalizer {
         if (currentRun == null || !LIVE_RUN_STATUSES.contains(currentRun.getRunStatus())) {
             return;
         }
-        List<WorkflowNodeRunEntity> allNodeRuns =
-                workflowMappers.workflowNodeRunMapper.selectByWorkflowRunId(currentRun.getId());
-        Map<String, WorkflowNodeRunEntity> latestByNode = new HashMap<>();
-        for (WorkflowNodeRunEntity nodeRun : allNodeRuns) {
-            latestByNode.merge(
-                    nodeRun.getNodeCode(),
-                    nodeRun,
-                    (left, right) -> left.getRunSeq() >= right.getRunSeq() ? left : right);
-        }
-        // 尚未派发的并行分支没有 node_run，必须以冻结图确认节点是否齐全。
-        WorkflowRunExecutionSnapshot snapshot = WorkflowRunExecutionSnapshot.from(currentRun);
-        if (snapshot != null) {
-            boolean missingNode = snapshot.nodes().stream()
-                    .filter(node -> !Boolean.FALSE.equals(node.getEnabled()))
-                    // END 是控制边界；跳过全部业务分支时允许它不被激活。
-                    .filter(node -> !WorkflowNodeType.END.code().equals(node.getNodeType()))
-                    .anyMatch(node -> !latestByNode.containsKey(node.getNodeCode()));
-            if (missingNode) {
-                return;
-            }
+        Map<String, WorkflowNodeRunEntity> latestByNode = loadLatestNodeRuns(currentRun);
+        if (hasMissingBusinessNodes(currentRun, latestByNode)) {
+            return;
         }
         List<WorkflowNodeRunEntity> nodeRuns = List.copyOf(latestByNode.values());
         if (EmptyValues.isEmpty(nodeRuns)
@@ -78,6 +61,38 @@ public class WorkflowNodeTerminalFinalizer {
         boolean dryRun = Boolean.TRUE.equals(currentRun.getDryRun());
         String status = terminalRunStatus(failed, dryRun);
         Instant finishedAt = BatchDateTimeSupport.utcNow();
+        persistTerminalRun(currentRun, status, finishedAt);
+    }
+
+    private Map<String, WorkflowNodeRunEntity> loadLatestNodeRuns(WorkflowRunEntity currentRun) {
+        List<WorkflowNodeRunEntity> allNodeRuns =
+                workflowMappers.workflowNodeRunMapper.selectByWorkflowRunId(currentRun.getId());
+        Map<String, WorkflowNodeRunEntity> latestByNode = new HashMap<>();
+        for (WorkflowNodeRunEntity nodeRun : allNodeRuns) {
+            latestByNode.merge(
+                    nodeRun.getNodeCode(),
+                    nodeRun,
+                    (left, right) -> left.getRunSeq() >= right.getRunSeq() ? left : right);
+        }
+        return latestByNode;
+    }
+
+    private boolean hasMissingBusinessNodes(
+            WorkflowRunEntity currentRun, Map<String, WorkflowNodeRunEntity> latestByNode) {
+        // 尚未派发的并行分支没有 node_run，必须以冻结图确认节点是否齐全。
+        WorkflowRunExecutionSnapshot snapshot = WorkflowRunExecutionSnapshot.from(currentRun);
+        if (snapshot != null) {
+            boolean missingNode = snapshot.nodes().stream()
+                    .filter(node -> !Boolean.FALSE.equals(node.getEnabled()))
+                    // END 是控制边界；跳过全部业务分支时允许它不被激活。
+                    .filter(node -> !WorkflowNodeType.END.code().equals(node.getNodeType()))
+                    .anyMatch(node -> !latestByNode.containsKey(node.getNodeCode()));
+            return missingNode;
+        }
+        return false;
+    }
+
+    private void persistTerminalRun(WorkflowRunEntity currentRun, String status, Instant finishedAt) {
         int updated = workflowMappers.workflowRunMapper.updateStatus(UpdateWorkflowRunStatusParam.builder()
                 .tenantId(currentRun.getTenantId())
                 .id(currentRun.getId())

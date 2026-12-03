@@ -120,22 +120,7 @@ public class SensorStateMachine {
         Instant startedAt = nodeRun.getStartedAt() != null ? nodeRun.getStartedAt() : now;
         Duration elapsed = Duration.between(startedAt, now);
         if (elapsed.getSeconds() >= cfg.timeoutSeconds) {
-            log.info(
-                    "WAIT timeout nodeRunId={} elapsed={}s timeout={}s onTimeout={}",
-                    nodeRun.getId(),
-                    elapsed.getSeconds(),
-                    cfg.timeoutSeconds,
-                    cfg.onTimeout);
-            if (cfg.onTimeout == SensorTimeoutAction.SKIP_DOWNSTREAM) {
-                finishSkipped(wfRun, nodeRun, now, cfg.timeoutSeconds);
-            } else {
-                finishFailure(
-                        wfRun,
-                        nodeRun,
-                        now,
-                        "error.workflow.sensor_timeout",
-                        List.of(String.valueOf(cfg.timeoutSeconds), cfg.onTimeout.code()));
-            }
+            applyProbeTimeout(wfRun, nodeRun, cfg, now, elapsed);
             return;
         }
 
@@ -150,6 +135,17 @@ public class SensorStateMachine {
             return;
         }
 
+        SensorProbeResult result = probeSensor(wfRun, nodeRun, cfg, policy, elapsed);
+
+        apply(wfRun, nodeRun, cfg, result, now, startedAt);
+    }
+
+    private SensorProbeResult probeSensor(
+            WorkflowRunEntity wfRun,
+            WorkflowNodeRunEntity nodeRun,
+            SensorConfig cfg,
+            SensorPolicy policy,
+            Duration elapsed) {
         Duration remaining = Duration.ofSeconds(cfg.timeoutSeconds).minus(elapsed);
         SensorContext ctx = new SensorContext(
                 wfRun.getTenantId(),
@@ -158,9 +154,8 @@ public class SensorStateMachine {
                 buildWorkflowRunVars(wfRun),
                 remaining,
                 wfRun.getWorkflowDefinitionId());
-        SensorProbeResult result;
         try {
-            result = policy.probe(ctx);
+            return policy.probe(ctx);
         } catch (Exception e) {
             log.warn(
                     "Sensor policy threw nodeRunId={} type={} err={}",
@@ -171,11 +166,29 @@ public class SensorStateMachine {
             String exceptionMessage = e.getMessage();
             String exceptionClassName = e.getClass().getSimpleName();
             String failureMessage = Objects.requireNonNullElse(exceptionMessage, exceptionClassName);
-            result = SensorProbeResult.error(
+            return SensorProbeResult.error(
                     "error.workflow.sensor_probe_failed", List.of(sensorTypeCode, failureMessage));
         }
+    }
 
-        apply(wfRun, nodeRun, cfg, result, now, startedAt);
+    private void applyProbeTimeout(
+            WorkflowRunEntity wfRun, WorkflowNodeRunEntity nodeRun, SensorConfig cfg, Instant now, Duration elapsed) {
+        log.info(
+                "WAIT timeout nodeRunId={} elapsed={}s timeout={}s onTimeout={}",
+                nodeRun.getId(),
+                elapsed.getSeconds(),
+                cfg.timeoutSeconds,
+                cfg.onTimeout);
+        if (cfg.onTimeout == SensorTimeoutAction.SKIP_DOWNSTREAM) {
+            finishSkipped(wfRun, nodeRun, now, cfg.timeoutSeconds);
+        } else {
+            finishFailure(
+                    wfRun,
+                    nodeRun,
+                    now,
+                    "error.workflow.sensor_timeout",
+                    List.of(String.valueOf(cfg.timeoutSeconds), cfg.onTimeout.code()));
+        }
     }
 
     private void apply(

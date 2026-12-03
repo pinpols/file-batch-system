@@ -180,6 +180,14 @@ public class DefaultConsoleConfigApplicationService implements ConsoleConfigAppl
         Integer latestVersionNo =
                 configReleaseMapper.selectLatestVersionNo(tenantId, configType, request.getConfigKey());
         int nextVersionNo = latestVersionNo == null ? 1 : latestVersionNo + 1;
+        ConfigReleaseInsertParam releaseParameters = buildDraftRelease(tenantId, configType, nextVersionNo, request);
+        configReleaseMapper.insertConfigRelease(releaseParameters);
+        logDraftCreated(request, tenantId, configType, nextVersionNo);
+        return Long.valueOf(nextVersionNo);
+    }
+
+    private ConfigReleaseInsertParam buildDraftRelease(
+            String tenantId, String configType, int nextVersionNo, ConfigReleaseUpsertRequest request) {
         String safeConfigKey = ConsoleTextSanitizer.safeInput(request.getConfigKey(), CONFIG_KEY_MAX_LENGTH);
         String safeConfigName = ConsoleTextSanitizer.safeInput(request.getConfigName(), CONFIG_NAME_MAX_LENGTH);
         String draftStatus = ConfigLifecycleStatus.DRAFT.code();
@@ -188,7 +196,7 @@ public class DefaultConsoleConfigApplicationService implements ConsoleConfigAppl
         Instant effectiveTo = parseInstant(request.getEffectiveToAt(), KEY_EFFECTIVE_TO_AT);
         String createdBy = currentOperator();
         String updatedBy = currentOperator();
-        ConfigReleaseInsertParam releaseParameters = ConfigReleaseInsertParam.builder()
+        return ConfigReleaseInsertParam.builder()
                 .tenantId(tenantId)
                 .configType(configType)
                 .configKey(safeConfigKey)
@@ -202,7 +210,10 @@ public class DefaultConsoleConfigApplicationService implements ConsoleConfigAppl
                 .createdBy(createdBy)
                 .updatedBy(updatedBy)
                 .build();
-        configReleaseMapper.insertConfigRelease(releaseParameters);
+    }
+
+    private void logDraftCreated(
+            ConfigReleaseUpsertRequest request, String tenantId, String configType, int nextVersionNo) {
         String changeOperator = currentOperator();
         String changeTraceId = currentTraceId();
         String changeReason = request.getReason();
@@ -215,7 +226,6 @@ public class DefaultConsoleConfigApplicationService implements ConsoleConfigAppl
         ChangeLogChange change = new ChangeLogChange("CREATE", "SUCCESS", changeDetails);
         ChangeLogCommand changeLogCommand = new ChangeLogCommand(changeContext, changeTarget, change);
         logChange(changeLogCommand);
-        return Long.valueOf(nextVersionNo);
     }
 
     @Override
@@ -289,6 +299,23 @@ public class DefaultConsoleConfigApplicationService implements ConsoleConfigAppl
             throw BizException.of(
                     ResultCode.INVALID_ARGUMENT, ResultCode.INVALID_ARGUMENT.detailKey(), exception.getMessage());
         }
+        SecretRotation rotation = new SecretRotation(
+                tenantId, safeSecretRef, nextVersionNo, nextStatus, currentVersion, protectedPayload);
+        SecretVersionInsertParam secretVersionParameters = buildRotatedSecret(request, rotation);
+        secretVersionMapper.insertSecretVersion(secretVersionParameters);
+        logSecretRotation(request, tenantId, safeSecretRef, nextVersionNo, nextStatus);
+        return Long.valueOf(nextVersionNo);
+    }
+
+    private record SecretRotation(
+            String tenantId,
+            String safeSecretRef,
+            int nextVersionNo,
+            String nextStatus,
+            boolean currentVersion,
+            String protectedPayload) {}
+
+    private SecretVersionInsertParam buildRotatedSecret(SecretVersionRotateRequest request, SecretRotation rotation) {
         String safeSecretName = ConsoleTextSanitizer.safeInput(request.getSecretName(), SECRET_NAME_MAX_LENGTH);
         Instant rotationWindowStart = parseInstant(request.getRotationWindowStartAt(), "rotationWindowStartAt");
         Instant rotationWindowEnd = parseInstant(request.getRotationWindowEndAt(), "rotationWindowEndAt");
@@ -297,23 +324,30 @@ public class DefaultConsoleConfigApplicationService implements ConsoleConfigAppl
         String safeRotationReason = ConsoleTextSanitizer.safeInput(request.getReason(), REASON_MAX_LENGTH);
         String createdBy = currentOperator();
         String updatedBy = currentOperator();
-        SecretVersionInsertParam secretVersionParameters = SecretVersionInsertParam.builder()
-                .tenantId(tenantId)
-                .secretRef(safeSecretRef)
+        return SecretVersionInsertParam.builder()
+                .tenantId(rotation.tenantId())
+                .secretRef(rotation.safeSecretRef())
                 .secretName(safeSecretName)
-                .versionNo(nextVersionNo)
-                .secretStatus(nextStatus)
-                .currentVersion(currentVersion)
+                .versionNo(rotation.nextVersionNo())
+                .secretStatus(rotation.nextStatus())
+                .currentVersion(rotation.currentVersion())
                 .rotationWindowStartAt(rotationWindowStart)
                 .rotationWindowEndAt(rotationWindowEnd)
                 .effectiveFromAt(effectiveFrom)
                 .effectiveToAt(effectiveTo)
-                .secretPayloadJson(protectedPayload)
+                .secretPayloadJson(rotation.protectedPayload())
                 .rotationReason(safeRotationReason)
                 .createdBy(createdBy)
                 .updatedBy(updatedBy)
                 .build();
-        secretVersionMapper.insertSecretVersion(secretVersionParameters);
+    }
+
+    private void logSecretRotation(
+            SecretVersionRotateRequest request,
+            String tenantId,
+            String safeSecretRef,
+            int nextVersionNo,
+            String nextStatus) {
         String changeOperator = currentOperator();
         String changeTraceId = currentTraceId();
         String changeReason = request.getReason();
@@ -326,7 +360,6 @@ public class DefaultConsoleConfigApplicationService implements ConsoleConfigAppl
         ChangeLogChange change = new ChangeLogChange("ROTATE", "SUCCESS", changeDetails);
         ChangeLogCommand changeLogCommand = new ChangeLogCommand(changeContext, changeTarget, change);
         logChange(changeLogCommand);
-        return Long.valueOf(nextVersionNo);
     }
 
     @Override

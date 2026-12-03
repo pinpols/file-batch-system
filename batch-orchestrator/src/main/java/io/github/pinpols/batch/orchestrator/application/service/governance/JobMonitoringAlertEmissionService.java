@@ -28,32 +28,53 @@ public class JobMonitoringAlertEmissionService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean emitOnce(JobMonitoringAlertCandidate scanned, Violation violation) {
-        String tenantId = scanned.tenantId();
-        Long jobInstanceId = scanned.jobInstanceId();
-        Long triggerRequestId = scanned.triggerRequestId();
-        jobMonitoringMapper.setTenantContext(tenantId);
-        boolean lockAcquired = jobInstanceId != null
-                ? jobMonitoringMapper.tryAcquireInstanceAdvisoryLock(tenantId, jobInstanceId)
-                : triggerRequestId != null
-                        && jobMonitoringMapper.tryAcquireRequestAdvisoryLock(tenantId, triggerRequestId);
-        if (!lockAcquired) {
-            return false;
-        }
-        int lookbackSeconds = properties.getJobMonitoring().getFailedPartitionLookbackSeconds();
-        JobMonitoringRecheckQuery query = new JobMonitoringRecheckQuery(
-                tenantId, jobInstanceId, triggerRequestId, violation.name(), lookbackSeconds);
-        JobMonitoringAlertCandidate candidate = jobMonitoringMapper.selectCandidateForRecheck(query);
+        JobMonitoringAlertCandidate candidate = lockAndRecheckCandidate(scanned, violation);
         if (candidate == null) {
             return false;
         }
-        if (candidate.jobInstanceId() != null) {
-            int claimed =
-                    jobMonitoringMapper.claimAlert(candidate.tenantId(), candidate.jobInstanceId(), violation.name());
-            if (claimed == 0) {
-                return false;
-            }
+        if (!claimInstanceAlert(candidate, violation)) {
+            return false;
         }
 
+        emitMonitoringAlert(candidate, violation);
+        return true;
+    }
+
+    private boolean claimInstanceAlert(JobMonitoringAlertCandidate candidate, Violation violation) {
+        if (candidate.jobInstanceId() == null) {
+            return true;
+        }
+        int claimed = jobMonitoringMapper.claimAlert(candidate.tenantId(), candidate.jobInstanceId(), violation.name());
+        return claimed != 0;
+    }
+
+    private void emitMonitoringAlert(JobMonitoringAlertCandidate candidate, Violation violation) {
+        Map<String, Object> detail = buildMonitoringDetail(candidate, violation);
+        boolean isWorkflowChildJob = candidate.workflowRunId() != null && candidate.triggerRequestId() != null;
+        String monitoringResourceKey =
+                isWorkflowChildJob ? "workflow_job_request:" + candidate.triggerRequestId() : null;
+        if (monitoringResourceKey != null) {
+            detail.put("monitoringResourceKey", monitoringResourceKey);
+        }
+
+        String detailJson = JsonUtils.toJson(detail);
+        AlertEmitCommand request = AlertEmitCommand.builder()
+                .tenantId(candidate.tenantId())
+                .serviceName("batch-orchestrator")
+                .alertType(violation.alertType())
+                .severity(EmptyValues.isBlank(candidate.severity()) ? "WARN" : candidate.severity())
+                .title(violation.title(candidate.jobCode()))
+                .detailJson(detailJson)
+                .resourceKey(
+                        monitoringResourceKey == null
+                                ? String.valueOf(candidate.jobInstanceId())
+                                : monitoringResourceKey)
+                .traceId(candidate.traceId())
+                .build();
+        alertEventService.emit(request);
+    }
+
+    private Map<String, Object> buildMonitoringDetail(JobMonitoringAlertCandidate candidate, Violation violation) {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put(
                 "jobInstanceId",
@@ -88,29 +109,26 @@ public class JobMonitoringAlertEmissionService {
         if (violation == Violation.FAILED_PARTITION) {
             detail.put("failedPartitionCount", candidate.failedPartitionCount());
         }
-        boolean isWorkflowChildJob = candidate.workflowRunId() != null && candidate.triggerRequestId() != null;
-        String monitoringResourceKey =
-                isWorkflowChildJob ? "workflow_job_request:" + candidate.triggerRequestId() : null;
-        if (monitoringResourceKey != null) {
-            detail.put("monitoringResourceKey", monitoringResourceKey);
-        }
+        return detail;
+    }
 
-        String detailJson = JsonUtils.toJson(detail);
-        AlertEmitCommand request = AlertEmitCommand.builder()
-                .tenantId(candidate.tenantId())
-                .serviceName("batch-orchestrator")
-                .alertType(violation.alertType())
-                .severity(EmptyValues.isBlank(candidate.severity()) ? "WARN" : candidate.severity())
-                .title(violation.title(candidate.jobCode()))
-                .detailJson(detailJson)
-                .resourceKey(
-                        monitoringResourceKey == null
-                                ? String.valueOf(candidate.jobInstanceId())
-                                : monitoringResourceKey)
-                .traceId(candidate.traceId())
-                .build();
-        alertEventService.emit(request);
-        return true;
+    private JobMonitoringAlertCandidate lockAndRecheckCandidate(
+            JobMonitoringAlertCandidate scanned, Violation violation) {
+        String tenantId = scanned.tenantId();
+        Long jobInstanceId = scanned.jobInstanceId();
+        Long triggerRequestId = scanned.triggerRequestId();
+        jobMonitoringMapper.setTenantContext(tenantId);
+        boolean lockAcquired = jobInstanceId != null
+                ? jobMonitoringMapper.tryAcquireInstanceAdvisoryLock(tenantId, jobInstanceId)
+                : triggerRequestId != null
+                        && jobMonitoringMapper.tryAcquireRequestAdvisoryLock(tenantId, triggerRequestId);
+        if (!lockAcquired) {
+            return null;
+        }
+        int lookbackSeconds = properties.getJobMonitoring().getFailedPartitionLookbackSeconds();
+        JobMonitoringRecheckQuery query = new JobMonitoringRecheckQuery(
+                tenantId, jobInstanceId, triggerRequestId, violation.name(), lookbackSeconds);
+        return jobMonitoringMapper.selectCandidateForRecheck(query);
     }
 
     public enum Violation {

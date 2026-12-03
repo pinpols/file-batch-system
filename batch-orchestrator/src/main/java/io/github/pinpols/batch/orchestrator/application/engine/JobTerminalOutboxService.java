@@ -36,6 +36,26 @@ public class JobTerminalOutboxService {
             throw new IllegalStateException("terminal Job snapshot is incomplete");
         }
         WorkflowRunEntity owner = workflows.selectByNodeJobInstanceId(tenant, jobInstanceId);
+        DomainEvent terminalEvent = terminalEvent(tenant, jobInstanceId, job, owner);
+        publisher.publish(terminalEvent);
+    }
+
+    private DomainEvent terminalEvent(
+            String tenant, Long jobInstanceId, JobInstanceEntity job, WorkflowRunEntity owner) {
+        Map<String, Object> payload = terminalPayload(tenant, job, owner);
+        DomainEvent.Builder eventBuilder = DomainEvent.builder(tenant);
+        eventBuilder.aggregate("JOB_INSTANCE", jobInstanceId);
+        eventBuilder.type("JOB_TERMINAL");
+        String terminalStatus = job.getInstanceStatus();
+        String eventKey = OutboxEventKeyGenerator.forJobTerminal(tenant, jobInstanceId, terminalStatus);
+        eventBuilder.key(eventKey);
+        eventBuilder.payload(payload);
+        String eventTraceId = job.getTraceId();
+        eventBuilder.traceId(eventTraceId);
+        return eventBuilder.build();
+    }
+
+    private Map<String, Object> terminalPayload(String tenant, JobInstanceEntity job, WorkflowRunEntity owner) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("schemaVersion", "v1");
         payload.put("entityType", "JOB_INSTANCE");
@@ -53,16 +73,6 @@ public class JobTerminalOutboxService {
         payload.put("finishedAt", job.getFinishedAt().toString());
         payload.put("workflowRunId", owner == null ? null : owner.getId());
         payload.put("traceId", job.getTraceId());
-        DomainEvent.Builder eventBuilder = DomainEvent.builder(tenant);
-        eventBuilder.aggregate("JOB_INSTANCE", jobInstanceId);
-        eventBuilder.type("JOB_TERMINAL");
-        String terminalStatus = job.getInstanceStatus();
-        String eventKey = OutboxEventKeyGenerator.forJobTerminal(tenant, jobInstanceId, terminalStatus);
-        eventBuilder.key(eventKey);
-        eventBuilder.payload(payload);
-        String eventTraceId = job.getTraceId();
-        eventBuilder.traceId(eventTraceId);
-        DomainEvent terminalEvent = eventBuilder.build();
-        publisher.publish(terminalEvent);
+        return payload;
     }
 }

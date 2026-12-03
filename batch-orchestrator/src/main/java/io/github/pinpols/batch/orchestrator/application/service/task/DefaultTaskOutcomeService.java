@@ -151,16 +151,7 @@ public class DefaultTaskOutcomeService implements TaskOutcomeService {
             log.info("task outcome ignored (already {}): taskId={}", task.getTaskStatus(), command.taskId());
             return task;
         }
-        // 同一实例的状态写入必须统一遵循 instance advisory lock -> task -> partition 的锁序。
-        // 锁前只允许做无锁读取和参数校验；否则并发 outcome 会各自持有 task 行再等待同一实例锁，
-        // 持锁线程收敛实例子状态时又可能等待这些 task 行，形成 advisory/row-lock 环形死锁。
-        if (task.getJobInstanceId() != null) {
-            Long jobInstanceId = task.getJobInstanceId();
-            advisoryLockWaitTimer.record(() -> {
-                jobMappers.jobInstanceMapper.acquireInstanceAdvisoryLock(command.tenantId(), jobInstanceId);
-            });
-            workflowRunReportLock.acquireForJobInstance(command.tenantId(), jobInstanceId);
-        }
+        acquireReportFences(command, task);
         // 围栏后重新读取。非幂等启动标记和租约回收共用同一个
         // advisory 锁；等待任一操作完成的报告必须读取其已提交的
         // Task/分区状态，再决定是否允许重放。
@@ -183,6 +174,35 @@ public class DefaultTaskOutcomeService implements TaskOutcomeService {
         // R3-P1-10 一致性:report 纳入 partition invocation fence,与 renew/updateOutputSummary 同一守卫宇宙。
         requireCurrentInvocation(command, task, partition);
         Instant finishedAt = BatchDateTimeSupport.utcNow();
+        PreparedOutcome outcome = prepareOutcome(command, task, partition);
+        JobTaskEntity finishedTask = finishRunningTask(outcome, task);
+        String outputSummary = TaskOutcomeSummaryBuilder.buildOutputSummary(outcome.command(), task);
+        JobInstanceEntity transitionedInstance = persistPartitionOutcome(outcome, task, partition, outputSummary);
+        advanceReportedProgress(outcome, task, transitionedInstance, finishedAt, outputSummary);
+        if (!outcome.retryScheduled()) {
+            // AFTER_COMMIT 监听器会合并同一波 report，不能在事务内直接扫描，否则可能读到未提交状态。
+            applicationEventPublisher.publishEvent(
+                    new WaitingCapacityReleasedEvent(outcome.command().tenantId()));
+        }
+        return finishedTask;
+    }
+
+    private void acquireReportFences(TaskOutcomeCommand command, JobTaskEntity task) {
+        // 同一实例的状态写入必须统一遵循 instance advisory lock -> task -> partition 的锁序。
+        // 锁前只允许做无锁读取和参数校验；否则并发 outcome 会各自持有 task 行再等待同一实例锁，
+        // 持锁线程收敛实例子状态时又可能等待这些 task 行，形成 advisory/row-lock 环形死锁。
+        if (task.getJobInstanceId() == null) {
+            return;
+        }
+        Long jobInstanceId = task.getJobInstanceId();
+        advisoryLockWaitTimer.record(() -> {
+            jobMappers.jobInstanceMapper.acquireInstanceAdvisoryLock(command.tenantId(), jobInstanceId);
+        });
+        workflowRunReportLock.acquireForJobInstance(command.tenantId(), jobInstanceId);
+    }
+
+    private PreparedOutcome prepareOutcome(
+            TaskOutcomeCommand command, JobTaskEntity task, JobPartitionEntity partition) {
         // 成功回报无需额外读取 job_instance；失败路径在实例锁后读取当前快照计算重试治理决策。
         // 实例推进也在锁内读取权威状态，避免成功路径重复点查同一热表行。
         TaskOutcomeCommand outcomeCommand = command;
@@ -214,17 +234,24 @@ public class DefaultTaskOutcomeService implements TaskOutcomeService {
         String resolvedFailureClass = failure == null || cancellationOutcome
                 ? null
                 : failureClassifier.classify(failure.failureClass(), null).code();
+        return new PreparedOutcome(outcomeCommand, result, disposition, resolvedFailureClass);
+    }
+
+    private JobTaskEntity finishRunningTask(PreparedOutcome outcome, JobTaskEntity task) {
+        TaskOutcomeCommand command = outcome.command();
+        boolean cancellationOutcome = outcome.disposition() == FailureDisposition.CANCELLED;
+        String resolvedFailureClass = outcome.failureClass();
         FinishTaskParam.FinishTaskParamBuilder finishTaskParamBuilder =
                 FinishTaskParam.builder().tenantId(command.tenantId()).id(command.taskId());
-        String resolvedTaskStatus = resolveTaskStatus(outcomeCommand, cancellationOutcome);
+        String resolvedTaskStatus = resolveTaskStatus(command, cancellationOutcome);
         JobTaskEntity finishedTask = jobMappers.jobTaskMapper.finishTask(finishTaskParamBuilder
                 .taskStatus(resolvedTaskStatus)
                 .expectedStatus(TaskStatus.RUNNING.code())
-                .resultSummary(outcomeCommand.resultSummary())
-                .errorCode(outcomeCommand.errorCode())
-                .errorMessage(outcomeCommand.errorMessage())
-                .errorKey(outcomeCommand.errorKey())
-                .errorArgs(outcomeCommand.errorArgs())
+                .resultSummary(command.resultSummary())
+                .errorCode(command.errorCode())
+                .errorMessage(command.errorMessage())
+                .errorKey(command.errorKey())
+                .errorArgs(command.errorArgs())
                 .failureClass(resolvedFailureClass)
                 .expectedVersion(task.getVersion())
                 .build());
@@ -234,10 +261,14 @@ public class DefaultTaskOutcomeService implements TaskOutcomeService {
                     ResultCode.STATE_CONFLICT.detailKey(),
                     "task already finished by concurrent update: taskId=" + command.taskId());
         }
+        return finishedTask;
+    }
 
-        String outputSummary = TaskOutcomeSummaryBuilder.buildOutputSummary(outcomeCommand, task);
+    private JobInstanceEntity persistPartitionOutcome(
+            PreparedOutcome outcome, JobTaskEntity task, JobPartitionEntity partition, String outputSummary) {
+        TaskOutcomeCommand outcomeCommand = outcome.command();
         JobInstanceEntity transitionedInstance;
-        if (result instanceof TaskExecutionResult.Success success) {
+        if (outcome.result() instanceof TaskExecutionResult.Success success) {
             transitionedInstance = applySuccessOutcome(outcomeCommand, partition, outputSummary);
             // ADR-030 §F：worker 上报的 ContentVerifier 失败 → 同事务写 outbox_event(verifier.failure.v1)。
             // 软告警语义：不翻转 task SUCCESS，仅产出可订阅的事件供告警面板消费。
@@ -246,9 +277,10 @@ public class DefaultTaskOutcomeService implements TaskOutcomeService {
             // (保留旧值,下次启动时同 IN 不变);仅成功路径推水位,失败/重试不应推进。
             advanceHighWaterMark(outcomeCommand, task, success);
         } else {
-            transitionedInstance = applyFailureOutcome(outcomeCommand, partition, retryScheduled, outputSummary);
+            transitionedInstance =
+                    applyFailureOutcome(outcomeCommand, partition, outcome.retryScheduled(), outputSummary);
         }
-        if (partition != null && disposition == FailureDisposition.RETRY_SCHEDULED) {
+        if (partition != null && outcome.disposition() == FailureDisposition.RETRY_SCHEDULED) {
             // RETRYING 使用独立状态更新；保留 invocation fence，防止迟到报告覆盖下一次执行的输出。
             // SUCCESS/最终 FAILED 已把摘要合并进 markStatus，同一 CAS 原子落库，避免每个终态多一次 UPDATE/WAL。
             jobMappers.jobPartitionMapper.updateOutputSummary(
@@ -257,21 +289,36 @@ public class DefaultTaskOutcomeService implements TaskOutcomeService {
                     outputSummary,
                     outcomeCommand.partitionInvocationId());
         }
+        return transitionedInstance;
+    }
+
+    private void advanceReportedProgress(
+            PreparedOutcome outcome,
+            JobTaskEntity task,
+            JobInstanceEntity transitionedInstance,
+            Instant finishedAt,
+            String outputSummary) {
         // step 镜像用于"按 step 维度"看执行状态/重试次数，与 task/partition 状态保持一致口径。
-        updateStepInstanceProgress(outcomeCommand, task, disposition, finishedAt, outputSummary);
+        updateStepInstanceProgress(outcome.command(), task, outcome.disposition(), finishedAt, outputSummary);
         // 终态 CTE 会同步递增 job_instance 的分区计数和 version，并直接返回权威快照；虚拟任务、重试路径
         // 或 CAS 未命中时才回读。两条路径都位于 instance advisory lock 保护范围内。
         JobInstanceEntity jobInstance = transitionedInstance != null
                 ? transitionedInstance
-                : jobMappers.jobInstanceMapper.selectById(command.tenantId(), task.getJobInstanceId());
+                : jobMappers.jobInstanceMapper.selectById(outcome.command().tenantId(), task.getJobInstanceId());
         if (jobInstance != null) {
-            instanceProgressor.advance(outcomeCommand, task, jobInstance, finishedAt);
+            instanceProgressor.advance(outcome.command(), task, jobInstance, finishedAt);
         }
-        if (!retryScheduled) {
-            // AFTER_COMMIT 监听器会合并同一波 report，不能在事务内直接扫描，否则可能读到未提交状态。
-            applicationEventPublisher.publishEvent(new WaitingCapacityReleasedEvent(outcomeCommand.tenantId()));
+    }
+
+    private record PreparedOutcome(
+            TaskOutcomeCommand command,
+            TaskExecutionResult result,
+            FailureDisposition disposition,
+            String failureClass) {
+
+        boolean retryScheduled() {
+            return disposition == FailureDisposition.RETRY_SCHEDULED;
         }
-        return finishedTask;
     }
 
     /** 只在成功回报内推进水位，保持原 CAS 和迟到分区保护。 */

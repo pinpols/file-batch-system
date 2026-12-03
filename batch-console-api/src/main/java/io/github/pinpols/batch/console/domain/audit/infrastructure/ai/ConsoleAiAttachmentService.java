@@ -58,37 +58,7 @@ public class ConsoleAiAttachmentService implements ConsoleAiAttachmentUseCase {
                 ConsoleAiImageNormalizer.normalize(input, aiProperties.getImage());
         String inputSha256 = Hashes.sha256Hex(input);
         UploadReservation reservation = template().execute(status -> {
-            mapper.setTenantContext(tenantId);
-            mapper.lockUploadQuota(tenantId);
-            ConsoleAiAttachmentEntity existing = mapper.byClientId(tenantId, ownerUserId, clientAttachmentId);
-            if (existing != null) return new UploadReservation(existing, false);
-            ConsoleAiProperties.Image limits = aiProperties.getImage();
-            boolean uploadWouldExceedQuota =
-                    mapper.activeDraftCount(tenantId, ownerUserId) >= limits.getMaxDraftsPerUser()
-                            || mapper.activeDraftBytes(tenantId, ownerUserId) + image.bytes().length
-                                    > limits.getMaxDraftBytesPerUser()
-                            || mapper.retainedBytesForUser(tenantId, ownerUserId) + image.bytes().length
-                                    > limits.getMaxRetainedBytesPerUser()
-                            || mapper.retainedBytesForTenant(tenantId) + image.bytes().length
-                                    > limits.getMaxRetainedBytesPerTenant();
-            if (uploadWouldExceedQuota) {
-                throw BizException.of(ResultCode.RATE_LIMITED, "error.ai.rate_limited");
-            }
-            ConsoleAiAttachmentEntity created = new ConsoleAiAttachmentEntity();
-            created.setTenantId(tenantId);
-            created.setId(UUID.randomUUID());
-            created.setOwnerUserId(ownerUserId);
-            created.setClientAttachmentId(clientAttachmentId);
-            created.setInputSha256(inputSha256);
-            created.setObjectKey("ai/images/" + UUID.randomUUID());
-            created.setByteSize((long) image.bytes().length);
-            Instant draftCreatedAt = Instant.now();
-            long draftRetentionHours = aiProperties.getImage().getDraftRetentionHours();
-            Instant draftExpiresAt = draftCreatedAt.plus(draftRetentionHours, ChronoUnit.HOURS);
-            created.setExpiresAt(draftExpiresAt);
-            boolean inserted = mapper.insert(created) == 1;
-            ConsoleAiAttachmentEntity currentRow = mapper.byClientId(tenantId, ownerUserId, clientAttachmentId);
-            return new UploadReservation(currentRow, inserted);
+            return reserveUpload(tenantId, ownerUserId, clientAttachmentId, image, inputSha256);
         });
         ConsoleAiAttachmentEntity row = reservation == null ? null : reservation.row();
         if (row == null) throw unavailable();
@@ -99,6 +69,16 @@ public class ConsoleAiAttachmentService implements ConsoleAiAttachmentUseCase {
         if (!reservation.created()) {
             throw BizException.of(ResultCode.CONFLICT, "error.common.state_conflict");
         }
+        storeAndMarkDraft(tenantId, row, image);
+        ConsoleAiAttachmentEntity refreshedRow = template().execute(status -> {
+            mapper.setTenantContext(tenantId);
+            return mapper.byId(tenantId, row.getId());
+        });
+        return view(refreshedRow);
+    }
+
+    private void storeAndMarkDraft(
+            String tenantId, ConsoleAiAttachmentEntity row, ConsoleAiImageNormalizer.NormalizedImage image) {
         byte[] ciphertext = cryptoService.encrypt(image.bytes(), null);
         objectStore.put(
                 attachmentBucket(),
@@ -125,12 +105,47 @@ public class ConsoleAiAttachmentService implements ConsoleAiAttachmentUseCase {
                             .build();
             return mapper.markDraft(consoleAiAttachmentMarkDraftParam);
         });
-        if (updated != 1) throw unavailable();
-        ConsoleAiAttachmentEntity refreshedRow = template().execute(status -> {
-            mapper.setTenantContext(tenantId);
-            return mapper.byId(tenantId, row.getId());
-        });
-        return view(refreshedRow);
+        if (updated != 1) {
+            throw unavailable();
+        }
+    }
+
+    private UploadReservation reserveUpload(
+            String tenantId,
+            String ownerUserId,
+            UUID clientAttachmentId,
+            ConsoleAiImageNormalizer.NormalizedImage image,
+            String inputSha256) {
+        mapper.setTenantContext(tenantId);
+        mapper.lockUploadQuota(tenantId);
+        ConsoleAiAttachmentEntity existing = mapper.byClientId(tenantId, ownerUserId, clientAttachmentId);
+        if (existing != null) return new UploadReservation(existing, false);
+        ConsoleAiProperties.Image limits = aiProperties.getImage();
+        boolean uploadWouldExceedQuota = mapper.activeDraftCount(tenantId, ownerUserId) >= limits.getMaxDraftsPerUser()
+                || mapper.activeDraftBytes(tenantId, ownerUserId) + image.bytes().length
+                        > limits.getMaxDraftBytesPerUser()
+                || mapper.retainedBytesForUser(tenantId, ownerUserId) + image.bytes().length
+                        > limits.getMaxRetainedBytesPerUser()
+                || mapper.retainedBytesForTenant(tenantId) + image.bytes().length
+                        > limits.getMaxRetainedBytesPerTenant();
+        if (uploadWouldExceedQuota) {
+            throw BizException.of(ResultCode.RATE_LIMITED, "error.ai.rate_limited");
+        }
+        ConsoleAiAttachmentEntity created = new ConsoleAiAttachmentEntity();
+        created.setTenantId(tenantId);
+        created.setId(UUID.randomUUID());
+        created.setOwnerUserId(ownerUserId);
+        created.setClientAttachmentId(clientAttachmentId);
+        created.setInputSha256(inputSha256);
+        created.setObjectKey("ai/images/" + UUID.randomUUID());
+        created.setByteSize((long) image.bytes().length);
+        Instant draftCreatedAt = Instant.now();
+        long draftRetentionHours = aiProperties.getImage().getDraftRetentionHours();
+        Instant draftExpiresAt = draftCreatedAt.plus(draftRetentionHours, ChronoUnit.HOURS);
+        created.setExpiresAt(draftExpiresAt);
+        boolean inserted = mapper.insert(created) == 1;
+        ConsoleAiAttachmentEntity currentRow = mapper.byClientId(tenantId, ownerUserId, clientAttachmentId);
+        return new UploadReservation(currentRow, inserted);
     }
 
     @Override

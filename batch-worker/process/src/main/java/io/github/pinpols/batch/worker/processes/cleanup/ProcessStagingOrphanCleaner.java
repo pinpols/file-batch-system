@@ -173,36 +173,7 @@ public class ProcessStagingOrphanCleaner {
         }
         int deleted = 0;
         for (String tenantId : platformMapper.listCleanupTenants()) {
-            Instant cursorTime = null;
-            String cursorGenerationId = null;
-            while (deleted < batchSize) {
-                List<ProcessStagingGenerationCandidate> candidates = businessCleanup.listExpiredAfter(
-                        tenantId, retentionHours, batchSize, cursorTime, cursorGenerationId);
-                if (EmptyValues.isEmpty(Objects.requireNonNull(candidates))) {
-                    break;
-                }
-                for (ProcessStagingGenerationCandidate candidate : candidates) {
-                    if (deleted >= batchSize) {
-                        break;
-                    }
-                    try {
-                        deleted += cleanupFence.reclaimIfStale(candidate, batchSize - deleted);
-                    } catch (RuntimeException ex) {
-                        log.warn(
-                                "process staging generation cleanup failed: tenant={}, task={}, generation={}, cause={}",
-                                candidate.getTenantId(),
-                                candidate.getTaskId(),
-                                candidate.getGenerationId(),
-                                SwallowedExceptionLogger.summary(ex));
-                    }
-                }
-                ProcessStagingGenerationCandidate lastCandidate = candidates.getLast();
-                cursorTime = Objects.requireNonNull(lastCandidate.getCreatedAt());
-                cursorGenerationId = Objects.requireNonNull(lastCandidate.getGenerationId());
-                if (candidates.size() < batchSize) {
-                    break;
-                }
-            }
+            deleted = cleanTenantGenerations(tenantId, retentionHours, batchSize, deleted);
             if (deleted >= batchSize) {
                 break;
             }
@@ -218,6 +189,45 @@ public class ProcessStagingOrphanCleaner {
             }
         }
         return deleted;
+    }
+
+    private int cleanTenantGenerations(String tenantId, int retentionHours, int batchSize, int deleted) {
+        Instant cursorTime = null;
+        String cursorGenerationId = null;
+        while (deleted < batchSize) {
+            List<ProcessStagingGenerationCandidate> candidates = businessCleanup.listExpiredAfter(
+                    tenantId, retentionHours, batchSize, cursorTime, cursorGenerationId);
+            if (EmptyValues.isEmpty(Objects.requireNonNull(candidates))) {
+                break;
+            }
+            for (ProcessStagingGenerationCandidate candidate : candidates) {
+                if (deleted >= batchSize) {
+                    break;
+                }
+                deleted += reclaimCandidate(candidate, batchSize - deleted);
+            }
+            ProcessStagingGenerationCandidate lastCandidate = candidates.getLast();
+            cursorTime = Objects.requireNonNull(lastCandidate.getCreatedAt());
+            cursorGenerationId = Objects.requireNonNull(lastCandidate.getGenerationId());
+            if (candidates.size() < batchSize) {
+                break;
+            }
+        }
+        return deleted;
+    }
+
+    private int reclaimCandidate(ProcessStagingGenerationCandidate candidate, int remaining) {
+        try {
+            return cleanupFence.reclaimIfStale(candidate, remaining);
+        } catch (RuntimeException ex) {
+            log.warn(
+                    "process staging generation cleanup failed: tenant={}, task={}, generation={}, cause={}",
+                    candidate.getTenantId(),
+                    candidate.getTaskId(),
+                    candidate.getGenerationId(),
+                    SwallowedExceptionLogger.summary(ex));
+        }
+        return 0;
     }
 
     /** Gauge 回调只返回最近一次 RLS-scoped 后台扫描的结果，不在 scrape 期间直查数据库。 */

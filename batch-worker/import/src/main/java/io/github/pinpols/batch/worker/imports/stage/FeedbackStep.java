@@ -46,6 +46,12 @@ public class FeedbackStep implements ImportStageStep {
         if (DryRunGuard.fromAttributes(context.getAttributes()).isDryRun()) {
             return ImportStageResult.success(stage());
         }
+        FileAuditParam audit = buildFeedbackAudit(context);
+        fileAudits.appendAudit(audit);
+        return ImportStageResult.success(stage());
+    }
+
+    private FileAuditParam buildFeedbackAudit(ImportJobContext context) {
         Map<String, Object> attrs = context.getAttributes();
         Long fileId = PlatformRuntimeValues.toLong(attrs.get(PipelineRuntimeKeys.FILE_ID));
         Map<String, Object> detailSummary = new LinkedHashMap<>();
@@ -64,12 +70,10 @@ public class FeedbackStep implements ImportStageStep {
                 .operatorId(context.getWorkerId());
         Object traceId = attrs.get(PipelineRuntimeKeys.TRACE_ID);
         String traceIdText = String.valueOf(traceId);
-        FileAuditParam audit = auditParam
+        return auditParam
                 .traceId(traceIdText)
                 .evidenceRef(null)
                 .detailSummary(detailSummary)
                 .build();
-        fileAudits.appendAudit(audit);
-        return ImportStageResult.success(stage());
     }
 }

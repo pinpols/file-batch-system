@@ -80,6 +80,13 @@ public class DispatchChannelGateway {
             deliveryMetrics.recordDelivery(channelType, false, true);
             return DispatchResult.failureWithoutReceipt("dispatch circuit open");
         }
+        DispatchResult result = dispatchWithCircuitPermit(command, channelType, cbKey);
+        recordChannelHealthOutcome(command, channelConfig, channelCode, result);
+        deliveryMetrics.recordDelivery(channelType, result.success(), false);
+        return result;
+    }
+
+    private DispatchResult dispatchWithCircuitPermit(DispatchCommand command, String channelType, String cbKey) {
         // allow() 已取一个熔断许可(HALF_OPEN 探测许可有限)。适配器解析/投递异常必须释放许可；
         // 外部投递返回后，健康快照是辅助状态，不能把已成功的外部副作用变成失败并导致重投。
         DispatchResult result;
@@ -95,6 +102,11 @@ public class DispatchChannelGateway {
         } else {
             circuitBreaker.recordFailure(cbKey);
         }
+        return result;
+    }
+
+    private void recordChannelHealthOutcome(
+            DispatchCommand command, Map<String, Object> channelConfig, String channelCode, DispatchResult result) {
         try {
             healthService.recordDispatchOutcome(
                     channelConfig, result.success(), result.message(), result.evidenceRef());
@@ -105,8 +117,6 @@ public class DispatchChannelGateway {
                     LogSanitizer.value(channelCode),
                     SwallowedExceptionLogger.summary(e));
         }
-        deliveryMetrics.recordDelivery(channelType, result.success(), false);
-        return result;
     }
 
     /**

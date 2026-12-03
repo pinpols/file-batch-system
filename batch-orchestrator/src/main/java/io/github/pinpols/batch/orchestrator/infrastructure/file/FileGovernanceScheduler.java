@@ -113,6 +113,10 @@ public class FileGovernanceScheduler {
                 properties.getLatency().getProcessingDelayThresholdSeconds(),
                 properties.getLatency().getProcessingDelayMaxAgeSeconds(),
                 properties.getLatency().getSampleSize());
+        publishLatencyMetrics(tenantId, metrics);
+    }
+
+    private void publishLatencyMetrics(String tenantId, FileGovernanceLatencyMetrics metrics) {
         long arrivalCount = metrics.arrivalDelayViolations();
         long arrivalMax = metrics.maxArrivalDelaySeconds();
         long processingCount = metrics.processingDelayViolations();
@@ -264,18 +268,13 @@ public class FileGovernanceScheduler {
         }
         FileGovernanceArrivalViews.ArrivalCandidateView firstFile = groupFiles.get(0);
         Set<String> requiredFiles = parseRequiredFileSet(firstFile.requiredFileSet());
-        Set<String> arrivedFiles = new HashSet<>();
-        for (FileGovernanceArrivalViews.ArrivalCandidateView file : groupFiles) {
-            String fileName = file.fileName();
-            if (fileName != null) {
-                arrivedFiles.add(fileName);
-            }
-        }
+        Set<String> arrivedFiles = collectArrivedFiles(groupFiles);
         Set<String> missingFiles = new HashSet<>(requiredFiles);
         missingFiles.removeAll(arrivedFiles);
+        ArrivalGroupUpdateFiles files = new ArrivalGroupUpdateFiles(groupFiles, requiredFiles, missingFiles);
         // 文件已齐且请求已交给批次日等待队列后,到达超时不再覆盖该请求的真实恢复结果。
         if ("BUNDLE_LAUNCH_WAITING".equals(firstFile.arrivalReason())) {
-            return triggerArrivalGroup(key, groupFiles, requiredFiles, missingFiles, "ALL_FILES_ARRIVED", now);
+            return triggerArrivalGroup(key, files, "ALL_FILES_ARRIVED", now);
         }
         Instant latestTolerableTime = parseInstant(firstFile.latestTolerableTime());
         boolean triggerOnComplete = parseBoolean(
@@ -284,48 +283,11 @@ public class FileGovernanceScheduler {
                 firstFile.arrivalTimeoutAction(), properties.getArrival().getDefaultTimeoutAction());
         boolean timedOut = latestTolerableTime != null && now.isAfter(latestTolerableTime);
         if (timedOut) {
-            if ("MANUAL_CONFIRM".equalsIgnoreCase(timeoutAction)) {
-                ArrivalGroupUpdateState updateState = new ArrivalGroupUpdateState(
-                        STATUS_WAITING_MANUAL_CONFIRM, "TIMEOUT_WAITING_MANUAL_CONFIRM", now);
-                ArrivalGroupUpdateFiles updateFiles =
-                        new ArrivalGroupUpdateFiles(groupFiles, requiredFiles, missingFiles);
-                ArrivalGroupUpdateContext updateContext = new ArrivalGroupUpdateContext(key, updateState, updateFiles);
-                updateGroupState(updateContext);
-                return new ArrivalGroupDecision(STATUS_WAITING_MANUAL_CONFIRM);
-            }
-            if ("BLOCK_DOWNSTREAM".equalsIgnoreCase(timeoutAction) || "BLOCK".equalsIgnoreCase(timeoutAction)) {
-                ArrivalGroupUpdateState updateState =
-                        new ArrivalGroupUpdateState(STATUS_TIMEOUT, "LATEST_TOLERABLE_TIME_EXCEEDED", now);
-                ArrivalGroupUpdateFiles updateFiles =
-                        new ArrivalGroupUpdateFiles(groupFiles, requiredFiles, missingFiles);
-                ArrivalGroupUpdateContext updateContext = new ArrivalGroupUpdateContext(key, updateState, updateFiles);
-                updateGroupState(updateContext);
-                return new ArrivalGroupDecision(STATUS_TIMEOUT);
-            }
-            return triggerArrivalGroup(
-                    key, groupFiles, requiredFiles, missingFiles, "TIMEOUT_OVERRIDE_" + timeoutAction, now);
+            return applyArrivalTimeout(key, files, timeoutAction, now);
         }
         boolean allRequiredFilesArrived = EmptyValues.isNotEmpty(requiredFiles) && EmptyValues.isEmpty(missingFiles);
         if (allRequiredFilesArrived) {
-            if (properties.getArrival().isRequireVerified() && !allMembersVerified(groupFiles)) {
-                // 文件名虽齐，但有成员缺少实际字节校验形成的 VERIFIED 证据：保持等待，超时仍走 timeoutAction。
-                ArrivalGroupUpdateState updateState =
-                        new ArrivalGroupUpdateState(STATUS_WAITING_ARRIVAL, "ARRIVED_PENDING_VERIFY", now);
-                ArrivalGroupUpdateFiles updateFiles =
-                        new ArrivalGroupUpdateFiles(groupFiles, requiredFiles, missingFiles);
-                ArrivalGroupUpdateContext updateContext = new ArrivalGroupUpdateContext(key, updateState, updateFiles);
-                updateGroupState(updateContext);
-                return new ArrivalGroupDecision(STATUS_WAITING_ARRIVAL);
-            }
-            if (triggerOnComplete) {
-                return triggerArrivalGroup(key, groupFiles, requiredFiles, missingFiles, "ALL_FILES_ARRIVED", now);
-            }
-            ArrivalGroupUpdateState updateState =
-                    new ArrivalGroupUpdateState(STATUS_WAITING_MANUAL_CONFIRM, "COMPLETE_WAITING_MANUAL_CONFIRM", now);
-            ArrivalGroupUpdateFiles updateFiles = new ArrivalGroupUpdateFiles(groupFiles, requiredFiles, missingFiles);
-            ArrivalGroupUpdateContext updateContext = new ArrivalGroupUpdateContext(key, updateState, updateFiles);
-            updateGroupState(updateContext);
-            return new ArrivalGroupDecision(STATUS_WAITING_MANUAL_CONFIRM);
+            return applyCompleteArrival(key, files, triggerOnComplete, now);
         }
         // 配置不全守卫:有 fileGroupCode 但 requiredFileSet 为空 → 既不能判定"完成"也不能判定"等"。
         // 此时若仍写 WAITING_ARRIVAL,scheduler 会在每个 30s tick 重复评估同一行,造成日志 +
@@ -340,24 +302,58 @@ public class FileGovernanceScheduler {
                     arrivedFiles.size());
             return new ArrivalGroupDecision(null);
         }
-        ArrivalGroupUpdateState updateState =
-                new ArrivalGroupUpdateState(STATUS_WAITING_ARRIVAL, "WAITING_REQUIRED_FILES", now);
-        ArrivalGroupUpdateFiles updateFiles = new ArrivalGroupUpdateFiles(groupFiles, requiredFiles, missingFiles);
-        ArrivalGroupUpdateContext updateContext = new ArrivalGroupUpdateContext(key, updateState, updateFiles);
+        return transitionArrivalGroup(key, files, STATUS_WAITING_ARRIVAL, "WAITING_REQUIRED_FILES", now);
+    }
+
+    private Set<String> collectArrivedFiles(List<FileGovernanceArrivalViews.ArrivalCandidateView> groupFiles) {
+        Set<String> arrivedFiles = new HashSet<>();
+        for (FileGovernanceArrivalViews.ArrivalCandidateView file : groupFiles) {
+            String fileName = file.fileName();
+            if (fileName != null) {
+                arrivedFiles.add(fileName);
+            }
+        }
+        return arrivedFiles;
+    }
+
+    private ArrivalGroupDecision applyArrivalTimeout(
+            ArrivalGroupKey key, ArrivalGroupUpdateFiles files, String timeoutAction, Instant now) {
+        if ("MANUAL_CONFIRM".equalsIgnoreCase(timeoutAction)) {
+            return transitionArrivalGroup(
+                    key, files, STATUS_WAITING_MANUAL_CONFIRM, "TIMEOUT_WAITING_MANUAL_CONFIRM", now);
+        }
+        if ("BLOCK_DOWNSTREAM".equalsIgnoreCase(timeoutAction) || "BLOCK".equalsIgnoreCase(timeoutAction)) {
+            return transitionArrivalGroup(key, files, STATUS_TIMEOUT, "LATEST_TOLERABLE_TIME_EXCEEDED", now);
+        }
+        return triggerArrivalGroup(key, files, "TIMEOUT_OVERRIDE_" + timeoutAction, now);
+    }
+
+    private ArrivalGroupDecision applyCompleteArrival(
+            ArrivalGroupKey key, ArrivalGroupUpdateFiles files, boolean triggerOnComplete, Instant now) {
+        if (properties.getArrival().isRequireVerified() && !allMembersVerified(files.groupFiles())) {
+            // 文件名虽齐，但没有完整的实际字节校验证据，超时仍走 timeoutAction。
+            return transitionArrivalGroup(key, files, STATUS_WAITING_ARRIVAL, "ARRIVED_PENDING_VERIFY", now);
+        }
+        if (triggerOnComplete) {
+            return triggerArrivalGroup(key, files, "ALL_FILES_ARRIVED", now);
+        }
+        return transitionArrivalGroup(
+                key, files, STATUS_WAITING_MANUAL_CONFIRM, "COMPLETE_WAITING_MANUAL_CONFIRM", now);
+    }
+
+    private ArrivalGroupDecision transitionArrivalGroup(
+            ArrivalGroupKey key, ArrivalGroupUpdateFiles files, String state, String reason, Instant now) {
+        ArrivalGroupUpdateState updateState = new ArrivalGroupUpdateState(state, reason, now);
+        ArrivalGroupUpdateContext updateContext = new ArrivalGroupUpdateContext(key, updateState, files);
         updateGroupState(updateContext);
-        return new ArrivalGroupDecision(STATUS_WAITING_ARRIVAL);
+        return new ArrivalGroupDecision(state);
     }
 
     private ArrivalGroupDecision triggerArrivalGroup(
-            ArrivalGroupKey key,
-            List<FileGovernanceArrivalViews.ArrivalCandidateView> groupFiles,
-            Set<String> requiredFiles,
-            Set<String> missingFiles,
-            String reason,
-            Instant now) {
+            ArrivalGroupKey key, ArrivalGroupUpdateFiles files, String reason, Instant now) {
         BundleArrivalLauncher.LaunchOutcome outcome;
         try {
-            outcome = bundleArrivalLauncher.launchIfBundle(key.tenantId(), key.fileGroupCode(), groupFiles);
+            outcome = bundleArrivalLauncher.launchIfBundle(key.tenantId(), key.fileGroupCode(), files.groupFiles());
         } catch (RuntimeException exception) {
             // P1-2:束 launch 失败 → 保持组 retryable(不丢触发)。但永久畸形组(混 jobCode/bizDate)会每轮
             // sweep 重试,只 ERROR 日志运维不可见 → 加 counter 供告警(瞬时故障可恢复,永久故障靠该 metric
@@ -380,11 +376,7 @@ public class FileGovernanceScheduler {
             state = STATUS_WAITING_MANUAL_CONFIRM;
             reason = "BUNDLE_LAUNCH_REJECTED";
         }
-        ArrivalGroupUpdateState updateState = new ArrivalGroupUpdateState(state, reason, now);
-        ArrivalGroupUpdateFiles updateFiles = new ArrivalGroupUpdateFiles(groupFiles, requiredFiles, missingFiles);
-        ArrivalGroupUpdateContext updateContext = new ArrivalGroupUpdateContext(key, updateState, updateFiles);
-        updateGroupState(updateContext);
-        return new ArrivalGroupDecision(state);
+        return transitionArrivalGroup(key, files, state, reason, now);
     }
 
     private void updateGroupState(ArrivalGroupUpdateContext context) {

@@ -133,12 +133,7 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
         if (EmptyValues.isBlank(calendarCode) || workflowRun.getBizDate() == null) {
             return 0;
         }
-        // 与子请求准入的加锁顺序保持一致：先获取批次日围栏，再锁定父记录。
-        // 派发只读业务日状态，使用共享读者版本；结算的独占请求会等待本次派发提交。
-        batchDayInstanceMapper.acquireSettlementFenceShared(
-                workflowRun.getTenantId(), calendarCode, workflowRun.getBizDate());
-        WorkflowRunEntity currentRun = workflowMappers.workflowRunMapper.selectByTenantAndIdForUpdate(
-                workflowRun.getTenantId(), workflowRun.getId());
+        WorkflowRunEntity currentRun = lockWorkflowRunForDispatch(workflowRun, calendarCode);
         boolean currentRunIsMissingOrTerminal =
                 currentRun == null || WorkflowRunStatus.terminalCodes().contains(currentRun.getRunStatus());
         if (currentRunIsMissingOrTerminal) {
@@ -167,6 +162,24 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
         if (!workflowDagService.isNodeReadyForRunDispatch(workflowRun, node.nodeCode(), sourcePayload)) {
             return 0;
         }
+        return dispatchReadyNode(jobInstance, workflowRun, node, sourcePayload, traceId);
+    }
+
+    private WorkflowRunEntity lockWorkflowRunForDispatch(WorkflowRunEntity workflowRun, String calendarCode) {
+        // 与子请求准入的加锁顺序保持一致：先获取批次日围栏，再锁定父记录。
+        // 派发只读业务日状态，使用共享读者版本；结算的独占请求会等待本次派发提交。
+        batchDayInstanceMapper.acquireSettlementFenceShared(
+                workflowRun.getTenantId(), calendarCode, workflowRun.getBizDate());
+        return workflowMappers.workflowRunMapper.selectByTenantAndIdForUpdate(
+                workflowRun.getTenantId(), workflowRun.getId());
+    }
+
+    private int dispatchReadyNode(
+            JobInstanceEntity jobInstance,
+            WorkflowRunEntity workflowRun,
+            WorkflowDagService.DagNodeResolution node,
+            String sourcePayload,
+            String traceId) {
         WorkflowRunExecutionSnapshot executionSnapshot = WorkflowRunExecutionSnapshot.from(workflowRun);
         WorkflowNodeEntity workflowNode = executionSnapshot == null
                 ? workflowMappers.workflowNodeMapper.selectByWorkflowDefinitionIdAndNodeCode(
@@ -181,7 +194,16 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
         if (outcome.halt()) {
             return 0;
         }
-        String effectivePayload = outcome.effectivePayload();
+        return dispatchResolvedNode(jobInstance, workflowRun, node, workflowNode, outcome.effectivePayload(), traceId);
+    }
+
+    private int dispatchResolvedNode(
+            JobInstanceEntity jobInstance,
+            WorkflowRunEntity workflowRun,
+            WorkflowDagService.DagNodeResolution node,
+            WorkflowNodeEntity workflowNode,
+            String effectivePayload,
+            String traceId) {
         if (WorkflowNodeType.END.code().equals(workflowNode.getNodeType())) {
             Instant finishedAt = BatchDateTimeSupport.utcNow();
             createTerminalNodeRun(workflowRun.getId(), node, finishedAt);
@@ -251,22 +273,38 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
         if (deferredChildNodeIsNotReady) {
             return;
         }
+        if (!matchesFrozenDeferredChild(original, node)) {
+            return;
+        }
+        WorkflowRunEntity run = reloadDeferredChildParent(tenantId, original, node);
+        if (run == null) {
+            return;
+        }
+        recordDeferredChildRejection(run, node);
+    }
+
+    private boolean matchesFrozenDeferredChild(TriggerRequestEntity original, WorkflowNodeRunEntity node) {
         LaunchRequest frozen = JsonUtils.fromJson(original.getLaunchPayload(), LaunchRequest.class);
         if (!LaunchRequestIdentityGuard.matches(frozen, original) || frozen.params() == null) {
-            return;
+            return false;
         }
         Long frozenParentNodeRunId = integerIdentity(frozen.params().get("_parentNodeRunId"));
         if (!Objects.equals(frozenParentNodeRunId, node.getId())) {
-            return;
+            return false;
         }
         Long frozenParentWorkflowRunId = integerIdentity(frozen.params().get("_parentWorkflowRunId"));
         if (!Objects.equals(frozenParentWorkflowRunId, original.getParentWorkflowRunId())) {
-            return;
+            return false;
         }
         Object frozenParentNodeCode = frozen.params().get("_parentNodeCode");
         if (!Objects.equals(frozenParentNodeCode, original.getParentNodeCode())) {
-            return;
+            return false;
         }
+        return true;
+    }
+
+    private WorkflowRunEntity reloadDeferredChildParent(
+            String tenantId, TriggerRequestEntity original, WorkflowNodeRunEntity node) {
         WorkflowRunEntity run =
                 workflowMappers.workflowRunMapper.selectById(tenantId, original.getParentWorkflowRunId());
         boolean parentRunNoLongerMatchesDeferredChild = run == null
@@ -275,13 +313,17 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
                 || !Objects.equals(original.getBizDate(), run.getBizDate())
                 || Boolean.TRUE.equals(original.getDryRun()) != Boolean.TRUE.equals(run.getDryRun());
         if (parentRunNoLongerMatchesDeferredChild) {
-            return;
+            return null;
         }
         WorkflowRunExecutionSnapshot snapshot = WorkflowRunExecutionSnapshot.from(run);
         WorkflowNodeEntity definition = snapshot == null ? null : snapshot.node(node.getNodeCode());
         if (definition == null || !Objects.equals(definition.getRelatedJobCode(), original.getJobCode())) {
-            return;
+            return null;
         }
+        return run;
+    }
+
+    private void recordDeferredChildRejection(WorkflowRunEntity run, WorkflowNodeRunEntity node) {
         String sourcePayload = EmptyValues.isBlank(node.getSourcePayloadProtected())
                 ? null
                 : secretPayloadProtector.reveal(node.getSourcePayloadProtected());
@@ -589,12 +631,31 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
         if (planIsMissingOrHasNoPartitions) {
             return 0;
         }
+        String defaultWorkerType = plan.getDefaultWorkerType();
+        requireTaskNodeWorkerType(jobInstance, workflowRun, node, targetJobCode, defaultWorkerType);
+        String pinnedPayload = payloadBuilder.pinSystemPipelineIdentity(baseTaskPayload, defaultWorkerType);
+        NodeTaskSchedule schedule = scheduleTaskNode(jobInstance, workflowRun, node, workflowNode, plan, pinnedPayload);
+        assignNodePartitionIdentity(jobInstance, node, plan, targetJobCode);
+        List<JobPartitionEntity> newPartitions = partitionLifecycleService.createPartitions(
+                plan, jobInstance.getId(), schedule.decision().getPartitionStatus());
+        NodeTaskDispatch dispatch =
+                new NodeTaskDispatch(jobInstance, workflowRun, node, workflowNode, traceId, schedule);
+        dispatchNodePartitions(dispatch, newPartitions);
+        addExpectedPartitions(jobInstance, newPartitions.size());
+        return newPartitions.size();
+    }
+
+    private void requireTaskNodeWorkerType(
+            JobInstanceEntity jobInstance,
+            WorkflowRunEntity workflowRun,
+            WorkflowDagService.DagNodeResolution node,
+            String targetJobCode,
+            String defaultWorkerType) {
         // R7 log-audit-bug: 当 targetJobCode 在 job_definition 不存在 / 已 disabled 时，
         // SchedulePlanBuilder 仍会返回 plan 但 defaultWorkerType=null（jobDefinition 未命中）；
         // 之前会照常进入 createTask → INSERT job_task → 撞 NOT NULL 抛 PSQLException
         // → 整个 TriggerLaunchConsumer 无限循环重试 → DLQ 跳过。这里 fail-fast 拒绝派发，
         // 把节点 ready 状态留给重试 / 运维补 job_definition 后再次触发。
-        String defaultWorkerType = plan.getDefaultWorkerType();
         if (EmptyValues.isBlank(defaultWorkerType)) {
             log.error(
                     "workflow node task_type unresolved (job_definition missing or disabled): "
@@ -606,7 +667,15 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
             throw BizException.of(
                     ResultCode.NOT_FOUND, "error.workflow_node.related_job_definition_missing", targetJobCode);
         }
-        baseTaskPayload = payloadBuilder.pinSystemPipelineIdentity(baseTaskPayload, defaultWorkerType);
+    }
+
+    private NodeTaskSchedule scheduleTaskNode(
+            JobInstanceEntity jobInstance,
+            WorkflowRunEntity workflowRun,
+            WorkflowDagService.DagNodeResolution node,
+            WorkflowNodeEntity workflowNode,
+            SchedulePlan plan,
+            String pinnedPayload) {
         applyTaskNodeSchedulingOverrides(plan, workflowNode, jobInstance);
         // P1 动态 fan-out:节点配了 fanOut → 按上游 output 数组展开成 N 个并行分区(在资源调度前展开,
         // N 个分区都参与 worker 路由)。复用现有 partition 派发 + 聚合(N partition 终态聚合成节点终态),不另造状态机。
@@ -622,63 +691,93 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
                     decision.getReasonMessage());
         }
         SchedulePlanSupport.applySchedulingDecision(plan, decision);
-        assignNodePartitionIdentity(jobInstance, node, plan, targetJobCode);
-        List<JobPartitionEntity> newPartitions =
-                partitionLifecycleService.createPartitions(plan, jobInstance.getId(), decision.getPartitionStatus());
+        return new NodeTaskSchedule(plan, decision, pinnedPayload, fanOut);
+    }
+
+    private void dispatchNodePartitions(NodeTaskDispatch dispatch, List<JobPartitionEntity> partitions) {
+        JobInstanceEntity jobInstance = dispatch.jobInstance();
+        ResourceSchedulingDecision decision = dispatch.schedule().decision();
         int sequence = 1;
         int fanOutIndex = 0;
-        for (JobPartitionEntity partition : newPartitions) {
-            JobTaskEntity task = new JobTaskEntity();
-            task.setTenantId(jobInstance.getTenantId());
-            task.setJobInstanceId(jobInstance.getId());
-            task.setJobInstanceBizDate(jobInstance.getBizDate());
-            task.setJobPartitionId(partition.getId());
-            task.setTaskType(plan.getDefaultWorkerType());
-            task.setTaskSeq(sequence++);
-            String selectedWorkerId = resolveSelectedWorkerId(plan, partition);
-            task.setAssignedWorkerCode(selectedWorkerId);
-            task.setTaskStatus(decision.getTaskStatus());
-            task.setVersion(0L);
-            Integer taskPriority = DryRunSchedulingPriority.resolve(plan.isDryRun(), plan.getPriority());
-            task.setPriority(taskPriority);
-            // fan-out:每个并行分区拿不同的 item(注入到 payload),非 fan-out 走共享 payload(行为不变)。
-            String taskPayload = fanOut == null
-                    ? baseTaskPayload
-                    : WorkflowFanOutSupport.injectItem(
-                            baseTaskPayload,
-                            fanOut.itemParam(),
-                            fanOut.items().get(fanOutIndex),
-                            fanOutIndex,
-                            fanOut.items().size());
-            fanOutIndex++;
-            task.setTaskPayload(taskPayload);
-            task.setDryRun(plan.isDryRun());
-            // ORCH-P4-2：派单期把节点 startToClose timeout 拷到 task，让 TaskTimeoutEnforcer 自洽扫 job_task。
-            task.setTaskTimeoutSeconds(workflowNode.getTaskTimeoutSeconds());
+        for (JobPartitionEntity partition : partitions) {
+            JobTaskEntity task = createNodePartitionTask(dispatch, partition, sequence++, fanOutIndex++);
             taskCreationService.createTask(task);
             boolean partitionWasReleasedForDispatch = decision.isDispatchable()
                     && partitionLifecycleService.releaseForDispatch(
                             partition, task, PartitionStatus.CREATED.code(), TaskStatus.CREATED.code());
             if (partitionWasReleasedForDispatch) {
+                Long workflowRunId = dispatch.workflowRun().getId();
                 String dispatchEventKey = OutboxEventKeyGenerator.forWorkflowNodeDispatch(
-                        jobInstance.getTenantId(), workflowRun.getId(), node.nodeCode(), task.getId());
-                taskDispatchOutboxService.writeDispatchEvent(jobInstance, task, partition, traceId, dispatchEventKey);
+                        jobInstance.getTenantId(),
+                        workflowRunId,
+                        dispatch.node().nodeCode(),
+                        task.getId());
+                taskDispatchOutboxService.writeDispatchEvent(
+                        jobInstance, task, partition, dispatch.traceId(), dispatchEventKey);
             }
         }
+    }
+
+    private JobTaskEntity createNodePartitionTask(
+            NodeTaskDispatch dispatch, JobPartitionEntity partition, int sequence, int fanOutIndex) {
+        JobInstanceEntity jobInstance = dispatch.jobInstance();
+        NodeTaskSchedule schedule = dispatch.schedule();
+        SchedulePlan plan = schedule.plan();
+        JobTaskEntity task = new JobTaskEntity();
+        task.setTenantId(jobInstance.getTenantId());
+        task.setJobInstanceId(jobInstance.getId());
+        task.setJobInstanceBizDate(jobInstance.getBizDate());
+        task.setJobPartitionId(partition.getId());
+        task.setTaskType(plan.getDefaultWorkerType());
+        task.setTaskSeq(sequence);
+        String selectedWorkerId = resolveSelectedWorkerId(plan, partition);
+        task.setAssignedWorkerCode(selectedWorkerId);
+        task.setTaskStatus(schedule.decision().getTaskStatus());
+        task.setVersion(0L);
+        Integer taskPriority = DryRunSchedulingPriority.resolve(plan.isDryRun(), plan.getPriority());
+        task.setPriority(taskPriority);
+        // fan-out:每个并行分区拿不同的 item(注入到 payload),非 fan-out 走共享 payload(行为不变)。
+        FanOutPlan fanOut = schedule.fanOut();
+        String taskPayload = fanOut == null
+                ? schedule.basePayload()
+                : WorkflowFanOutSupport.injectItem(
+                        schedule.basePayload(),
+                        fanOut.itemParam(),
+                        fanOut.items().get(fanOutIndex),
+                        fanOutIndex,
+                        fanOut.items().size());
+        task.setTaskPayload(taskPayload);
+        task.setDryRun(plan.isDryRun());
+        // ORCH-P4-2：派单期把节点 startToClose timeout 拷到 task，让 TaskTimeoutEnforcer 自洽扫 job_task。
+        task.setTaskTimeoutSeconds(dispatch.workflowNode().getTaskTimeoutSeconds());
+        return task;
+    }
+
+    private void addExpectedPartitions(JobInstanceEntity jobInstance, int additionalCount) {
         int currentExpectedPartitionCount =
                 jobInstance.getExpectedPartitionCount() == null ? 0 : jobInstance.getExpectedPartitionCount();
         int updated = jobMappers.jobInstanceMapper.updateExpectedPartitionCount(
                 jobInstance.getTenantId(),
                 jobInstance.getId(),
-                currentExpectedPartitionCount + newPartitions.size(),
+                currentExpectedPartitionCount + additionalCount,
                 jobInstance.getVersion());
         if (updated <= 0) {
             throw new IllegalStateException("job instance expected partition count update conflict");
         }
-        jobInstance.setExpectedPartitionCount(currentExpectedPartitionCount + newPartitions.size());
+        jobInstance.setExpectedPartitionCount(currentExpectedPartitionCount + additionalCount);
         jobInstance.setVersion((jobInstance.getVersion() == null ? 0L : jobInstance.getVersion()) + 1);
-        return newPartitions.size();
     }
+
+    private record NodeTaskSchedule(
+            SchedulePlan plan, ResourceSchedulingDecision decision, String basePayload, FanOutPlan fanOut) {}
+
+    private record NodeTaskDispatch(
+            JobInstanceEntity jobInstance,
+            WorkflowRunEntity workflowRun,
+            WorkflowDagService.DagNodeResolution node,
+            WorkflowNodeEntity workflowNode,
+            String traceId,
+            NodeTaskSchedule schedule) {}
 
     /** 资源准入和任务载荷共用已合并参数，避免节点配置晚于准入才生效。 */
     private SchedulePlan buildTaskNodeSchedulePlan(

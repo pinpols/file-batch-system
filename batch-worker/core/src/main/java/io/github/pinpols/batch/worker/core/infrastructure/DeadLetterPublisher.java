@@ -102,17 +102,7 @@ public class DeadLetterPublisher {
      * 自动 redeliver. 不再无限阻塞 listener 线程.
      */
     public void publish(String originalPayload, String sourceTopic, String workerType, String errorMessage) {
-        Map<String, Object> envelope = new LinkedHashMap<>();
-        // envelopeVersion 放第一位,replay 工具可 fast-path 解析版本后分支处理 (无 version 字段视为 v0)
-        envelope.put("envelopeVersion", ENVELOPE_VERSION);
-        envelope.put("originalPayload", originalPayload);
-        envelope.put("sourceTopic", sourceTopic);
-        envelope.put("workerType", workerType);
-        envelope.put("errorMessage", SwallowedExceptionLogger.safeMessage(errorMessage, ERROR_MESSAGE_MAX_LENGTH));
-        Instant failedAt = BatchDateTimeSupport.utcNow();
-        String failedAtText = failedAt.toString();
-        envelope.put("failedAt", failedAtText);
-        String value = JsonUtils.toJson(envelope);
+        String value = serializeEnvelope(originalPayload, sourceTopic, workerType, errorMessage);
 
         long startNanos = System.nanoTime();
         try {
@@ -160,5 +150,20 @@ public class DeadLetterPublisher {
                 publishTimer.record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
             }
         }
+    }
+
+    private String serializeEnvelope(
+            String originalPayload, String sourceTopic, String workerType, String errorMessage) {
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        // envelopeVersion 放第一位,replay 工具可 fast-path 解析版本后分支处理 (无 version 字段视为 v0)
+        envelope.put("envelopeVersion", ENVELOPE_VERSION);
+        envelope.put("originalPayload", originalPayload);
+        envelope.put("sourceTopic", sourceTopic);
+        envelope.put("workerType", workerType);
+        envelope.put("errorMessage", SwallowedExceptionLogger.safeMessage(errorMessage, ERROR_MESSAGE_MAX_LENGTH));
+        Instant failedAt = BatchDateTimeSupport.utcNow();
+        String failedAtText = failedAt.toString();
+        envelope.put("failedAt", failedAtText);
+        return JsonUtils.toJson(envelope);
     }
 }

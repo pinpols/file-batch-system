@@ -42,31 +42,41 @@ public class FixedWidthFormatParser implements FormatParser {
         if (fields.isEmpty()) {
             throw new IllegalStateException("FIXED_WIDTH requires field_mappings with start/length/target");
         }
-        long recordNo = 0L;
         List<String> footerBuffer = footerRows > 0 ? new ArrayList<>(footerRows + 1) : List.of();
         FixedWidthParseScope scope =
                 new FixedWidthParseScope(context, writer, fields, recordLength, preserveLogicalRow);
         try (BufferedReader reader = request.openTextReader()) {
-            String line;
-            int nonBlankLineNo = 0;
-            while ((line = reader.readLine()) != null) {
-                if (!EmptyValues.hasText(line)) {
-                    continue;
-                }
-                nonBlankLineNo++;
-                if (headerRows > 0 && nonBlankLineNo <= headerRows) {
-                    continue;
-                }
-                if (footerRows > 0) {
-                    footerBuffer.add(line);
-                    if (footerBuffer.size() <= footerRows) {
-                        continue;
-                    }
-                    line = footerBuffer.remove(0);
-                }
-                recordNo++;
-                parseRecordLine(scope, line, recordNo);
+            return parseDataLines(reader, scope, headerRows, footerRows, footerBuffer);
+        }
+    }
+
+    private long parseDataLines(
+            BufferedReader reader,
+            FixedWidthParseScope scope,
+            int headerRows,
+            int footerRows,
+            List<String> footerBuffer)
+            throws IOException {
+        long recordNo = 0L;
+        String line;
+        int nonBlankLineNo = 0;
+        while ((line = reader.readLine()) != null) {
+            if (!EmptyValues.hasText(line)) {
+                continue;
             }
+            nonBlankLineNo++;
+            if (headerRows > 0 && nonBlankLineNo <= headerRows) {
+                continue;
+            }
+            if (footerRows > 0) {
+                footerBuffer.add(line);
+                if (footerBuffer.size() <= footerRows) {
+                    continue;
+                }
+                line = footerBuffer.remove(0);
+            }
+            recordNo++;
+            parseRecordLine(scope, line, recordNo);
         }
         return recordNo;
     }

@@ -164,24 +164,7 @@ public class JobDependencyWaitingLaunchService {
         if (!observedWaitIsStillCurrent) {
             return;
         }
-        if (original == null) {
-            int cancelled = waitingMapper.markCancelled(tenantId, requestId);
-            requireWaitWrite(cancelled);
-            return;
-        }
-        String status = original.getRequestStatus();
-        if (TriggerRequestStatus.LAUNCHED.code().equals(status)) {
-            int released = waitingMapper.markReleased(tenantId, requestId);
-            requireWaitWrite(released);
-            return;
-        }
-        if (List.of(
-                        TriggerRequestStatus.REJECTED.code(),
-                        TriggerRequestStatus.DUPLICATE.code(),
-                        TriggerRequestStatus.GIVE_UP.code())
-                .contains(status)) {
-            int cancelled = waitingMapper.markCancelled(tenantId, requestId);
-            requireWaitWrite(cancelled);
+        if (settleWaitForTerminalRequest(tenantId, requestId, original)) {
             return;
         }
         if (restoreWaitRequest(current, original).isPresent()) {
@@ -193,6 +176,34 @@ public class JobDependencyWaitingLaunchService {
             requireWaitWrite(checked);
             return;
         }
+        persistInvalidWaitRejection(tenantId, requestId);
+    }
+
+    private boolean settleWaitForTerminalRequest(String tenantId, String requestId, TriggerRequestEntity original) {
+        if (original == null) {
+            int cancelled = waitingMapper.markCancelled(tenantId, requestId);
+            requireWaitWrite(cancelled);
+            return true;
+        }
+        String status = original.getRequestStatus();
+        if (TriggerRequestStatus.LAUNCHED.code().equals(status)) {
+            int released = waitingMapper.markReleased(tenantId, requestId);
+            requireWaitWrite(released);
+            return true;
+        }
+        if (List.of(
+                        TriggerRequestStatus.REJECTED.code(),
+                        TriggerRequestStatus.DUPLICATE.code(),
+                        TriggerRequestStatus.GIVE_UP.code())
+                .contains(status)) {
+            int cancelled = waitingMapper.markCancelled(tenantId, requestId);
+            requireWaitWrite(cancelled);
+            return true;
+        }
+        return false;
+    }
+
+    private void persistInvalidWaitRejection(String tenantId, String requestId) {
         int checked = waitingMapper.recordCheck(tenantId, requestId, "LAUNCH_PAYLOAD_INVALID");
         requireWaitWrite(checked);
         int cancelled = waitingMapper.markCancelled(tenantId, requestId);
@@ -236,6 +247,26 @@ public class JobDependencyWaitingLaunchService {
         String existingRequestId = request.requestId();
         JobDependencyWaitingLaunchEntity existing =
                 waitingMapper.selectByTenantAndRequestId(existingTenantId, existingRequestId);
+        requireCurrentWaitIdentity(request, existing);
+        List<DependencySnapshot> dependencies = loadWaitDependencies(request, existing);
+        List<DependencyResultReference> references = new ArrayList<>(dependencies.size());
+        // 等待行只能由非空依赖建立；损坏快照不能退化为「无依赖」并放行新实例。
+        String notReadyReason;
+        if (existing != null && EmptyValues.isEmpty(dependencies)) {
+            notReadyReason = INVALID_DEPENDENCY_SNAPSHOT;
+        } else {
+            String tenantId = request.tenantId();
+            LocalDate businessDate = request.bizDate();
+            notReadyReason = captureDependencyResults(tenantId, businessDate, dependencies, references);
+        }
+        if (notReadyReason == null) {
+            return Optional.of(List.copyOf(references));
+        }
+        deferUnsatisfiedDependencyWait(request, existing, dependencies, notReadyReason);
+        return Optional.empty();
+    }
+
+    private void requireCurrentWaitIdentity(LaunchRequest request, JobDependencyWaitingLaunchEntity existing) {
         boolean existingWaitConflictsWithRequest = existing != null
                 && (!Objects.equals(existing.tenantId(), request.tenantId())
                         || !Objects.equals(existing.requestId(), request.requestId())
@@ -245,6 +276,10 @@ public class JobDependencyWaitingLaunchService {
         if (existingWaitConflictsWithRequest) {
             throw waitConflict();
         }
+    }
+
+    private List<DependencySnapshot> loadWaitDependencies(
+            LaunchRequest request, JobDependencyWaitingLaunchEntity existing) {
         List<DependencySnapshot> dependencies;
         if (existing == null) {
             String tenantId = request.tenantId();
@@ -259,19 +294,14 @@ public class JobDependencyWaitingLaunchService {
             LocalDate businessDate = request.bizDate();
             dependencies = decodeDependencies(dependencySnapshot, businessDate);
         }
-        List<DependencyResultReference> references = new ArrayList<>(dependencies.size());
-        // 等待行只能由非空依赖建立；损坏快照不能退化为「无依赖」并放行新实例。
-        String notReadyReason;
-        if (existing != null && EmptyValues.isEmpty(dependencies)) {
-            notReadyReason = INVALID_DEPENDENCY_SNAPSHOT;
-        } else {
-            String tenantId = request.tenantId();
-            LocalDate businessDate = request.bizDate();
-            notReadyReason = captureDependencyResults(tenantId, businessDate, dependencies, references);
-        }
-        if (notReadyReason == null) {
-            return Optional.of(List.copyOf(references));
-        }
+        return dependencies;
+    }
+
+    private void deferUnsatisfiedDependencyWait(
+            LaunchRequest request,
+            JobDependencyWaitingLaunchEntity existing,
+            List<DependencySnapshot> dependencies,
+            String notReadyReason) {
         if (existing == null) {
             persistInitialWait(request, dependencies);
         }
@@ -285,7 +315,6 @@ public class JobDependencyWaitingLaunchService {
         int updated =
                 triggerRequestMapper.updateAcceptance(acceptanceTenantId, acceptanceRequestId, waitingStatus, null);
         requireWaitWrite(updated);
-        return Optional.empty();
     }
 
     private void persistInitialWait(LaunchRequest request, List<DependencySnapshot> dependencies) {

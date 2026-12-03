@@ -49,6 +49,15 @@ public class DispatchSecretSnapshotResolver {
         }
 
         Map<String, Object> pinned = new LinkedHashMap<>(trustedParams);
+        Map<String, Object> bindings = loadTrustedBindings(tenantId, channelCodes, bundleDispatch, selectedChannel);
+        if (EmptyValues.isNotEmpty(bindings)) {
+            pinned.put(DispatchTaskKeys.SECRET_BINDINGS, bindings);
+        }
+        return pinned;
+    }
+
+    private Map<String, Object> loadTrustedBindings(
+            String tenantId, Set<String> channelCodes, boolean bundleDispatch, String selectedChannel) {
         Map<String, Object> bindings = new LinkedHashMap<>();
         for (DispatchSecretBindingView binding :
                 bindingMapper.selectCurrentByChannels(tenantId, new ArrayList<>(channelCodes))) {
@@ -68,10 +77,7 @@ public class DispatchSecretSnapshotResolver {
             reference.put("versionNo", binding.versionNo());
             bindings.put(binding.channelCode(), reference);
         }
-        if (EmptyValues.isNotEmpty(bindings)) {
-            pinned.put(DispatchTaskKeys.SECRET_BINDINGS, bindings);
-        }
-        return pinned;
+        return bindings;
     }
 
     private Map<String, Object> withoutCallerBindings(Map<String, Object> effectiveParams) {

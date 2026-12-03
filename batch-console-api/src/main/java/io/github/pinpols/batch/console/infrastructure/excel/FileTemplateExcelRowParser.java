@@ -191,7 +191,16 @@ public final class FileTemplateExcelRowParser {
         FileTemplateConfigUpsertParam param = new FileTemplateConfigUpsertParam();
         param.setTenantId(tenantId);
         param.setTemplateCode(row.templateCode());
+        param.setBasicInfo(toBasicInfo(row));
+        param.setFormat(toFormatOptions(row));
+        param.setQuery(toQueryOptions(row));
+        param.setRuntime(toRuntimeOptions(row));
+        param.setSecurity(toSecurityOptions(row));
+        param.setAudit(toAuditOptions(operatorId));
+        return param;
+    }
 
+    private static FileTemplateConfigUpsertParam.BasicInfo toBasicInfo(TemplateRow row) {
         FileTemplateConfigUpsertParam.BasicInfo basicInfo = new FileTemplateConfigUpsertParam.BasicInfo();
         basicInfo.setTemplateName(row.templateName());
         basicInfo.setTemplateType(row.templateType());
@@ -199,8 +208,10 @@ public final class FileTemplateExcelRowParser {
         basicInfo.setEnabled(row.enabled());
         basicInfo.setVersion(row.version());
         basicInfo.setDescription(row.description());
-        param.setBasicInfo(basicInfo);
+        return basicInfo;
+    }
 
+    private static FileTemplateConfigUpsertParam.FormatOptions toFormatOptions(TemplateRow row) {
         FileTemplateConfigUpsertParam.FormatOptions format = new FileTemplateConfigUpsertParam.FormatOptions();
         format.setFileFormatType(row.fileFormatType());
         format.setCharset(row.charset());
@@ -221,21 +232,27 @@ public final class FileTemplateExcelRowParser {
         format.setNamingRule(row.namingRule());
         format.setFieldMappingsJson(row.fieldMappingsJson());
         format.setValidationRuleSetJson(row.validationRuleSetJson());
-        param.setFormat(format);
+        return format;
+    }
 
+    private static FileTemplateConfigUpsertParam.QueryOptions toQueryOptions(TemplateRow row) {
         FileTemplateConfigUpsertParam.QueryOptions query = new FileTemplateConfigUpsertParam.QueryOptions();
         query.setDefaultQueryCode(row.defaultQueryCode());
         query.setDefaultQuerySql(row.defaultQuerySql());
         query.setQueryParamSchemaJson(row.queryParamSchemaJson());
-        param.setQuery(query);
+        return query;
+    }
 
+    private static FileTemplateConfigUpsertParam.RuntimeOptions toRuntimeOptions(TemplateRow row) {
         FileTemplateConfigUpsertParam.RuntimeOptions runtime = new FileTemplateConfigUpsertParam.RuntimeOptions();
         runtime.setStreamingEnabled(row.streamingEnabled());
         runtime.setPageSize(row.pageSize());
         runtime.setFetchSize(row.fetchSize());
         runtime.setChunkSize(row.chunkSize());
-        param.setRuntime(runtime);
+        return runtime;
+    }
 
+    private static FileTemplateConfigUpsertParam.SecurityOptions toSecurityOptions(TemplateRow row) {
         FileTemplateConfigUpsertParam.SecurityOptions security = new FileTemplateConfigUpsertParam.SecurityOptions();
         security.setPreviewMaskingEnabled(row.previewMaskingEnabled());
         security.setErrorLineMaskingEnabled(row.errorLineMaskingEnabled());
@@ -244,13 +261,14 @@ public final class FileTemplateExcelRowParser {
         security.setEncryptionKeyRef(row.encryptionKeyRef());
         security.setDownloadRequiresApproval(row.downloadRequiresApproval());
         security.setMaskingRuleSet(row.maskingRuleSet());
-        param.setSecurity(security);
+        return security;
+    }
 
+    private static FileTemplateConfigUpsertParam.AuditOptions toAuditOptions(String operatorId) {
         FileTemplateConfigUpsertParam.AuditOptions audit = new FileTemplateConfigUpsertParam.AuditOptions();
         audit.setCreatedBy(ConsoleTextSanitizer.safeInput(operatorId, OPERATOR_ID_MAX_LENGTH));
         audit.setUpdatedBy(ConsoleTextSanitizer.safeInput(operatorId, OPERATOR_ID_MAX_LENGTH));
-        param.setAudit(audit);
-        return param;
+        return audit;
     }
 
     // ─── 私有 extract 拆分（保持原逻辑分组，避免单方法过长触发 PMD NcssCount） ──────────────

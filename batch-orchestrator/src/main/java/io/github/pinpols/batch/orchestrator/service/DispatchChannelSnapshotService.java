@@ -54,27 +54,35 @@ public class DispatchChannelSnapshotService {
             return pinned;
         }
         Map<String, String> snapshots = captureLatest(tenantId, requestedChannels);
-        if (selectedChannel != null && !snapshots.containsKey(selectedChannel)) {
-            throw BizException.of(ResultCode.NOT_FOUND, "error.file_channel.not_found", selectedChannel);
-        }
-        if (bundleDispatch && snapshots.size() != requestedChannels.size()) {
-            for (String channelCode : requestedChannels) {
-                if (!snapshots.containsKey(channelCode)) {
-                    throw BizException.of(ResultCode.NOT_FOUND, "error.file_channel.not_found", channelCode);
-                }
-            }
-        }
+        requireConfiguredChannels(bundleDispatch, selectedChannel, requestedChannels, snapshots);
         if (EmptyValues.isNotEmpty(snapshots)) {
             pinned.put(FrozenDispatchChannelSnapshot.COLLECTION_KEY, snapshots);
         }
         return pinned;
     }
 
+    private void requireConfiguredChannels(
+            boolean bundleDispatch,
+            String selectedChannel,
+            Set<String> requestedChannels,
+            Map<String, String> snapshots) {
+        if (selectedChannel != null && !snapshots.containsKey(selectedChannel)) {
+            throw BizException.of(ResultCode.NOT_FOUND, "error.file_channel.not_found", selectedChannel);
+        }
+        if (!bundleDispatch || snapshots.size() == requestedChannels.size()) {
+            return;
+        }
+        for (String channelCode : requestedChannels) {
+            if (!snapshots.containsKey(channelCode)) {
+                throw BizException.of(ResultCode.NOT_FOUND, "error.file_channel.not_found", channelCode);
+            }
+        }
+    }
+
     public ReplayDispatchSelection captureForWorkflowReplay(ReplayDispatchCaptureRequest request) {
         if (request == null) {
             throw invalidSnapshot();
         }
-        String tenantId = request.tenantId();
         String jobType = request.jobType();
         Map<String, Object> effectiveParams = request.effectiveParams();
         ConfigVersionPolicy policy = request.policy();
@@ -96,61 +104,91 @@ public class DispatchChannelSnapshotService {
         if (EmptyValues.isEmpty(Objects.requireNonNull(requestedChannels))) {
             throw unavailableConfiguration();
         }
+        Set<?> originalChannels = replayOriginalChannels(request, requestedChannels, selectedChannel);
+        ReplayChannelCapture capture = new ReplayChannelCapture(
+                new LinkedHashMap<>(),
+                new LinkedHashMap<>(),
+                new LinkedHashMap<>(copyStringMap(selectedSecretBindings)));
+        for (String channelCode : requestedChannels) {
+            if (policy == ConfigVersionPolicy.USE_ORIGINAL_CONFIG && !originalChannels.contains(channelCode)) {
+                continue;
+            }
+            captureReplayChannel(request, capture, channelCode, selectedChannel);
+        }
+        validateSecretBindings(capture.decodedSnapshots(), capture.secretBindings());
+        return new ReplayDispatchSelection(
+                Map.copyOf(capture.protectedSnapshots()),
+                Collections.unmodifiableMap(capture.secretBindings()),
+                JobType.DISPATCH.code());
+    }
+
+    private Set<?> replayOriginalChannels(
+            ReplayDispatchCaptureRequest request, Set<String> requestedChannels, String selectedChannel) {
         Set<?> originalChannels = Set.of();
-        if (policy == ConfigVersionPolicy.USE_ORIGINAL_CONFIG) {
-            Object rawSnapshots = originalEffectiveParams.get(FrozenDispatchChannelSnapshot.COLLECTION_KEY);
+        if (request.policy() == ConfigVersionPolicy.USE_ORIGINAL_CONFIG) {
+            Object rawSnapshots = request.originalEffectiveParams().get(FrozenDispatchChannelSnapshot.COLLECTION_KEY);
             if (!(rawSnapshots instanceof Map<?, ?> snapshots)
                     || !replayChannelsMatch(requestedChannels, selectedChannel, snapshots.keySet())) {
                 throw unavailableConfiguration();
             }
             originalChannels = snapshots.keySet();
         }
-        Map<String, String> protectedSnapshots = new LinkedHashMap<>();
-        Map<String, FrozenDispatchChannelSnapshot> decodedSnapshots = new LinkedHashMap<>();
-        Map<String, Object> secretBindings = new LinkedHashMap<>(copyStringMap(selectedSecretBindings));
-        for (String channelCode : requestedChannels) {
-            if (policy == ConfigVersionPolicy.USE_ORIGINAL_CONFIG && !originalChannels.contains(channelCode)) {
-                continue;
-            }
-            String protectedSnapshot = policy == ConfigVersionPolicy.USE_ORIGINAL_CONFIG
-                    ? originalSnapshot(channelCode, originalEffectiveParams)
-                    : captureLatestOne(tenantId, channelCode);
-            if (EmptyValues.isBlank(protectedSnapshot)
-                    && selectedChannel != null
-                    && !selectedChannel.equals(channelCode)) {
-                continue;
-            }
-            FrozenDispatchChannelSnapshot snapshot = reveal(protectedSnapshot, tenantId, channelCode);
-            if (!snapshot.enabled()) {
-                if (selectedChannel != null && !selectedChannel.equals(channelCode)) {
-                    if (secretBindings.containsKey(channelCode)) {
-                        Object binding = secretBindings.get(channelCode);
-                        if (binding == null) {
-                            throw invalidSnapshot();
-                        }
-                        validateSecretBindings(Map.of(channelCode, snapshot), Map.of(channelCode, binding));
-                        secretBindings.remove(channelCode);
-                    }
-                    continue;
-                }
-                throw unavailableConfiguration();
-            }
-            Map<String, Object> configJson = map(snapshot.configuration().get("config_json"));
-            Object secretRef = configJson.get("secret_ref");
-            if (selectedChannel != null
-                    && !selectedChannel.equals(channelCode)
-                    && secretRef instanceof String text
-                    && !EmptyValues.isBlank(text)
-                    && !selectedSecretBindings.containsKey(channelCode)) {
-                continue;
-            }
-            protectedSnapshots.put(channelCode, protectedSnapshot);
-            decodedSnapshots.put(channelCode, snapshot);
-        }
-        validateSecretBindings(decodedSnapshots, secretBindings);
-        return new ReplayDispatchSelection(
-                Map.copyOf(protectedSnapshots), Collections.unmodifiableMap(secretBindings), JobType.DISPATCH.code());
+        return originalChannels;
     }
+
+    private void captureReplayChannel(
+            ReplayDispatchCaptureRequest request,
+            ReplayChannelCapture capture,
+            String channelCode,
+            String selectedChannel) {
+        String protectedSnapshot = request.policy() == ConfigVersionPolicy.USE_ORIGINAL_CONFIG
+                ? originalSnapshot(channelCode, request.originalEffectiveParams())
+                : captureLatestOne(request.tenantId(), channelCode);
+        if (EmptyValues.isBlank(protectedSnapshot) && selectedChannel != null && !selectedChannel.equals(channelCode)) {
+            return;
+        }
+        FrozenDispatchChannelSnapshot snapshot = reveal(protectedSnapshot, request.tenantId(), channelCode);
+        boolean alternateChannel = selectedChannel != null && !selectedChannel.equals(channelCode);
+        if (!snapshot.enabled()) {
+            discardDisabledReplayChannel(capture.secretBindings(), channelCode, snapshot, alternateChannel);
+            return;
+        }
+        Map<String, Object> configJson = map(snapshot.configuration().get("config_json"));
+        Object secretRef = configJson.get("secret_ref");
+        boolean alternateChannelRequiresUnselectedSecret = alternateChannel
+                && secretRef instanceof String text
+                && !EmptyValues.isBlank(text)
+                && !request.selectedSecretBindings().containsKey(channelCode);
+        if (alternateChannelRequiresUnselectedSecret) {
+            return;
+        }
+        capture.protectedSnapshots().put(channelCode, protectedSnapshot);
+        capture.decodedSnapshots().put(channelCode, snapshot);
+    }
+
+    private void discardDisabledReplayChannel(
+            Map<String, Object> secretBindings,
+            String channelCode,
+            FrozenDispatchChannelSnapshot snapshot,
+            boolean alternateChannel) {
+        if (!alternateChannel) {
+            throw unavailableConfiguration();
+        }
+        if (!secretBindings.containsKey(channelCode)) {
+            return;
+        }
+        Object binding = secretBindings.get(channelCode);
+        if (binding == null) {
+            throw invalidSnapshot();
+        }
+        validateSecretBindings(Map.of(channelCode, snapshot), Map.of(channelCode, binding));
+        secretBindings.remove(channelCode);
+    }
+
+    private record ReplayChannelCapture(
+            Map<String, String> protectedSnapshots,
+            Map<String, FrozenDispatchChannelSnapshot> decodedSnapshots,
+            Map<String, Object> secretBindings) {}
 
     public Map<String, Object> pinWorkflowReplay(
             String tenantId,
@@ -163,13 +201,29 @@ public class DispatchChannelSnapshotService {
         Map<String, String> approvedSnapshots = protectedSnapshots == null ? Map.of() : Map.copyOf(protectedSnapshots);
         Map<String, Object> approvedBindings = copyStringMap(secretBindings);
         if (!JobType.DISPATCH.code().equals(jobType)) {
-            if (!EmptyValues.isEmpty(Objects.requireNonNull(approvedSnapshots))
-                    || !EmptyValues.isEmpty(Objects.requireNonNull(approvedBindings))) {
-                throw invalidSnapshot();
-            }
+            requireNoDispatchBindings(approvedSnapshots, approvedBindings);
             return pinned;
         }
 
+        requireApprovedReplayChannels(pinned, approvedSnapshots);
+        Map<String, FrozenDispatchChannelSnapshot> decodedSnapshots =
+                revealApprovedChannels(tenantId, approvedSnapshots);
+        validateSecretBindings(decodedSnapshots, approvedBindings);
+        pinned.put(FrozenDispatchChannelSnapshot.COLLECTION_KEY, approvedSnapshots);
+        if (!EmptyValues.isEmpty(Objects.requireNonNull(approvedBindings))) {
+            pinned.put(DispatchTaskKeys.SECRET_BINDINGS, approvedBindings);
+        }
+        return pinned;
+    }
+
+    private void requireNoDispatchBindings(Map<String, String> snapshots, Map<String, Object> bindings) {
+        if (!EmptyValues.isEmpty(Objects.requireNonNull(snapshots))
+                || !EmptyValues.isEmpty(Objects.requireNonNull(bindings))) {
+            throw invalidSnapshot();
+        }
+    }
+
+    private void requireApprovedReplayChannels(Map<String, Object> pinned, Map<String, String> approvedSnapshots) {
         Set<String> requestedChannels = channelCodes(pinned);
         String selectedChannel = DispatchChannelSelection.explicitChannel(pinned);
         if (selectedChannel != null) {
@@ -179,18 +233,17 @@ public class DispatchChannelSnapshotService {
                 || !replayChannelsMatch(requestedChannels, selectedChannel, approvedSnapshots.keySet())) {
             throw invalidSnapshot();
         }
+    }
+
+    private Map<String, FrozenDispatchChannelSnapshot> revealApprovedChannels(
+            String tenantId, Map<String, String> approvedSnapshots) {
         Map<String, FrozenDispatchChannelSnapshot> decodedSnapshots = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : approvedSnapshots.entrySet()) {
             String channelCode = entry.getKey();
             FrozenDispatchChannelSnapshot snapshot = reveal(entry.getValue(), tenantId, entry.getKey());
             decodedSnapshots.put(channelCode, snapshot);
         }
-        validateSecretBindings(decodedSnapshots, approvedBindings);
-        pinned.put(FrozenDispatchChannelSnapshot.COLLECTION_KEY, approvedSnapshots);
-        if (!EmptyValues.isEmpty(Objects.requireNonNull(approvedBindings))) {
-            pinned.put(DispatchTaskKeys.SECRET_BINDINGS, approvedBindings);
-        }
-        return pinned;
+        return decodedSnapshots;
     }
 
     private boolean replayChannelsMatch(Set<String> candidates, String selected, Set<?> snapshots) {

@@ -71,6 +71,16 @@ public class CompleteDispatchStep implements DispatchStageStep {
             }
             fileRecords.updateFileStatus(fileId, FileStatus.DISPATCHED.code(), fileMetadata);
         }
+        appendCompletionAudit(context, dispatchPayload, attrs, fileId, receiptStatus);
+        return DispatchStageResult.success(stage());
+    }
+
+    private void appendCompletionAudit(
+            DispatchJobContext context,
+            DispatchPayload dispatchPayload,
+            Map<String, Object> attrs,
+            Long fileId,
+            String receiptStatus) {
         Map<String, Object> detailSummary = new LinkedHashMap<>();
         detailSummary.put(DispatchRuntimeKeys.CHANNEL_CODE, dispatchPayload.channelCode());
         detailSummary.put(DispatchRuntimeKeys.DISPATCH_TARGET, dispatchPayload.dispatchTarget());
@@ -92,6 +102,5 @@ public class CompleteDispatchStep implements DispatchStageStep {
         audit.evidenceRef(evidenceReference);
         audit.detailSummary(detailSummary);
         fileAudits.appendAudit(audit.build());
-        return DispatchStageResult.success(stage());
     }
 }

@@ -77,12 +77,28 @@ final class TriggerRequestPersistence {
                 launchRequest.jobCode(),
                 launchRequest.bizDate());
         if (existing != null) {
-            TriggerCatchUpIdentity.requireMatchingIfCatchUp(existing, launchRequest);
-            assertSameExternalEvent(existing, launchRequest);
-            registerExternalEventIdempotencyAlias(existing, launchRequest, dedupKey);
-            recordScheduledRequest(launchRequest, scheduledCommand, existing.getRequestId());
-            return new LaunchResponse(existing.getRequestId(), existing.getTraceId());
+            return reuseRequest(existing, launchRequest, dedupKey, scheduledCommand);
         }
+        requireExternalDeliveryTarget(launchRequest);
+        if (!admitScheduledRequest(launchRequest, scheduledCommand)) {
+            return LaunchResponse.skipped(launchRequest.traceId());
+        }
+        return persistNewRequest(launchRequest, dedupKey, scheduledCommand);
+    }
+
+    private LaunchResponse reuseRequest(
+            TriggerRequestEntity existing,
+            LaunchRequest launchRequest,
+            String dedupKey,
+            ScheduledTriggerCommand scheduledCommand) {
+        TriggerCatchUpIdentity.requireMatchingIfCatchUp(existing, launchRequest);
+        assertSameExternalEvent(existing, launchRequest);
+        registerExternalEventIdempotencyAlias(existing, launchRequest, dedupKey);
+        recordScheduledRequest(launchRequest, scheduledCommand, existing.getRequestId());
+        return new LaunchResponse(existing.getRequestId(), existing.getTraceId());
+    }
+
+    private void requireExternalDeliveryTarget(LaunchRequest launchRequest) {
         if (launchRequest.externalEventSource() != null) {
             ExternalEventDeliveryEntity delivery = externalEventDeliveryMapper.selectByIdentityForUpdate(
                     launchRequest.tenantId(), launchRequest.externalEventSource(), launchRequest.externalEventId());
@@ -95,6 +111,9 @@ final class TriggerRequestPersistence {
                 throw BizException.of(ResultCode.STATE_CONFLICT, EXTERNAL_EVENT_IDENTITY_CONFLICT);
             }
         }
+    }
+
+    private boolean admitScheduledRequest(LaunchRequest launchRequest, ScheduledTriggerCommand scheduledCommand) {
         Boolean admissionLocked = Boolean.TRUE;
         if (scheduledCommand != null && launchRequest.triggerType() == TriggerType.SCHEDULED) {
             int admissionWorkflowVersion = admissionRules.workflowVersion(scheduledCommand.descriptor());
@@ -124,8 +143,13 @@ final class TriggerRequestPersistence {
                     LogSanitizer.value(launchRequest.tenantId()),
                     LogSanitizer.value(launchRequest.workflowDefinitionId()),
                     LogSanitizer.value(scheduledCommand.fireTime()));
-            return LaunchResponse.skipped(launchRequest.traceId());
+            return false;
         }
+        return true;
+    }
+
+    private LaunchResponse persistNewRequest(
+            LaunchRequest launchRequest, String dedupKey, ScheduledTriggerCommand scheduledCommand) {
         // 新请求在同一事务内完成 request + outbox 写入，中间状态对外不可见，直接落 ACCEPTED。
         TriggerRequestMapper requestMapper = triggerRequestMapper;
         TriggerRequestEntity acceptedRequest = buildAcceptedEntity(launchRequest, dedupKey);

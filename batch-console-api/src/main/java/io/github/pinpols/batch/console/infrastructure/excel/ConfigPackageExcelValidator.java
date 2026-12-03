@@ -942,85 +942,97 @@ public class ConfigPackageExcelValidator {
         int fallbackRowNo = 2;
         for (Map<String, String> row : rows) {
             int rowNo = excelRowNo(row, fallbackRowNo);
-            String queueCode = normalize(row.get(COL_QUEUE_CODE));
-            boolean referencedQueueIsMissing = hasText(queueCode)
-                    && !references.queueCodes().contains(queueCode)
-                    && !resourceQueueExists(tenantId, queueCode);
-            if (referencedQueueIsMissing) {
-                issues.add(new WorkbookIssue(
-                        JOB_SHEET,
-                        rowNo,
-                        COL_QUEUE_CODE,
-                        "queue_code references unknown resource_queue: " + queueCode));
-            }
-            String configuredDependencies = EmptyValues.hasText(row.get(COL_DEPENDS_ON_JOB_CODES))
-                    ? row.get(COL_DEPENDS_ON_JOB_CODES)
-                    : row.get(COL_DEPENDS_ON_JOB_CODE);
-            List<String> dependencyCodes = splitDependencyCodes(configuredDependencies);
-            List<String> dependencyAlignments = splitAlignmentValues(row.get(COL_DEPENDS_ON_BIZ_DATE_ALIGNMENTS));
-            if (EmptyValues.isNotEmpty(dependencyAlignments) && dependencyAlignments.size() != dependencyCodes.size()) {
+            addJobDependencyRowIssues(tenantId, row, rowNo, references, issues);
+            fallbackRowNo++;
+        }
+        addDependencyGraphIssues(tenantId, rows, issues);
+    }
+
+    private void addJobDependencyRowIssues(
+            String tenantId,
+            Map<String, String> row,
+            int rowNo,
+            WorkbookReferenceCodes references,
+            List<WorkbookIssue> issues) {
+        String queueCode = normalize(row.get(COL_QUEUE_CODE));
+        boolean referencedQueueIsMissing = hasText(queueCode)
+                && !references.queueCodes().contains(queueCode)
+                && !resourceQueueExists(tenantId, queueCode);
+        if (referencedQueueIsMissing) {
+            issues.add(new WorkbookIssue(
+                    JOB_SHEET, rowNo, COL_QUEUE_CODE, "queue_code references unknown resource_queue: " + queueCode));
+        }
+        addUpstreamJobIssues(tenantId, row, rowNo, references, issues);
+        String calendarCode = CodeNormalizer.toConfigFormOrNull(row.get(COL_CALENDAR_CODE));
+        boolean referencedCalendarIsMissing = hasText(calendarCode)
+                && !references.calendarCodes().contains(calendarCode)
+                && !businessCalendarExists(tenantId, calendarCode);
+        if (referencedCalendarIsMissing) {
+            issues.add(new WorkbookIssue(
+                    JOB_SHEET,
+                    rowNo,
+                    COL_CALENDAR_CODE,
+                    "calendar_code references unknown business_calendar: " + calendarCode));
+        }
+        String windowCode = normalize(row.get(COL_WINDOW_CODE));
+        boolean referencedWindowIsMissing = hasText(windowCode)
+                && !references.windowCodes().contains(windowCode)
+                && !batchWindowExists(tenantId, windowCode);
+        if (referencedWindowIsMissing) {
+            issues.add(new WorkbookIssue(
+                    JOB_SHEET, rowNo, COL_WINDOW_CODE, "window_code references unknown batch_window: " + windowCode));
+        }
+    }
+
+    private void addUpstreamJobIssues(
+            String tenantId,
+            Map<String, String> row,
+            int rowNo,
+            WorkbookReferenceCodes references,
+            List<WorkbookIssue> issues) {
+        String configuredDependencies = EmptyValues.hasText(row.get(COL_DEPENDS_ON_JOB_CODES))
+                ? row.get(COL_DEPENDS_ON_JOB_CODES)
+                : row.get(COL_DEPENDS_ON_JOB_CODE);
+        List<String> dependencyCodes = splitDependencyCodes(configuredDependencies);
+        List<String> dependencyAlignments = splitAlignmentValues(row.get(COL_DEPENDS_ON_BIZ_DATE_ALIGNMENTS));
+        if (EmptyValues.isNotEmpty(dependencyAlignments) && dependencyAlignments.size() != dependencyCodes.size()) {
+            issues.add(new WorkbookIssue(
+                    JOB_SHEET,
+                    rowNo,
+                    COL_DEPENDS_ON_BIZ_DATE_ALIGNMENTS,
+                    "depends_on_biz_date_alignments must align positionally with depends_on_job_codes"));
+        }
+        for (String alignment : dependencyAlignments) {
+            if (!Set.of("SAME_DAY", "PREVIOUS_BIZ_DAY").contains(alignment)) {
                 issues.add(new WorkbookIssue(
                         JOB_SHEET,
                         rowNo,
                         COL_DEPENDS_ON_BIZ_DATE_ALIGNMENTS,
-                        "depends_on_biz_date_alignments must align positionally with depends_on_job_codes"));
+                        "supported values are SAME_DAY and PREVIOUS_BIZ_DAY"));
+                break;
             }
-            for (String alignment : dependencyAlignments) {
-                if (!Set.of("SAME_DAY", "PREVIOUS_BIZ_DAY").contains(alignment)) {
-                    issues.add(new WorkbookIssue(
-                            JOB_SHEET,
-                            rowNo,
-                            COL_DEPENDS_ON_BIZ_DATE_ALIGNMENTS,
-                            "supported values are SAME_DAY and PREVIOUS_BIZ_DAY"));
-                    break;
-                }
-            }
-            if (dependencyCodes.size() > MAX_JOB_DEPENDENCIES) {
+        }
+        if (dependencyCodes.size() > MAX_JOB_DEPENDENCIES) {
+            issues.add(new WorkbookIssue(
+                    JOB_SHEET,
+                    rowNo,
+                    COL_DEPENDS_ON_JOB_CODES,
+                    "depends_on_job_codes must contain at most " + MAX_JOB_DEPENDENCIES + " upstream jobs"));
+        }
+        for (String dependsOnJobCode : dependencyCodes) {
+            String normalizedJobCode = normalize(row.get(COL_JOB_CODE));
+            if (dependsOnJobCode.equals(normalizedJobCode)) {
+                issues.add(
+                        new WorkbookIssue(JOB_SHEET, rowNo, COL_DEPENDS_ON_JOB_CODES, "job cannot depend on itself"));
+            } else if (!references.jobCodes().contains(dependsOnJobCode)
+                    && jobDefinitionMapper.selectByUniqueKey(tenantId, dependsOnJobCode) == null) {
                 issues.add(new WorkbookIssue(
                         JOB_SHEET,
                         rowNo,
                         COL_DEPENDS_ON_JOB_CODES,
-                        "depends_on_job_codes must contain at most " + MAX_JOB_DEPENDENCIES + " upstream jobs"));
+                        "depends_on_job_codes references unknown job definition: " + dependsOnJobCode));
             }
-            for (String dependsOnJobCode : dependencyCodes) {
-                String normalizedJobCode = normalize(row.get(COL_JOB_CODE));
-                if (dependsOnJobCode.equals(normalizedJobCode)) {
-                    issues.add(new WorkbookIssue(
-                            JOB_SHEET, rowNo, COL_DEPENDS_ON_JOB_CODES, "job cannot depend on itself"));
-                } else if (!references.jobCodes().contains(dependsOnJobCode)
-                        && jobDefinitionMapper.selectByUniqueKey(tenantId, dependsOnJobCode) == null) {
-                    issues.add(new WorkbookIssue(
-                            JOB_SHEET,
-                            rowNo,
-                            COL_DEPENDS_ON_JOB_CODES,
-                            "depends_on_job_codes references unknown job definition: " + dependsOnJobCode));
-                }
-            }
-            String calendarCode = CodeNormalizer.toConfigFormOrNull(row.get(COL_CALENDAR_CODE));
-            boolean referencedCalendarIsMissing = hasText(calendarCode)
-                    && !references.calendarCodes().contains(calendarCode)
-                    && !businessCalendarExists(tenantId, calendarCode);
-            if (referencedCalendarIsMissing) {
-                issues.add(new WorkbookIssue(
-                        JOB_SHEET,
-                        rowNo,
-                        COL_CALENDAR_CODE,
-                        "calendar_code references unknown business_calendar: " + calendarCode));
-            }
-            String windowCode = normalize(row.get(COL_WINDOW_CODE));
-            boolean referencedWindowIsMissing = hasText(windowCode)
-                    && !references.windowCodes().contains(windowCode)
-                    && !batchWindowExists(tenantId, windowCode);
-            if (referencedWindowIsMissing) {
-                issues.add(new WorkbookIssue(
-                        JOB_SHEET,
-                        rowNo,
-                        COL_WINDOW_CODE,
-                        "window_code references unknown batch_window: " + windowCode));
-            }
-            fallbackRowNo++;
         }
-        addDependencyGraphIssues(tenantId, rows, issues);
     }
 
     private void addDependencyGraphIssues(String tenantId, List<Map<String, String>> rows, List<WorkbookIssue> issues) {

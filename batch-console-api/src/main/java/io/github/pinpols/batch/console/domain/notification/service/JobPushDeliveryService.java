@@ -81,36 +81,61 @@ public class JobPushDeliveryService {
         boolean pollingUnavailable = stopped(stopping)
                 || !properties.isEnabled()
                 || !properties.getJobNotify().isEnabled();
-        if (pollingUnavailable) return;
-        int remaining = Math.max(1, properties.getJobNotify().getBatchSize());
+        if (pollingUnavailable) {
+            return;
+        }
+        PollBudget budget = new PollBudget(Math.max(1, properties.getJobNotify().getBatchSize()));
+        List<String> tenants = nextTenantPage(budget.remaining);
+        for (String tenant : tenants) {
+            boolean tenantScanShouldStop = stopped(stopping) || budget.remaining <= 0;
+            if (tenantScanShouldStop) {
+                return;
+            }
+            if (!scanTenantDeliveries(stopping, budget, tenant)) {
+                return;
+            }
+        }
+    }
+
+    private List<String> nextTenantPage(int remaining) {
         List<String> tenants = deliveries.tenantPage(afterTenant, Math.min(TENANT_PAGE_SIZE, remaining));
         if (EmptyValues.isEmpty(Objects.requireNonNull(tenants))) {
             afterTenant = "";
             tenants = deliveries.tenantPage(afterTenant, Math.min(TENANT_PAGE_SIZE, remaining));
         }
-        for (String tenant : tenants) {
-            boolean tenantScanShouldStop = stopped(stopping) || remaining <= 0;
-            if (tenantScanShouldStop) return;
-            afterTenant = tenant;
-            try {
-                Instant now = BatchDateTimeSupport.utcNow();
-                int limit = remaining;
-                remaining -= inTenant(tenant, () -> deliveries.reconcileStopped(tenant, now, maxAttempts(), limit));
-                if (remaining <= 0) return;
-                int candidates = remaining;
-                List<JobPushDelivery> pending = inTenant(tenant, () -> deliveries.pending(tenant, now, candidates));
-                for (JobPushDelivery row : pending) {
-                    boolean deliveryScanShouldStop = stopped(stopping) || remaining <= 0;
-                    if (deliveryScanShouldStop) return;
-                    remaining--;
-                    deliver(row);
-                }
-            } catch (RuntimeException failure) {
-                log.warn(
-                        "Job Push scan interrupted tenant={} cause={}",
-                        tenant,
-                        SwallowedExceptionLogger.summary(failure));
+        return tenants;
+    }
+
+    private boolean scanTenantDeliveries(BooleanSupplier stopping, PollBudget budget, String tenant) {
+        afterTenant = tenant;
+        try {
+            Instant now = BatchDateTimeSupport.utcNow();
+            int limit = budget.remaining;
+            budget.remaining -= inTenant(tenant, () -> deliveries.reconcileStopped(tenant, now, maxAttempts(), limit));
+            if (budget.remaining <= 0) {
+                return false;
             }
+            int candidates = budget.remaining;
+            List<JobPushDelivery> pending = inTenant(tenant, () -> deliveries.pending(tenant, now, candidates));
+            for (JobPushDelivery row : pending) {
+                boolean deliveryScanShouldStop = stopped(stopping) || budget.remaining <= 0;
+                if (deliveryScanShouldStop) {
+                    return false;
+                }
+                budget.remaining--;
+                deliver(row);
+            }
+        } catch (RuntimeException failure) {
+            log.warn("Job Push scan interrupted tenant={} cause={}", tenant, SwallowedExceptionLogger.summary(failure));
+        }
+        return true;
+    }
+
+    private static final class PollBudget {
+        private int remaining;
+
+        private PollBudget(int remaining) {
+            this.remaining = remaining;
         }
     }
 

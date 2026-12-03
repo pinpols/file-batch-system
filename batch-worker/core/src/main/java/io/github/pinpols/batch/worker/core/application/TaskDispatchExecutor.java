@@ -87,6 +87,16 @@ public class TaskDispatchExecutor {
         if (batchExecutionRequestIsIncomplete) {
             return List.of();
         }
+        List<TaskClaimItem> items = buildDeduplicatedClaimItems(messages, workerId);
+        if (items.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, TaskClaimResult> claimedById = claimBatchByTaskId(items);
+        Map<Long, PulledTask> claimedTasksById = buildClaimedTasks(messages, workerId, claimedById);
+        return executeClaimedBatch(messages, workerId, claimedById, claimedTasksById);
+    }
+
+    private List<TaskClaimItem> buildDeduplicatedClaimItems(List<TaskDispatchMessage> messages, String workerId) {
         Map<Long, TaskClaimItem> uniqueItems = new LinkedHashMap<>();
         for (TaskDispatchMessage m : messages) {
             if (m != null && m.taskId() != null) {
@@ -95,16 +105,21 @@ public class TaskDispatchExecutor {
                 uniqueItems.putIfAbsent(deduplicationTaskId, claimItem);
             }
         }
-        List<TaskClaimItem> items = new ArrayList<>(uniqueItems.values());
-        if (items.isEmpty()) {
-            return List.of();
-        }
+        return new ArrayList<>(uniqueItems.values());
+    }
+
+    private Map<Long, TaskClaimResult> claimBatchByTaskId(List<TaskClaimItem> items) {
         Map<Long, TaskClaimResult> claimedById = new LinkedHashMap<>();
         for (TaskClaimResult r : taskExecutionWrapper.claimBatch(items)) {
             if (r != null && r.taskId() != null) {
                 claimedById.put(r.taskId(), r);
             }
         }
+        return claimedById;
+    }
+
+    private Map<Long, PulledTask> buildClaimedTasks(
+            List<TaskDispatchMessage> messages, String workerId, Map<Long, TaskClaimResult> claimedById) {
         Map<Long, PulledTask> claimedTasksById = new LinkedHashMap<>();
         for (TaskDispatchMessage message : messages) {
             boolean dispatchMessageIsMissingOrAlreadyClaimed =
@@ -119,6 +134,14 @@ public class TaskDispatchExecutor {
                 claimedTasksById.put(taskId, claimedTask);
             }
         }
+        return claimedTasksById;
+    }
+
+    private List<BatchItemExecution> executeClaimedBatch(
+            List<TaskDispatchMessage> messages,
+            String workerId,
+            Map<Long, TaskClaimResult> claimedById,
+            Map<Long, PulledTask> claimedTasksById) {
         // CLAIM 一次取得整批 lease；在开始第一个任务前就登记每个成功项，令周期续租覆盖排队项。
         List<PulledTask> claimedBatch = new ArrayList<>(claimedTasksById.values());
         taskExecutionWrapper.registerClaimedBatch(claimedBatch);

@@ -37,6 +37,13 @@ public class DispatchSecretResolver {
             }
             return Set.of();
         }
+        Long secretVersionId = resolvePinnedVersion(binding, channelConfig);
+        Map<String, Object> credentials = readAllowedCredentials(tenantId, secretVersionId);
+        channelConfig.putAll(credentials);
+        return Set.copyOf(credentials.keySet());
+    }
+
+    private Long resolvePinnedVersion(Map<String, Object> binding, Map<String, Object> channelConfig) {
         String pinnedSecretRef = String.valueOf(binding.getOrDefault("secretRef", ""));
         Object configuredSecretRef = channelConfig.get("secret_ref");
         if (!EmptyValues.hasText(pinnedSecretRef)
@@ -55,6 +62,10 @@ public class DispatchSecretResolver {
         } catch (NumberFormatException exception) {
             throw new DispatchSecretBlockedException("DISPATCH_SECRET_VERSION_INVALID");
         }
+        return secretVersionId;
+    }
+
+    private Map<String, Object> readAllowedCredentials(String tenantId, Long secretVersionId) {
         String protectedPayload = secretVersionMapper.selectPayloadForDispatch(tenantId, secretVersionId);
         if (EmptyValues.isBlank(protectedPayload)) {
             throw new DispatchSecretBlockedException("DISPATCH_SECRET_REVOKED_OR_EXPIRED");
@@ -72,8 +83,7 @@ public class DispatchSecretResolver {
         if (EmptyValues.isEmpty(credentials)) {
             throw new DispatchSecretBlockedException("DISPATCH_SECRET_PAYLOAD_EMPTY");
         }
-        channelConfig.putAll(credentials);
-        return Set.copyOf(credentials.keySet());
+        return credentials;
     }
 
     private Map<String, Object> parseCredentials(String json) {

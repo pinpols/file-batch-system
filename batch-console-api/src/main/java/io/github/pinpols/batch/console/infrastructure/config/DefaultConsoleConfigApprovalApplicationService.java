@@ -98,10 +98,7 @@ public class DefaultConsoleConfigApprovalApplicationService implements ConsoleCo
     @Transactional
     public ConsoleConfigApprovalDetailResponse submit(Long releaseId, ConfigReleaseApprovalSubmitRequest request) {
         String tenantId = tenantGuard.resolveTenant(request.getTenantId());
-        ConfigReleaseEntity release = loadRelease(tenantId, releaseId);
-        acquireReleaseLock(release);
-        release = loadRelease(tenantId, releaseId);
-        validateLatestVersion(tenantId, release);
+        ConfigReleaseEntity release = lockLatestRelease(tenantId, releaseId);
         if (!ConfigLifecycleStatus.DRAFT.code().equals(release.getConfigStatus())) {
             throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.config_release.only_draft_can_submit");
         }
@@ -172,10 +169,7 @@ public class DefaultConsoleConfigApprovalApplicationService implements ConsoleCo
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.config_approval.self_approval_forbidden");
         }
         Long releaseId = approval.releaseId();
-        ConfigReleaseEntity release = loadRelease(tenantId, releaseId);
-        acquireReleaseLock(release);
-        release = loadRelease(tenantId, releaseId);
-        validateLatestVersion(tenantId, release);
+        ConfigReleaseEntity release = lockLatestRelease(tenantId, releaseId);
         if (!PENDING_APPROVAL.equals(release.getConfigStatus())) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.config_approval.release_not_pending");
         }
@@ -202,6 +196,14 @@ public class DefaultConsoleConfigApprovalApplicationService implements ConsoleCo
                 request.getReason(),
                 Map.of("approvalId", approvalId, KEY_NEXT_STATUS, ConfigLifecycleStatus.PUBLISHED.code()));
         return detail(tenantId, releaseId);
+    }
+
+    private ConfigReleaseEntity lockLatestRelease(String tenantId, Long releaseId) {
+        ConfigReleaseEntity release = loadRelease(tenantId, releaseId);
+        acquireReleaseLock(release);
+        release = loadRelease(tenantId, releaseId);
+        validateLatestVersion(tenantId, release);
+        return release;
     }
 
     @Override

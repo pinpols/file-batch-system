@@ -64,9 +64,53 @@ public abstract class AbstractStageExecutor<C extends ExecutionContext, R extend
         Long pipelineInstanceId =
                 PlatformRuntimeValues.toLong(context.getAttributes().get(PipelineRuntimeKeys.PIPELINE_INSTANCE_ID));
         int guard = PipelineStepFlowSupport.maxTransitionGuard(configuredSteps);
-        // P1-7: visited-set 早期检测真正的 cycle (重访同一 stepCode),与数值 guard 双保险。
-        // 数值 guard 是回退 (恶意配置耗尽循环次数);visited 是直接检测 (一旦重访立即停)。
         Set<String> visitedStepCodes = new HashSet<>();
+        StageSkipState skipState = loadStageSkipState(context, pipelineInstanceId);
+        StageTraversal<R> traversal = new StageTraversal<>(pipelineInstanceId, configuredSteps, skipState, results);
+        PipelineStepDefinition currentStep = PipelineStepFlowSupport.firstStep(configuredSteps);
+        while (currentStep != null) {
+            checkStageCycle(visitedStepCodes, currentStep);
+            currentStep = advanceStage(context, currentStep, traversal, guard--);
+        }
+        return results;
+    }
+
+    private record StageTraversal<T>(
+            Long pipelineInstanceId, List<PipelineStepDefinition> steps, StageSkipState skipState, List<T> results) {}
+
+    private PipelineStepDefinition advanceStage(
+            C context, PipelineStepDefinition currentStep, StageTraversal<R> traversal, int transitionsRemaining) {
+        if (transitionsRemaining <= 0) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.cycle_detected", cycleDetectedMessage());
+        }
+        if (traversal.skipState().canSkip(currentStep)) {
+            restoreSkippedStage(context, currentStep, traversal.pipelineInstanceId());
+            return PipelineStepFlowSupport.resolveNextStep(
+                    currentStep, true, traversal.steps(), context.getAttributes());
+        }
+        R result = executeAndRecordStage(context, currentStep, traversal.pipelineInstanceId(), traversal.results());
+        if (!result.success() && isTerminalFailure(result)) {
+            return null;
+        }
+        PipelineStepDefinition next = PipelineStepFlowSupport.resolveNextStep(
+                currentStep, result.success(), traversal.steps(), context.getAttributes());
+        if (!result.success() && next == null) {
+            return null;
+        }
+        return next;
+    }
+
+    private void checkStageCycle(Set<String> visitedStepCodes, PipelineStepDefinition step) {
+        // 重访 stepCode 时立即中止，数值 guard 仍是耗尽跳转次数时的后备检查。
+        if (!visitedStepCodes.add(step.stepCode())) {
+            throw BizException.of(
+                    ResultCode.STATE_CONFLICT,
+                    "error.workflow.cycle_detected",
+                    cycleDetectedMessage() + " (revisit stepCode=" + step.stepCode() + ")");
+        }
+    }
+
+    private StageSkipState loadStageSkipState(C context, Long pipelineInstanceId) {
         // P1 阶段级续跑(ADR-038 §决策四):开关开 + 本 pipeline 声明了跳过安全 stage 时,
         // 一次性读上一 attempt 已成功的 stepCode 集(pipeline_step_run 成功记录跨重派持久,
         // pipeline_instance 复用 → 同 pipelineInstanceId → 读得到)。命中即幂等跳过,不重算。
@@ -80,78 +124,58 @@ public abstract class AbstractStageExecutor<C extends ExecutionContext, R extend
         Set<String> priorSucceededStepCodes = (stageSkipEnabled && !skipSafeStages.isEmpty())
                 ? pipelineRuns.loadSucceededStepCodes(pipelineInstanceId)
                 : Set.of();
-        PipelineStepDefinition currentStep = PipelineStepFlowSupport.firstStep(configuredSteps);
-        while (currentStep != null) {
-            if (!visitedStepCodes.add(currentStep.stepCode())) {
-                throw BizException.of(
-                        ResultCode.STATE_CONFLICT,
-                        "error.workflow.cycle_detected",
-                        cycleDetectedMessage() + " (revisit stepCode=" + currentStep.stepCode() + ")");
-            }
-            if (guard-- <= 0) {
-                throw BizException.of(
-                        ResultCode.STATE_CONFLICT, "error.workflow.cycle_detected", cycleDetectedMessage());
-            }
-            boolean canSkipSucceededStage = stageSkipEnabled
-                    && skipSafeStages.contains(currentStep.stageCode())
-                    && priorSucceededStepCodes.contains(currentStep.stepCode());
-            if (canSkipSucceededStage) {
-                // 上一 attempt 该 stage 已成功且副作用已持久化到可由稳定键重建的位置(见
-                // skipSafeStages() 契约)。幂等跳过:不执行 step、不重写 step_run、只推进 last_success_stage
-                // 与下一步指针。不改 orchestrator 状态机、不写 outbox。
-                context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_LAST_SUCCESS_STAGE, currentStep.stageCode());
-                // P1-1:跳过时从上次 SUCCESS step_run 的 output_summary 回灌关键产出(如 highWaterMarkOut /
-                // processedCount)。否则跳过 COMPUTE 后 report 水位为 null → 保留旧值 → 下周期 INCREMENTAL 重读重发。
-                carryForwardSkippedStageOutputs(context, currentStep, pipelineInstanceId);
-                log.info(
-                        "stage-skip: idempotently skipping already-succeeded stage stepCode={} stageCode={} "
-                                + "pipelineInstanceId={}",
-                        currentStep.stepCode(),
-                        currentStep.stageCode(),
-                        pipelineInstanceId);
-                currentStep = PipelineStepFlowSupport.resolveNextStep(
-                        currentStep, true, configuredSteps, context.getAttributes());
-                continue;
-            }
-            String lastSuccessStage =
-                    (String) context.getAttributes().get(PipelineRuntimeKeys.PIPELINE_LAST_SUCCESS_STAGE);
-            pipelineRuns.updatePipelineStage(
-                    PipelineRunFence.fromAttributes(context.getAttributes()),
-                    currentStep.stageCode(),
-                    lastSuccessStage);
-            injectCurrentStepAttributes(context, currentStep);
-            Map<String, Object> inputSummary = buildInputSummary(context, currentStep);
-            Long stepRunId = pipelineRuns.startStepRun(
-                    pipelineInstanceId, currentStep.stepCode(), currentStep.stageCode(), inputSummary);
-            context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_STEP_RUN_ID, stepRunId);
+        return new StageSkipState(stageSkipEnabled, skipSafeStages, priorSucceededStepCodes);
+    }
 
-            R result = executeWithProgress(context, currentStep);
-            results.add(result);
+    private void restoreSkippedStage(C context, PipelineStepDefinition currentStep, Long pipelineInstanceId) {
+        // 上一 attempt 该 stage 已成功且副作用已持久化到可由稳定键重建的位置(见
+        // skipSafeStages() 契约)。幂等跳过:不执行 step、不重写 step_run、只推进 last_success_stage
+        // 与下一步指针。不改 orchestrator 状态机、不写 outbox。
+        context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_LAST_SUCCESS_STAGE, currentStep.stageCode());
+        // P1-1:跳过时从上次 SUCCESS step_run 的 output_summary 回灌关键产出(如 highWaterMarkOut /
+        // processedCount)。否则跳过 COMPUTE 后 report 水位为 null → 保留旧值 → 下周期 INCREMENTAL 重读重发。
+        carryForwardSkippedStageOutputs(context, currentStep, pipelineInstanceId);
+        log.info(
+                "stage-skip: idempotently skipping already-succeeded stage stepCode={} stageCode={} "
+                        + "pipelineInstanceId={}",
+                currentStep.stepCode(),
+                currentStep.stageCode(),
+                pipelineInstanceId);
+    }
 
-            if (result.success()) {
-                context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_LAST_SUCCESS_STAGE, currentStep.stageCode());
-                Map<String, Object> outputSummary = buildOutputSummary(context, result);
-                pipelineRuns.finishStepRunSuccess(stepRunId, outputSummary);
-            } else {
-                Map<String, Object> outputSummary = buildOutputSummary(context, result);
-                pipelineRuns.finishStepRunFailure(
-                        stepRunId,
-                        result.code(),
-                        result.message(),
-                        result.errorKey(),
-                        result.errorArgs(),
-                        outputSummary);
-            }
-            if (!result.success() && isTerminalFailure(result)) {
-                break;
-            }
-            currentStep = PipelineStepFlowSupport.resolveNextStep(
-                    currentStep, result.success(), configuredSteps, context.getAttributes());
-            if (!result.success() && currentStep == null) {
-                break;
-            }
+    private R executeAndRecordStage(
+            C context, PipelineStepDefinition currentStep, Long pipelineInstanceId, List<R> results) {
+        String lastSuccessStage = (String) context.getAttributes().get(PipelineRuntimeKeys.PIPELINE_LAST_SUCCESS_STAGE);
+        pipelineRuns.updatePipelineStage(
+                PipelineRunFence.fromAttributes(context.getAttributes()), currentStep.stageCode(), lastSuccessStage);
+        injectCurrentStepAttributes(context, currentStep);
+        Map<String, Object> inputSummary = buildInputSummary(context, currentStep);
+        Long stepRunId = pipelineRuns.startStepRun(
+                pipelineInstanceId, currentStep.stepCode(), currentStep.stageCode(), inputSummary);
+        context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_STEP_RUN_ID, stepRunId);
+
+        R result = executeWithProgress(context, currentStep);
+        results.add(result);
+
+        if (result.success()) {
+            context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_LAST_SUCCESS_STAGE, currentStep.stageCode());
+            Map<String, Object> outputSummary = buildOutputSummary(context, result);
+            pipelineRuns.finishStepRunSuccess(stepRunId, outputSummary);
+        } else {
+            Map<String, Object> outputSummary = buildOutputSummary(context, result);
+            pipelineRuns.finishStepRunFailure(
+                    stepRunId, result.code(), result.message(), result.errorKey(), result.errorArgs(), outputSummary);
         }
-        return results;
+        return result;
+    }
+
+    private record StageSkipState(boolean enabled, Set<String> safeStages, Set<String> priorSucceededStepCodes) {
+
+        boolean canSkip(PipelineStepDefinition step) {
+            return enabled
+                    && safeStages.contains(step.stageCode())
+                    && priorSucceededStepCodes.contains(step.stepCode());
+        }
     }
 
     private R executeWithProgress(C context, PipelineStepDefinition step) {

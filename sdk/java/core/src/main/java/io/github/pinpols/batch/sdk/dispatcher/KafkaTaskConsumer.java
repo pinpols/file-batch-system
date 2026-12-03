@@ -262,40 +262,40 @@ public class KafkaTaskConsumer implements Runnable, AutoCloseable {
         boolean capacityPause = inFlight >= max;
         boolean capacityResumeOk = inFlight < Math.max(1, max / 2);
         if (capacityPause || platformPaused) {
-            boolean consumerIsUnpausedWithAssignedPartitions =
-                    !paused && !SdkEmptyValues.isEmpty(Objects.requireNonNull(consumer.assignment()));
-            if (consumerIsUnpausedWithAssignedPartitions) {
-                consumer.pause(consumer.assignment());
-                paused = true;
-                log.info(
-                        "consumer pause: inFlight={} max={} platformState={}",
-                        inFlight,
-                        max,
-                        dispatcher.platformState());
-            }
-        } else {
-            boolean canResumeConsumer = paused && !platformPaused && capacityResumeOk;
-            if (canResumeConsumer) {
-                // 恢复容量暂停时，尚未到重试时间的分区继续保持暂停。
-                Set<TopicPartition> assignment = new HashSet<>(consumer.assignment());
-                assignment.removeAll(withheldRetryAt.keySet());
-                if (!SdkEmptyValues.isEmpty(assignment)) {
-                    consumer.resume(assignment);
-                }
-                paused = false;
-                log.info(
-                        "consumer resume: inFlight={} max={} platformState={} resumed={} (below {}*0.5"
-                                + " hysteresis)",
-                        inFlight,
-                        max,
-                        dispatcher.platformState(),
-                        assignment.size(),
-                        max);
-            }
+            pauseForBackpressure(inFlight, max);
+        } else if (paused && !platformPaused && capacityResumeOk) {
+            resumeAfterBackpressure(inFlight, max);
         }
         if (!paused && !capacityPause && !platformPaused) {
             resumeWithheldPartitions(System.nanoTime());
         }
+    }
+
+    private void pauseForBackpressure(int inFlight, int max) {
+        boolean consumerIsUnpausedWithAssignedPartitions =
+                !paused && !SdkEmptyValues.isEmpty(Objects.requireNonNull(consumer.assignment()));
+        if (consumerIsUnpausedWithAssignedPartitions) {
+            consumer.pause(consumer.assignment());
+            paused = true;
+            log.info("consumer pause: inFlight={} max={} platformState={}", inFlight, max, dispatcher.platformState());
+        }
+    }
+
+    private void resumeAfterBackpressure(int inFlight, int max) {
+        // 恢复容量暂停时，尚未到重试时间的分区继续保持暂停。
+        Set<TopicPartition> assignment = new HashSet<>(consumer.assignment());
+        assignment.removeAll(withheldRetryAt.keySet());
+        if (!SdkEmptyValues.isEmpty(assignment)) {
+            consumer.resume(assignment);
+        }
+        paused = false;
+        log.info(
+                "consumer resume: inFlight={} max={} platformState={} resumed={} (below {}*0.5" + " hysteresis)",
+                inFlight,
+                max,
+                dispatcher.platformState(),
+                assignment.size(),
+                max);
     }
 
     void resumeWithheldPartitions(long now) {

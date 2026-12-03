@@ -104,35 +104,7 @@ public class BatchPlatformClient {
                 handlers.keySet());
         List<SdkTaskTypeDescriptor> descriptors = collectDescriptors();
         List<String> capabilityTags = capabilityTags();
-        // 与旧载荷保持同一可选字段策略：空指纹和空 taskTypes 不上报，避免覆盖平台注册信息。
-        RegisterRequest.RegisterRequestBuilder requestBuilder = RegisterRequest.builder()
-                .tenantId(config.getTenantId())
-                .workerCode(config.getWorkerCode())
-                .workerGroup("sdk-self-hosted")
-                .status("RUNNING")
-                .heartbeatAt(Instant.now())
-                .currentLoad(0)
-                .maxConcurrent(config.getMaxConcurrentTasks())
-                .capabilityTags(capabilityTags);
-        String rawHostName = WorkerFingerprint.hostName();
-        String hostName = optionalFingerprint(rawHostName);
-        requestBuilder.hostName(hostName);
-        String rawHostIp = WorkerFingerprint.hostIp();
-        String hostIp = optionalFingerprint(rawHostIp);
-        requestBuilder.hostIp(hostIp);
-        String rawProcessId = WorkerFingerprint.processId();
-        String processId = optionalFingerprint(rawProcessId);
-        requestBuilder.processId(processId);
-        String rawBuildId = config.getBuildId();
-        String buildId = optionalFingerprint(rawBuildId);
-        requestBuilder.buildId(buildId);
-        String rawSdkVersion = WorkerFingerprint.sdkVersion();
-        String sdkVersion = optionalFingerprint(rawSdkVersion);
-        requestBuilder.sdkVersion(sdkVersion);
-        RegisterRequest request = requestBuilder
-                .protocolVersion(RegisterRequest.CURRENT_PROTOCOL_VERSION)
-                .taskTypes(SdkEmptyValues.isEmpty(descriptors) ? null : descriptors)
-                .build();
+        RegisterRequest request = buildWorkerRegistration(descriptors, capabilityTags);
         try {
             PlatformHttpClient.WorkerRegistrationResponse resp = httpClient.register(request);
             log.info("BatchPlatformClient registered: workerId={} status={}", resp.id(), resp.status());
@@ -170,6 +142,39 @@ public class BatchPlatformClient {
             }
             throw startupFailure;
         }
+    }
+
+    private RegisterRequest buildWorkerRegistration(
+            List<SdkTaskTypeDescriptor> descriptors, List<String> capabilityTags) {
+        // 与旧载荷保持同一可选字段策略：空指纹和空 taskTypes 不上报，避免覆盖平台注册信息。
+        RegisterRequest.RegisterRequestBuilder requestBuilder = RegisterRequest.builder()
+                .tenantId(config.getTenantId())
+                .workerCode(config.getWorkerCode())
+                .workerGroup("sdk-self-hosted")
+                .status("RUNNING")
+                .heartbeatAt(Instant.now())
+                .currentLoad(0)
+                .maxConcurrent(config.getMaxConcurrentTasks())
+                .capabilityTags(capabilityTags);
+        String rawHostName = WorkerFingerprint.hostName();
+        String hostName = optionalFingerprint(rawHostName);
+        requestBuilder.hostName(hostName);
+        String rawHostIp = WorkerFingerprint.hostIp();
+        String hostIp = optionalFingerprint(rawHostIp);
+        requestBuilder.hostIp(hostIp);
+        String rawProcessId = WorkerFingerprint.processId();
+        String processId = optionalFingerprint(rawProcessId);
+        requestBuilder.processId(processId);
+        String rawBuildId = config.getBuildId();
+        String buildId = optionalFingerprint(rawBuildId);
+        requestBuilder.buildId(buildId);
+        String rawSdkVersion = WorkerFingerprint.sdkVersion();
+        String sdkVersion = optionalFingerprint(rawSdkVersion);
+        requestBuilder.sdkVersion(sdkVersion);
+        return requestBuilder
+                .protocolVersion(RegisterRequest.CURRENT_PROTOCOL_VERSION)
+                .taskTypes(SdkEmptyValues.isEmpty(descriptors) ? null : descriptors)
+                .build();
     }
 
     List<String> capabilityTags() {

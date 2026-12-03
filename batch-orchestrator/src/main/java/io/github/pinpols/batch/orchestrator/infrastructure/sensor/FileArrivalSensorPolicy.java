@@ -97,14 +97,11 @@ public class FileArrivalSensorPolicy implements SensorPolicy {
         } catch (DateTimeParseException invalidDate) {
             return specError("bizDate must be ISO-8601");
         }
-        if (requireCompleteGroup && !EmptyValues.hasText(fileGroupCode)) {
-            return specError("fileGroupCode required when requireCompleteGroup=true");
-        }
-        if (requireCompleteGroup && bizDate == null) {
-            return specError("bizDate or bindWorkflowBizDate required when requireCompleteGroup=true");
-        }
-        if (requireCompleteGroup && ctx.workflowDefinitionId() == null) {
-            return specError("Workflow definition is required for a complete file group");
+        if (requireCompleteGroup) {
+            SensorProbeResult invalidGroup = validateCompleteGroup(ctx, fileGroupCode, bizDate);
+            if (invalidGroup != null) {
+                return invalidGroup;
+            }
         }
 
         // SQL LIKE 的通配符和转义符必须按字面处理,只有 sensor 的星号表示任意字符。
@@ -122,6 +119,19 @@ public class FileArrivalSensorPolicy implements SensorPolicy {
         ResolvedArrivalSpec resolved = new ResolvedArrivalSpec(
                 pattern, sqlPattern, channelCode, sourceType, since, bizDate, fileGroupCode, requireCompleteGroup);
         return selectLatestArrival(ctx, resolved);
+    }
+
+    private SensorProbeResult validateCompleteGroup(SensorContext ctx, String fileGroupCode, LocalDate bizDate) {
+        if (!EmptyValues.hasText(fileGroupCode)) {
+            return specError("fileGroupCode required when requireCompleteGroup=true");
+        }
+        if (bizDate == null) {
+            return specError("bizDate or bindWorkflowBizDate required when requireCompleteGroup=true");
+        }
+        if (ctx.workflowDefinitionId() == null) {
+            return specError("Workflow definition is required for a complete file group");
+        }
+        return null;
     }
 
     private SensorProbeResult selectLatestArrival(SensorContext ctx, ResolvedArrivalSpec resolved) {

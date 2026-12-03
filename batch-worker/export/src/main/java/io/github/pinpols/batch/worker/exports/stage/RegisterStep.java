@@ -130,7 +130,31 @@ public class RegisterStep implements ExportStageStep {
             return reuseMatchingArtifact(context, batch, existing, expectedChecksum);
         }
 
-        Map<String, Object> metadata = buildFileMetadata(context, exportPayload, objectName, attrs);
+        ArtifactStoragePath storagePath = new ArtifactStoragePath(bucket, objectName);
+        FileRecordParam fileRecordParam =
+                buildFileRecord(context, exportPayload, attrs, storagePath, fileName, fileFormatType);
+        Long fileId = fileRecords.createFileRecord(fileRecordParam);
+        Map<String, Object> fileRecord = bindRegisteredFile(context, attrs, fileId);
+        Long batchId = PlatformRuntimeValues.toLong(batch.get("id"));
+        Integer exportVersion = fileRecord.get("file_generation_no") instanceof Number number ? number.intValue() : 1;
+        String traceId = String.valueOf(attrs.get(PipelineRuntimeKeys.TRACE_ID));
+        ExportDataPlugin exportPlugin = resolvePlugin(context);
+        ExportStageResult callbackFailure =
+                invokeRegistrationCallback(context, exportPlugin, exportPayload, batchId, exportVersion, traceId);
+        if (callbackFailure != null) {
+            return callbackFailure;
+        }
+        return ExportStageResult.success(stage());
+    }
+
+    private FileRecordParam buildFileRecord(
+            ExportJobContext context,
+            ExportPayload exportPayload,
+            Map<String, Object> attrs,
+            ArtifactStoragePath storagePath,
+            String fileName,
+            String fileFormatType) {
+        Map<String, Object> metadata = buildFileMetadata(context, exportPayload, storagePath.objectName(), attrs);
         Long fileSizeBytes = PlatformRuntimeValues.toLong(attrs.get(PipelineRuntimeKeys.FILE_SIZE_BYTES));
         String checksumType =
                 String.valueOf(attrs.getOrDefault(PipelineRuntimeKeys.CHECKSUM_TYPE, FileChecksumType.SHA_256.code()));
@@ -151,8 +175,8 @@ public class RegisterStep implements ExportStageStep {
         fileRecordBuilder
                 .checksumValue(checksumValue)
                 .storageType("S3")
-                .storagePath(objectName)
-                .storageBucket(bucket)
+                .storagePath(storagePath.objectName())
+                .storageBucket(storagePath.bucket())
                 .fileVersion(null);
         String payloadBizDate = exportPayload.bizDate();
         String contextBizDate = context.getBizDate();
@@ -163,9 +187,12 @@ public class RegisterStep implements ExportStageStep {
                 .sourceRef(exportPayload.batchNo())
                 .fileStatus(FileStatus.GENERATED.code());
         String fileRecordTraceId = String.valueOf(attrs.get(PipelineRuntimeKeys.TRACE_ID));
-        FileRecordParam fileRecordParam =
-                fileRecordBuilder.traceId(fileRecordTraceId).metadata(metadata).build();
-        Long fileId = fileRecords.createFileRecord(fileRecordParam);
+        return fileRecordBuilder.traceId(fileRecordTraceId).metadata(metadata).build();
+    }
+
+    private record ArtifactStoragePath(String bucket, String objectName) {}
+
+    private Map<String, Object> bindRegisteredFile(ExportJobContext context, Map<String, Object> attrs, Long fileId) {
         Map<String, Object> fileRecord = fileRecords.loadFileRecord(context.getTenantId(), fileId);
         attrs.put(PipelineRuntimeKeys.FILE_ID, fileId);
         attrs.put(PipelineRuntimeKeys.FILE_RECORD, fileRecord);
@@ -173,16 +200,7 @@ public class RegisterStep implements ExportStageStep {
         String tenantId = context.getTenantId();
         PipelineRunFence pipelineRun = PipelineRunFence.fromAttributes(attrs);
         pipelineRuns.bindFileToPipelineInstance(tenantId, pipelineRun, fileId);
-        Long batchId = PlatformRuntimeValues.toLong(batch.get("id"));
-        Integer exportVersion = fileRecord.get("file_generation_no") instanceof Number number ? number.intValue() : 1;
-        String traceId = String.valueOf(attrs.get(PipelineRuntimeKeys.TRACE_ID));
-        ExportDataPlugin exportPlugin = resolvePlugin(context);
-        ExportStageResult callbackFailure =
-                invokeRegistrationCallback(context, exportPlugin, exportPayload, batchId, exportVersion, traceId);
-        if (callbackFailure != null) {
-            return callbackFailure;
-        }
-        return ExportStageResult.success(stage());
+        return fileRecord;
     }
 
     private ExportStageResult reuseMatchingArtifact(

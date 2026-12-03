@@ -61,6 +61,13 @@ public class ConsoleSelfServiceJobService {
         if (jobCompensationTargetIsInvalid) {
             throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.common.invalid_argument");
         }
+        JobInstanceEntity target = resolveCompensationTarget(param, tenantId, targetInstanceNo);
+        SubmitApprovalParam approvalParam = compensationApproval(param, tenantId, target, operator, idempotencyKey);
+        return submitApproval(approvalParam);
+    }
+
+    private JobInstanceEntity resolveCompensationTarget(
+            CompensationParam param, String tenantId, String targetInstanceNo) {
         List<JobInstanceEntity> matchingInstances =
                 jobInstanceMapper.selectByInstanceNos(tenantId, List.of(targetInstanceNo)).stream()
                         .filter(instance -> Objects.equals(instance.getJobCode(), param.jobCode()))
@@ -73,7 +80,15 @@ public class ConsoleSelfServiceJobService {
         if (matchingInstances.size() != 1 || matchingInstances.getFirst().getId() == null) {
             throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.common.invalid_argument");
         }
-        JobInstanceEntity target = matchingInstances.getFirst();
+        return matchingInstances.getFirst();
+    }
+
+    private SubmitApprovalParam compensationApproval(
+            CompensationParam param,
+            String tenantId,
+            JobInstanceEntity target,
+            String operator,
+            String idempotencyKey) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("tenantId", tenantId);
         payload.put("jobCode", param.jobCode());
@@ -91,7 +106,7 @@ public class ConsoleSelfServiceJobService {
                 .operator(operator)
                 .idempotencyKey(idempotencyKey)
                 .build();
-        return submitApproval(approvalParam);
+        return approvalParam;
     }
 
     private static LocalDate parseBizDate(String bizDate) {

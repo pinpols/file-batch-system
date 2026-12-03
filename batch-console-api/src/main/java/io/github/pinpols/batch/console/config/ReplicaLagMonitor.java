@@ -136,32 +136,7 @@ public class ReplicaLagMonitor {
         try (Connection conn = primary.getConnection();
                 PreparedStatement ps = conn.prepareStatement(LAG_QUERY);
                 ResultSet rs = ps.executeQuery()) {
-            double lag = 0.0;
-            int replicas = 0;
-            if (rs.next()) {
-                lag = rs.getDouble(1);
-                replicas = rs.getInt(2);
-            }
-            latestLagSeconds.set(lag);
-            latestReplicaCount.set(replicas);
-
-            // lag-aware quarantine 触发
-            if (routingDataSource != null) {
-                if (replicas == 0) {
-                    // 主库无任何 active replica → 读从库等于读断流(本地 dev env 见过 11 天)
-                    log.warn("no streaming replicas — forcing replica quarantine");
-                    routingDataSource.markQuarantined("no_streaming_replicas");
-                } else if (lagThresholdSeconds > 0 && lag > lagThresholdSeconds) {
-                    log.warn("replica replay lag {}s exceeds threshold {}s — quarantining", lag, lagThresholdSeconds);
-                    routingDataSource.markQuarantined("lag_exceeded");
-                }
-            }
-
-            if (lag > 5.0) {
-                log.warn("replica WAL replay lag is high: {}s (replicas={})", lag, replicas);
-            } else {
-                log.debug("replica WAL replay lag: {}s (replicas={})", lag, replicas);
-            }
+            recordReplayLagSample(rs);
         } catch (SQLException ex) {
             if (stopping.get() && isShutdownNoise(ex)) {
                 String shutdownExceptionSummary = SwallowedExceptionLogger.summary(ex);
@@ -181,6 +156,38 @@ public class ReplicaLagMonitor {
             latestLagSeconds.set(-1.0);
             latestReplicaCount.set(-1);
             log.warn("unexpected error sampling replica lag", ex);
+        }
+    }
+
+    private void recordReplayLagSample(ResultSet rs) throws SQLException {
+        double lag = 0.0;
+        int replicas = 0;
+        if (rs.next()) {
+            lag = rs.getDouble(1);
+            replicas = rs.getInt(2);
+        }
+        latestLagSeconds.set(lag);
+        latestReplicaCount.set(replicas);
+
+        quarantineUnhealthyReplica(lag, replicas);
+        if (lag > 5.0) {
+            log.warn("replica WAL replay lag is high: {}s (replicas={})", lag, replicas);
+        } else {
+            log.debug("replica WAL replay lag: {}s (replicas={})", lag, replicas);
+        }
+    }
+
+    private void quarantineUnhealthyReplica(double lag, int replicas) {
+        if (routingDataSource == null) {
+            return;
+        }
+        if (replicas == 0) {
+            // 主库无任何 active replica → 读从库等于读断流(本地 dev env 见过 11 天)
+            log.warn("no streaming replicas — forcing replica quarantine");
+            routingDataSource.markQuarantined("no_streaming_replicas");
+        } else if (lagThresholdSeconds > 0 && lag > lagThresholdSeconds) {
+            log.warn("replica replay lag {}s exceeds threshold {}s — quarantining", lag, lagThresholdSeconds);
+            routingDataSource.markQuarantined("lag_exceeded");
         }
     }
 

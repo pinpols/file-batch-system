@@ -38,6 +38,18 @@ public class ProcessStagingStartupAuditContributor implements WorkerStartupAudit
         details.put("retentionHours", retentionHours);
         details.put("batchSize", reportedBatchSize);
         int cleanupBatchSize = Math.max(ProcessStagingOrphanCleaner.MIN_BATCH_SIZE, properties.getBatchSize());
+        StaleGenerationScan scan = scanStaleGenerations(retentionHours, cleanupBatchSize);
+        details.put("candidateGenerationsPastRetention", scan.candidates());
+        details.put("scannedGenerations", scan.scanned());
+        details.put("generationScanTruncated", scan.truncated());
+        details.put("oldestAgeSeconds", scan.oldestAgeSeconds());
+        details.put("orphanRowsPastRetention", scan.orphanRows());
+        boolean healthy = (scan.orphanRows() == 0 && !scan.truncated())
+                || (properties.isEnabled() && properties.isDeletionEnabled());
+        return healthy ? WorkerStartupAuditResult.healthy(details) : WorkerStartupAuditResult.unhealthy(details);
+    }
+
+    private StaleGenerationScan scanStaleGenerations(int retentionHours, int cleanupBatchSize) {
         long orphanRows = 0;
         long candidateGenerations = 0;
         long scannedGenerations = 0;
@@ -62,13 +74,10 @@ public class ProcessStagingStartupAuditContributor implements WorkerStartupAudit
                 }
             }
         }
-        details.put("candidateGenerationsPastRetention", candidateGenerations);
-        details.put("scannedGenerations", scannedGenerations);
-        details.put("generationScanTruncated", scanTruncated);
-        details.put("oldestAgeSeconds", oldestAgeSeconds);
-        details.put("orphanRowsPastRetention", orphanRows);
-        boolean healthy =
-                (orphanRows == 0 && !scanTruncated) || (properties.isEnabled() && properties.isDeletionEnabled());
-        return healthy ? WorkerStartupAuditResult.healthy(details) : WorkerStartupAuditResult.unhealthy(details);
+        return new StaleGenerationScan(
+                candidateGenerations, scannedGenerations, scanTruncated, oldestAgeSeconds, orphanRows);
     }
+
+    private record StaleGenerationScan(
+            long candidates, long scanned, boolean truncated, long oldestAgeSeconds, long orphanRows) {}
 }

@@ -98,6 +98,18 @@ final class TenantJobDefinitionApplySupport {
             inputOrder.put(jobCode, index);
         }
 
+        JobDependencyGraph graph = buildJobDependencyGraph(specs, jobsByCode);
+        List<JobDefinitionSpec> ordered = orderReadyJobs(specs.size(), jobsByCode, inputOrder, graph);
+        // 重复或无效的标识仍按既定的请求项顺序处理。
+        // 循环依赖仍按原请求顺序逐项校验，不在排序阶段替代写入校验。
+        return ordered.size() == specs.size() ? ordered : specs;
+    }
+
+    private record JobDependencyGraph(
+            Map<String, List<String>> dependentsByUpstream, Map<String, Integer> dependencyCountByJob) {}
+
+    private static JobDependencyGraph buildJobDependencyGraph(
+            List<JobDefinitionSpec> specs, Map<String, JobDefinitionSpec> jobsByCode) {
         Map<String, List<String>> dependentsByUpstream = new HashMap<>();
         Map<String, Integer> dependencyCountByJob = new HashMap<>();
         for (String jobCode : jobsByCode.keySet()) {
@@ -119,6 +131,16 @@ final class TenantJobDefinitionApplySupport {
             }
         }
 
+        return new JobDependencyGraph(dependentsByUpstream, dependencyCountByJob);
+    }
+
+    private static List<JobDefinitionSpec> orderReadyJobs(
+            int jobCount,
+            Map<String, JobDefinitionSpec> jobsByCode,
+            Map<String, Integer> inputOrder,
+            JobDependencyGraph graph) {
+        Map<String, Integer> dependencyCountByJob = graph.dependencyCountByJob();
+        Map<String, List<String>> dependentsByUpstream = graph.dependentsByUpstream();
         PriorityQueue<String> readyJobs = new PriorityQueue<>(Comparator.comparingInt(inputOrder::get));
         dependencyCountByJob.forEach((jobCode, count) -> {
             if (count == 0) {
@@ -126,7 +148,7 @@ final class TenantJobDefinitionApplySupport {
             }
         });
 
-        List<JobDefinitionSpec> ordered = new ArrayList<>(specs.size());
+        List<JobDefinitionSpec> ordered = new ArrayList<>(jobCount);
         while (!EmptyValues.isEmpty(Objects.requireNonNull(readyJobs))) {
             String upstreamJobCode = readyJobs.remove();
             ordered.add(jobsByCode.get(upstreamJobCode));
@@ -139,9 +161,7 @@ final class TenantJobDefinitionApplySupport {
             }
         }
 
-        // 重复或无效的标识仍按既定的请求项顺序处理。
-        // 循环依赖仍按原请求顺序逐项校验，不在排序阶段替代写入校验。
-        return ordered.size() == specs.size() ? ordered : specs;
+        return ordered;
     }
 
     private static List<String> dependencyCodesForOrdering(JobDefinitionSpec spec) {
@@ -162,6 +182,31 @@ final class TenantJobDefinitionApplySupport {
         List<JobDependencyRuleRequest> dependencyRules = resolveJobDependencyRules(spec, null);
         validateJobDependencyRules(tenantId, spec.getJobCode(), dependencyRules);
         String dependsOnJobCode = firstUpstreamCode(dependencyRules);
+        JobDefinitionEntity entity = buildNewJobDefinition(tenantId, spec, dependsOnJobCode);
+        int softRuntimeSeconds = resolveSoftRuntime(spec.getSoftRuntimeSeconds());
+        int startGraceSeconds =
+                resolveStartGrace(spec.getScheduleType(), dependsOnJobCode, spec.getStartGraceSeconds());
+        LocalTime completionDeadlineLocalTime = spec.getCompletionDeadlineLocalTime();
+        int dependencyCompletionWindowSeconds = valueOrZero(spec.getDependencyCompletionWindowSeconds());
+        int completionDeadlineDayOffset =
+                spec.getCompletionDeadlineLocalTime() == null ? 0 : valueOrZero(spec.getCompletionDeadlineDayOffset());
+        applyNewJobExecutionSettings(entity, spec, operator);
+        jobDefinitionMapper.insert(entity);
+        replaceJobDependencyRules(tenantId, spec.getJobCode(), dependencyRules);
+        validateMonitoringCompletionMode(completionDeadlineLocalTime, dependencyCompletionWindowSeconds);
+        NewJobMonitoringTiming timing = new NewJobMonitoringTiming(
+                softRuntimeSeconds,
+                startGraceSeconds,
+                completionDeadlineLocalTime,
+                completionDeadlineDayOffset,
+                dependencyCompletionWindowSeconds);
+        JobMonitoringPolicyUpsertParam monitoringPolicy =
+                buildNewJobMonitoringPolicy(tenantId, spec, operator, entity, timing);
+        jobDefinitionMapper.upsertJobMonitoringPolicy(monitoringPolicy);
+    }
+
+    private JobDefinitionEntity buildNewJobDefinition(
+            String tenantId, JobDefinitionSpec spec, String dependsOnJobCode) {
         JobDefinitionEntity entity = new JobDefinitionEntity();
         entity.setTenantId(tenantId);
         entity.setJobCode(spec.getJobCode());
@@ -175,13 +220,38 @@ final class TenantJobDefinitionApplySupport {
         entity.setRetryPolicy(Nullables.coalesce(spec.getRetryPolicy(), "NONE"));
         entity.setRetryMaxCount(spec.getRetryMaxCount());
         entity.setTimeoutSeconds(spec.getTimeoutSeconds());
-        int softRuntimeSeconds = resolveSoftRuntime(spec.getSoftRuntimeSeconds());
-        int startGraceSeconds =
-                resolveStartGrace(spec.getScheduleType(), dependsOnJobCode, spec.getStartGraceSeconds());
-        LocalTime completionDeadlineLocalTime = spec.getCompletionDeadlineLocalTime();
-        int dependencyCompletionWindowSeconds = valueOrZero(spec.getDependencyCompletionWindowSeconds());
-        int completionDeadlineDayOffset =
-                spec.getCompletionDeadlineLocalTime() == null ? 0 : valueOrZero(spec.getCompletionDeadlineDayOffset());
+        return entity;
+    }
+
+    private record NewJobMonitoringTiming(
+            int softRuntimeSeconds,
+            int startGraceSeconds,
+            LocalTime completionDeadlineLocalTime,
+            int completionDeadlineDayOffset,
+            int dependencyCompletionWindowSeconds) {}
+
+    private JobMonitoringPolicyUpsertParam buildNewJobMonitoringPolicy(
+            String tenantId,
+            JobDefinitionSpec spec,
+            String operator,
+            JobDefinitionEntity entity,
+            NewJobMonitoringTiming timing) {
+        return JobMonitoringPolicyUpsertParam.builder()
+                .tenantId(tenantId)
+                .jobDefinitionId(entity.getId())
+                .softRuntimeSeconds(timing.softRuntimeSeconds())
+                .softRuntimeSeverity(severityOrWarn(spec.getSoftRuntimeSeverity()))
+                .startGraceSeconds(timing.startGraceSeconds())
+                .startGraceSeverity(severityOrWarn(spec.getStartGraceSeverity()))
+                .completionDeadlineLocalTime(timing.completionDeadlineLocalTime())
+                .completionDeadlineDayOffset(timing.completionDeadlineDayOffset())
+                .dependencyCompletionWindowSeconds(timing.dependencyCompletionWindowSeconds())
+                .completionDeadlineSeverity(severityOrWarn(spec.getCompletionDeadlineSeverity()))
+                .updatedBy(operator)
+                .build();
+    }
+
+    private void applyNewJobExecutionSettings(JobDefinitionEntity entity, JobDefinitionSpec spec, String operator) {
         entity.setExecutionHandler(spec.getExecutionHandler());
         entity.setParamSchema(spec.getParamSchema());
         String defaultParams = TenantConfigMaskedParameters.resolve(spec.getDefaultParams(), null);
@@ -203,23 +273,6 @@ final class TenantJobDefinitionApplySupport {
         entity.setWatermarkField(spec.getWatermarkField());
         entity.setCreatedBy(operator);
         entity.setUpdatedBy(operator);
-        jobDefinitionMapper.insert(entity);
-        replaceJobDependencyRules(tenantId, spec.getJobCode(), dependencyRules);
-        validateMonitoringCompletionMode(completionDeadlineLocalTime, dependencyCompletionWindowSeconds);
-        JobMonitoringPolicyUpsertParam monitoringPolicy = JobMonitoringPolicyUpsertParam.builder()
-                .tenantId(tenantId)
-                .jobDefinitionId(entity.getId())
-                .softRuntimeSeconds(softRuntimeSeconds)
-                .softRuntimeSeverity(severityOrWarn(spec.getSoftRuntimeSeverity()))
-                .startGraceSeconds(startGraceSeconds)
-                .startGraceSeverity(severityOrWarn(spec.getStartGraceSeverity()))
-                .completionDeadlineLocalTime(completionDeadlineLocalTime)
-                .completionDeadlineDayOffset(completionDeadlineDayOffset)
-                .dependencyCompletionWindowSeconds(dependencyCompletionWindowSeconds)
-                .completionDeadlineSeverity(severityOrWarn(spec.getCompletionDeadlineSeverity()))
-                .updatedBy(operator)
-                .build();
-        jobDefinitionMapper.upsertJobMonitoringPolicy(monitoringPolicy);
     }
 
     void updateJobDefinition(JobDefinitionView existing, JobDefinitionSpec spec, String operator) {
@@ -233,6 +286,20 @@ final class TenantJobDefinitionApplySupport {
         Integer dependencyCompletionWindowSeconds = resolveMonitoringValue(
                 spec.getDependencyCompletionWindowSeconds(), existing.getDependencyCompletionWindowSeconds());
         validateMonitoringCompletionMode(completionDeadlineLocalTime, dependencyCompletionWindowSeconds);
+        JobDefinitionMaintenanceUpdateParam param = mergeJobDefinitionChanges(
+                existing, spec, operator, dependsOnJobCode, hasDependencies, dependencyCompletionWindowSeconds);
+        jobDefinitionMapper.updateJobDefinitionMaintenance(param);
+        replaceJobDependencyRules(existing.getTenantId(), existing.getJobCode(), dependencyRules);
+        updateJobMonitoringPolicy(existing, spec, param, completionDeadlineLocalTime, operator);
+    }
+
+    private JobDefinitionMaintenanceUpdateParam mergeJobDefinitionChanges(
+            JobDefinitionView existing,
+            JobDefinitionSpec spec,
+            String operator,
+            String dependsOnJobCode,
+            boolean hasDependencies,
+            Integer dependencyCompletionWindowSeconds) {
         JobDefinitionMaintenanceUpdateParam param = new JobDefinitionMaintenanceUpdateParam();
         param.setTenantId(existing.getTenantId());
         param.setJobCode(existing.getJobCode());
@@ -271,9 +338,7 @@ final class TenantJobDefinitionApplySupport {
             param.setDefaultParamsSpecified(true);
         }
         param.setUpdatedBy(operator);
-        jobDefinitionMapper.updateJobDefinitionMaintenance(param);
-        replaceJobDependencyRules(existing.getTenantId(), existing.getJobCode(), dependencyRules);
-        updateJobMonitoringPolicy(existing, spec, param, completionDeadlineLocalTime, operator);
+        return param;
     }
 
     /** 导入时调度默认值与路由归一化在同一阶段完成，后续校验仍使用原始 spec。 */

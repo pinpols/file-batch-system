@@ -125,36 +125,40 @@ public class S3ObjectStore implements BatchObjectStore {
         for (int i = 0; i < deduped.size(); i += MAX_BATCH_DELETE) {
             int batchEndExclusive = Math.min(i + MAX_BATCH_DELETE, deduped.size());
             List<String> chunk = deduped.subList(i, batchEndExclusive);
-            try {
-                DeleteObjectsRequest.Builder requestBuilder =
-                        DeleteObjectsRequest.builder().bucket(bucket);
-                Delete.Builder deleteBuilder = Delete.builder();
-                List<ObjectIdentifier> objectIdentifiers = chunk.stream()
-                        .map(key -> ObjectIdentifier.builder().key(key).build())
-                        .toList();
-                deleteBuilder.objects(objectIdentifiers).quiet(true);
-                requestBuilder.delete(deleteBuilder.build());
-                s3Client.deleteObjects(requestBuilder.build());
-            } catch (S3Exception ex) {
-                // 部分 S3 兼容后端(个别 SeaweedFS/RustFS 版本)不实现 DeleteObjects(501/NotImplemented):
-                // 退化为逐个删,保证可移植。其它错误(权限等)仍按映射抛出。
-                String code =
-                        ex.awsErrorDetails() == null ? "" : ex.awsErrorDetails().errorCode();
-                if (ex.statusCode() == 501 || "NotImplemented".equals(code)) {
-                    log.warn(
-                            "s3 backend does not support batch DeleteObjects, falling back to per-key delete:"
-                                    + " bucket={}, count={}",
-                            bucket,
-                            chunk.size());
-                    for (String key : chunk) {
-                        delete(bucket, key);
-                    }
-                } else {
-                    throw mapException("deleteMany", bucket, chunk.isEmpty() ? null : chunk.get(0), ex);
+            deleteBatchOrFallback(bucket, chunk);
+        }
+    }
+
+    private void deleteBatchOrFallback(String bucket, List<String> chunk) {
+        try {
+            DeleteObjectsRequest.Builder requestBuilder =
+                    DeleteObjectsRequest.builder().bucket(bucket);
+            Delete.Builder deleteBuilder = Delete.builder();
+            List<ObjectIdentifier> objectIdentifiers = chunk.stream()
+                    .map(key -> ObjectIdentifier.builder().key(key).build())
+                    .toList();
+            deleteBuilder.objects(objectIdentifiers).quiet(true);
+            requestBuilder.delete(deleteBuilder.build());
+            s3Client.deleteObjects(requestBuilder.build());
+        } catch (S3Exception ex) {
+            // 部分 S3 兼容后端(个别 SeaweedFS/RustFS 版本)不实现 DeleteObjects(501/NotImplemented):
+            // 退化为逐个删,保证可移植。其它错误(权限等)仍按映射抛出。
+            String code =
+                    ex.awsErrorDetails() == null ? "" : ex.awsErrorDetails().errorCode();
+            if (ex.statusCode() == 501 || "NotImplemented".equals(code)) {
+                log.warn(
+                        "s3 backend does not support batch DeleteObjects, falling back to per-key delete:"
+                                + " bucket={}, count={}",
+                        bucket,
+                        chunk.size());
+                for (String key : chunk) {
+                    delete(bucket, key);
                 }
-            } catch (Exception ex) {
+            } else {
                 throw mapException("deleteMany", bucket, chunk.isEmpty() ? null : chunk.get(0), ex);
             }
+        } catch (Exception ex) {
+            throw mapException("deleteMany", bucket, chunk.isEmpty() ? null : chunk.get(0), ex);
         }
     }
 

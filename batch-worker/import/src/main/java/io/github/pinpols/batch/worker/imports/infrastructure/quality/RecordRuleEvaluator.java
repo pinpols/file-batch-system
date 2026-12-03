@@ -48,6 +48,27 @@ public class RecordRuleEvaluator {
         Map<String, Object> fieldRules = configSupport.firstMap(session.ruleSet(), "fieldRules", "field_rules");
         List<String> uniqueFields = uniqueFields(session.ruleSet());
         Set<String> appliedChecks = session.appliedChecks();
+        recordAppliedChecks(appliedChecks, nullCheck, fieldRules, uniqueFields);
+        Map<Long, ValidationIssue> recordIssues = session.recordIssues();
+        Map<String, Set<String>> seenValues = session.seenValues();
+        LinkedHashMap<Long, ValidationIssue> chunkIssues = new LinkedHashMap<>();
+        for (int index = 0; index < rows.size(); index++) {
+            long recordNo = recordBase + index;
+            Map<String, Object> row = rows.get(index);
+            ValidationIssue issue = evaluateRow(recordNo, row, nullCheck, fieldRules, uniqueFields, seenValues);
+            if (issue != null) {
+                recordIssues.putIfAbsent(recordNo, issue);
+                chunkIssues.putIfAbsent(recordNo, issue);
+            }
+        }
+        return chunkIssues;
+    }
+
+    private void recordAppliedChecks(
+            Set<String> appliedChecks,
+            Map<String, Object> nullCheck,
+            Map<String, Object> fieldRules,
+            List<String> uniqueFields) {
         if (!nullCheck.isEmpty() && enabled(nullCheck)) {
             appliedChecks.add("null_check");
         }
@@ -57,25 +78,23 @@ public class RecordRuleEvaluator {
         if (!uniqueFields.isEmpty()) {
             appliedChecks.add("unique_check");
         }
-        Map<Long, ValidationIssue> recordIssues = session.recordIssues();
-        Map<String, Set<String>> seenValues = session.seenValues();
-        LinkedHashMap<Long, ValidationIssue> chunkIssues = new LinkedHashMap<>();
-        for (int index = 0; index < rows.size(); index++) {
-            long recordNo = recordBase + index;
-            Map<String, Object> row = rows.get(index);
-            ValidationIssue issue = validateNullFields(nullCheck, recordNo, row);
-            if (issue == null) {
-                issue = validateFieldRules(recordNo, row, fieldRules);
-            }
-            if (issue == null) {
-                issue = validateUniqueFields(recordNo, row, uniqueFields, seenValues);
-            }
-            if (issue != null) {
-                recordIssues.putIfAbsent(recordNo, issue);
-                chunkIssues.putIfAbsent(recordNo, issue);
-            }
+    }
+
+    private ValidationIssue evaluateRow(
+            long recordNo,
+            Map<String, Object> row,
+            Map<String, Object> nullCheck,
+            Map<String, Object> fieldRules,
+            List<String> uniqueFields,
+            Map<String, Set<String>> seenValues) {
+        ValidationIssue issue = validateNullFields(nullCheck, recordNo, row);
+        if (issue == null) {
+            issue = validateFieldRules(recordNo, row, fieldRules);
         }
-        return chunkIssues;
+        if (issue == null) {
+            issue = validateUniqueFields(recordNo, row, uniqueFields, seenValues);
+        }
+        return issue;
     }
 
     private ValidationIssue validateNullFields(Map<String, Object> nullCheck, long recordNo, Map<String, Object> row) {

@@ -63,7 +63,13 @@ public class ConsoleBusinessShardCatalogController {
             aggregateId = "#request.placementKey")
     public CommonResponse<Void> upsert(@Valid @RequestBody UpsertShardCatalogRequest request) {
         String operator = requestMetadataResolver.current().operatorId();
-        BusinessShardCatalogUpsertCommand command = BusinessShardCatalogUpsertCommand.builder()
+        BusinessShardCatalogUpsertCommand command = buildUpsertCommand(request, operator);
+        catalogService.upsert(command);
+        return responseFactory.success(null);
+    }
+
+    private BusinessShardCatalogUpsertCommand buildUpsertCommand(UpsertShardCatalogRequest request, String operator) {
+        return BusinessShardCatalogUpsertCommand.builder()
                 .placementKey(request.placementKey())
                 .host(request.host())
                 .port(request.port())
@@ -74,8 +80,6 @@ public class ConsoleBusinessShardCatalogController {
                 .description(request.description())
                 .operator(operator)
                 .build();
-        catalogService.upsert(command);
-        return responseFactory.success(null);
     }
 
     @DeleteMapping("/{placementKey}")

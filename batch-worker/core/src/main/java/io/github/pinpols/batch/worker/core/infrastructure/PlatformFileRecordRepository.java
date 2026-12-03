@@ -59,6 +59,21 @@ public class PlatformFileRecordRepository {
 
     @Transactional
     public Long createFileRecord(FileRecordParam param) {
+        FileRecordIdentity identity = readFileRecordIdentity(param);
+        if (identity == null) {
+            return null;
+        }
+        FileStateMachine.assertInitialStatus(identity.fileStatus());
+        int nextGenerationNo = nextGenerationNumber(identity.tenantId(), identity.fileCode());
+        PlatformFileInsertParam values = buildFileInsertValues(param, identity, nextGenerationNo);
+        Long reusableFileId = findReusableFileId(values);
+        if (reusableFileId != null) {
+            return reusableFileId;
+        }
+        return insertNewFileGeneration(values);
+    }
+
+    private FileRecordIdentity readFileRecordIdentity(FileRecordParam param) {
         String tenantId = param.getTenantId();
         String fileCode = param.getFileCode();
         String fileCategory = param.getFileCategory();
@@ -79,7 +94,19 @@ public class PlatformFileRecordRepository {
         if (fileRecordHasMissingRequiredFields) {
             return null;
         }
-        FileStateMachine.assertInitialStatus(fileStatus);
+        return new FileRecordIdentity(
+                tenantId,
+                fileCode,
+                fileCategory,
+                fileName,
+                fileFormatType,
+                storageType,
+                storagePath,
+                sourceType,
+                fileStatus);
+    }
+
+    private int nextGenerationNumber(String tenantId, String fileCode) {
         int nextGenerationNo = 1;
         if (EmptyValues.hasText(fileCode)) {
             // 先锁逻辑身份，再以独立查询取得锁等待后的新快照；已有行的更新锁无法保护 MAX+1。
@@ -87,6 +114,11 @@ public class PlatformFileRecordRepository {
             Integer maxGeneration = mapper.selectMaxFileGenerationNo(tenantId, fileCode);
             nextGenerationNo = (maxGeneration == null ? 0 : maxGeneration) + 1;
         }
+        return nextGenerationNo;
+    }
+
+    private PlatformFileInsertParam buildFileInsertValues(
+            FileRecordParam param, FileRecordIdentity identity, int nextGenerationNo) {
         String checksumValue = param.getChecksumValue();
         String storageBucket = param.getStorageBucket();
         String fileVersion =
@@ -94,42 +126,48 @@ public class PlatformFileRecordRepository {
         LocalDate bizDate = param.getBizDate();
         String bizType = param.getBizType();
         String originalFileName = param.getOriginalFileName();
-        String fileExt = resolveFileExt(fileName);
+        String fileExt = resolveFileExt(identity.fileName());
         String charset = param.getCharset();
-        String mimeType = resolveMimeType(fileFormatType);
+        String mimeType = resolveMimeType(identity.fileFormatType());
         long fileSizeBytes = Math.max(param.getFileSizeBytes(), 0L);
         String checksumType = defaultText(param.getChecksumType(), "NONE");
         String sourceRef = param.getSourceRef();
         String traceId = param.getTraceId();
         String metadataJson = toJson(param.getMetadata());
-        PlatformFileInsertParam values = PlatformFileInsertParam.builder()
-                .tenantId(tenantId)
-                .fileCode(fileCode)
+        return PlatformFileInsertParam.builder()
+                .tenantId(identity.tenantId())
+                .fileCode(identity.fileCode())
                 .bizType(bizType)
-                .fileCategory(fileCategory)
-                .fileName(fileName)
+                .fileCategory(identity.fileCategory())
+                .fileName(identity.fileName())
                 .originalFileName(originalFileName)
                 .fileExt(fileExt)
-                .fileFormatType(fileFormatType)
+                .fileFormatType(identity.fileFormatType())
                 .charset(charset)
                 .mimeType(mimeType)
                 .fileSizeBytes(fileSizeBytes)
                 .checksumType(checksumType)
                 .checksumValue(checksumValue)
-                .storageType(storageType)
-                .storagePath(storagePath)
+                .storageType(identity.storageType())
+                .storagePath(identity.storagePath())
                 .storageBucket(storageBucket)
                 .fileVersion(fileVersion)
                 .fileGenerationNo(nextGenerationNo)
-                .sourceType(sourceType)
+                .sourceType(identity.sourceType())
                 .sourceRef(sourceRef)
                 .arrivalChannelCode(param.getArrivalChannelCode())
-                .fileStatus(fileStatus)
+                .fileStatus(identity.fileStatus())
                 .bizDate(bizDate)
                 .traceId(traceId)
                 .metadataJson(metadataJson)
                 .build();
+    }
 
+    private Long findReusableFileId(PlatformFileInsertParam values) {
+        String tenantId = values.getTenantId();
+        String storagePath = values.getStoragePath();
+        String storageBucket = values.getStorageBucket();
+        String checksumValue = values.getChecksumValue();
         // 无 checksum 的重试先按存储路径复用既有记录，避免唯一约束冲突后事务进入 aborted 状态。
         if (!EmptyValues.hasText(checksumValue)) {
             PlatformFileRecordView existing =
@@ -147,6 +185,25 @@ public class PlatformFileRecordRepository {
                 }
             }
         }
+        return null;
+    }
+
+    private record FileRecordIdentity(
+            String tenantId,
+            String fileCode,
+            String fileCategory,
+            String fileName,
+            String fileFormatType,
+            String storageType,
+            String storagePath,
+            String sourceType,
+            String fileStatus) {}
+
+    private Long insertNewFileGeneration(PlatformFileInsertParam values) {
+        String tenantId = values.getTenantId();
+        String fileCode = values.getFileCode();
+        String storagePath = values.getStoragePath();
+        String checksumValue = values.getChecksumValue();
         // 复用已有文件不会产生新版本，不能取消当前最新标记；只在确实要插入时更新历史版本。
         if (EmptyValues.hasText(fileCode)) {
             mapper.markHistoricalFileNotLatest(tenantId, fileCode);

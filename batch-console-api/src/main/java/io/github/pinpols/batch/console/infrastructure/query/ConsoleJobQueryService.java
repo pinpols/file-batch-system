@@ -94,6 +94,16 @@ public class ConsoleJobQueryService {
         PageRequest pageRequest = cursorMode
                 ? new PageRequest(1, request.getPageSize())
                 : new PageRequest(request.getPageNo(), request.getPageSize());
+        JobExecutionLogQuery query = toJobExecutionLogQuery(request, pageRequest);
+        List<JobExecutionLogEntity> rows = jobMappers.jobExecutionLogMapper.selectByQuery(query);
+        if (cursorMode) {
+            return cursorPage(pageRequest, rows, this::toJobExecutionLogResponse, JobExecutionLogEntity::getId);
+        }
+        long total = jobMappers.jobExecutionLogMapper.countByQuery(query);
+        return page(pageRequest, total, rows, this::toJobExecutionLogResponse);
+    }
+
+    private JobExecutionLogQuery toJobExecutionLogQuery(JobExecutionLogQueryRequest request, PageRequest pageRequest) {
         String requestedTenantId = request.getTenantId();
         String tenantId = resolveTenant(tenantGuard, requestedTenantId);
         Long jobInstanceId = request.getJobInstanceId();
@@ -103,14 +113,8 @@ public class ConsoleJobQueryService {
         String traceId = request.getTraceId();
         String keyword = request.getKeyword();
         Long cursorId = decodeCursorId(request.getCursor());
-        JobExecutionLogQuery query = new JobExecutionLogQuery(
+        return new JobExecutionLogQuery(
                 tenantId, jobInstanceId, jobPartitionId, logLevel, logType, traceId, keyword, pageRequest, cursorId);
-        List<JobExecutionLogEntity> rows = jobMappers.jobExecutionLogMapper.selectByQuery(query);
-        if (cursorMode) {
-            return cursorPage(pageRequest, rows, this::toJobExecutionLogResponse, JobExecutionLogEntity::getId);
-        }
-        long total = jobMappers.jobExecutionLogMapper.countByQuery(query);
-        return page(pageRequest, total, rows, this::toJobExecutionLogResponse);
     }
 
     private ConsoleJobExecutionLogResponse toJobExecutionLogResponse(JobExecutionLogEntity entity) {
@@ -155,6 +159,16 @@ public class ConsoleJobQueryService {
         PageRequest pageRequest = cursorMode
                 ? new PageRequest(1, request.getPageSize())
                 : new PageRequest(request.getPageNo(), request.getPageSize());
+        JobInstanceQuery query = toJobInstanceQuery(request, pageRequest);
+        List<JobInstanceEntity> rows = jobMappers.jobInstanceMapper.selectByQuery(query);
+        if (cursorMode) {
+            return cursorPage(pageRequest, rows, this::toJobInstanceResponse, JobInstanceEntity::getId);
+        }
+        long total = jobMappers.jobInstanceMapper.countByQuery(query);
+        return page(pageRequest, total, rows, this::toJobInstanceResponse);
+    }
+
+    private JobInstanceQuery toJobInstanceQuery(JobInstanceQueryRequest request, PageRequest pageRequest) {
         Long cursorId = decodeCursorId(request.getCursor());
         String requestedTenantId = request.getTenantId();
         String tenantId = resolveTenant(tenantGuard, requestedTenantId);
@@ -174,7 +188,7 @@ public class ConsoleJobQueryService {
         String sortBy = request.getSortBy();
         Integer minDurationSeconds = request.getMinDurationSeconds();
         Boolean slaBreached = request.getSlaBreached();
-        JobInstanceQuery query = new JobInstanceQuery(
+        return new JobInstanceQuery(
                 tenantId,
                 jobCode,
                 request.getExactJobCode(),
@@ -190,12 +204,6 @@ public class ConsoleJobQueryService {
                 slaBreached,
                 pageRequest,
                 cursorId);
-        List<JobInstanceEntity> rows = jobMappers.jobInstanceMapper.selectByQuery(query);
-        if (cursorMode) {
-            return cursorPage(pageRequest, rows, this::toJobInstanceResponse, JobInstanceEntity::getId);
-        }
-        long total = jobMappers.jobInstanceMapper.countByQuery(query);
-        return page(pageRequest, total, rows, this::toJobInstanceResponse);
     }
 
     public ConsoleJobInstanceResponse jobInstance(String tenantId, Long id) {

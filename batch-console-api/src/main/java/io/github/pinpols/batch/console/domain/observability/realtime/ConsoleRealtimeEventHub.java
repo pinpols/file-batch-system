@@ -101,6 +101,13 @@ public class ConsoleRealtimeEventHub implements ConsoleRealtimeSubscriptionPort 
         realtimeMetrics.incrementSubscriptions();
         registerLifecycle(subscription);
 
+        scheduleHeartbeat(subscription, heartbeatMillis);
+        sendReady(subscription, resolvedStream, cursor);
+        replay(subscription);
+        return emitter;
+    }
+
+    private void scheduleHeartbeat(Subscription subscription, Long heartbeatMillis) {
         long interval = resolveHeartbeatInterval(heartbeatMillis);
         Runnable heartbeatTask = () -> sendHeartbeat(subscription);
         Instant scheduledNow = Instant.now();
@@ -109,15 +116,15 @@ public class ConsoleRealtimeEventHub implements ConsoleRealtimeSubscriptionPort 
         ScheduledFuture<?> heartbeatFuture =
                 scheduler.scheduleAtFixedRate(heartbeatTask, firstHeartbeatAt, heartbeatPeriod);
         subscription.heartbeatFuture.set(heartbeatFuture);
+    }
 
+    private void sendReady(Subscription subscription, String resolvedStream, String cursor) {
         // 订阅建立后立即回一个 ready 事件，前端可据此确认流已连通并拿到当前 cursor/stream。
         Object readySnapshot = eventSnapshot(subscription, "connected");
         Instant readyEmittedAt = BatchDateTimeSupport.utcNow();
         ConsoleSseEventResponse readyEvent =
                 new ConsoleSseEventResponse(resolvedStream, "ready", cursor, readySnapshot, readyEmittedAt);
         sendLifecycleEvent(subscription, "ready", readyEvent);
-        replay(subscription);
-        return emitter;
     }
 
     public SseEmitter subscribeAllEvents(String tenantId, String stream, Long heartbeatMillis) {

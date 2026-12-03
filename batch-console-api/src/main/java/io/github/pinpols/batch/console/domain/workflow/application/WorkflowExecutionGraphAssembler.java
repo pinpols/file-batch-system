@@ -62,6 +62,21 @@ public final class WorkflowExecutionGraphAssembler {
                     .edges(List.of())
                     .build();
         }
+        Snapshot snapshot = parseSnapshot(run, executionSnapshot);
+        Map<String, WorkflowExecutionNodeView> latest = new HashMap<>();
+        for (WorkflowExecutionNodeView node : runtime) {
+            latest.merge(node.getNodeCode(), node, WorkflowExecutionGraphAssembler::newest);
+        }
+        Set<String> codes = new HashSet<>();
+        List<NodeProgress> nodes = buildNodes(run, snapshot.nodes(), latest, codes);
+        List<Edge> edges = buildEdges(snapshot, codes);
+        return response.snapshotAvailable(true)
+                .nodes(List.copyOf(nodes))
+                .edges(List.copyOf(edges))
+                .build();
+    }
+
+    private static Snapshot parseSnapshot(WorkflowExecutionSnapshotView run, String executionSnapshot) {
         Snapshot snapshot;
         try {
             snapshot = JsonUtils.fromJsonStrict(executionSnapshot, Snapshot.class);
@@ -78,17 +93,7 @@ public final class WorkflowExecutionGraphAssembler {
         if (snapshotIdentityIsInvalid || EmptyValues.isEmpty(frozenNodes) || snapshot.edges() == null) {
             throw invalidSnapshot();
         }
-        Map<String, WorkflowExecutionNodeView> latest = new HashMap<>();
-        for (WorkflowExecutionNodeView node : runtime) {
-            latest.merge(node.getNodeCode(), node, WorkflowExecutionGraphAssembler::newest);
-        }
-        Set<String> codes = new HashSet<>();
-        List<NodeProgress> nodes = buildNodes(run, frozenNodes, latest, codes);
-        List<Edge> edges = buildEdges(snapshot, codes);
-        return response.snapshotAvailable(true)
-                .nodes(List.copyOf(nodes))
-                .edges(List.copyOf(edges))
-                .build();
+        return snapshot;
     }
 
     private static List<NodeProgress> buildNodes(

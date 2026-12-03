@@ -171,11 +171,7 @@ public class GenerateStep implements ExportStageStep {
         Object configuredFileFormatType =
                 attrs.getOrDefault(PipelineRuntimeKeys.EXPORT_FILE_FORMAT_TYPE, FileTemplateFormat.JSON.code());
         String fileFormatType = String.valueOf(configuredFileFormatType);
-        // 导出编码选项：target_charset / with_bom / line_separator 由模板声明，透传给格式策略与 REGISTER 登记。
-        ExportEncodingOptions encoding = resolveExportEncodingOptions(context, fileFormatType);
-        attrs.put(ExportRuntimeKeys.EXPORT_CHARSET, encoding.charset().name());
-        attrs.put(ExportRuntimeKeys.EXPORT_WITH_BOM, encoding.withBom());
-        attrs.put(ExportRuntimeKeys.EXPORT_LINE_SEPARATOR, encoding.lineSeparator());
+        ExportEncodingOptions encoding = prepareExportEncoding(context, attrs, fileFormatType);
 
         // ADR-038 P3:续跑开关 + pipelineInstanceId + 非 Excel 才启用续跑。启用时生成文件路径必须确定化
         // (随机 temp 跨崩溃重派会丢残文件);开关关时保持随机 temp,行为与今天完全一致。
@@ -230,22 +226,9 @@ public class GenerateStep implements ExportStageStep {
         }
 
         ExportFormatStrategy strategy = formatStrategyRegistry.resolve(fileFormatType);
-        ExportFormatContext formatCtx = ExportFormatContext.builder()
-                .batch(batch)
-                .batchId(batchId)
-                .pageSize(pageSize)
-                .chunkSize(chunkSize)
-                .maxRows(effectiveMaxRows())
-                .generatedFile(attempt.generatedFile)
-                .jobContext(context)
-                .dataPlugin(dataPlugin)
-                .dataCtx(dataCtx)
-                .charset(encoding.charset())
-                .withBom(encoding.withBom())
-                .lineSeparator(encoding.lineSeparator())
-                .checkpoint(checkpoint)
-                .progressRegistry(progressRegistry)
-                .build();
+        ExportDataSource source = new ExportDataSource(dataPlugin, dataCtx, batch, batchId);
+        ExportFormatOptions options = new ExportFormatOptions(pageSize, chunkSize, encoding);
+        ExportFormatContext formatCtx = buildFormatContext(context, source, options, attempt.generatedFile, checkpoint);
         long recordCount = strategy.generate(formatCtx);
 
         if (checkpoint != null) {
@@ -255,6 +238,46 @@ public class GenerateStep implements ExportStageStep {
 
         return completeGeneration(context, attrs, batch, attempt.generatedFile, recordCount);
     }
+
+    private ExportEncodingOptions prepareExportEncoding(
+            ExportJobContext context, Map<String, Object> attrs, String fileFormatType) {
+        // 导出编码选项：target_charset / with_bom / line_separator 由模板声明，透传给格式策略与 REGISTER 登记。
+        ExportEncodingOptions encoding = resolveExportEncodingOptions(context, fileFormatType);
+        attrs.put(ExportRuntimeKeys.EXPORT_CHARSET, encoding.charset().name());
+        attrs.put(ExportRuntimeKeys.EXPORT_WITH_BOM, encoding.withBom());
+        attrs.put(ExportRuntimeKeys.EXPORT_LINE_SEPARATOR, encoding.lineSeparator());
+        return encoding;
+    }
+
+    private ExportFormatContext buildFormatContext(
+            ExportJobContext context,
+            ExportDataSource source,
+            ExportFormatOptions options,
+            Path generatedFile,
+            GenerateCheckpoint checkpoint) {
+        ExportEncodingOptions encoding = options.encoding();
+        return ExportFormatContext.builder()
+                .batch(source.batch())
+                .batchId(source.batchId())
+                .pageSize(options.pageSize())
+                .chunkSize(options.chunkSize())
+                .maxRows(effectiveMaxRows())
+                .generatedFile(generatedFile)
+                .jobContext(context)
+                .dataPlugin(source.plugin())
+                .dataCtx(source.context())
+                .charset(encoding.charset())
+                .withBom(encoding.withBom())
+                .lineSeparator(encoding.lineSeparator())
+                .checkpoint(checkpoint)
+                .progressRegistry(progressRegistry)
+                .build();
+    }
+
+    private record ExportDataSource(
+            ExportDataPlugin plugin, ExportDataContext context, Map<String, Object> batch, Object batchId) {}
+
+    private record ExportFormatOptions(int pageSize, int chunkSize, ExportEncodingOptions encoding) {}
 
     /** 续跑失败时保留残文件，供下次截断后续写。 */
     private static final class GenerationAttempt {

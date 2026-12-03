@@ -47,6 +47,11 @@ public class AlertmanagerAlertRenderer {
                 + (alerts.size() == 1 ? "" : "s")
                 + ")";
 
+        AlertSummary summary = summarizeAlerts(alerts, title, maxAlerts);
+        return buildRenderedNotification(payload, alerts, title, severity, summary);
+    }
+
+    private AlertSummary summarizeAlerts(List<AlertmanagerAlert> alerts, String title, int maxAlerts) {
         StringBuilder body = new StringBuilder(title).append('\n');
         int nonNegativeAlertLimit = Math.max(0, maxAlerts);
         int shown = Math.min(alerts.size(), nonNegativeAlertLimit);
@@ -55,43 +60,57 @@ public class AlertmanagerAlertRenderer {
         List<String> alertnames = new ArrayList<>();
         for (int i = 0; i < shown; i++) {
             AlertmanagerAlert alert = alerts.get(i);
-            String name = orPlaceholder(alert.label(LABEL_ALERTNAME));
-            alertnames.add(name);
-            String alertStatus = upper(orPlaceholder(alert.status()));
-            body.append('\n')
-                    .append("- [")
-                    .append(alertStatus)
-                    .append("] ")
-                    .append(name)
-                    .append(" severity=")
-                    .append(orPlaceholder(alert.label(LABEL_SEVERITY)))
-                    .append(" instance=")
-                    .append(orPlaceholder(alert.label(LABEL_INSTANCE)));
-            String summary = alert.annotation(ANNOTATION_SUMMARY);
-            if (hasText(summary)) {
-                body.append("\n  summary: ").append(summary.strip());
-            }
-            String description = alert.annotation(ANNOTATION_DESCRIPTION);
-            if (hasText(description)) {
-                body.append("\n  description: ").append(description.strip());
-            }
+            appendAlertSummary(alert, body, alertnames);
         }
         if (alerts.size() > shown) {
             body.append("\n... and ").append(alerts.size() - shown).append(" more");
         }
+        return new AlertSummary(body, alertnames, shown);
+    }
 
+    private record AlertSummary(StringBuilder body, List<String> names, int shown) {}
+
+    private RenderedAlertNotification buildRenderedNotification(
+            AlertmanagerWebhookPayload payload,
+            List<AlertmanagerAlert> alerts,
+            String title,
+            String severity,
+            AlertSummary summary) {
         Map<String, Object> structured = new LinkedHashMap<>();
         structured.put("receiver", payload.receiver());
         structured.put("status", payload.status());
         structured.put("alertCount", alerts.size());
         structured.put("truncatedAlerts", payload.truncatedAlerts());
         structured.put(LABEL_SEVERITY, severity);
-        structured.put("alertnames", alertnames);
-        structured.put("alerts", List.copyOf(alerts.subList(0, shown)));
-        String renderedBody = body.toString();
+        structured.put("alertnames", summary.names());
+        structured.put("alerts", List.copyOf(alerts.subList(0, summary.shown())));
+        String renderedBody = summary.body().toString();
         structured.put("text", renderedBody);
 
         return new RenderedAlertNotification(title, renderedBody, structured);
+    }
+
+    private void appendAlertSummary(AlertmanagerAlert alert, StringBuilder body, List<String> alertnames) {
+        String name = orPlaceholder(alert.label(LABEL_ALERTNAME));
+        alertnames.add(name);
+        String alertStatus = upper(orPlaceholder(alert.status()));
+        body.append('\n')
+                .append("- [")
+                .append(alertStatus)
+                .append("] ")
+                .append(name)
+                .append(" severity=")
+                .append(orPlaceholder(alert.label(LABEL_SEVERITY)))
+                .append(" instance=")
+                .append(orPlaceholder(alert.label(LABEL_INSTANCE)));
+        String summary = alert.annotation(ANNOTATION_SUMMARY);
+        if (hasText(summary)) {
+            body.append("\n  summary: ").append(summary.strip());
+        }
+        String description = alert.annotation(ANNOTATION_DESCRIPTION);
+        if (hasText(description)) {
+            body.append("\n  description: ").append(description.strip());
+        }
     }
 
     private static String commonAlertname(AlertmanagerWebhookPayload payload) {

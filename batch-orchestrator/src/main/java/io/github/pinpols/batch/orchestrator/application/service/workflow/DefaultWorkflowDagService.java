@@ -141,6 +141,16 @@ public class DefaultWorkflowDagService implements WorkflowDagService {
         }
         // S3 / R3-P1-1：批量预取 — 把所有 match 的 toNodeCode 一次性查回来，替代每条 edge 一次 SQL 的 N+1。
         // 先过 matchesOutgoingEdge 过滤再聚合 codes，避免拉无关节点。
+        MatchedEdges matched = matchOutgoingEdges(outgoingEdges, success, payloadJson);
+        if (matched.edges().isEmpty()) {
+            return List.of();
+        }
+        Map<String, WorkflowNodeEntity> nodeByCode = loadTargetsByCode(workflowDefinitionId, matched.targetCodes());
+        return toResolutions(matched.edges(), nodeByCode);
+    }
+
+    private MatchedEdges matchOutgoingEdges(
+            List<WorkflowEdgeEntity> outgoingEdges, boolean success, String payloadJson) {
         List<WorkflowEdgeEntity> matched = new ArrayList<>(outgoingEdges.size());
         Set<String> wantedCodes = new LinkedHashSet<>();
         for (WorkflowEdgeEntity edge : outgoingEdges) {
@@ -152,9 +162,10 @@ public class DefaultWorkflowDagService implements WorkflowDagService {
                 wantedCodes.add(edge.getToNodeCode());
             }
         }
-        if (matched.isEmpty()) {
-            return List.of();
-        }
+        return new MatchedEdges(matched, wantedCodes);
+    }
+
+    private Map<String, WorkflowNodeEntity> loadTargetsByCode(Long workflowDefinitionId, Set<String> wantedCodes) {
         Map<String, WorkflowNodeEntity> nodeByCode = Collections.emptyMap();
         if (!wantedCodes.isEmpty()) {
             List<WorkflowNodeEntity> nodes =
@@ -164,8 +175,10 @@ public class DefaultWorkflowDagService implements WorkflowDagService {
                 nodeByCode.put(node.getNodeCode(), node);
             }
         }
-        return toResolutions(matched, nodeByCode);
+        return nodeByCode;
     }
+
+    private record MatchedEdges(List<WorkflowEdgeEntity> edges, Set<String> targetCodes) {}
 
     private List<DagNodeResolution> toResolutions(
             List<WorkflowEdgeEntity> matchedEdges, Map<String, WorkflowNodeEntity> nodeByCode) {
@@ -271,7 +284,8 @@ public class DefaultWorkflowDagService implements WorkflowDagService {
         List<WorkflowEdgeEntity> incomingEdges = snapshot == null
                 ? workflowEdgeMapper.selectIncomingEdges(workflowDefinitionId, nodeCode)
                 : snapshot.incoming(nodeCode);
-        if (EmptyValues.isEmpty(incomingEdges)) {
+        boolean nodeHasNoDependencies = EmptyValues.isEmpty(incomingEdges);
+        if (nodeHasNoDependencies) {
             // A-3.4: 无入边的节点正常情况下只能是 START；出现非-START 无入边节点
             // 说明 workflow_edge 在 run 期间被改过（软删 / 定义变更），记 WARN 便于排查。
             // 保持"视为就绪"的现有语义以避免工作流死锁，但运维应能从日志发现异常。
@@ -306,7 +320,8 @@ public class DefaultWorkflowDagService implements WorkflowDagService {
         int terminalCount = 0;
         for (WorkflowEdgeEntity edge : incomingEdges) {
             WorkflowNodeRunEntity predecessorRun = latestRunByCode.get(edge.getFromNodeCode());
-            if (predecessorRun == null || !isTerminal(predecessorRun.getNodeStatus())) {
+            boolean predecessorOutcomePending = predecessorRun == null || !isTerminal(predecessorRun.getNodeStatus());
+            if (predecessorOutcomePending) {
                 continue;
             }
             terminalCount++;
@@ -341,27 +356,7 @@ public class DefaultWorkflowDagService implements WorkflowDagService {
             if (!visited.add(cur)) {
                 continue;
             }
-            List<WorkflowEdgeEntity> outgoing = workflowEdgeMapper.selectOutgoingEdges(workflowDefinitionId, cur);
-            if (EmptyValues.isEmpty(outgoing)) {
-                continue;
-            }
-            for (WorkflowEdgeEntity edge : outgoing) {
-                String to = edge.getToNodeCode();
-                boolean successorIsMissingOrTerminal =
-                        EmptyValues.isBlank(to) || WorkflowNodeCode.END.code().equalsIgnoreCase(to);
-                if (successorIsMissingOrTerminal) {
-                    continue;
-                }
-                if (!canNeverFire(workflowRunId, workflowDefinitionId, to)) {
-                    continue;
-                }
-                List<WorkflowEdgeEntity> incoming = workflowEdgeMapper.selectIncomingEdges(workflowDefinitionId, to);
-                SkipReason reason = resolveSkipReason(workflowRunId, incoming);
-                if (insertSkippedNodeRunIfAbsent(workflowRunId, workflowDefinitionId, to, reason)) {
-                    skipped.add(to);
-                    queue.add(to);
-                }
-            }
+            skipUnreachableSuccessors(workflowRunId, workflowDefinitionId, cur, queue, skipped);
         }
         if (!skipped.isEmpty()) {
             log.info(
@@ -372,6 +367,31 @@ public class DefaultWorkflowDagService implements WorkflowDagService {
                     LogSanitizer.value(skipped));
         }
         return skipped;
+    }
+
+    private void skipUnreachableSuccessors(
+            Long workflowRunId, Long workflowDefinitionId, String current, Deque<String> queue, List<String> skipped) {
+        List<WorkflowEdgeEntity> outgoing = workflowEdgeMapper.selectOutgoingEdges(workflowDefinitionId, current);
+        if (EmptyValues.isEmpty(outgoing)) {
+            return;
+        }
+        for (WorkflowEdgeEntity edge : outgoing) {
+            String to = edge.getToNodeCode();
+            boolean successorIsMissingOrTerminal =
+                    EmptyValues.isBlank(to) || WorkflowNodeCode.END.code().equalsIgnoreCase(to);
+            if (successorIsMissingOrTerminal) {
+                continue;
+            }
+            if (!canNeverFire(workflowRunId, workflowDefinitionId, to)) {
+                continue;
+            }
+            List<WorkflowEdgeEntity> incoming = workflowEdgeMapper.selectIncomingEdges(workflowDefinitionId, to);
+            SkipReason reason = resolveSkipReason(workflowRunId, incoming);
+            if (insertSkippedNodeRunIfAbsent(workflowRunId, workflowDefinitionId, to, reason)) {
+                skipped.add(to);
+                queue.add(to);
+            }
+        }
     }
 
     @Override
@@ -398,24 +418,34 @@ public class DefaultWorkflowDagService implements WorkflowDagService {
             if (!visited.add(current)) {
                 continue;
             }
-            for (WorkflowEdgeEntity edge : snapshot.outgoing(current)) {
-                String target = edge.getToNodeCode();
-                boolean targetNodeIsMissingOrTerminal = EmptyValues.isBlank(target)
-                        || WorkflowNodeCode.END.code().equalsIgnoreCase(target);
-                if (targetNodeIsMissingOrTerminal) {
-                    continue;
-                }
-                if (!canNeverFire(run.getId(), target, snapshot, sourcePayloadJson)) {
-                    continue;
-                }
-                SkipReason reason = resolveSkipReason(run.getId(), snapshot.incoming(target));
-                if (insertSkippedNodeRunIfAbsent(run.getId(), target, snapshot, reason)) {
-                    skipped.add(target);
-                    queue.add(target);
-                }
-            }
+            skipFrozenSuccessors(run, snapshot, current, sourcePayloadJson, queue, skipped);
         }
         return skipped;
+    }
+
+    private void skipFrozenSuccessors(
+            WorkflowRunEntity run,
+            WorkflowRunExecutionSnapshot snapshot,
+            String current,
+            String sourcePayloadJson,
+            Deque<String> queue,
+            List<String> skipped) {
+        for (WorkflowEdgeEntity edge : snapshot.outgoing(current)) {
+            String target = edge.getToNodeCode();
+            boolean targetNodeIsMissingOrTerminal =
+                    EmptyValues.isBlank(target) || WorkflowNodeCode.END.code().equalsIgnoreCase(target);
+            if (targetNodeIsMissingOrTerminal) {
+                continue;
+            }
+            if (!canNeverFire(run.getId(), target, snapshot, sourcePayloadJson)) {
+                continue;
+            }
+            SkipReason reason = resolveSkipReason(run.getId(), snapshot.incoming(target));
+            if (insertSkippedNodeRunIfAbsent(run.getId(), target, snapshot, reason)) {
+                skipped.add(target);
+                queue.add(target);
+            }
+        }
     }
 
     /** 所有前驱都已终态但汇合规则仍不满足时，此节点不能触发。 */

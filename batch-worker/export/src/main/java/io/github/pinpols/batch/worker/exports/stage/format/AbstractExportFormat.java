@@ -124,33 +124,30 @@ public abstract class AbstractExportFormat implements ExportFormatStrategy {
             try {
                 encoder.encode(CharBuffer.wrap(text));
             } catch (CharacterCodingException ex) {
-                throw new IllegalStateException(
-                        "EXPORT_GENERATE_UNMAPPABLE_CHARACTER: "
-                                + (rowLabel == null ? "row=?" : rowLabel)
-                                + (column == null ? "" : ", column=" + column)
-                                + ", charset="
-                                + exportCharset(ctx).name()
-                                + ", value="
-                                + previewValue(text),
-                        ex);
+                throw unmappableCharacter(text, rowLabel, column, ctx, ex);
             }
         }
         try {
             writer.write(text);
         } catch (IOException ex) {
             if (isEncodingFailure(ex)) {
-                throw new IllegalStateException(
-                        "EXPORT_GENERATE_UNMAPPABLE_CHARACTER: "
-                                + (rowLabel == null ? "row=?" : rowLabel)
-                                + (column == null ? "" : ", column=" + column)
-                                + ", charset="
-                                + exportCharset(ctx).name()
-                                + ", value="
-                                + previewValue(text),
-                        ex);
+                throw unmappableCharacter(text, rowLabel, column, ctx, ex);
             }
             throw ex;
         }
+    }
+
+    private IllegalStateException unmappableCharacter(
+            String text, String rowLabel, String column, ExportFormatContext ctx, IOException ex) {
+        return new IllegalStateException(
+                "EXPORT_GENERATE_UNMAPPABLE_CHARACTER: "
+                        + (rowLabel == null ? "row=?" : rowLabel)
+                        + (column == null ? "" : ", column=" + column)
+                        + ", charset="
+                        + exportCharset(ctx).name()
+                        + ", value="
+                        + previewValue(text),
+                ex);
     }
 
     /** 异常链是否命中字符不可映射 / 畸形输入（{@code StreamEncoder} 把 CharacterCodingException 包成 IOException cause）。 */
@@ -347,40 +344,46 @@ public abstract class AbstractExportFormat implements ExportFormatStrategy {
         }
         List<ColumnLayout> columns = new ArrayList<>();
         for (Object item : list) {
-            Map<String, Object> map = toMap(item);
-            if (EmptyValues.isEmpty(map)) {
-                continue;
+            ColumnLayout columnLayout = parseColumnLayout(item, fixedWidth);
+            if (columnLayout != null) {
+                columns.add(columnLayout);
             }
-            String source = textValue(firstNonNull(map.get("source"), map.get("path"), map.get("field")));
-            if (!EmptyValues.hasText(source)) {
-                continue;
-            }
-            String normalizedSource = normalizeDelimitedSource(source);
-            String header = textValue(firstNonNull(map.get("header"), map.get("name")));
-            if (!EmptyValues.hasText(header)) {
-                header = defaultDelimitedHeader(normalizedSource);
-            }
-            Integer width =
-                    fixedWidth ? integerValue(firstNonNull(map.get("width"), map.get("size"), map.get("len"))) : null;
-            String align = fixedWidth ? textValue(firstNonNull(map.get("align"), map.get("alignment"))) : null;
-            String padChar = fixedWidth ? textValue(firstNonNull(map.get("padChar"), map.get("pad_char"))) : null;
-            // type / numberFormat / dateFormat 仅 Excel 类型化导出消费;delimited / fixed-width 忽略这三个字段,
-            // 解析在此统一做不增加分支(未配=STRING + null 格式串 = 历史全文本行为)。
-            ColumnType type = ColumnType.from(firstNonNull(map.get("type"), map.get("cell_type")));
-            String numberFormat = textValue(firstNonNull(map.get("numberFormat"), map.get("number_format")));
-            String dateFormat = textValue(firstNonNull(map.get("dateFormat"), map.get("date_format")));
-            ColumnLayout columnLayout = new ColumnLayout(
-                    header,
-                    normalizedSource,
-                    width,
-                    "RIGHT".equalsIgnoreCase(align),
-                    resolvePadChar(padChar),
-                    type,
-                    numberFormat,
-                    dateFormat);
-            columns.add(columnLayout);
         }
         return columns;
+    }
+
+    private ColumnLayout parseColumnLayout(Object item, boolean fixedWidth) {
+        Map<String, Object> map = toMap(item);
+        if (EmptyValues.isEmpty(map)) {
+            return null;
+        }
+        String source = textValue(firstNonNull(map.get("source"), map.get("path"), map.get("field")));
+        if (!EmptyValues.hasText(source)) {
+            return null;
+        }
+        String normalizedSource = normalizeDelimitedSource(source);
+        String header = textValue(firstNonNull(map.get("header"), map.get("name")));
+        if (!EmptyValues.hasText(header)) {
+            header = defaultDelimitedHeader(normalizedSource);
+        }
+        Integer width =
+                fixedWidth ? integerValue(firstNonNull(map.get("width"), map.get("size"), map.get("len"))) : null;
+        String align = fixedWidth ? textValue(firstNonNull(map.get("align"), map.get("alignment"))) : null;
+        String padChar = fixedWidth ? textValue(firstNonNull(map.get("padChar"), map.get("pad_char"))) : null;
+        // type / numberFormat / dateFormat 仅 Excel 类型化导出消费;delimited / fixed-width 忽略这三个字段,
+        // 解析在此统一做不增加分支(未配=STRING + null 格式串 = 历史全文本行为)。
+        ColumnType type = ColumnType.from(firstNonNull(map.get("type"), map.get("cell_type")));
+        String numberFormat = textValue(firstNonNull(map.get("numberFormat"), map.get("number_format")));
+        String dateFormat = textValue(firstNonNull(map.get("dateFormat"), map.get("date_format")));
+        return new ColumnLayout(
+                header,
+                normalizedSource,
+                width,
+                "RIGHT".equalsIgnoreCase(align),
+                resolvePadChar(padChar),
+                type,
+                numberFormat,
+                dateFormat);
     }
 
     protected String normalizeDelimitedSource(String source) {

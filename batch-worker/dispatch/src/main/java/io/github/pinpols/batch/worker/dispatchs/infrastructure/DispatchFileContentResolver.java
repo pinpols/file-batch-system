@@ -57,6 +57,10 @@ public class DispatchFileContentResolver {
         if ("LOCAL".equals(storageType) || Files.isRegularFile(local)) {
             return Files.newInputStream(local);
         }
+        return openRemoteInputStream(fileRecord, storagePath);
+    }
+
+    private InputStream openRemoteInputStream(Map<String, Object> fileRecord, String storagePath) throws IOException {
         if (objectStore == null) {
             // 走项目存储异常体系,上层可区分「存储未配置」与其他技术错误(而非被通用 500 捕获并抑制)。
             throw new ObjectStoreException("object store not configured for remote storage");

@@ -72,6 +72,13 @@ public class KafkaTriggerLaunchLagQueryAdapter implements TriggerLaunchLagQueryP
         Map<TopicPartition, ListOffsetsResultInfo> earliestOffsets = EmptyValues.isEmpty(earliestRequests)
                 ? Map.<TopicPartition, ListOffsetsResultInfo>of()
                 : admin.listOffsets(earliestRequests).all().get(timeout, TimeUnit.MILLISECONDS);
+        return sumPartitionLag(committed, endOffsets, earliestOffsets);
+    }
+
+    private long sumPartitionLag(
+            Map<TopicPartition, OffsetAndMetadata> committed,
+            Map<TopicPartition, ListOffsetsResultInfo> endOffsets,
+            Map<TopicPartition, ListOffsetsResultInfo> earliestOffsets) {
         long lag = 0L;
         for (Map.Entry<TopicPartition, ListOffsetsResultInfo> entry : endOffsets.entrySet()) {
             OffsetAndMetadata offset = committed.get(entry.getKey());

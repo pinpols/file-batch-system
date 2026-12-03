@@ -45,16 +45,7 @@ public class WorkflowLaunchWaitService {
     public void defer(LaunchRequest request, WorkflowLaunchWaitSnapshot snapshot) {
         // 先在取任何行锁之前完成快照序列化和加密，避免 KMS 耗时占着 trigger_request/wait 行锁。
         boolean dryRun = Boolean.TRUE.equals(request.dryRun());
-        Envelope preparedEnvelope = new Envelope(
-                request.tenantId(),
-                request.requestId(),
-                request.workflowDefinitionId(),
-                request.bizDate(),
-                dryRun,
-                FORMAT,
-                secretPayloadProtector.protect(JsonUtils.toJson(snapshot)));
-        String preparedLaunchPayload = JsonUtils.toJson(preparedEnvelope);
-
+        String preparedLaunchPayload = protectWaitSnapshot(request, snapshot, dryRun);
         waitingMapper.setTenantContext(request.tenantId());
         String lookupTenantId = request.tenantId();
         String lookupRequestId = request.requestId();
@@ -65,6 +56,23 @@ public class WorkflowLaunchWaitService {
         snapshot.validate();
         WorkflowLaunchWaitClaim previous =
                 waitingMapper.selectWaitingForUpdate(request.tenantId(), request.requestId());
+        persistDeferredRequest(request, previous, preparedLaunchPayload, dryRun);
+    }
+
+    private String protectWaitSnapshot(LaunchRequest request, WorkflowLaunchWaitSnapshot snapshot, boolean dryRun) {
+        Envelope preparedEnvelope = new Envelope(
+                request.tenantId(),
+                request.requestId(),
+                request.workflowDefinitionId(),
+                request.bizDate(),
+                dryRun,
+                FORMAT,
+                secretPayloadProtector.protect(JsonUtils.toJson(snapshot)));
+        return JsonUtils.toJson(preparedEnvelope);
+    }
+
+    private void persistDeferredRequest(
+            LaunchRequest request, WorkflowLaunchWaitClaim previous, String preparedLaunchPayload, boolean dryRun) {
         String launchPayload;
         if (previous != null) {
             WorkflowLaunchWaitSnapshot first = restore(previous);

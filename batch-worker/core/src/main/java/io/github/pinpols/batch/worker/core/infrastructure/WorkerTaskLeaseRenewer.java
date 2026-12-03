@@ -94,58 +94,90 @@ public class WorkerTaskLeaseRenewer {
 
     @Scheduled(fixedDelayString = "${batch.worker.lease.renew-interval-millis:10000}")
     public void renewActiveTaskLeases() {
-        // P1-8 熔断: OPEN 时跳过整 tick (避免持续 hammer 不可达 orch),每 circuitHalfOpenTickInterval
-        // 个 tick 强制半开探测一次,任一 lease 成功即 CLOSE (恢复正常 renew)
         int halfOpenInterval = leaseProperties.getCircuitHalfOpenTickInterval();
-        if (circuitOpen.get()) {
-            int ticks = ticksSinceOpen.incrementAndGet();
-            if (ticks < Math.max(1, halfOpenInterval)) {
-                log.debug(
-                        "renew skipped: circuit OPEN (tick {}/{}); orch likely unreachable, awaiting cooldown",
-                        ticks,
-                        halfOpenInterval);
-                return;
-            }
-            ticksSinceOpen.set(0);
-            log.info("renew circuit half-open probe: attempting renewal");
-        }
-        Collection<ActiveTaskLeaseRegistry.ActiveTaskLease> active = activeTaskLeaseRegistry.snapshot();
-        // 清理已不在活跃快照中的 lease incarnation，避免被驱逐的租约失败计数长期占用内存。
-        if (!consecutiveFailures.isEmpty()) {
-            Set<ActiveTaskLeaseRegistry.ActiveTaskLease> activeLeases = new HashSet<>(active);
-            consecutiveFailures.keySet().removeIf(lease -> !activeLeases.contains(lease));
-        }
-        if (active.isEmpty()) {
-            // 没有待续租任务时不再用租约熔断阻断回报; 发件箱按自身有界重试策略探测恢复。
-            if (circuitOpen.compareAndSet(true, false)) {
-                ticksSinceOpen.set(0);
-                log.info("renew circuit released: no active leases; report outbox may retry independently");
-            }
+        if (!shouldAttemptRenewal(halfOpenInterval)) {
             return;
         }
+        Collection<ActiveTaskLeaseRegistry.ActiveTaskLease> active = activeTaskLeaseRegistry.snapshot();
+        pruneInactiveLeaseFailures(active);
+        if (active.isEmpty()) {
+            releaseCircuitWithoutActiveLeases();
+            return;
+        }
+
         List<ActiveTaskLeaseRegistry.ActiveTaskLease> leaseList = new ArrayList<>(active);
+        List<TaskLeaseRenewItem> batchItems = buildRenewalItems(leaseList);
+        recordRenewBatchSizeMetric(batchItems.size());
+        Map<Long, TaskLeaseRenewResult> results;
+        try {
+            results = taskExecutionClient.renewLeasesBatch(batchItems);
+        } catch (RuntimeException ex) {
+            handleRenewalBatchFailure(leaseList, halfOpenInterval, ex);
+            return;
+        }
+        applyRenewalResults(leaseList, results);
+    }
+
+    private boolean shouldAttemptRenewal(int halfOpenInterval) {
+        // OPEN 时跳过 tick，冷却期结束后允许一次半开探测，避免持续请求不可达的 Orchestrator。
+        if (!circuitOpen.get()) {
+            return true;
+        }
+        int ticks = ticksSinceOpen.incrementAndGet();
+        if (ticks < Math.max(1, halfOpenInterval)) {
+            log.debug(
+                    "renew skipped: circuit OPEN (tick {}/{}); orch likely unreachable, awaiting cooldown",
+                    ticks,
+                    halfOpenInterval);
+            return false;
+        }
+        ticksSinceOpen.set(0);
+        log.info("renew circuit half-open probe: attempting renewal");
+        return true;
+    }
+
+    private void pruneInactiveLeaseFailures(Collection<ActiveTaskLeaseRegistry.ActiveTaskLease> active) {
+        // 清理已不在活跃快照中的 lease incarnation，避免被驱逐的租约失败计数长期占用内存。
+        if (consecutiveFailures.isEmpty()) {
+            return;
+        }
+        Set<ActiveTaskLeaseRegistry.ActiveTaskLease> activeLeases = new HashSet<>(active);
+        consecutiveFailures.keySet().removeIf(lease -> !activeLeases.contains(lease));
+    }
+
+    private void releaseCircuitWithoutActiveLeases() {
+        // 没有待续租任务时不再用租约熔断阻断回报; 发件箱按自身有界重试策略探测恢复。
+        if (circuitOpen.compareAndSet(true, false)) {
+            ticksSinceOpen.set(0);
+            log.info("renew circuit released: no active leases; report outbox may retry independently");
+        }
+    }
+
+    private List<TaskLeaseRenewItem> buildRenewalItems(List<ActiveTaskLeaseRegistry.ActiveTaskLease> leaseList) {
         List<TaskLeaseRenewItem> batchItems = new ArrayList<>(leaseList.size());
         for (ActiveTaskLeaseRegistry.ActiveTaskLease lease : leaseList) {
             Long taskId = Long.valueOf(lease.getTaskId());
             batchItems.add(new TaskLeaseRenewItem(
                     lease.getTenantId(), taskId, lease.getWorkerId(), lease.getPartitionInvocationId()));
         }
-        recordRenewBatchSizeMetric(batchItems.size());
-        Map<Long, TaskLeaseRenewResult> results;
-        try {
-            results = taskExecutionClient.renewLeasesBatch(batchItems);
-        } catch (RuntimeException ex) {
-            log.warn(
-                    "task lease renew batch failed: activeLeases={}, error={}",
-                    leaseList.size(),
-                    SwallowedExceptionLogger.summary(ex),
-                    ex);
-            for (ActiveTaskLeaseRegistry.ActiveTaskLease activeTaskLease : leaseList) {
-                trackFailure(activeTaskLease, ex.getClass().getSimpleName());
-            }
-            openCircuit(leaseList.size(), halfOpenInterval);
-            return;
+        return batchItems;
+    }
+
+    private void handleRenewalBatchFailure(
+            List<ActiveTaskLeaseRegistry.ActiveTaskLease> leaseList, int halfOpenInterval, RuntimeException ex) {
+        log.warn(
+                "task lease renew batch failed: activeLeases={}, error={}",
+                leaseList.size(),
+                SwallowedExceptionLogger.summary(ex),
+                ex);
+        for (ActiveTaskLeaseRegistry.ActiveTaskLease activeTaskLease : leaseList) {
+            trackFailure(activeTaskLease, ex.getClass().getSimpleName());
         }
+        openCircuit(leaseList.size(), halfOpenInterval);
+    }
+
+    private void applyRenewalResults(
+            List<ActiveTaskLeaseRegistry.ActiveTaskLease> leaseList, Map<Long, TaskLeaseRenewResult> results) {
         int success = 0;
         int failure = 0;
         for (ActiveTaskLeaseRegistry.ActiveTaskLease activeTaskLease : leaseList) {
@@ -154,34 +186,43 @@ public class WorkerTaskLeaseRenewer {
             boolean renewed = result != null && result.renewed();
             if (renewed) {
                 success++;
-                if (!activeTaskLeaseRegistry.markRenewedIfCurrent(activeTaskLease)) {
-                    continue;
-                }
-                consecutiveFailures.remove(activeTaskLease);
-                if (result.cancelRequested()) {
-                    activeTaskLeaseRegistry.requestCancellationIfCurrent(activeTaskLease);
-                }
-            } else {
-                if (!activeTaskLeaseRegistry.markLostIfCurrent(activeTaskLease)) {
-                    continue;
-                }
-                failure++;
-                log.warn(
-                        "task lease renew rejected: tenantId={}, taskId={}, workerId={}, fastRetry={}",
-                        activeTaskLease.getTenantId(),
-                        activeTaskLease.getTaskId(),
-                        activeTaskLease.getWorkerId(),
-                        false);
-                // P1-2: orchestrator 明确 REJECT 续租（DB CAS=false），说明 lease 已被驱逐 / 重新派发。
-                // 标记 lost，让 wrapper 在 report 前中止，避免双执行结果同时上报。
-                trackFailure(activeTaskLease, "rejected");
+                markRenewedLease(activeTaskLease, result);
+                continue;
             }
+            if (!activeTaskLeaseRegistry.markLostIfCurrent(activeTaskLease)) {
+                continue;
+            }
+            failure++;
+            trackRejectedLease(activeTaskLease);
         }
         // batch 请求能返回结果就说明 orchestrator 可达；即使逐 task 被业务拒绝，也不能保持不可达熔断。
         if (circuitOpen.compareAndSet(true, false)) {
             log.info("renew circuit CLOSED: orchestrator reachable again ({} success / {} rejected)", success, failure);
             ticksSinceOpen.set(0);
         }
+    }
+
+    private void markRenewedLease(
+            ActiveTaskLeaseRegistry.ActiveTaskLease activeTaskLease, TaskLeaseRenewResult result) {
+        if (!activeTaskLeaseRegistry.markRenewedIfCurrent(activeTaskLease)) {
+            return;
+        }
+        consecutiveFailures.remove(activeTaskLease);
+        if (result.cancelRequested()) {
+            activeTaskLeaseRegistry.requestCancellationIfCurrent(activeTaskLease);
+        }
+    }
+
+    private void trackRejectedLease(ActiveTaskLeaseRegistry.ActiveTaskLease activeTaskLease) {
+        log.warn(
+                "task lease renew rejected: tenantId={}, taskId={}, workerId={}, fastRetry={}",
+                activeTaskLease.getTenantId(),
+                activeTaskLease.getTaskId(),
+                activeTaskLease.getWorkerId(),
+                false);
+        // P1-2: orchestrator 明确 REJECT 续租（DB CAS=false），说明 lease 已被驱逐 / 重新派发。
+        // 标记 lost，让 wrapper 在 report 前中止，避免双执行结果同时上报。
+        trackFailure(activeTaskLease, "rejected");
     }
 
     /**

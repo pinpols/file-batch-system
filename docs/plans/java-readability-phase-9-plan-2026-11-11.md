@@ -12,6 +12,8 @@
 
 **状态：** 2026-11-29 更新。执行方式为子代理驱动，已授权提交、推送、开草稿 PR 和合并 PR 链。文档 PR #1353（9b9f2d8c1）、PR-1 #1354（Task 1–3，51673b1e1）、PR-2 #1355（Task 4–8、13，a2b08f094）、PR-3 #1356（Task 9，c5cd538c2）、PR-4 #1357（Task 10–12、14，9346767fe）和 PR-5 #1358（Task 15–17，3ff888db3）、PR-6 #1362（Task 19、21、22、24，78fc033b2）和状态枚举与无引用常量复核 #1360（da24538cd）已合入 main；Task 20（PR-7）#1370（80614b669）已合入 main；R26 非长度与长度类余项分别由 #1385、#1386 完成；Task 18（R4 空值判断按 §1.8 统一）已随 #1474（acc3f46a4）、#1475（046ea3126）与 #1479（93df79527）合入 main；剩余 Task 23，#1495 已完成两个候选入口的重构；R13（Task 12）已撤销。
 
+**2026-12-03 进展。** Task 23 已完成本地逐项裁定、实施与定向验证，待交付。见[实施记录](#2026-12-03-实施记录)。
+
 **裁定（见[复评决策记录](../audit/java-readability-reassessment-2026-11-11.md#决策记录2026-11-11)）：** R4 按语义区分写法，放在最后的 Task 18；次要候选纳入本轮，作为 Task 15–17。
 
 **不在本计划范围：** R11（编排器代理和查询 Controller 按领域拆分），已决定暂缓，登记在 todo-master；复评中发现的 SQL 拆分器反斜杠转义疑似问题，需另案复现。
@@ -448,7 +450,7 @@ PR 划分：Task 1–3 合成 PR-1（低风险）；PR-1 合入后，Task 4–8 
 
 **验收标准：** 复评文档“主流程验收标准”4 条，每个方法都要满足。
 
-**已合入：** #1495 拆分了 L6 的 `BatchDaySettleScheduler.driveCatchUp` 和支撑功能的 `WorkflowGraphTopologyValidator.validateWorkflowGraph`。其余候选仍按下表逐项确认，标题数量为初始扫描基线。
+**此前已合入：** #1495 拆分了 L6 的 `BatchDaySettleScheduler.driveCatchUp` 和支撑功能的 `WorkflowGraphTopologyValidator.validateWorkflowGraph`。标题数量为初始扫描基线。
 
 **顺序：** 先做核心链路（类别以 `core:` 开头，共 186 个），按业务流程逐层推进，每层一个 PR；然后做支撑功能（`support:`，116 个），按包分 PR；Controller（26 个）最后单独一个 PR。
 
@@ -469,12 +471,40 @@ L2–L5 是主链路，测试要求最高：每层除了单测，还要跑覆盖
 
 每个方法按同一套步骤：
 
-- [ ] **Step 1：逐个人工阅读并确认。** 读完方法本身，确认确实是流程与细节混写；不是的在 `decision` 写“保留”并说明原因（例如本身就是一张声明式配置表）。确认要改的，再列出现有测试覆盖的路径：守卫提前返回、主成功路径、每个会写库或发事件的分支都要有测试，缺的先补 characterization 测试，在未改动的代码上跑通。
-- [ ] **Step 2：写出目标步骤序列。** 在 PR 描述里先写一行，如 `emitOnce = 加锁 → 重查候选 → 组装告警详情 → 计算资源键 → 写告警`，再动代码。
-- [ ] **Step 3：按序列抽取。** 每个步骤抽成以业务意图命名的私有方法，入口方法只剩步骤调用和守卫返回。只有存在独立变化原因或需要事务代理边界时，才抽到协作类，并在 PR 描述中写明原因。锁、事务、查询和写入的次数与顺序都不变。
-- [ ] **Step 4：跑 Step 1 列出的单测和本层集成测试**，预期 PASS；环境不可用的集成测试记为未验证。
-- [ ] **Step 5：对照 4 条验收标准自查**，结论填进 CSV 的 `decision` 列。
+- [x] **Step 1：逐个人工阅读并确认。** 读完方法本身，确认确实是流程与细节混写；不是的在 `decision` 写“保留”并说明原因（例如本身就是一张声明式配置表）。确认要改的，再列出现有测试覆盖的路径：守卫提前返回、主成功路径、每个会写库或发事件的分支都要有测试，缺的先补 characterization 测试，在未改动的代码上跑通。
+- [x] **Step 2：写出目标步骤序列。** 在 PR 描述里先写一行，如 `emitOnce = 加锁 → 重查候选 → 组装告警详情 → 计算资源键 → 写告警`，再动代码。
+- [x] **Step 3：按序列抽取。** 每个步骤抽成以业务意图命名的私有方法，入口方法只剩步骤调用和守卫返回。只有存在独立变化原因或需要事务代理边界时，才抽到协作类，并在 PR 描述中写明原因。锁、事务、查询和写入的次数与顺序都不变。
+- [x] **Step 4：跑 Step 1 列出的单测和本层集成测试**，定向测试结果见本地验证记录。
+- [x] **Step 5：对照 4 条验收标准自查**，结论填进 CSV 的 `decision` 列。
 - [ ] **Step 6：提交**（每个方法一个提交）`refactor(<模块>): read <方法名> as a sequence of steps`。
+
+#### 2026-12-03 实施记录
+
+独立工作树基线已从 `f1efc2c27` 同步到 `8253e5295`，包含 #1525 的 Export 断点围栏修复与 #1527 的 Redis 共享进度。两个基线更新均无冲突重放。本轮代码范围仍是行为保持的可读性重构。
+
+| 范围 | 初始候选 | 本轮改动 | 其他裁定 |
+|---|---:|---:|---|
+| 核心链路 L1–L6 | 186 | 170 | 保留 15，#1495 已实施 1 |
+| 支撑功能 | 116 | 101 | 保留 12，扫描重复 1，#1495 已实施 1，#1527 承接 1 |
+| Controller | 26 | 6 | 20 个保留为协议映射或 Kafka 背压协调 |
+| 合计 | 328 | 277 | 51 个有单独裁定 |
+
+每条候选的变更或保留理由已写入[原候选清单](../audit/java-readability-reassessment-2026-11-11-candidates.csv)。另处理逐层表点名的批量认领与回报、日历依赖复核、Worker 消费及部分短路命名，不计入初始候选数字。保留逐项事务、结果计数、异常隔离等同一职责的连续流程，避免为了行数把它拆成薄壳。
+
+[#1527](https://github.com/pinpols/file-batch-system/pull/1527) 已合入 `cd6ceb34a`。本轮工作树同步到包含它和 #1528 的 `8253e5295`，同步无冲突。`ConsoleFileQueryService` 的重叠编辑通过三方合并检查。进度缓存候选由 #1527 的实现承接，`PipelineStageProgressCache.java` 相对该基线无差异。原步骤 6 的交付动作独立于本轮本地实施。
+
+#### 本地验证
+
+- `./mvnw -o -ntp -pl <受影响模块> -am -DskipTests test-compile spotless:check pmd:check -fae` 通过，模块包括 `batch-common`、`batch-test-support`、`batch-trigger`、`batch-orchestrator`、`batch-console-api`、Worker 的 core/atomic/dispatch/export/import/process 及 `sdk/java/core`，并由 Maven 补齐依赖模块。
+- `./mvnw -o -ntp -pl <受影响模块> -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<定向类清单> test -fae` 通过 3,613 项，其中编排器 1,444、Console 963、Worker 914、Java SDK 106、Trigger 147、Common 与测试支撑 39 项，失败、错误和跳过均为 0。`JobLaunchToFinishLifecycleIntegrationTest`、`WorkerClaimProgressCompleteIntegrationTest`、`RetryExecutionClosureIntegrationTest` 覆盖了主链路的启动、认领完成和重试闭环。
+- `./mvnw -o -ntp -pl batch-worker/export,batch-worker/process,batch-console-api -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=ExportKeysetRangeIT,ProcessSpiEquivalenceIT,FilesystemPresignDownloadControllerTest test -fae` 按实际类名补跑三组用例，通过 25 项。两次 reactor 执行覆盖原定向清单的 330 个测试类。
+- `check-java-control-flow.py`、`check-java-readability.py --base HEAD`、`check-empty-checks.py --base HEAD`、`check-docs-structure.py`、`check-code-doc-references.py`、测试命名基线和 `git diff --check` 通过。使用仓库脚本重新生成并校验 Java 可读性快照和 LOC 快照，LOC 校验按包含新增测试的交付文件清单运行。
+- `check-pipeline-summary-keys.py --frontend <batch-console origin/main 的 pipelineStepSummary.ts>` 通过，前端基线 `bcdbdfcaa` 的 7 个计数键与后端镜像一致。
+- `./mvnw -o -ntp -pl batch-orchestrator -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=WorkflowValidatorReconcilerTest test` 在未重构的调度器上通过 2 项，验证停机跳过和租户隔离下的逐条处理。`./mvnw -o -ntp -pl batch-common -Dtest=BatchRedisKeysTest test` 在当前工作树通过 1 项，验证 #1527 的共享进度 Redis 键。
+- 对照 Surefire 结果核验 #1527 的 8 个测试类和 #1528 的 1 个测试类，共 44 项通过，覆盖 Redis 键与共享快照、并行分片进度、批量读和 Console 进度桥接。44 项中有 43 项已计入上面的 reactor 定向结果。
+- `./mvnw -o -ntp -f security-scan/pom.xml '-DspotlessFiles=.*SecurityScanOrchestrator\.java' -Dtest=SecurityScanOrchestratorTest test spotless:check pmd:check` 通过 7 项测试、变更生产文件的 Spotless 和模块 PMD。独立模块的全量 Spotless 仍命中基线已有的 `SecurityScanOrchestratorTest.java` 格式问题，已在未改动的副本中复现。
+
+当前工作树共通过 3,646 项定向测试。真实依赖集成用例使用本机 Testcontainers。全量 CI、合并前模块全量测试和部署环境验收尚未运行。
 
 ### Task 24：未使用参数、注释掩盖代码、魔法数字（R23、R25、R26）
 

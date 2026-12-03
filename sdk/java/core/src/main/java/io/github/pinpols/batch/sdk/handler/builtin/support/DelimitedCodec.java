@@ -24,30 +24,23 @@ public final class DelimitedCodec {
         int n = line.length();
         while (i < n) {
             char c = line.charAt(i);
-            if (inQuotes) {
-                if (c == quote) {
-                    if (i + 1 < n && line.charAt(i + 1) == quote) {
-                        field.append(quote);
-                        i += 2;
-                    } else {
-                        inQuotes = false;
-                        i++;
-                    }
-                } else {
-                    field.append(c);
-                    i++;
+            if (inQuotes && c == quote) {
+                boolean escapedQuote = i + 1 < n && line.charAt(i + 1) == quote;
+                if (escapedQuote) {
+                    field.append(quote);
+                    i += 2;
+                    continue;
                 }
+                inQuotes = false;
             } else if (c == quote) {
                 inQuotes = true;
-                i++;
-            } else if (c == delimiter) {
+            } else if (!inQuotes && c == delimiter) {
                 out.add(field.toString());
                 field.setLength(0);
-                i++;
             } else {
                 field.append(c);
-                i++;
             }
+            i++;
         }
         out.add(field.toString());
         return out;

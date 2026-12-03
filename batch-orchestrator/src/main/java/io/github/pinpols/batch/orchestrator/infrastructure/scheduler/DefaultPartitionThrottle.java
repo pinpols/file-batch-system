@@ -64,60 +64,79 @@ public class DefaultPartitionThrottle implements PartitionThrottle {
                 tenantPartitionQuotaEnabled || (queuePartitionQuotaEnabled && !EmptyValues.hasText(queueWorkerGroup));
         long tenantActivePartitions = tenantCountRequired ? countTenantActivePartitions(request) : 0L;
         if (tenantPartitionQuotaEnabled) {
-            int pburst = quotaPolicy.partitionBurstLimit() == null ? 0 : Math.max(0, quotaPolicy.partitionBurstLimit());
-            QuotaRuntimeStateService.QuotaReservationOwner tenantQuotaOwner =
-                    new QuotaRuntimeStateService.QuotaReservationOwner(
-                            request.getTenantId(), "TENANT_PARTITIONS", request.getTenantId());
-            QuotaRuntimeStateService.QuotaReservationPolicy tenantQuotaPolicy =
-                    new QuotaRuntimeStateService.QuotaReservationPolicy(
-                            quotaPolicy.quotaResetPolicy(),
-                            quotaPolicy.maxPartitionsPerTenant(),
-                            pburst,
-                            governance.resourceScheduler().getQuotaResetSlidingWindowHours());
-            QuotaRuntimeStateService.QuotaReservationReason tenantQuotaReason =
-                    new QuotaRuntimeStateService.QuotaReservationReason(
-                            "TENANT_PARTITION_LIMIT",
-                            "tenant running partitions exceed quota (including" + " partition burst)");
-            QuotaRuntimeStateService.QuotaReservationRequest tenantQuotaReservation =
-                    new QuotaRuntimeStateService.QuotaReservationRequest(
-                            tenantQuotaOwner,
-                            tenantQuotaPolicy,
-                            tenantActivePartitions,
-                            requestedPartitions,
-                            tenantQuotaReason);
-            ResourceCheck burstCheck = quotaRuntimeStateService.evaluateAndReserve(tenantQuotaReservation);
+            ResourceCheck burstCheck =
+                    reserveTenantQuota(request, quotaPolicy, tenantActivePartitions, requestedPartitions);
             if (!burstCheck.allowed()) {
                 return burstCheck;
             }
         }
         if (queuePartitionQuotaEnabled) {
-            long queueActivePartitions = countQueueActivePartitions(request, queueWorkerGroup, tenantActivePartitions);
-            int burst = queue.burstLimit() == null ? 0 : Math.max(0, queue.burstLimit());
-            QuotaRuntimeStateService.QuotaReservationOwner queueQuotaOwner =
-                    new QuotaRuntimeStateService.QuotaReservationOwner(
-                            request.getTenantId(), "QUEUE_PARTITIONS", queue.queueCode());
-            QuotaRuntimeStateService.QuotaReservationPolicy queueQuotaPolicy =
-                    new QuotaRuntimeStateService.QuotaReservationPolicy(
-                            queue.quotaResetPolicy(),
-                            queue.maxRunningPartitions(),
-                            burst,
-                            governance.resourceScheduler().getQuotaResetSlidingWindowHours());
-            QuotaRuntimeStateService.QuotaReservationReason queueQuotaReason =
-                    new QuotaRuntimeStateService.QuotaReservationReason(
-                            "QUEUE_PARTITION_LIMIT", "resource queue running partitions exceed limit");
-            QuotaRuntimeStateService.QuotaReservationRequest queueQuotaReservation =
-                    new QuotaRuntimeStateService.QuotaReservationRequest(
-                            queueQuotaOwner,
-                            queueQuotaPolicy,
-                            queueActivePartitions,
-                            requestedPartitions,
-                            queueQuotaReason);
-            ResourceCheck burstCheck = quotaRuntimeStateService.evaluateAndReserve(queueQuotaReservation);
+            ResourceCheck burstCheck =
+                    reserveQueueQuota(request, queue, queueWorkerGroup, tenantActivePartitions, requestedPartitions);
             if (!burstCheck.allowed()) {
                 return burstCheck;
             }
         }
         return ResourceCheck.allow();
+    }
+
+    private ResourceCheck reserveQueueQuota(
+            ResourceSchedulingRequest request,
+            ResourceQueueEntity queue,
+            String queueWorkerGroup,
+            long tenantActivePartitions,
+            int requestedPartitions) {
+        long queueActivePartitions = countQueueActivePartitions(request, queueWorkerGroup, tenantActivePartitions);
+        int burst = queue.burstLimit() == null ? 0 : Math.max(0, queue.burstLimit());
+        QuotaRuntimeStateService.QuotaReservationOwner queueQuotaOwner =
+                new QuotaRuntimeStateService.QuotaReservationOwner(
+                        request.getTenantId(), "QUEUE_PARTITIONS", queue.queueCode());
+        QuotaRuntimeStateService.QuotaReservationPolicy queueQuotaPolicy =
+                new QuotaRuntimeStateService.QuotaReservationPolicy(
+                        queue.quotaResetPolicy(),
+                        queue.maxRunningPartitions(),
+                        burst,
+                        governance.resourceScheduler().getQuotaResetSlidingWindowHours());
+        QuotaRuntimeStateService.QuotaReservationReason queueQuotaReason =
+                new QuotaRuntimeStateService.QuotaReservationReason(
+                        "QUEUE_PARTITION_LIMIT", "resource queue running partitions exceed limit");
+        QuotaRuntimeStateService.QuotaReservationRequest queueQuotaReservation =
+                new QuotaRuntimeStateService.QuotaReservationRequest(
+                        queueQuotaOwner,
+                        queueQuotaPolicy,
+                        queueActivePartitions,
+                        requestedPartitions,
+                        queueQuotaReason);
+        return quotaRuntimeStateService.evaluateAndReserve(queueQuotaReservation);
+    }
+
+    private ResourceCheck reserveTenantQuota(
+            ResourceSchedulingRequest request,
+            TenantQuotaPolicyEntity quotaPolicy,
+            long tenantActivePartitions,
+            int requestedPartitions) {
+        int pburst = quotaPolicy.partitionBurstLimit() == null ? 0 : Math.max(0, quotaPolicy.partitionBurstLimit());
+        QuotaRuntimeStateService.QuotaReservationOwner tenantQuotaOwner =
+                new QuotaRuntimeStateService.QuotaReservationOwner(
+                        request.getTenantId(), "TENANT_PARTITIONS", request.getTenantId());
+        QuotaRuntimeStateService.QuotaReservationPolicy tenantQuotaPolicy =
+                new QuotaRuntimeStateService.QuotaReservationPolicy(
+                        quotaPolicy.quotaResetPolicy(),
+                        quotaPolicy.maxPartitionsPerTenant(),
+                        pburst,
+                        governance.resourceScheduler().getQuotaResetSlidingWindowHours());
+        QuotaRuntimeStateService.QuotaReservationReason tenantQuotaReason =
+                new QuotaRuntimeStateService.QuotaReservationReason(
+                        "TENANT_PARTITION_LIMIT",
+                        "tenant running partitions exceed quota (including" + " partition burst)");
+        QuotaRuntimeStateService.QuotaReservationRequest tenantQuotaReservation =
+                new QuotaRuntimeStateService.QuotaReservationRequest(
+                        tenantQuotaOwner,
+                        tenantQuotaPolicy,
+                        tenantActivePartitions,
+                        requestedPartitions,
+                        tenantQuotaReason);
+        return quotaRuntimeStateService.evaluateAndReserve(tenantQuotaReservation);
     }
 
     private long countTenantActivePartitions(ResourceSchedulingRequest request) {

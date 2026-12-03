@@ -75,6 +75,36 @@ public class BatchDayReplayRangeOperationService {
         int candidateCount = days.stream()
                 .mapToInt(ReplayOperationPreviewResponse.DayPreview::candidateCount)
                 .sum();
+        IssuedPreviewToken issued = issueRangePreviewToken(command, operationKey, now, days);
+        return rangePreviewResponse(command, operationKey, days, candidateCount, issued);
+    }
+
+    private ReplayOperationPreviewResponse rangePreviewResponse(
+            BatchDayReplayRangeCommand command,
+            UUID operationKey,
+            List<ReplayOperationPreviewResponse.DayPreview> days,
+            int candidateCount,
+            IssuedPreviewToken issued) {
+        return ReplayOperationPreviewResponse.builder()
+                .tenantId(command.tenantId())
+                .operationKey(operationKey)
+                .operationType(OPERATION_TYPE)
+                .calendarCode(command.calendarCode())
+                .fromDate(command.fromDate())
+                .throughDate(command.throughDate())
+                .scope(command.scope())
+                .totalCandidateCount(candidateCount)
+                .previewToken(issued.rawToken())
+                .expiresAt(issued.expiresAt())
+                .days(days)
+                .build();
+    }
+
+    private IssuedPreviewToken issueRangePreviewToken(
+            BatchDayReplayRangeCommand command,
+            UUID operationKey,
+            Instant now,
+            List<ReplayOperationPreviewResponse.DayPreview> days) {
         String requestHash = requestHash(command);
         String snapshotPayload = JsonUtils.toJson(days);
         String snapshotHash = Hashes.sha256Hex(snapshotPayload);
@@ -92,20 +122,10 @@ public class BatchDayReplayRangeOperationService {
                 .expiresAt(expiresAt)
                 .createdAt(now)
                 .build());
-        return ReplayOperationPreviewResponse.builder()
-                .tenantId(command.tenantId())
-                .operationKey(operationKey)
-                .operationType(OPERATION_TYPE)
-                .calendarCode(command.calendarCode())
-                .fromDate(command.fromDate())
-                .throughDate(command.throughDate())
-                .scope(command.scope())
-                .totalCandidateCount(candidateCount)
-                .previewToken(rawToken)
-                .expiresAt(expiresAt)
-                .days(days)
-                .build();
+        return new IssuedPreviewToken(rawToken, expiresAt);
     }
+
+    private record IssuedPreviewToken(String rawToken, Instant expiresAt) {}
 
     /**
      * 同一事务消费操作预览并创建父操作和全部逐日子项。
@@ -127,28 +147,9 @@ public class BatchDayReplayRangeOperationService {
         }
 
         String tokenHash = Hashes.sha256Hex(command.previewToken());
-        ReplayOperationPreviewTokenEntity token;
-        try {
-            token = previewTokenMapper.selectForUpdate(command.tenantId(), tokenHash);
-        } catch (PessimisticLockingFailureException concurrentConsumption) {
-            throw invalidPreview();
-        }
-        boolean previewTokenMatchesRequest = token != null
-                && command.operationKey().toString().equals(token.operationKey())
-                && requestHash.equals(token.requestHash());
-        if (!previewTokenMatchesRequest) {
-            throw invalidPreview();
-        }
+        ReplayOperationPreviewTokenEntity token = lockMatchingToken(command, tokenHash, requestHash);
         if (token.consumedAt() != null) {
-            ReplayOperationEntity consumedOperation = token.operationId() == null
-                    ? null
-                    : operationMapper.selectById(command.tenantId(), token.operationId());
-            boolean requestMatchesConsumedOperation =
-                    consumedOperation != null && requestHash.equals(consumedOperation.requestHash());
-            if (requestMatchesConsumedOperation) {
-                return consumedOperation;
-            }
-            throw invalidPreview();
+            return requireConsumedOperation(command, token, requestHash);
         }
         Instant now = dateTimeSupport.nowInstant();
         if (!token.expiresAt().isAfter(now)) {
@@ -174,6 +175,15 @@ public class BatchDayReplayRangeOperationService {
 
         ReplaySubmissionSnapshot snapshot =
                 new ReplaySubmissionSnapshot(requestHash, snapshotHash, snapshotPayload, executableDays.size());
+        return persistRangeOperation(command, tokenHash, snapshot, executableDays, now);
+    }
+
+    private ReplayOperationEntity persistRangeOperation(
+            BatchDayReplayRangeCommand command,
+            String tokenHash,
+            ReplaySubmissionSnapshot snapshot,
+            List<PreparedDay> executableDays,
+            Instant now) {
         ReplayOperationEntity operation = buildOperation(command, snapshot, now);
         operationMapper.insert(operation);
         ReplayOperationEntity persisted = operationMapper.selectByIdentity(
@@ -182,16 +192,7 @@ public class BatchDayReplayRangeOperationService {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_lost");
         }
 
-        for (PreparedDay preparedDay : executableDays) {
-            BatchDayReplaySubmitCommand childCommand = commandForDate(
-                    command, preparedDay.bizDate(), preparedDay.preview().previewToken());
-            BatchDayReplaySessionEntity child = singleDayReplayService.submitForOperation(childCommand, persisted.id());
-            boolean childSessionIsMissingOrLinkedToAnotherOperation =
-                    child == null || child.id() == null || !persisted.id().equals(child.replayOperationId());
-            if (childSessionIsMissingOrLinkedToAnotherOperation) {
-                throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_lost");
-            }
-        }
+        submitChildSessions(command, persisted, executableDays);
         if (previewTokenMapper.linkOperation(command.tenantId(), tokenHash, persisted.id()) != 1) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_lost");
         }
@@ -204,6 +205,50 @@ public class BatchDayReplayRangeOperationService {
                 command.operationKey(),
                 executableDays.size());
         return result;
+    }
+
+    private void submitChildSessions(
+            BatchDayReplayRangeCommand command, ReplayOperationEntity persisted, List<PreparedDay> executableDays) {
+        for (PreparedDay preparedDay : executableDays) {
+            BatchDayReplaySubmitCommand childCommand = commandForDate(
+                    command, preparedDay.bizDate(), preparedDay.preview().previewToken());
+            BatchDayReplaySessionEntity child = singleDayReplayService.submitForOperation(childCommand, persisted.id());
+            boolean childSessionIsMissingOrLinkedToAnotherOperation =
+                    child == null || child.id() == null || !persisted.id().equals(child.replayOperationId());
+            if (childSessionIsMissingOrLinkedToAnotherOperation) {
+                throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_lost");
+            }
+        }
+    }
+
+    private ReplayOperationEntity requireConsumedOperation(
+            BatchDayReplayRangeCommand command, ReplayOperationPreviewTokenEntity token, String requestHash) {
+        ReplayOperationEntity consumedOperation = token.operationId() == null
+                ? null
+                : operationMapper.selectById(command.tenantId(), token.operationId());
+        boolean requestMatchesConsumedOperation =
+                consumedOperation != null && requestHash.equals(consumedOperation.requestHash());
+        if (requestMatchesConsumedOperation) {
+            return consumedOperation;
+        }
+        throw invalidPreview();
+    }
+
+    private ReplayOperationPreviewTokenEntity lockMatchingToken(
+            BatchDayReplayRangeCommand command, String tokenHash, String requestHash) {
+        ReplayOperationPreviewTokenEntity token;
+        try {
+            token = previewTokenMapper.selectForUpdate(command.tenantId(), tokenHash);
+        } catch (PessimisticLockingFailureException concurrentConsumption) {
+            throw invalidPreview();
+        }
+        boolean previewTokenMatchesRequest = token != null
+                && command.operationKey().toString().equals(token.operationKey())
+                && requestHash.equals(token.requestHash());
+        if (!previewTokenMatchesRequest) {
+            throw invalidPreview();
+        }
+        return token;
     }
 
     @Transactional(readOnly = true)

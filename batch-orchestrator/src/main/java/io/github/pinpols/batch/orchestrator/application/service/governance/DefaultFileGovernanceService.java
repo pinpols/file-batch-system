@@ -171,28 +171,15 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
         boolean encryptedDownloadMustUseConsoleProxy =
                 security.contentEncryptionEnabled() && !batchSecurityProperties.isBypassMode();
         if (encryptedDownloadMustUseConsoleProxy) {
-            String consolePath = "/api/console/files/" + command.fileId() + "/download?tenantId=" + command.tenantId();
-            if (EmptyValues.hasText(command.approvalId())) {
-                consolePath += "&approvalId=" + command.approvalId();
-            }
-            Map<String, Object> auditDetail = new LinkedHashMap<>();
-            auditDetail.put("storageBucket", fileRecord.storageBucket());
-            auditDetail.put("storagePath", fileRecord.storagePath());
-            auditDetail.put("approvalId", command.approvalId());
-            auditDetail.put("contentEncryptionEnabled", true);
-            auditDetail.put("encryptionKeyRef", security.encryptionKeyRef());
-            String operatorType = resolveOperatorType(command.operatorId());
-            FileGovernanceRepository.FileAuditCommand auditCommand = new FileGovernanceRepository.FileAuditCommand(
-                    command.tenantId(),
-                    command.fileId(),
-                    "PRESIGN_DOWNLOAD",
-                    STATUS_SUCCESS,
-                    new FileGovernanceRepository.FileAuditActor(operatorType, command.operatorId()),
-                    command.traceId(),
-                    auditDetail);
-            fileGovernanceCommitService.appendAudit(auditCommand);
-            return consolePath;
+            return presignConsoleProxyDownload(command, fileRecord, security);
         }
+        return presignDirectDownload(command, fileRecord, security);
+    }
+
+    private String presignDirectDownload(
+            FileGovernanceCommand command,
+            FileGovernanceViews.FileRecordView fileRecord,
+            FileGovernanceViews.TemplateSecurityView security) {
         String storagePath = fileRecord.storagePath();
         String storageBucket = fileRecord.storageBucket();
         if (EmptyValues.isBlank(storagePath)) {
@@ -214,6 +201,29 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
             auditDetail.put(
                     "previewMaskingNote", "template enables preview masking; avoid exposing raw object bytes in UI");
         }
+        appendPresignDownloadAudit(command, auditDetail);
+        return presignedUrl;
+    }
+
+    private String presignConsoleProxyDownload(
+            FileGovernanceCommand command,
+            FileGovernanceViews.FileRecordView fileRecord,
+            FileGovernanceViews.TemplateSecurityView security) {
+        String consolePath = "/api/console/files/" + command.fileId() + "/download?tenantId=" + command.tenantId();
+        if (EmptyValues.hasText(command.approvalId())) {
+            consolePath += "&approvalId=" + command.approvalId();
+        }
+        Map<String, Object> auditDetail = new LinkedHashMap<>();
+        auditDetail.put("storageBucket", fileRecord.storageBucket());
+        auditDetail.put("storagePath", fileRecord.storagePath());
+        auditDetail.put("approvalId", command.approvalId());
+        auditDetail.put("contentEncryptionEnabled", true);
+        auditDetail.put("encryptionKeyRef", security.encryptionKeyRef());
+        appendPresignDownloadAudit(command, auditDetail);
+        return consolePath;
+    }
+
+    private void appendPresignDownloadAudit(FileGovernanceCommand command, Map<String, Object> auditDetail) {
         String operatorType = resolveOperatorType(command.operatorId());
         FileGovernanceRepository.FileAuditCommand auditCommand = new FileGovernanceRepository.FileAuditCommand(
                 command.tenantId(),
@@ -224,7 +234,6 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
                 command.traceId(),
                 auditDetail);
         fileGovernanceCommitService.appendAudit(auditCommand);
-        return presignedUrl;
     }
 
     @Override
@@ -234,41 +243,16 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
         Instant now = BatchDateTimeSupport.utcNow();
         String fileName = safeFileName(command.fileName());
         Map<String, Object> uploadGroupMetadata = uploadGroupMetadata(command, fileName);
-        String storagePath = "uploads/"
-                + safeKeySegment(command.tenantId())
-                + "/"
-                + OBJECT_KEY_DATE.format(now)
-                + "/"
-                + UUID.randomUUID()
-                + "-"
-                + fileName;
+        String storagePath = newUploadStoragePath(command, now, fileName);
         String storageBucket = s3GovernanceStorage.defaultBucket();
-        Map<String, Object> metadata = new LinkedHashMap<>();
-        metadata.put("channelCode", command.channelCode());
-        metadata.put("arrivalState", "WAITING_ARRIVAL");
-        metadata.put("uploadMode", "APP_MANAGED");
-        metadata.put("storageBackend", "BatchObjectStore");
-        metadata.put("uploadSessionCreatedAt", now.toString());
-        metadata.put("uploadSessionOperatorId", command.operatorId());
-        metadata.putAll(uploadGroupMetadata);
+        Map<String, Object> metadata = buildUploadMetadata(command, now, uploadGroupMetadata);
         String arrivalChannelCode =
                 fileGovernanceRepository.isEnabledFileChannel(command.tenantId(), command.channelCode())
                         ? command.channelCode()
                         : null;
-        FileGovernanceRepository.FileIdentity fileIdentity = new FileGovernanceRepository.FileIdentity(
-                command.tenantId(), "INPUT", fileName, fileFormatType(fileName));
-        FileGovernanceRepository.FileStorage fileStorage =
-                new FileGovernanceRepository.FileStorage("S3", storagePath, storageBucket);
+        UploadStorageLocation uploadStorage = new UploadStorageLocation(storagePath, storageBucket);
         FileGovernanceRepository.ReconciledFileRecordCommand recordCommand =
-                new FileGovernanceRepository.ReconciledFileRecordCommand(
-                        fileIdentity,
-                        0L,
-                        fileStorage,
-                        "UPLOAD",
-                        FileStatus.RECEIVED.code(),
-                        command.traceId(),
-                        metadata,
-                        arrivalChannelCode);
+                buildUploadFileRecord(command, fileName, uploadStorage, metadata, arrivalChannelCode);
         Long fileId = EmptyValues.isEmpty(uploadGroupMetadata)
                 ? fileGovernanceRepository.createReconciledFileRecord(recordCommand)
                 : fileGovernanceRepository.createReconciledFileRecord(recordCommand, command.bizDate());
@@ -281,6 +265,31 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
                     ResultCode.STATE_CONFLICT.detailKey(),
                     "upload storage path already exists");
         }
+        appendUploadSessionAudit(command, fileId, metadata);
+        return uploadSessionResponse(command, fileId, uploadStorage, fileName);
+    }
+
+    private record UploadStorageLocation(String path, String bucket) {}
+
+    private FileUploadSessionResponse uploadSessionResponse(
+            FileUploadSessionCommand command, Long fileId, UploadStorageLocation storage, String fileName) {
+        String uploadStatus = FileStatus.RECEIVED.code();
+        String fileIdText = String.valueOf(fileId);
+        String contentUrl =
+                "/api/console/files/" + fileIdText + "/content?tenantId=" + safeUrlQuery(command.tenantId());
+        return new FileUploadSessionResponse(
+                fileId,
+                uploadStatus,
+                "APP_MANAGED",
+                "PUT",
+                "file",
+                contentUrl,
+                storage.bucket(),
+                storage.path(),
+                fileName);
+    }
+
+    private void appendUploadSessionAudit(FileUploadSessionCommand command, Long fileId, Map<String, Object> metadata) {
         String operatorType = resolveOperatorType(command.operatorId());
         FileGovernanceRepository.FileAuditCommand auditCommand = new FileGovernanceRepository.FileAuditCommand(
                 command.tenantId(),
@@ -291,12 +300,51 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
                 command.traceId(),
                 metadata);
         fileGovernanceRepository.appendAudit(auditCommand);
-        String uploadStatus = FileStatus.RECEIVED.code();
-        String fileIdText = String.valueOf(fileId);
-        String contentUrl =
-                "/api/console/files/" + fileIdText + "/content?tenantId=" + safeUrlQuery(command.tenantId());
-        return new FileUploadSessionResponse(
-                fileId, uploadStatus, "APP_MANAGED", "PUT", "file", contentUrl, storageBucket, storagePath, fileName);
+    }
+
+    private FileGovernanceRepository.ReconciledFileRecordCommand buildUploadFileRecord(
+            FileUploadSessionCommand command,
+            String fileName,
+            UploadStorageLocation storage,
+            Map<String, Object> metadata,
+            String arrivalChannelCode) {
+        FileGovernanceRepository.FileIdentity fileIdentity = new FileGovernanceRepository.FileIdentity(
+                command.tenantId(), "INPUT", fileName, fileFormatType(fileName));
+        FileGovernanceRepository.FileStorage fileStorage =
+                new FileGovernanceRepository.FileStorage("S3", storage.path(), storage.bucket());
+        return new FileGovernanceRepository.ReconciledFileRecordCommand(
+                fileIdentity,
+                0L,
+                fileStorage,
+                "UPLOAD",
+                FileStatus.RECEIVED.code(),
+                command.traceId(),
+                metadata,
+                arrivalChannelCode);
+    }
+
+    private Map<String, Object> buildUploadMetadata(
+            FileUploadSessionCommand command, Instant now, Map<String, Object> uploadGroupMetadata) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("channelCode", command.channelCode());
+        metadata.put("arrivalState", "WAITING_ARRIVAL");
+        metadata.put("uploadMode", "APP_MANAGED");
+        metadata.put("storageBackend", "BatchObjectStore");
+        metadata.put("uploadSessionCreatedAt", now.toString());
+        metadata.put("uploadSessionOperatorId", command.operatorId());
+        metadata.putAll(uploadGroupMetadata);
+        return metadata;
+    }
+
+    private String newUploadStoragePath(FileUploadSessionCommand command, Instant now, String fileName) {
+        return "uploads/"
+                + safeKeySegment(command.tenantId())
+                + "/"
+                + OBJECT_KEY_DATE.format(now)
+                + "/"
+                + UUID.randomUUID()
+                + "-"
+                + fileName;
     }
 
     @Override
@@ -318,6 +366,11 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
         } catch (ObjectNotFoundException exception) {
             throw BizException.of(ResultCode.NOT_FOUND, "error.file.content_not_found");
         }
+        confirmStoredArrival(command, fileSizeBytes);
+        return "ARRIVAL_CONFIRMED";
+    }
+
+    private void confirmStoredArrival(FileGovernanceCommand command, long fileSizeBytes) {
         Instant now = BatchDateTimeSupport.utcNow();
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("arrivalConfirmedAt", now.toString());
@@ -335,7 +388,6 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
                 metadata);
         fileGovernanceCommitService.confirmArrival(
                 command.tenantId(), command.fileId(), fileSizeBytes, metadata, auditCommand);
-        return "ARRIVAL_CONFIRMED";
     }
 
     /**
@@ -369,6 +421,19 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
                 Preconditions.requireFound(loadedJobInstance, "dispatch job instance not found");
         JobTaskEntity task = resolveDispatchTask(
                 command.tenantId(), jobInstance.getId(), command.fileId(), dispatchRecord.channelCode());
+        requireRedispatchableTask(command, dispatchRecord, task);
+        JobPartitionEntity loadedPartition =
+                jobPartitionMapper.selectById(command.tenantId(), task.getJobPartitionId());
+        JobPartitionEntity partition = Preconditions.requireFound(loadedPartition, "dispatch partition not found");
+
+        resetRedispatchState(command, dispatchRecord, task, partition);
+        writeRedispatchEvent(command, jobInstance, task, partition);
+        appendRedispatchAudit(command, dispatchRecord, task, partition);
+        return "REDISPATCH_ACCEPTED";
+    }
+
+    private void requireRedispatchableTask(
+            FileGovernanceCommand command, FileGovernanceViews.DispatchRecordView dispatchRecord, JobTaskEntity task) {
         if (TaskErrorCodes.EXTERNAL_OUTCOME_UNKNOWN.equals(task.getErrorCode())) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.task.retry_unknown_outcome_requires_resolution");
         }
@@ -379,10 +444,48 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
         if (!matchesRedispatchTarget(task, command.fileId(), dispatchRecord.channelCode())) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.dispatch.redispatch_task_ambiguous");
         }
-        JobPartitionEntity loadedPartition =
-                jobPartitionMapper.selectById(command.tenantId(), task.getJobPartitionId());
-        JobPartitionEntity partition = Preconditions.requireFound(loadedPartition, "dispatch partition not found");
+    }
 
+    private void appendRedispatchAudit(
+            FileGovernanceCommand command,
+            FileGovernanceViews.DispatchRecordView dispatchRecord,
+            JobTaskEntity task,
+            JobPartitionEntity partition) {
+        String operatorType = resolveOperatorType(command.operatorId());
+        FileGovernanceRepository.FileAuditCommand auditCommand = new FileGovernanceRepository.FileAuditCommand(
+                command.tenantId(),
+                command.fileId(),
+                "REDISPATCH",
+                STATUS_SUCCESS,
+                new FileGovernanceRepository.FileAuditActor(operatorType, command.operatorId()),
+                command.traceId(),
+                buildRedispatchDetail(dispatchRecord, task, partition, command));
+        fileGovernanceRepository.appendAudit(auditCommand);
+    }
+
+    private void writeRedispatchEvent(
+            FileGovernanceCommand command,
+            JobInstanceEntity jobInstance,
+            JobTaskEntity task,
+            JobPartitionEntity partition) {
+        String redispatchEventKey =
+                OutboxEventKeyGenerator.forFileRedispatch(command.tenantId(), task.getId(), task.getVersion());
+        TaskDispatchEventCommand dispatchCommand = TaskDispatchEventCommand.builder()
+                .jobInstance(jobInstance)
+                .task(task)
+                .partition(partition)
+                .traceId(command.traceId())
+                .eventKey(redispatchEventKey)
+                .runModeOverride(RunMode.COMPENSATE)
+                .build();
+        taskDispatchOutboxService.writeDispatchEvent(dispatchCommand);
+    }
+
+    private void resetRedispatchState(
+            FileGovernanceCommand command,
+            FileGovernanceViews.DispatchRecordView dispatchRecord,
+            JobTaskEntity task,
+            JobPartitionEntity partition) {
         if (fileGovernanceRepository.resetDispatchRecordForRedispatch(command.tenantId(), dispatchRecord.id()) != 1) {
             throw BizException.of(ResultCode.STATE_CONFLICT, ResultCode.STATE_CONFLICT.detailKey());
         }
@@ -395,28 +498,6 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
                 != 1) {
             throw BizException.of(ResultCode.STATE_CONFLICT, ResultCode.STATE_CONFLICT.detailKey());
         }
-        String redispatchEventKey =
-                OutboxEventKeyGenerator.forFileRedispatch(command.tenantId(), task.getId(), task.getVersion());
-        TaskDispatchEventCommand dispatchCommand = TaskDispatchEventCommand.builder()
-                .jobInstance(jobInstance)
-                .task(task)
-                .partition(partition)
-                .traceId(command.traceId())
-                .eventKey(redispatchEventKey)
-                .runModeOverride(RunMode.COMPENSATE)
-                .build();
-        taskDispatchOutboxService.writeDispatchEvent(dispatchCommand);
-        String operatorType = resolveOperatorType(command.operatorId());
-        FileGovernanceRepository.FileAuditCommand auditCommand = new FileGovernanceRepository.FileAuditCommand(
-                command.tenantId(),
-                command.fileId(),
-                "REDISPATCH",
-                STATUS_SUCCESS,
-                new FileGovernanceRepository.FileAuditActor(operatorType, command.operatorId()),
-                command.traceId(),
-                buildRedispatchDetail(dispatchRecord, task, partition, command));
-        fileGovernanceRepository.appendAudit(auditCommand);
-        return "REDISPATCH_ACCEPTED";
     }
 
     @Override
@@ -436,6 +517,82 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
         String requestedAction = command.action();
         String trimmedAction = requestedAction.trim();
         String action = trimmedAction.toUpperCase();
+        String nextState = requireArrivalActionState(command, firstGroupFile, action);
+        String latestTolerableTime = resolveManualArrivalDeadline(command, firstGroupFile, action, now);
+        ManualArrivalOperation operation = new ManualArrivalOperation(action, nextState, latestTolerableTime, now);
+        for (FileGovernanceArrivalViews.ArrivalGroupFileView groupFile : groupFiles) {
+            applyManualArrivalAction(command, groupFile, operation);
+        }
+        return nextState;
+    }
+
+    private void applyManualArrivalAction(
+            ArrivalGroupGovernanceCommand command,
+            FileGovernanceArrivalViews.ArrivalGroupFileView groupFile,
+            ManualArrivalOperation operation) {
+        Long fileId = groupFile.fileId();
+        if (fileId == null) {
+            return;
+        }
+        String action = operation.action();
+        String nextState = operation.nextState();
+        Instant now = operation.now();
+        String latestTolerableTime = operation.latestTolerableTime();
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("arrivalState", nextState);
+        metadata.put("arrivalReason", "MANUAL_" + action);
+        metadata.put("arrivalCheckedAt", now.toString());
+        metadata.put("manualArrivalAction", action);
+        metadata.put("manualArrivalActionAt", now.toString());
+        metadata.put("manualArrivalOperatorId", command.operatorId());
+        metadata.put("manualArrivalReason", command.reason());
+        if ("CONTINUE_WAITING".equals(action)) {
+            metadata.put("latestTolerableTime", latestTolerableTime);
+        }
+        if ("TRIGGERED".equals(nextState)) {
+            metadata.put("arrivalTriggeredAt", now.toString());
+        }
+        if ("TIMEOUT".equals(nextState)) {
+            metadata.put("arrivalTimedOutAt", now.toString());
+        }
+        fileGovernanceRepository.updateFileMetadata(command.tenantId(), fileId, metadata);
+        String operatorType = resolveOperatorType(command.operatorId());
+        FileGovernanceRepository.FileAuditCommand auditCommand = new FileGovernanceRepository.FileAuditCommand(
+                command.tenantId(),
+                fileId,
+                "ARRIVAL_MANUAL_" + action,
+                STATUS_SUCCESS,
+                new FileGovernanceRepository.FileAuditActor(operatorType, command.operatorId()),
+                command.traceId(),
+                metadata);
+        fileGovernanceRepository.appendAudit(auditCommand);
+    }
+
+    private record ManualArrivalOperation(String action, String nextState, String latestTolerableTime, Instant now) {}
+
+    private String resolveManualArrivalDeadline(
+            ArrivalGroupGovernanceCommand command,
+            FileGovernanceArrivalViews.ArrivalGroupFileView firstGroupFile,
+            String action,
+            Instant now) {
+        long extensionSeconds = command.extendWaitSeconds() == null || command.extendWaitSeconds() <= 0
+                ? fileGovernanceProperties.getArrival().getManualWaitExtensionSeconds()
+                : command.extendWaitSeconds();
+        String latestTolerableTime;
+        if ("CONTINUE_WAITING".equals(action)) {
+            long boundedExtensionSeconds = Math.max(1L, extensionSeconds);
+            Instant latestTolerableInstant = now.plusSeconds(boundedExtensionSeconds);
+            latestTolerableTime = latestTolerableInstant.toString();
+        } else {
+            latestTolerableTime = firstGroupFile.latestTolerableTime();
+        }
+        return latestTolerableTime;
+    }
+
+    private String requireArrivalActionState(
+            ArrivalGroupGovernanceCommand command,
+            FileGovernanceArrivalViews.ArrivalGroupFileView firstGroupFile,
+            String action) {
         String nextState =
                 switch (action) {
                     case "CONTINUE_WAITING" -> "WAITING_ARRIVAL";
@@ -452,51 +609,6 @@ public class DefaultFileGovernanceService implements FileGovernanceService {
         }
         if ("SKIP_BATCH".equals(action) && !firstGroupFile.allowSkipBizDate()) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.arrival_group.skip_batch_not_allowed");
-        }
-        long extensionSeconds = command.extendWaitSeconds() == null || command.extendWaitSeconds() <= 0
-                ? fileGovernanceProperties.getArrival().getManualWaitExtensionSeconds()
-                : command.extendWaitSeconds();
-        String latestTolerableTime;
-        if ("CONTINUE_WAITING".equals(action)) {
-            long boundedExtensionSeconds = Math.max(1L, extensionSeconds);
-            Instant latestTolerableInstant = now.plusSeconds(boundedExtensionSeconds);
-            latestTolerableTime = latestTolerableInstant.toString();
-        } else {
-            latestTolerableTime = firstGroupFile.latestTolerableTime();
-        }
-        for (FileGovernanceArrivalViews.ArrivalGroupFileView groupFile : groupFiles) {
-            Long fileId = groupFile.fileId();
-            if (fileId == null) {
-                continue;
-            }
-            Map<String, Object> metadata = new LinkedHashMap<>();
-            metadata.put("arrivalState", nextState);
-            metadata.put("arrivalReason", "MANUAL_" + action);
-            metadata.put("arrivalCheckedAt", now.toString());
-            metadata.put("manualArrivalAction", action);
-            metadata.put("manualArrivalActionAt", now.toString());
-            metadata.put("manualArrivalOperatorId", command.operatorId());
-            metadata.put("manualArrivalReason", command.reason());
-            if ("CONTINUE_WAITING".equals(action)) {
-                metadata.put("latestTolerableTime", latestTolerableTime);
-            }
-            if ("TRIGGERED".equals(nextState)) {
-                metadata.put("arrivalTriggeredAt", now.toString());
-            }
-            if ("TIMEOUT".equals(nextState)) {
-                metadata.put("arrivalTimedOutAt", now.toString());
-            }
-            fileGovernanceRepository.updateFileMetadata(command.tenantId(), fileId, metadata);
-            String operatorType = resolveOperatorType(command.operatorId());
-            FileGovernanceRepository.FileAuditCommand auditCommand = new FileGovernanceRepository.FileAuditCommand(
-                    command.tenantId(),
-                    fileId,
-                    "ARRIVAL_MANUAL_" + action,
-                    STATUS_SUCCESS,
-                    new FileGovernanceRepository.FileAuditActor(operatorType, command.operatorId()),
-                    command.traceId(),
-                    metadata);
-            fileGovernanceRepository.appendAudit(auditCommand);
         }
         return nextState;
     }

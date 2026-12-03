@@ -110,7 +110,12 @@ public class HttpAtomicHandler extends SdkAbstractAtomicHandler<Map<String, Obje
         // SSRF 闸 — 必须在发请求之前
         checkSsrf(host);
 
-        // 构造请求
+        HttpRequest request = buildRequest(uri, method, headers, body);
+        HttpResponse<byte[]> response = httpClient.send(request, BodyHandlers.ofByteArray());
+        return boundedResponse(response);
+    }
+
+    private HttpRequest buildRequest(URI uri, String method, Map<String, String> headers, String body) {
         HttpRequest.Builder reqBuilder = HttpRequest.newBuilder(uri);
         Duration requestTimeout = Duration.ofSeconds(config.timeoutSeconds());
         reqBuilder
@@ -122,8 +127,10 @@ public class HttpAtomicHandler extends SdkAbstractAtomicHandler<Map<String, Obje
             headers.forEach(reqBuilder::header);
         }
 
-        HttpResponse<byte[]> resp = httpClient.send(reqBuilder.build(), BodyHandlers.ofByteArray());
+        return reqBuilder.build();
+    }
 
+    private Map<String, Object> boundedResponse(HttpResponse<byte[]> resp) {
         byte[] raw = resp.body() == null ? new byte[0] : resp.body();
         boolean truncated = raw.length > config.maxResponseBytes();
         int len = truncated ? config.maxResponseBytes() : raw.length;

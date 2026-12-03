@@ -114,16 +114,7 @@ public class PreprocessStep implements ImportStageStep {
             }
         }
         try {
-            boolean templateSnapshotNeedsLoading = importPayload != null
-                    && EmptyValues.hasText(importPayload.templateCode())
-                    && !hasTemplateConfigSnapshot(attrs.get(PipelineRuntimeKeys.TEMPLATE_CONFIG));
-            if (templateSnapshotNeedsLoading) {
-                Map<String, Object> templateConfig = pipelineDefinitions.loadLatestTemplateConfig(
-                        context.getTenantId(), importPayload.templateCode(), ImportWorkerType.IMPORT);
-                if (!templateConfig.isEmpty()) {
-                    attrs.put(PipelineRuntimeKeys.TEMPLATE_CONFIG, templateConfig);
-                }
-            }
+            loadTemplateSnapshot(context, importPayload, attrs);
             Object templateConfigObject = attrs.get(PipelineRuntimeKeys.TEMPLATE_CONFIG);
             Map<String, Object> templateConfig = toStringKeyMap(templateConfigObject);
 
@@ -136,42 +127,11 @@ public class PreprocessStep implements ImportStageStep {
 
             long directStreamObjectBytes = directStreamObjectBytes(importPayload, templateConfig);
             if (directStreamObjectBytes >= payloadProperties.getPreprocessSpoolBytes()) {
-                // 分片 + 安全格式(物理换行=记录边界)+ UTF-8 兼容字符集时,只 range 下载本片字节
-                // (消除每片 N× 下载/解析放大);否则维持整份流式直载。range 路径任何异常都回退整份(不抛)。
-                Integer partitionNo = intOrNull(attrs.get(PipelineRuntimeKeys.PARTITION_NO));
-                Integer partitionCount = intOrNull(attrs.get(PipelineRuntimeKeys.PARTITION_COUNT));
-                Charset directCharset = resolveCharset(importPayload, templateConfigObject);
-                // 加密装饰层不支持明文 offset range 读(statSize 也是密文长度,不能做切片计算)→ 回退整份流式。
-                // 文件束每片绑定整份独立文件，只允许普通单文件分片使用字节范围下载。
-                boolean sourceSupportsDirectRangeSlice = attrs.get(PipelineRuntimeKeys.BUNDLE_SOURCE_FILE_ID) == null
-                        && objectSource.supportsRangeRead()
-                        && ImportPreprocessObjectSource.rangeSliceEligible(
-                                importPayload, templateConfig, partitionNo, partitionCount, directCharset);
-                if (sourceSupportsDirectRangeSlice) {
-                    return objectSource.streamObjectRangeToSpool(
-                            context,
-                            importPayload,
-                            templateConfig,
-                            templateConfigObject,
-                            new ImportPreprocessObjectSource.RangeSlice(
-                                    directCharset, directStreamObjectBytes, partitionNo, partitionCount));
-                }
-                return objectSource.streamObjectToSpoolAndReturn(
-                        context, importPayload, templateConfig, templateConfigObject);
+                return preprocessLargeObject(
+                        context, importPayload, templateConfig, templateConfigObject, attrs, directStreamObjectBytes);
             }
 
-            byte[] rawBytes = objectSource.resolveRawBytes(context, importPayload, templateConfigObject);
-            // 覆盖同一局部变量，解密后不再持有原始字节引用，保持单份堆峰值。
-            rawBytes = decryptImportBytes(rawBytes);
-            byte[] processed = ImportPreprocessPipeline.run(
-                    rawBytes,
-                    importPayload,
-                    templateConfig,
-                    batchSecurityProperties.isBypassMode(),
-                    payloadProperties,
-                    objectMapper);
-
-            return completePreprocess(context, importPayload, attrs, processed, templateConfig, templateConfigObject);
+            return preprocessInMemory(context, importPayload, templateConfig, templateConfigObject, attrs);
         } catch (ImportPreprocessException ex) {
             SwallowedExceptionLogger.info(PreprocessStep.class, "catch:ImportPreprocessException", ex);
 
@@ -187,6 +147,70 @@ public class PreprocessStep implements ImportStageStep {
                     fallbackMessage,
                     ERROR_OBJECT_MAPPER);
         }
+    }
+
+    private void loadTemplateSnapshot(
+            ImportJobContext context, ImportPayload importPayload, Map<String, Object> attrs) {
+        boolean templateSnapshotNeedsLoading = importPayload != null
+                && EmptyValues.hasText(importPayload.templateCode())
+                && !hasTemplateConfigSnapshot(attrs.get(PipelineRuntimeKeys.TEMPLATE_CONFIG));
+        if (templateSnapshotNeedsLoading) {
+            Map<String, Object> templateConfig = pipelineDefinitions.loadLatestTemplateConfig(
+                    context.getTenantId(), importPayload.templateCode(), ImportWorkerType.IMPORT);
+            if (!templateConfig.isEmpty()) {
+                attrs.put(PipelineRuntimeKeys.TEMPLATE_CONFIG, templateConfig);
+            }
+        }
+    }
+
+    private ImportStageResult preprocessLargeObject(
+            ImportJobContext context,
+            ImportPayload importPayload,
+            Map<String, Object> templateConfig,
+            Object templateConfigObject,
+            Map<String, Object> attrs,
+            long directStreamObjectBytes) {
+        // 分片 + 安全格式(物理换行=记录边界)+ UTF-8 兼容字符集时,只 range 下载本片字节
+        // (消除每片 N× 下载/解析放大);否则维持整份流式直载。range 路径任何异常都回退整份(不抛)。
+        Integer partitionNo = intOrNull(attrs.get(PipelineRuntimeKeys.PARTITION_NO));
+        Integer partitionCount = intOrNull(attrs.get(PipelineRuntimeKeys.PARTITION_COUNT));
+        Charset directCharset = resolveCharset(importPayload, templateConfigObject);
+        // 加密装饰层不支持明文 offset range 读(statSize 也是密文长度,不能做切片计算)→ 回退整份流式。
+        // 文件束每片绑定整份独立文件，只允许普通单文件分片使用字节范围下载。
+        boolean sourceSupportsDirectRangeSlice = attrs.get(PipelineRuntimeKeys.BUNDLE_SOURCE_FILE_ID) == null
+                && objectSource.supportsRangeRead()
+                && ImportPreprocessObjectSource.rangeSliceEligible(
+                        importPayload, templateConfig, partitionNo, partitionCount, directCharset);
+        if (sourceSupportsDirectRangeSlice) {
+            return objectSource.streamObjectRangeToSpool(
+                    context,
+                    importPayload,
+                    templateConfig,
+                    templateConfigObject,
+                    new ImportPreprocessObjectSource.RangeSlice(
+                            directCharset, directStreamObjectBytes, partitionNo, partitionCount));
+        }
+        return objectSource.streamObjectToSpoolAndReturn(context, importPayload, templateConfig, templateConfigObject);
+    }
+
+    private ImportStageResult preprocessInMemory(
+            ImportJobContext context,
+            ImportPayload importPayload,
+            Map<String, Object> templateConfig,
+            Object templateConfigObject,
+            Map<String, Object> attrs) {
+        byte[] rawBytes = objectSource.resolveRawBytes(context, importPayload, templateConfigObject);
+        // 覆盖同一局部变量，解密后不再持有原始字节引用，保持单份堆峰值。
+        rawBytes = decryptImportBytes(rawBytes);
+        byte[] processed = ImportPreprocessPipeline.run(
+                rawBytes,
+                importPayload,
+                templateConfig,
+                batchSecurityProperties.isBypassMode(),
+                payloadProperties,
+                objectMapper);
+
+        return completePreprocess(context, importPayload, attrs, processed, templateConfig, templateConfigObject);
     }
 
     /**

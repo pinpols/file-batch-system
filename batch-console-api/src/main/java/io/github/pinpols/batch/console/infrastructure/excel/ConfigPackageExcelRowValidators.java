@@ -112,6 +112,15 @@ final class ConfigPackageExcelRowValidators {
         optionalEnum(normalizeEnum(row.get(COL_RETRY_POLICY)), COL_RETRY_POLICY, RETRY_POLICIES, ri);
         optionalEnum(normalizeEnum(row.get(COL_SHARD_STRATEGY)), COL_SHARD_STRATEGY, SHARD_STRATEGIES, ri);
         optionalEnum(normalizeEnum(row.get(COL_EXECUTION_MODE)), COL_EXECUTION_MODE, EXECUTION_MODES, ri);
+        validateJobDependencyFields(row, ri);
+        validateJsonField(row.get(COL_PARAM_SCHEMA), COL_PARAM_SCHEMA, false, ri);
+        validateCronSchedule(row, ri);
+        if (hasText(jobCode) && !seen.add(tenantId + KEY_SEP_HASH + jobCode)) {
+            ri.add("duplicate job_code in excel: " + jobCode);
+        }
+    }
+
+    private static void validateJobDependencyFields(Map<String, String> row, List<String> ri) {
         validateOptionalJobCodeRef(normalize(row.get(COL_DEPENDS_ON_JOB_CODE)), ri);
         for (String upstream : splitDependencyCodes(row.get(COL_DEPENDS_ON_JOB_CODES))) {
             validateOptionalJobCodeRef(upstream, ri);
@@ -122,11 +131,6 @@ final class ConfigPackageExcelRowValidators {
                     COL_DEPENDS_ON_BIZ_DATE_ALIGNMENTS,
                     Set.of("SAME_DAY", "PREVIOUS_BIZ_DAY"),
                     ri);
-        }
-        validateJsonField(row.get(COL_PARAM_SCHEMA), COL_PARAM_SCHEMA, false, ri);
-        validateCronSchedule(row, ri);
-        if (hasText(jobCode) && !seen.add(tenantId + KEY_SEP_HASH + jobCode)) {
-            ri.add("duplicate job_code in excel: " + jobCode);
         }
     }
 

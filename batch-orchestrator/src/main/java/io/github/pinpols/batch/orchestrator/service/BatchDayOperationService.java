@@ -86,6 +86,20 @@ public class BatchDayOperationService {
         if (current == null) {
             throw BizException.of(ResultCode.NOT_FOUND, "error.batch_day.not_found");
         }
+        requireOperationAllowed(command, current);
+        ExpectedWorkAuditChanges expectedWorkChanges = applyExpectedWorkOperation(command, current);
+        Instant now = dateTimeSupport.nowInstant();
+        String operator = EmptyValues.hasText(command.operatorId()) ? command.operatorId() : "UNKNOWN";
+        BatchDayInstanceEntity target = transition(current, command.action(), operator, command.reason(), now);
+        persistBatchDayTransition(current, target);
+        appendAuditLog(current, target, command.action(), operator, command.reason(), now);
+        insertOperationAudit(command, current, target, operator, now, expectedWorkChanges);
+        int released =
+                command.action() == BatchDayOperation.RELEASE ? releaseWaitingLaunchesForBatchDay(target, operator) : 0;
+        return new BatchDayOperationResult(target, released);
+    }
+
+    private void requireOperationAllowed(BatchDayOperateCommand command, BatchDayInstanceEntity current) {
         requireReasonForManualDisposition(command);
         if (isManualTerminalDisposition(command.action())) {
             requireNoUnlaunchedTriggerRequests(current, command.action());
@@ -93,6 +107,10 @@ public class BatchDayOperationService {
         if (command.action() == BatchDayOperation.SETTLE_EMPTY) {
             requireEmptyDayCanSettle(current, command.reason());
         }
+    }
+
+    private ExpectedWorkAuditChanges applyExpectedWorkOperation(
+            BatchDayOperateCommand command, BatchDayInstanceEntity current) {
         List<ExpectedWorkOccurrenceOverride> waivedExpectedWork =
                 command.action() == BatchDayOperation.SETTLE_EMPTY ? cancelBlockingExpectedWork(current) : List.of();
         int reopenedExpectedWork = command.action() == BatchDayOperation.REOPEN
@@ -103,21 +121,15 @@ public class BatchDayOperationService {
                 ? expectedWorkOccurrenceMapper.selectBlockingByCalendarBizDateForUpdate(
                         current.tenantId(), current.calendarCode(), current.bizDate())
                 : List.of();
-        Instant now = dateTimeSupport.nowInstant();
-        String operator = EmptyValues.hasText(command.operatorId()) ? command.operatorId() : "UNKNOWN";
-        BatchDayInstanceEntity target = transition(current, command.action(), operator, command.reason(), now);
+        return new ExpectedWorkAuditChanges(waivedExpectedWork, reopenedExpectedWork, openExpectedWorkAfterReopen);
+    }
+
+    private void persistBatchDayTransition(BatchDayInstanceEntity current, BatchDayInstanceEntity target) {
         int rows = batchDayInstanceMapper.updateWithCas(target);
         if (rows == 0) {
             throw new OptimisticLockingFailureException(
                     "batch_day_instance version mismatch: id=" + current.id() + ", version=" + current.version());
         }
-        appendAuditLog(current, target, command.action(), operator, command.reason(), now);
-        ExpectedWorkAuditChanges expectedWorkChanges =
-                new ExpectedWorkAuditChanges(waivedExpectedWork, reopenedExpectedWork, openExpectedWorkAfterReopen);
-        insertOperationAudit(command, current, target, operator, now, expectedWorkChanges);
-        int released =
-                command.action() == BatchDayOperation.RELEASE ? releaseWaitingLaunchesForBatchDay(target, operator) : 0;
-        return new BatchDayOperationResult(target, released);
     }
 
     private List<ExpectedWorkOccurrenceOverride> cancelBlockingExpectedWork(BatchDayInstanceEntity batchDay) {

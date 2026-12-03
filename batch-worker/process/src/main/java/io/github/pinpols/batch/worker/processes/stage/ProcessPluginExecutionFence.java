@@ -74,6 +74,15 @@ public class ProcessPluginExecutionFence {
             return false;
         }
 
+        return confirmExecutionFence(context, stage, attributes, taskId, invocationId);
+    }
+
+    private boolean confirmExecutionFence(
+            ProcessJobContext context,
+            ProcessStage stage,
+            Map<String, Object> attributes,
+            Long taskId,
+            String invocationId) {
         try {
             boolean confirmed = taskExecutionClient.markNonIdempotentExecutionStarted(
                     context.getTenantId(), taskId, context.getWorkerId(), invocationId);

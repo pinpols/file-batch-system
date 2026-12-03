@@ -82,6 +82,10 @@ public class BatchDayWaitingReleaseScheduler {
         if (EmptyValues.isEmpty(waiting)) {
             return;
         }
+        releaseWaitingDays(waiting);
+    }
+
+    private void releaseWaitingDays(List<BatchDayWaitingLaunchEntity> waiting) {
         Set<PreviousDayKey> seen = new HashSet<>();
         int releasedTotal = 0;
         int previousDaysChecked = 0;
@@ -100,27 +104,7 @@ public class BatchDayWaitingReleaseScheduler {
                 continue;
             }
             previousDaysChecked++;
-            // RLS Phase B：previousDay 查询 + releaseWaitingLaunchesForBatchDay 内部 launch 重投均要带租户。
-            // try/catch 仍包在 runWithTenant 外，保留"单 day 异常隔离 → 不影响其它 key"语义，且 holder finally 清理。
-            Integer releasedCount = null;
-            try {
-                releasedCount = RlsTenantContextHolder.runWithTenant(
-                        tenantId, () -> releasePreviousDayInTenant(entity, previousBizDate));
-            } catch (Exception ex) {
-                // 单 day 异常隔离 — 不影响其它 key,下 tick 重试
-                String failedTenantId = entity.tenantId();
-                String failedCalendarCode = entity.calendarCode();
-                String causeSummary = SwallowedExceptionLogger.summary(ex);
-                log.warn(
-                        "auto-release failed: tenantId={}, calendarCode={}, previousBizDate={}, msg={}",
-                        failedTenantId,
-                        failedCalendarCode,
-                        previousBizDate,
-                        causeSummary);
-            }
-            if (releasedCount != null) {
-                releasedTotal += releasedCount;
-            }
+            releasedTotal += releasePreviousDay(entity, tenantId, previousBizDate);
         }
         if (releasedTotal > 0 || previousDaysChecked > 0) {
             log.debug(
@@ -129,6 +113,28 @@ public class BatchDayWaitingReleaseScheduler {
                     previousDaysChecked,
                     releasedTotal);
         }
+    }
+
+    private int releasePreviousDay(BatchDayWaitingLaunchEntity entity, String tenantId, LocalDate previousBizDate) {
+        // RLS Phase B：previousDay 查询 + releaseWaitingLaunchesForBatchDay 内部 launch 重投均要带租户。
+        // try/catch 仍包在 runWithTenant 外，保留"单 day 异常隔离 → 不影响其它 key"语义，且 holder finally 清理。
+        Integer releasedCount = null;
+        try {
+            releasedCount = RlsTenantContextHolder.runWithTenant(
+                    tenantId, () -> releasePreviousDayInTenant(entity, previousBizDate));
+        } catch (Exception ex) {
+            // 单 day 异常隔离 — 不影响其它 key,下 tick 重试
+            String failedTenantId = entity.tenantId();
+            String failedCalendarCode = entity.calendarCode();
+            String causeSummary = SwallowedExceptionLogger.summary(ex);
+            log.warn(
+                    "auto-release failed: tenantId={}, calendarCode={}, previousBizDate={}, msg={}",
+                    failedTenantId,
+                    failedCalendarCode,
+                    previousBizDate,
+                    causeSummary);
+        }
+        return releasedCount == null ? 0 : releasedCount;
     }
 
     private int releasePreviousDayInTenant(BatchDayWaitingLaunchEntity waiting, LocalDate previousBizDate) {

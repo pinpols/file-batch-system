@@ -84,6 +84,17 @@ public class DefaultConsoleFileChannelApplicationService implements ConsoleFileC
                     "channel code already exists: " + request.getChannelCode());
         }
         String operator = requestMetadataResolver.current().operatorId();
+        FileChannelConfigUpsertParam param = channelCreateParam(tenantId, request, operator);
+        // 软删后重建:活跃同 code 已被上面 selectByUniqueKey 预检拒(CONFLICT);此处用 upsert,
+        // 命中软删残留行(is_deleted=true)时 on conflict do update 复活,避免纯 INSERT 撞 UNIQUE → 500。
+        // 与 notification/webhook/alert 三张兄弟表的软删复活约定一致。
+        mapper.upsertFileChannelConfig(param);
+        FileChannelConfigQueryView createdRow = mapper.selectByUniqueKey(tenantId, request.getChannelCode());
+        return ConsoleFileProjectionMapper.channelView(createdRow);
+    }
+
+    private FileChannelConfigUpsertParam channelCreateParam(
+            String tenantId, FileChannelCreateRequest request, String operator) {
         FileChannelConfigUpsertParam param = new FileChannelConfigUpsertParam();
         param.setTenantId(tenantId);
         param.setChannelCode(request.getChannelCode());
@@ -103,12 +114,7 @@ public class DefaultConsoleFileChannelApplicationService implements ConsoleFileC
         param.setEnabled(request.getEnabled() == null || request.getEnabled());
         param.setCreatedBy(operator);
         param.setUpdatedBy(operator);
-        // 软删后重建:活跃同 code 已被上面 selectByUniqueKey 预检拒(CONFLICT);此处用 upsert,
-        // 命中软删残留行(is_deleted=true)时 on conflict do update 复活,避免纯 INSERT 撞 UNIQUE → 500。
-        // 与 notification/webhook/alert 三张兄弟表的软删复活约定一致。
-        mapper.upsertFileChannelConfig(param);
-        FileChannelConfigQueryView createdRow = mapper.selectByUniqueKey(tenantId, request.getChannelCode());
-        return ConsoleFileProjectionMapper.channelView(createdRow);
+        return param;
     }
 
     @Override
@@ -117,6 +123,18 @@ public class DefaultConsoleFileChannelApplicationService implements ConsoleFileC
         FileChannelConfigQueryView existing =
                 Preconditions.requireFound(mapper.selectById(tenantId, id), "file channel not found: " + id);
         String operator = requestMetadataResolver.current().operatorId();
+        FileChannelConfigUpdateParam param = channelUpdateParam(tenantId, id, request, existing, operator);
+        mapper.updateFileChannelConfig(param);
+        FileChannelConfigQueryView updatedChannelRow = mapper.selectById(tenantId, id);
+        return ConsoleFileProjectionMapper.channelView(updatedChannelRow);
+    }
+
+    private FileChannelConfigUpdateParam channelUpdateParam(
+            String tenantId,
+            Long id,
+            FileChannelUpdateRequest request,
+            FileChannelConfigQueryView existing,
+            String operator) {
         FileChannelConfigUpdateParam param = new FileChannelConfigUpdateParam();
         param.setTenantId(tenantId);
         param.setId(id);
@@ -147,9 +165,7 @@ public class DefaultConsoleFileChannelApplicationService implements ConsoleFileC
         param.setTimeoutSeconds(Nullables.coalesce(request.getTimeoutSeconds(), existing.timeoutSeconds()));
         param.setEnabled(Nullables.coalesce(request.getEnabled(), existing.enabled()));
         param.setUpdatedBy(operator);
-        mapper.updateFileChannelConfig(param);
-        FileChannelConfigQueryView updatedChannelRow = mapper.selectById(tenantId, id);
-        return ConsoleFileProjectionMapper.channelView(updatedChannelRow);
+        return param;
     }
 
     private static String normalizeChannelType(String channelType) {
