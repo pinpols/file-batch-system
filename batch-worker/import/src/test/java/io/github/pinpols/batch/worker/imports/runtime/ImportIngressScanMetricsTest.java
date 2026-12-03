@@ -53,4 +53,43 @@ class ImportIngressScanMetricsTest {
                         .count())
                 .isEqualTo(1.0);
     }
+
+    @Test
+    @DisplayName("待登记积压指标准确反映等待文件数量、最老等待时长与清零恢复")
+    void shouldTrackPendingBacklogCountAndOldestAge() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        ImportScannerProperties properties = new ImportScannerProperties();
+        ImportIngressScanMetrics metrics = new ImportIngressScanMetrics(registry, properties);
+
+        assertThat(registry.get("batch.import.ingress.pending.count").gauge().value())
+                .isZero();
+        assertThat(registry.get("batch.import.ingress.pending.oldest.age.seconds")
+                        .gauge()
+                        .value())
+                .isZero();
+
+        metrics.recordPendingBacklog(3L, Instant.now().minusSeconds(120));
+        assertThat(registry.get("batch.import.ingress.pending.count").gauge().value())
+                .isEqualTo(3.0);
+        assertThat(registry.get("batch.import.ingress.pending.oldest.age.seconds")
+                        .gauge()
+                        .value())
+                .isGreaterThanOrEqualTo(115.0);
+
+        // 未来修改时间按 0 兜底，不出现负等待时长
+        metrics.recordPendingBacklog(1L, Instant.now().plusSeconds(60));
+        assertThat(registry.get("batch.import.ingress.pending.oldest.age.seconds")
+                        .gauge()
+                        .value())
+                .isZero();
+
+        // 积压清空后归零
+        metrics.recordPendingBacklog(0L, null);
+        assertThat(registry.get("batch.import.ingress.pending.count").gauge().value())
+                .isZero();
+        assertThat(registry.get("batch.import.ingress.pending.oldest.age.seconds")
+                        .gauge()
+                        .value())
+                .isZero();
+    }
 }

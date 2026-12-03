@@ -105,6 +105,8 @@ public class ImportIngressScanner {
 
     private static final long MAX_MANIFEST_BYTES = 64L * 1024;
     private final AtomicBoolean ownershipInactiveLogged = new AtomicBoolean();
+    private long pendingCountInSweep;
+    private Instant oldestPendingInSweep;
 
     /** 扫描器只负责“安全发现 + 登记”，不绕过 Trigger/Orchestrator 直接起任务。 */
     @Scheduled(fixedDelayString = "${batch.worker.import.scanner.poll-interval-millis:30000}")
@@ -356,6 +358,10 @@ public class ImportIngressScanner {
             }
             current = initialized;
         }
+        if (current.applyAfterId() == 0) {
+            pendingCountInSweep = 0L;
+            oldestPendingInSweep = null;
+        }
         List<Observed> page = scanRepository.applyPage(current, batchSize + 1);
         int count = Math.min(page.size(), batchSize);
         for (int i = 0; i < count; i++) {
@@ -385,6 +391,9 @@ public class ImportIngressScanner {
         }
         Lease next = nextBuilder.build();
         boolean updated = scanRepository.fenced(completed, () -> scanRepository.saveProgress(next));
+        if (updated && sweepComplete) {
+            metrics.recordPendingBacklog(pendingCountInSweep, oldestPendingInSweep);
+        }
         return updated ? next : null;
     }
 
@@ -426,6 +435,13 @@ public class ImportIngressScanner {
         PreparedObject prepared = prepareObject(lease, observed, bindings);
         boolean committed =
                 scanRepository.fenced(lease, () -> commitPreparedObject(lease, observed, prepared, bindings));
+        if (committed && isWaitingForReadiness(prepared)) {
+            pendingCountInSweep++;
+            Instant modified = observed.lastModified();
+            if (modified != null && (oldestPendingInSweep == null || modified.isBefore(oldestPendingInSweep))) {
+                oldestPendingInSweep = modified;
+            }
+        }
         if (committed && prepared.changedWaitReason().get() != null) {
             log.warn(
                     "导入扫描等待权威批次清单: tenantId={}, bizDate={}, objectDigest={}, reason={}",
@@ -435,6 +451,16 @@ public class ImportIngressScanner {
                     prepared.changedWaitReason().get());
         }
         return committed;
+    }
+
+    private boolean isWaitingForReadiness(PreparedObject prepared) {
+        if (!prepared.eligible() || prepared.verified() == null || !prepared.verifiedVersion()) {
+            return false;
+        }
+        boolean readyToRegister = prepared.verifiedDone()
+                && prepared.verifiedManifest()
+                && (!scannerProperties.isBatchManifestEnabled() || prepared.batchManifest() != null);
+        return !readyToRegister;
     }
 
     /** 登记前按原顺序完成观察。存在性查询仍放在短路链内，提交阶段只消费这里的结果。 */
