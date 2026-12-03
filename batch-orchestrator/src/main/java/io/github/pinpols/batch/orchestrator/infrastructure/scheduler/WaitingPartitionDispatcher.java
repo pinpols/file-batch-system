@@ -59,17 +59,8 @@ class WaitingPartitionDispatcher {
             JobInstanceEntity jobInstance,
             ResourceSchedulingDecision decision) {
         jobMappers.jobInstanceMapper.acquireInstanceAdvisoryLock(jobInstance.getTenantId(), jobInstance.getId());
-        WorkflowRunEntity parentRun = workflowMappers.workflowRunMapper.selectByNodeJobInstanceId(
-                jobInstance.getTenantId(), jobInstance.getId());
-        if (parentRun != null) {
-            // 与任务回报保持实例锁在前、Workflow 行锁在后的顺序，并与暂停提交串行化。
-            WorkflowRunEntity lockedRun = workflowMappers.workflowRunMapper.selectByTenantAndIdForUpdate(
-                    jobInstance.getTenantId(), parentRun.getId());
-            if (lockedRun == null
-                    || !(WorkflowRunStatus.CREATED.code().equals(lockedRun.getRunStatus())
-                            || WorkflowRunStatus.RUNNING.code().equals(lockedRun.getRunStatus()))) {
-                return;
-            }
+        if (!lockDispatchableParentWorkflow(jobInstance)) {
+            return;
         }
         JobInstanceEntity currentInstance =
                 jobMappers.jobInstanceMapper.selectById(jobInstance.getTenantId(), jobInstance.getId());
@@ -92,14 +83,7 @@ class WaitingPartitionDispatcher {
                 partition, task, PartitionStatus.WAITING.code(), TaskStatus.CREATED.code())) {
             return;
         }
-        taskDispatchOutboxService.writeDispatchEvent(
-                currentInstance,
-                task,
-                partition,
-                currentInstance.getTraceId(),
-                OutboxEventKeyGenerator.forDispatch(task.getTenantId(), task.getId()));
-        advanceJobInstance(currentInstance);
-        advanceWorkflowRun(currentInstance);
+        publishDispatchAndAdvanceParents(currentInstance, task, partition);
         log.info(
                 "waiting partition released: tenantId={}, partitionId={}, taskId={}, fairnessScore={},"
                         + " tenantWeight={}, queueWeight={}",
@@ -109,6 +93,34 @@ class WaitingPartitionDispatcher {
                 decision.getFairnessScore(),
                 decision.getTenantWeight(),
                 decision.getQueueWeight());
+    }
+
+    private void publishDispatchAndAdvanceParents(
+            JobInstanceEntity currentInstance, JobTaskEntity task, JobPartitionEntity partition) {
+        taskDispatchOutboxService.writeDispatchEvent(
+                currentInstance,
+                task,
+                partition,
+                currentInstance.getTraceId(),
+                OutboxEventKeyGenerator.forDispatch(task.getTenantId(), task.getId()));
+        advanceJobInstance(currentInstance);
+        advanceWorkflowRun(currentInstance);
+    }
+
+    private boolean lockDispatchableParentWorkflow(JobInstanceEntity jobInstance) {
+        WorkflowRunEntity parentRun = workflowMappers.workflowRunMapper.selectByNodeJobInstanceId(
+                jobInstance.getTenantId(), jobInstance.getId());
+        if (parentRun != null) {
+            // 与任务回报保持实例锁在前、Workflow 行锁在后的顺序，并与暂停提交串行化。
+            WorkflowRunEntity lockedRun = workflowMappers.workflowRunMapper.selectByTenantAndIdForUpdate(
+                    jobInstance.getTenantId(), parentRun.getId());
+            if (lockedRun == null
+                    || !(WorkflowRunStatus.CREATED.code().equals(lockedRun.getRunStatus())
+                            || WorkflowRunStatus.RUNNING.code().equals(lockedRun.getRunStatus()))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

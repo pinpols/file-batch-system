@@ -50,6 +50,22 @@ public final class PipelineStepFlowSupport {
         if (terminalOnFailure) {
             return null;
         }
+        PipelineStepDefinition explicitNext = resolveExplicitNextStep(current, success, steps, attributes);
+        if (explicitNext != null) {
+            return explicitNext;
+        }
+        boolean stepFlowCannotAdvance = !success || current == null || EmptyValues.isEmpty(steps);
+        if (stepFlowCannotAdvance) {
+            return null;
+        }
+        return nextConfiguredStep(current, steps);
+    }
+
+    private static PipelineStepDefinition resolveExplicitNextStep(
+            PipelineStepDefinition current,
+            boolean success,
+            List<PipelineStepDefinition> steps,
+            Map<String, Object> attributes) {
         String selector = popSelector(attributes);
         if (!EmptyValues.hasText(selector) && current != null) {
             selector = success
@@ -57,16 +73,11 @@ public final class PipelineStepFlowSupport {
                             "onSuccessNextStepCode", "onSuccessNextStageCode", "nextStepCode", "nextStageCode")
                     : current.textParam("onFailureNextStepCode", "onFailureNextStageCode");
         }
-        if (EmptyValues.hasText(selector)) {
-            PipelineStepDefinition explicitNext = findByStepCodeOrStageCode(steps, selector);
-            if (explicitNext != null) {
-                return explicitNext;
-            }
-        }
-        boolean stepFlowCannotAdvance = !success || current == null || EmptyValues.isEmpty(steps);
-        if (stepFlowCannotAdvance) {
-            return null;
-        }
+        return EmptyValues.hasText(selector) ? findByStepCodeOrStageCode(steps, selector) : null;
+    }
+
+    private static PipelineStepDefinition nextConfiguredStep(
+            PipelineStepDefinition current, List<PipelineStepDefinition> steps) {
         for (int index = 0; index < steps.size(); index++) {
             PipelineStepDefinition step = steps.get(index);
             if (step != null && stepCodeMatches(step, current)) {

@@ -93,37 +93,7 @@ public class HttpDispatchChannelAdapter implements DispatchChannelAdapter {
         DispatchReceiptSupport.Receipt receipt =
                 DispatchReceiptSupport.resolve(command, channelConfig, FileReceiptPolicy.SYNC.code());
 
-        Map<String, Object> requestPayload = new LinkedHashMap<>();
-        requestPayload.put("tenantId", command.tenantId());
-        requestPayload.put(PipelineRuntimeKeys.TRACE_ID, command.traceId());
-        requestPayload.put(DispatchRuntimeKeys.EXTERNAL_REQUEST_ID, receipt.externalRequestId());
-        requestPayload.put(PipelineRuntimeKeys.FILE_RECORD, command.fileRecord());
-        requestPayload.put(DispatchRuntimeKeys.DISPATCH_PAYLOAD, command.payload());
-
-        Request.Builder builder = new Request.Builder().url(endpoint);
-        String requestPayloadJson = JsonUtils.toJson(requestPayload);
-        RequestBody requestBody = RequestBody.create(requestPayloadJson, JSON);
-        builder.post(requestBody);
-        String idempotencyKey = idempotencyKey(receipt.externalRequestId());
-        builder.header("Idempotency-Key", idempotencyKey);
-        String ct = String.valueOf(channelConfig.getOrDefault("channel_type", ""));
-        if ("API_PUSH".equalsIgnoreCase(ct)) {
-            Object apiKey = channelConfig.get("api_push_api_key");
-            String apiKeyPresenceText = apiKey == null ? null : String.valueOf(apiKey);
-            if (apiKey != null && !EmptyValues.isBlank(Objects.requireNonNull(apiKeyPresenceText))) {
-                String rawApiKey = String.valueOf(apiKey);
-                String normalizedApiKey = rawApiKey.trim();
-                builder.addHeader("X-Api-Key", normalizedApiKey);
-            }
-            Object authorization = channelConfig.get("authorization");
-            String authorizationPresenceText = authorization == null ? null : String.valueOf(authorization);
-            if (authorization != null && !EmptyValues.isBlank(Objects.requireNonNull(authorizationPresenceText))) {
-                String rawAuthorization = String.valueOf(authorization);
-                String normalizedAuthorization = rawAuthorization.trim();
-                builder.addHeader("Authorization", normalizedAuthorization);
-            }
-        }
-        Request request = builder.build();
+        Request request = buildDispatchRequest(command, channelConfig, endpoint, receipt);
         boolean receiverIdempotencySupported = Boolean.TRUE.equals(channelConfig.get("receiver_idempotency_supported"));
         if (!securityProperties.isBypassMode()) {
             try {
@@ -163,6 +133,44 @@ public class HttpDispatchChannelAdapter implements DispatchChannelAdapter {
             return failedResult(
                     receipt, evidenceEndpoint, SwallowedExceptionLogger.summary(ex), receiverIdempotencySupported);
         }
+    }
+
+    private Request buildDispatchRequest(
+            DispatchCommand command,
+            Map<String, Object> channelConfig,
+            String endpoint,
+            DispatchReceiptSupport.Receipt receipt) {
+        Map<String, Object> requestPayload = new LinkedHashMap<>();
+        requestPayload.put("tenantId", command.tenantId());
+        requestPayload.put(PipelineRuntimeKeys.TRACE_ID, command.traceId());
+        requestPayload.put(DispatchRuntimeKeys.EXTERNAL_REQUEST_ID, receipt.externalRequestId());
+        requestPayload.put(PipelineRuntimeKeys.FILE_RECORD, command.fileRecord());
+        requestPayload.put(DispatchRuntimeKeys.DISPATCH_PAYLOAD, command.payload());
+
+        Request.Builder builder = new Request.Builder().url(endpoint);
+        String requestPayloadJson = JsonUtils.toJson(requestPayload);
+        RequestBody requestBody = RequestBody.create(requestPayloadJson, JSON);
+        builder.post(requestBody);
+        String idempotencyKey = idempotencyKey(receipt.externalRequestId());
+        builder.header("Idempotency-Key", idempotencyKey);
+        String ct = String.valueOf(channelConfig.getOrDefault("channel_type", ""));
+        if ("API_PUSH".equalsIgnoreCase(ct)) {
+            Object apiKey = channelConfig.get("api_push_api_key");
+            String apiKeyPresenceText = apiKey == null ? null : String.valueOf(apiKey);
+            if (apiKey != null && !EmptyValues.isBlank(Objects.requireNonNull(apiKeyPresenceText))) {
+                String rawApiKey = String.valueOf(apiKey);
+                String normalizedApiKey = rawApiKey.trim();
+                builder.addHeader("X-Api-Key", normalizedApiKey);
+            }
+            Object authorization = channelConfig.get("authorization");
+            String authorizationPresenceText = authorization == null ? null : String.valueOf(authorization);
+            if (authorization != null && !EmptyValues.isBlank(Objects.requireNonNull(authorizationPresenceText))) {
+                String rawAuthorization = String.valueOf(authorization);
+                String normalizedAuthorization = rawAuthorization.trim();
+                builder.addHeader("Authorization", normalizedAuthorization);
+            }
+        }
+        return builder.build();
     }
 
     private static DispatchResult failedResult(

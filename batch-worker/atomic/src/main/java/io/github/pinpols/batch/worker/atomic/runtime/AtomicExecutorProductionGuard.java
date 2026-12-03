@@ -118,6 +118,15 @@ public class AtomicExecutorProductionGuard {
     /** 包私有:供单测直接喂 mock properties 触发同样逻辑,不必拉 Spring context。 */
     List<String> collectViolations() {
         List<String> violations = new ArrayList<>();
+        auditSqlExecutor(violations);
+        auditStoredProcExecutor(violations);
+        auditHttpExecutor(violations);
+        auditShellExecutor(violations);
+        auditSparkSubmitExecutor(violations);
+        return violations;
+    }
+
+    private void auditSqlExecutor(List<String> violations) {
         SqlExecutorProperties sql = sqlProps.getIfAvailable();
         boolean enabledSqlHasNoDataSourceAllowlist = sql != null
                 && sql.isEnabled()
@@ -131,6 +140,9 @@ public class AtomicExecutorProductionGuard {
             addBusinessDataSourceViolations(
                     violations, "sql", sql.getDataSourceBeanName(), sql.getAllowedDataSourceBeans());
         }
+    }
+
+    private void auditStoredProcExecutor(List<String> violations) {
         StoredProcExecutorProperties sp = storedProcProps.getIfAvailable();
         boolean enabledStoredProcedureHasNoSchemaAllowlist =
                 sp != null && sp.isEnabled() && EmptyValues.isEmpty(Objects.requireNonNull(sp.getAllowedSchemas()));
@@ -143,6 +155,9 @@ public class AtomicExecutorProductionGuard {
             addBusinessDataSourceViolations(
                     violations, "stored-proc", sp.getDataSourceBeanName(), sp.getAllowedDataSourceBeans());
         }
+    }
+
+    private void auditHttpExecutor(List<String> violations) {
         HttpExecutorProperties http = httpProps.getIfAvailable();
         boolean httpEnabledWithEmptyUnenforcedAllowlist = http != null
                 && http.isEnabled()
@@ -155,6 +170,9 @@ public class AtomicExecutorProductionGuard {
                     + "(b) 置 batch.worker.executors.http.enforce-allowlist=true 让空白名单语义变成"
                     + " fail-closed 拒绝全部");
         }
+    }
+
+    private void auditShellExecutor(List<String> violations) {
         ShellExecutorProperties shell = shellProps.getIfAvailable();
         boolean enabledShellHasNoCommandAllowlist = shell != null
                 && shell.isEnabled()
@@ -164,6 +182,9 @@ public class AtomicExecutorProductionGuard {
                     + " — prod profile 必须配 batch.worker.executors.shell.command-whitelist"
                     + " 列出允许执行的程序绝对路径(默认空=允许全部 program,任意 RCE 风险)");
         }
+    }
+
+    private void auditSparkSubmitExecutor(List<String> violations) {
         SparkSubmitExecutorProperties spark = sparkProps.getIfAvailable();
         boolean enabledSparkHasNoResourceAllowlist = spark != null
                 && spark.isEnabled()
@@ -173,7 +194,6 @@ public class AtomicExecutorProductionGuard {
                     + " — prod profile 必须配 batch.worker.executors.spark-submit.app-resource-allowlist"
                     + " 列出允许提交的 jar/.py 前缀(默认空=允许提交任意 jar,等同任意代码执行 RCE)");
         }
-        return violations;
     }
 
     /**

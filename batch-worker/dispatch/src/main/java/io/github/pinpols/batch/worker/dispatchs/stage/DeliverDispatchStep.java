@@ -102,12 +102,7 @@ public class DeliverDispatchStep implements DispatchStageStep {
         }
         DryRunGuard guard = DryRunGuard.fromAttributes(attrs);
         if (guard.isDryRun()) {
-            DispatchResult dryRunResult =
-                    DispatchResult.success("DRY_RUN", "DRY_RUN_RECEIPT_" + dispatchPayload.channelCode(), false);
-            DispatchInvocationSupport.propagateIdentifiers(context, dryRunResult);
-            attrs.put(DispatchRuntimeKeys.DISPATCH_RECORD, dispatchPayload);
-            attrs.put(PipelineRuntimeKeys.DRY_RUN_SKIPPED, "DISPATCH_EXTERNAL_DELIVERY");
-            return DispatchStageResult.success(stage());
+            return recordPlannedDelivery(context, attrs, dispatchPayload);
         }
         try {
             Set<String> resolvedSecretKeys = dispatchSecretResolver.resolveInto(
@@ -128,6 +123,16 @@ public class DeliverDispatchStep implements DispatchStageStep {
                     exception.errorCode(),
                     ERROR_OBJECT_MAPPER);
         }
+    }
+
+    private DispatchStageResult recordPlannedDelivery(
+            DispatchJobContext context, Map<String, Object> attrs, DispatchPayload dispatchPayload) {
+        DispatchResult dryRunResult =
+                DispatchResult.success("DRY_RUN", "DRY_RUN_RECEIPT_" + dispatchPayload.channelCode(), false);
+        DispatchInvocationSupport.propagateIdentifiers(context, dryRunResult);
+        attrs.put(DispatchRuntimeKeys.DISPATCH_RECORD, dispatchPayload);
+        attrs.put(PipelineRuntimeKeys.DRY_RUN_SKIPPED, "DISPATCH_EXTERNAL_DELIVERY");
+        return DispatchStageResult.success(stage());
     }
 
     private DispatchStageResult deliver(
@@ -236,95 +241,112 @@ public class DeliverDispatchStep implements DispatchStageStep {
             DispatchJobContext context, DispatchPayload dispatchPayload, Map<String, Object> attrs, Long fileId) {
         Optional<DispatchRecordSnapshot> latestRecord = fileDispatchRepository.latestDispatchRecord(
                 context.getTenantId(), fileId, dispatchPayload.channelCode());
-        boolean newAttempt = !latestRecord.isPresent();
-        if (newAttempt) {
-            String tenantId = context.getTenantId();
-            Long pipelineInstanceId = PlatformRuntimeValues.toLong(attrs.get(PipelineRuntimeKeys.PIPELINE_INSTANCE_ID));
-            FileDispatchRepository.InsertDispatchParam insertParam = new FileDispatchRepository.InsertDispatchParam(
-                    tenantId,
-                    fileId,
-                    pipelineInstanceId,
-                    dispatchPayload.channelCode(),
-                    dispatchPayload.dispatchTarget(),
-                    dispatchPayload.receiptCode(),
-                    FileReceiptStatus.NONE.code(),
-                    dispatchPayload.externalRequestId());
-            int inserted = fileDispatchRepository.insertDispatchRecord(insertParam);
-            if (inserted <= 0) {
-                latestRecord = fileDispatchRepository.latestDispatchRecord(
-                        context.getTenantId(), fileId, dispatchPayload.channelCode());
-                if (!latestRecord.isPresent()) {
-                    return DispatchStageResult.failure(
-                            stage(),
-                            "DISPATCH_INSERT_FAILED",
-                            "error.dispatch.deliver.insert_failed",
-                            new Object[0],
-                            "failed to create dispatch record",
-                            ERROR_OBJECT_MAPPER);
-                }
-                newAttempt = false;
-            }
+        return latestRecord.isPresent()
+                ? resumeDeliveryAttempt(context, dispatchPayload, attrs, fileId, latestRecord.orElseThrow())
+                : startDeliveryAttempt(context, dispatchPayload, attrs, fileId);
+    }
+
+    private DispatchStageResult startDeliveryAttempt(
+            DispatchJobContext context, DispatchPayload dispatchPayload, Map<String, Object> attrs, Long fileId) {
+        String tenantId = context.getTenantId();
+        Long pipelineInstanceId = PlatformRuntimeValues.toLong(attrs.get(PipelineRuntimeKeys.PIPELINE_INSTANCE_ID));
+        FileDispatchRepository.InsertDispatchParam insertParam = new FileDispatchRepository.InsertDispatchParam(
+                tenantId,
+                fileId,
+                pipelineInstanceId,
+                dispatchPayload.channelCode(),
+                dispatchPayload.dispatchTarget(),
+                dispatchPayload.receiptCode(),
+                FileReceiptStatus.NONE.code(),
+                dispatchPayload.externalRequestId());
+        int inserted = fileDispatchRepository.insertDispatchRecord(insertParam);
+        if (inserted > 0) {
+            return null;
         }
-        if (!newAttempt) {
-            DispatchRecordSnapshot snapshot = latestRecord.orElseThrow();
-            if (TaskErrorCodes.EXTERNAL_OUTCOME_UNKNOWN.equals(snapshot.errorCode())) {
-                Long jobInstanceId = PlatformRuntimeValues.toLong(attrs.get(PipelineRuntimeKeys.JOB_INSTANCE_ID));
-                Long pipelineInstanceId =
-                        PlatformRuntimeValues.toLong(attrs.get(PipelineRuntimeKeys.PIPELINE_INSTANCE_ID));
-                int authorizedAttempt = fileDispatchRepository.beginVerifiedExternalOutcomeAttempt(
-                        context.getTenantId(),
-                        fileId,
-                        dispatchPayload.channelCode(),
-                        jobInstanceId,
-                        pipelineInstanceId);
-                if (authorizedAttempt <= 0) {
-                    return externalOutcomeUnknown(context, fileId, dispatchPayload, snapshot.errorMessage(), false);
-                }
-                newAttempt = true;
-            } else if (FileDispatchStatus.CREATED.name().equals(snapshot.dispatchStatus())) {
-                int markedUnknown = fileDispatchRepository.markAttemptFailed(
-                        context.getTenantId(),
-                        fileId,
-                        dispatchPayload.channelCode(),
-                        TaskErrorCodes.EXTERNAL_OUTCOME_UNKNOWN,
-                        "A prior worker left the dispatch record in CREATED; external delivery may have occurred.");
-                if (markedUnknown <= 0) {
-                    Optional<DispatchRecordSnapshot> refreshed = fileDispatchRepository.latestDispatchRecord(
-                            context.getTenantId(), fileId, dispatchPayload.channelCode());
-                    if (refreshed.isPresent()) {
-                        DispatchStageResult recovered =
-                                resumePersistedDelivery(context, dispatchPayload, refreshed.get());
-                        if (recovered != null) {
-                            return recovered;
-                        }
-                    }
-                }
-                return externalOutcomeUnknown(
-                        context,
-                        fileId,
-                        dispatchPayload,
-                        "A prior worker left the dispatch record in CREATED; external delivery may have occurred.",
-                        false);
-            } else {
-                DispatchStageResult recovered = resumePersistedDelivery(context, dispatchPayload, snapshot);
+        Optional<DispatchRecordSnapshot> latestRecord = fileDispatchRepository.latestDispatchRecord(
+                context.getTenantId(), fileId, dispatchPayload.channelCode());
+        if (!latestRecord.isPresent()) {
+            return DispatchStageResult.failure(
+                    stage(),
+                    "DISPATCH_INSERT_FAILED",
+                    "error.dispatch.deliver.insert_failed",
+                    new Object[0],
+                    "failed to create dispatch record",
+                    ERROR_OBJECT_MAPPER);
+        }
+        return resumeDeliveryAttempt(context, dispatchPayload, attrs, fileId, latestRecord.orElseThrow());
+    }
+
+    private DispatchStageResult resumeDeliveryAttempt(
+            DispatchJobContext context,
+            DispatchPayload dispatchPayload,
+            Map<String, Object> attrs,
+            Long fileId,
+            DispatchRecordSnapshot snapshot) {
+        if (TaskErrorCodes.EXTERNAL_OUTCOME_UNKNOWN.equals(snapshot.errorCode())) {
+            return startVerifiedDeliveryAttempt(context, dispatchPayload, attrs, fileId, snapshot);
+        }
+        if (FileDispatchStatus.CREATED.name().equals(snapshot.dispatchStatus())) {
+            return resolveUnfinishedDeliveryAttempt(context, dispatchPayload, fileId);
+        }
+        DispatchStageResult recovered = resumePersistedDelivery(context, dispatchPayload, snapshot);
+        if (recovered != null) {
+            return recovered;
+        }
+        if (fileDispatchRepository.beginAttempt(context.getTenantId(), fileId, dispatchPayload.channelCode()) <= 0) {
+            attrs.put(DispatchRuntimeKeys.RETRY_REQUESTED, Boolean.FALSE);
+            attrs.remove(PipelineRuntimeKeys.PIPELINE_NEXT_STAGE_CODE);
+            return DispatchStageResult.failure(
+                    stage(),
+                    "DISPATCH_ATTEMPT_STATE_CONFLICT",
+                    "error.dispatch.deliver.send_failed",
+                    new Object[] {"dispatch attempt state changed before delivery"},
+                    "dispatch attempt state changed before delivery",
+                    ERROR_OBJECT_MAPPER);
+        }
+        return null;
+    }
+
+    private DispatchStageResult startVerifiedDeliveryAttempt(
+            DispatchJobContext context,
+            DispatchPayload dispatchPayload,
+            Map<String, Object> attrs,
+            Long fileId,
+            DispatchRecordSnapshot snapshot) {
+        Long jobInstanceId = PlatformRuntimeValues.toLong(attrs.get(PipelineRuntimeKeys.JOB_INSTANCE_ID));
+        Long pipelineInstanceId = PlatformRuntimeValues.toLong(attrs.get(PipelineRuntimeKeys.PIPELINE_INSTANCE_ID));
+        int authorizedAttempt = fileDispatchRepository.beginVerifiedExternalOutcomeAttempt(
+                context.getTenantId(), fileId, dispatchPayload.channelCode(), jobInstanceId, pipelineInstanceId);
+        if (authorizedAttempt <= 0) {
+            return externalOutcomeUnknown(context, fileId, dispatchPayload, snapshot.errorMessage(), false);
+        }
+        return null;
+    }
+
+    private DispatchStageResult resolveUnfinishedDeliveryAttempt(
+            DispatchJobContext context, DispatchPayload dispatchPayload, Long fileId) {
+        int markedUnknown = fileDispatchRepository.markAttemptFailed(
+                context.getTenantId(),
+                fileId,
+                dispatchPayload.channelCode(),
+                TaskErrorCodes.EXTERNAL_OUTCOME_UNKNOWN,
+                "A prior worker left the dispatch record in CREATED; external delivery may have occurred.");
+        if (markedUnknown <= 0) {
+            Optional<DispatchRecordSnapshot> refreshed = fileDispatchRepository.latestDispatchRecord(
+                    context.getTenantId(), fileId, dispatchPayload.channelCode());
+            if (refreshed.isPresent()) {
+                DispatchStageResult recovered = resumePersistedDelivery(context, dispatchPayload, refreshed.get());
                 if (recovered != null) {
                     return recovered;
                 }
-                if (fileDispatchRepository.beginAttempt(context.getTenantId(), fileId, dispatchPayload.channelCode())
-                        <= 0) {
-                    attrs.put(DispatchRuntimeKeys.RETRY_REQUESTED, Boolean.FALSE);
-                    attrs.remove(PipelineRuntimeKeys.PIPELINE_NEXT_STAGE_CODE);
-                    return DispatchStageResult.failure(
-                            stage(),
-                            "DISPATCH_ATTEMPT_STATE_CONFLICT",
-                            "error.dispatch.deliver.send_failed",
-                            new Object[] {"dispatch attempt state changed before delivery"},
-                            "dispatch attempt state changed before delivery",
-                            ERROR_OBJECT_MAPPER);
-                }
             }
         }
-        return null;
+        return externalOutcomeUnknown(
+                context,
+                fileId,
+                dispatchPayload,
+                "A prior worker left the dispatch record in CREATED; external delivery may have occurred.",
+                false);
     }
 
     private DispatchStageResult resumePersistedDelivery(

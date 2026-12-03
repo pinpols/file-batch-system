@@ -67,29 +67,7 @@ public class OrchestratorApprovalClient {
      */
     public String submitApproval(ApprovalSubmitCommand command) {
         ConsoleRequestMetadata metadata = requestMetadataResolver.current();
-        String requesterId = ConsoleTextSanitizer.safeInput(
-                command.requesterId() != null ? command.requesterId() : metadata.operatorId(), REQUESTER_ID_MAX_LENGTH);
-        String tenantId = command.tenantId();
-        String approvalType = command.approvalType();
-        String actionType = command.actionType();
-        String targetType = command.targetType();
-        String targetId = command.targetId();
-        String payloadJson = command.payloadJson();
-        String traceId = metadata.traceId();
-        String idempotencyKey = command.idempotencyKey();
-        String approvalReason = ConsoleTextSanitizer.safeInput(command.approvalReason(), APPROVAL_REASON_MAX_LENGTH);
-        ApprovalSubmitBody body = ApprovalSubmitBody.builder()
-                .tenantId(tenantId)
-                .approvalType(approvalType)
-                .actionType(actionType)
-                .targetType(targetType)
-                .targetId(targetId)
-                .payloadJson(payloadJson)
-                .requesterId(requesterId)
-                .sourceTraceId(traceId)
-                .sourceIdempotencyKey(idempotencyKey)
-                .approvalReason(approvalReason)
-                .build();
+        ApprovalSubmitBody body = toApprovalSubmitBody(command, metadata);
         ApprovalSubmitResponse response = orchestratorInternalRestClient
                 .client()
                 .post()
@@ -107,6 +85,33 @@ public class OrchestratorApprovalClient {
             throw BizException.of(ResultCode.SYSTEM_ERROR, messageKey);
         }
         return response.approvalNo();
+    }
+
+    private static ApprovalSubmitBody toApprovalSubmitBody(
+            ApprovalSubmitCommand command, ConsoleRequestMetadata metadata) {
+        String requesterId = ConsoleTextSanitizer.safeInput(
+                command.requesterId() != null ? command.requesterId() : metadata.operatorId(), REQUESTER_ID_MAX_LENGTH);
+        String tenantId = command.tenantId();
+        String approvalType = command.approvalType();
+        String actionType = command.actionType();
+        String targetType = command.targetType();
+        String targetId = command.targetId();
+        String payloadJson = command.payloadJson();
+        String traceId = metadata.traceId();
+        String idempotencyKey = command.idempotencyKey();
+        String approvalReason = ConsoleTextSanitizer.safeInput(command.approvalReason(), APPROVAL_REASON_MAX_LENGTH);
+        return ApprovalSubmitBody.builder()
+                .tenantId(tenantId)
+                .approvalType(approvalType)
+                .actionType(actionType)
+                .targetType(targetType)
+                .targetId(targetId)
+                .payloadJson(payloadJson)
+                .requesterId(requesterId)
+                .sourceTraceId(traceId)
+                .sourceIdempotencyKey(idempotencyKey)
+                .approvalReason(approvalReason)
+                .build();
     }
 
     /** 查询已持久化的来源审批；未找到或调用失败均不代表可以重新提交。 */

@@ -377,6 +377,16 @@ public class DefaultPartitionDispatchService implements PartitionDispatchService
         if (params != null) {
             payload.putAll(params);
         }
+        enrichParentWorkflowIdentity(payload);
+        fillLaunchIdentityDefaults(payload, request, jobInstance);
+        // 实例是演练模式权威来源；业务参数不得让正式任务以演练方式执行。
+        if (jobInstance != null) {
+            payload.put("dryRun", Boolean.TRUE.equals(jobInstance.getDryRun()));
+        }
+        return payload;
+    }
+
+    private static void enrichParentWorkflowIdentity(Map<String, Object> payload) {
         Object parentNodeCode = payload.get("_parentNodeCode");
         if (payload.containsKey("_parentWorkflowRunId")
                 && parentNodeCode instanceof String nodeCode
@@ -387,6 +397,10 @@ public class DefaultPartitionDispatchService implements PartitionDispatchService
             payload.put("workflowNodeCode", nodeCode);
             payload.put("workflowNodeType", WorkflowNodeType.JOB.code());
         }
+    }
+
+    private static void fillLaunchIdentityDefaults(
+            Map<String, Object> payload, LaunchRequest request, JobInstanceEntity jobInstance) {
         if (!payload.containsKey("batchNo") && !payload.containsKey("batch_no")) {
             String batchNo = jobInstance == null ? null : jobInstance.getBatchNo();
             if (EmptyValues.isNotBlank(batchNo)) {
@@ -407,11 +421,6 @@ public class DefaultPartitionDispatchService implements PartitionDispatchService
                 payload.put("jobCode", jobCode);
             }
         }
-        // 实例是演练模式权威来源；业务参数不得让正式任务以演练方式执行。
-        if (jobInstance != null) {
-            payload.put("dryRun", Boolean.TRUE.equals(jobInstance.getDryRun()));
-        }
-        return payload;
     }
 
     private String buildPayloadJson(LaunchRequest request, JobInstanceEntity jobInstance, Map<String, Object> params) {

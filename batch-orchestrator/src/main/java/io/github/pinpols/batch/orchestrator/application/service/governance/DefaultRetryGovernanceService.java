@@ -281,29 +281,11 @@ public class DefaultRetryGovernanceService implements RetryGovernanceService {
             int currentReplayCount = deadLetter.getReplayCount() == null ? 0 : deadLetter.getReplayCount();
             int maxReplayCount = deadLetter.getMaxReplayCount() == null ? 0 : deadLetter.getMaxReplayCount();
             // 边界保护: scheduler 选出的应满足 replay_count < max_replay_count, 但配置 / 数据漂移可能让 max=0 漏进来
-            if (currentReplayCount >= maxReplayCount) {
-                int changed = RlsTenantContextHolder.runWithTenant(
-                        tenantId, () -> deadLetterTaskMapper.markGiveUp(tenantId, deadLetterId));
-                if (changed == 0) {
-                    continue;
-                }
-                log.warn(
-                        "dead letter give up (max replay count reached on entry): tenantId={},"
-                                + " deadLetterId={}, replayCount={}, maxReplayCount={}",
-                        tenantId,
-                        deadLetterId,
-                        currentReplayCount,
-                        maxReplayCount);
+            if (giveUpIfRetryBudgetIsExhausted(tenantId, deadLetterId, currentReplayCount, maxReplayCount)) {
                 continue;
             }
             try {
-                RlsTenantContextHolder.runWithTenant(
-                        tenantId, () -> replayDeadLetterInNewTransaction(tenantId, deadLetterId));
-                log.info(
-                        "dead letter auto-retry succeeded: tenantId={}, deadLetterId={}," + " attempt={}",
-                        tenantId,
-                        deadLetterId,
-                        currentReplayCount + 1);
+                replayDueDeadLetter(tenantId, deadLetterId, currentReplayCount);
             } catch (RetryRequeueCoordinator.ExecutionPausedException paused) {
                 log.debug("dead letter replay deferred while execution is paused: deadLetterId={}", deadLetterId);
             } catch (DeadLetterOrphanSourceException ex) {
@@ -314,39 +296,72 @@ public class DefaultRetryGovernanceService implements RetryGovernanceService {
                         deadLetterId,
                         SwallowedExceptionLogger.summary(ex));
             } catch (Exception ex) {
-                if (isClosedExecutionReplayFailure(ex)) {
-                    log.info(
-                            "dead letter auto-retry closed with terminal execution: tenantId={}, deadLetterId={}",
-                            tenantId,
-                            deadLetterId);
-                    continue;
-                }
-                // markReplayFailure 已在 replayDeadLetter 内部被调用; 这里检查是否已用尽预算, 转 GIVE_UP
-                int newReplayCount = currentReplayCount + 1;
-                if (newReplayCount >= maxReplayCount) {
-                    int changed = RlsTenantContextHolder.runWithTenant(
-                            tenantId, () -> deadLetterTaskMapper.markGiveUp(tenantId, deadLetterId));
-                    if (changed == 0) {
-                        continue;
-                    }
-                    log.warn(
-                            "dead letter give up (max replay count exhausted): tenantId={},"
-                                    + " deadLetterId={}, replayCount={}, maxReplayCount={}, lastError={}",
-                            tenantId,
-                            deadLetterId,
-                            newReplayCount,
-                            maxReplayCount,
-                            SwallowedExceptionLogger.summary(ex));
-                } else {
-                    log.info(
-                            "dead letter auto-retry failed, will back off: tenantId={},"
-                                    + " deadLetterId={}, attempt={}, error={}",
-                            tenantId,
-                            deadLetterId,
-                            newReplayCount,
-                            SwallowedExceptionLogger.summary(ex));
-                }
+                handleAutoRetryFailure(tenantId, deadLetterId, currentReplayCount, maxReplayCount, ex);
             }
+        }
+    }
+
+    private void replayDueDeadLetter(String tenantId, Long deadLetterId, int currentReplayCount) {
+        RlsTenantContextHolder.runWithTenant(tenantId, () -> replayDeadLetterInNewTransaction(tenantId, deadLetterId));
+        log.info(
+                "dead letter auto-retry succeeded: tenantId={}, deadLetterId={}, attempt={}",
+                tenantId,
+                deadLetterId,
+                currentReplayCount + 1);
+    }
+
+    private boolean giveUpIfRetryBudgetIsExhausted(
+            String tenantId, Long deadLetterId, int currentReplayCount, int maxReplayCount) {
+        if (currentReplayCount < maxReplayCount) {
+            return false;
+        }
+        int changed = RlsTenantContextHolder.runWithTenant(
+                tenantId, () -> deadLetterTaskMapper.markGiveUp(tenantId, deadLetterId));
+        if (changed != 0) {
+            log.warn(
+                    "dead letter give up (max replay count reached on entry): tenantId={},"
+                            + " deadLetterId={}, replayCount={}, maxReplayCount={}",
+                    tenantId,
+                    deadLetterId,
+                    currentReplayCount,
+                    maxReplayCount);
+        }
+        return true;
+    }
+
+    private void handleAutoRetryFailure(
+            String tenantId, Long deadLetterId, int currentReplayCount, int maxReplayCount, Exception ex) {
+        if (isClosedExecutionReplayFailure(ex)) {
+            log.info(
+                    "dead letter auto-retry closed with terminal execution: tenantId={}, deadLetterId={}",
+                    tenantId,
+                    deadLetterId);
+            return;
+        }
+        // markReplayFailure 已在 replayDeadLetter 内部被调用; 这里检查是否已用尽预算, 转 GIVE_UP
+        int newReplayCount = currentReplayCount + 1;
+        if (newReplayCount >= maxReplayCount) {
+            int changed = RlsTenantContextHolder.runWithTenant(
+                    tenantId, () -> deadLetterTaskMapper.markGiveUp(tenantId, deadLetterId));
+            if (changed == 0) {
+                return;
+            }
+            log.warn(
+                    "dead letter give up (max replay count exhausted): tenantId={},"
+                            + " deadLetterId={}, replayCount={}, maxReplayCount={}, lastError={}",
+                    tenantId,
+                    deadLetterId,
+                    newReplayCount,
+                    maxReplayCount,
+                    SwallowedExceptionLogger.summary(ex));
+        } else {
+            log.info(
+                    "dead letter auto-retry failed, will back off: tenantId={},"
+                            + " deadLetterId={}, attempt={}, error={}",
+                    tenantId,
+                    deadLetterId,
+                    newReplayCount,
+                    SwallowedExceptionLogger.summary(ex));
         }
     }
 
@@ -545,49 +560,15 @@ public class DefaultRetryGovernanceService implements RetryGovernanceService {
             BatchMdc.put(StructuredLogField.JOB_INSTANCE_ID, null);
         }
         try {
-            if (!DeadLetterReplayStatus.NEW.code().equals(deadLetterTask.getReplayStatus())
-                    && !DeadLetterReplayStatus.FAILED.code().equals(deadLetterTask.getReplayStatus())) {
-                throw BizException.of(ResultCode.STATE_CONFLICT, "error.dead_letter.not_replayable");
-            }
-            if (deadLetterTaskMapper.markReplaying(
-                            tenantId,
-                            deadLetterTaskId,
-                            deadLetterTask.getReplayStatus(),
-                            DeadLetterReplayStatus.REPLAYING.code())
-                    <= 0) {
-                throw BizException.of(ResultCode.CONFLICT, "error.dead_letter.replay_conflict");
-            }
+            claimReplay(tenantId, deadLetterTaskId, deadLetterTask);
             Instant replayAt = BatchDateTimeSupport.utcNow();
             int replayCount = Objects.requireNonNullElse(deadLetterTask.getReplayCount(), 0) + 1;
             // 业务重排队失败只撤销此保存点之后的复位/Outbox，失败次数和原因仍在本事务提交。
             Object savepoint = status.createSavepoint();
             try {
-                if (!"JOB_PARTITION".equals(deadLetterTask.getSourceType())) {
-                    throw BizException.of(
-                            ResultCode.INVALID_ARGUMENT,
-                            "error.dead_letter.unsupported_source_type",
-                            deadLetterTask.getSourceType());
-                }
-                if (externalActionVerifiedNotExecuted) {
-                    retryRequeueCoordinator.requeuePartitionAfterVerifiedUnknownOutcome(
-                            tenantId,
-                            deadLetterTask.getSourceId(),
-                            deadLetterTask.getPayloadRef(),
-                            tenantId + ":dead-letter:" + deadLetterTaskId);
-                } else {
-                    retryRequeueCoordinator.requeuePartition(
-                            tenantId, deadLetterTask.getSourceId(), tenantId + ":dead-letter:" + deadLetterTaskId);
-                }
-                DeadLetterTaskMarkReplaySuccessParam deadLetterTaskMarkReplaySuccessParam =
-                        DeadLetterTaskMarkReplaySuccessParam.builder()
-                                .tenantId(tenantId)
-                                .id(deadLetterTaskId)
-                                .successStatus(DeadLetterReplayStatus.SUCCESS.code())
-                                .replayCount(replayCount)
-                                .lastReplayAt(replayAt)
-                                .lastReplayResult("REPLAY_ACCEPTED")
-                                .build();
-                deadLetterTaskMapper.markReplaySuccess(deadLetterTaskMarkReplaySuccessParam);
+                requeueDeadLetterPartition(
+                        tenantId, deadLetterTaskId, deadLetterTask, externalActionVerifiedNotExecuted);
+                markReplayAccepted(tenantId, deadLetterTaskId, replayCount, replayAt);
                 status.releaseSavepoint(savepoint);
                 return null;
             } catch (RuntimeException exception) {
@@ -597,41 +578,8 @@ public class DefaultRetryGovernanceService implements RetryGovernanceService {
                     // 连 REPLAYING 的认领也回滚，暂停恢复后保持原重放身份和预算。
                     throw exception;
                 }
-                log.info(
-                        "dead letter replay rejected or failed: deadLetterId={}, reason={}",
-                        deadLetterTaskId,
-                        SwallowedExceptionLogger.summary(exception));
-                if (isOrphanPartitionReplayFailure(exception)) {
-                    deadLetterTaskMapper.markGiveUp(tenantId, deadLetterTaskId);
-                    log.warn(
-                            "dead letter give up (partition or job_instance row missing): tenantId={},"
-                                    + " deadLetterId={}, sourcePartitionId={}",
-                            tenantId,
-                            deadLetterTaskId,
-                            deadLetterTask.getSourceId());
-                    return new DeadLetterOrphanSourceException(
-                            "dead letter source missing for replay: partition or job_instance deleted");
-                }
-                if (isClosedExecutionReplayFailure(exception)) {
-                    deadLetterTaskMapper.markGiveUp(tenantId, deadLetterTaskId);
-                    return exception;
-                }
-                // 已经显式登记的重放失败按原预算记账；不会创建新的自动预算。
-                Instant nextAuto = shouldScheduleAutoRetry(deadLetterTask, replayCount)
-                        ? calculateNextRetryAt(RetryPolicyType.EXPONENTIAL.code(), replayCount)
-                        : null;
-                DeadLetterTaskMarkReplayFailureParam deadLetterTaskMarkReplayFailureParam =
-                        DeadLetterTaskMarkReplayFailureParam.builder()
-                                .tenantId(tenantId)
-                                .id(deadLetterTaskId)
-                                .targetStatus(DeadLetterReplayStatus.FAILED.code())
-                                .replayCount(replayCount)
-                                .lastReplayAt(replayAt)
-                                .lastReplayResult(truncateReplayResultSummary(exception))
-                                .nextReplayAt(nextAuto)
-                                .build();
-                deadLetterTaskMapper.markReplayFailure(deadLetterTaskMarkReplayFailureParam);
-                return exception;
+                return recordReplayRejection(
+                        tenantId, deadLetterTaskId, deadLetterTask, replayAt, replayCount, exception);
             }
         } finally {
             if (injectMdc) {
@@ -639,6 +587,101 @@ public class DefaultRetryGovernanceService implements RetryGovernanceService {
                 BatchMdc.remove(StructuredLogField.TRACE_ID);
                 BatchMdc.remove(StructuredLogField.TENANT_ID);
             }
+        }
+    }
+
+    private RuntimeException recordReplayRejection(
+            String tenantId,
+            Long deadLetterTaskId,
+            DeadLetterTaskEntity deadLetterTask,
+            Instant replayAt,
+            int replayCount,
+            RuntimeException exception) {
+        log.info(
+                "dead letter replay rejected or failed: deadLetterId={}, reason={}",
+                deadLetterTaskId,
+                SwallowedExceptionLogger.summary(exception));
+        if (isOrphanPartitionReplayFailure(exception)) {
+            deadLetterTaskMapper.markGiveUp(tenantId, deadLetterTaskId);
+            log.warn(
+                    "dead letter give up (partition or job_instance row missing): tenantId={},"
+                            + " deadLetterId={}, sourcePartitionId={}",
+                    tenantId,
+                    deadLetterTaskId,
+                    deadLetterTask.getSourceId());
+            return new DeadLetterOrphanSourceException(
+                    "dead letter source missing for replay: partition or job_instance deleted");
+        }
+        if (isClosedExecutionReplayFailure(exception)) {
+            deadLetterTaskMapper.markGiveUp(tenantId, deadLetterTaskId);
+            return exception;
+        }
+        // 已经显式登记的重放失败按原预算记账；不会创建新的自动预算。
+        Instant nextAuto = shouldScheduleAutoRetry(deadLetterTask, replayCount)
+                ? calculateNextRetryAt(RetryPolicyType.EXPONENTIAL.code(), replayCount)
+                : null;
+        DeadLetterTaskMarkReplayFailureParam deadLetterTaskMarkReplayFailureParam =
+                DeadLetterTaskMarkReplayFailureParam.builder()
+                        .tenantId(tenantId)
+                        .id(deadLetterTaskId)
+                        .targetStatus(DeadLetterReplayStatus.FAILED.code())
+                        .replayCount(replayCount)
+                        .lastReplayAt(replayAt)
+                        .lastReplayResult(truncateReplayResultSummary(exception))
+                        .nextReplayAt(nextAuto)
+                        .build();
+        deadLetterTaskMapper.markReplayFailure(deadLetterTaskMarkReplayFailureParam);
+        return exception;
+    }
+
+    private void markReplayAccepted(String tenantId, Long deadLetterTaskId, int replayCount, Instant replayAt) {
+        DeadLetterTaskMarkReplaySuccessParam deadLetterTaskMarkReplaySuccessParam =
+                DeadLetterTaskMarkReplaySuccessParam.builder()
+                        .tenantId(tenantId)
+                        .id(deadLetterTaskId)
+                        .successStatus(DeadLetterReplayStatus.SUCCESS.code())
+                        .replayCount(replayCount)
+                        .lastReplayAt(replayAt)
+                        .lastReplayResult("REPLAY_ACCEPTED")
+                        .build();
+        deadLetterTaskMapper.markReplaySuccess(deadLetterTaskMarkReplaySuccessParam);
+    }
+
+    private void requeueDeadLetterPartition(
+            String tenantId,
+            Long deadLetterTaskId,
+            DeadLetterTaskEntity deadLetterTask,
+            boolean externalActionVerifiedNotExecuted) {
+        if (!"JOB_PARTITION".equals(deadLetterTask.getSourceType())) {
+            throw BizException.of(
+                    ResultCode.INVALID_ARGUMENT,
+                    "error.dead_letter.unsupported_source_type",
+                    deadLetterTask.getSourceType());
+        }
+        if (externalActionVerifiedNotExecuted) {
+            retryRequeueCoordinator.requeuePartitionAfterVerifiedUnknownOutcome(
+                    tenantId,
+                    deadLetterTask.getSourceId(),
+                    deadLetterTask.getPayloadRef(),
+                    tenantId + ":dead-letter:" + deadLetterTaskId);
+        } else {
+            retryRequeueCoordinator.requeuePartition(
+                    tenantId, deadLetterTask.getSourceId(), tenantId + ":dead-letter:" + deadLetterTaskId);
+        }
+    }
+
+    private void claimReplay(String tenantId, Long deadLetterTaskId, DeadLetterTaskEntity deadLetterTask) {
+        if (!DeadLetterReplayStatus.NEW.code().equals(deadLetterTask.getReplayStatus())
+                && !DeadLetterReplayStatus.FAILED.code().equals(deadLetterTask.getReplayStatus())) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.dead_letter.not_replayable");
+        }
+        if (deadLetterTaskMapper.markReplaying(
+                        tenantId,
+                        deadLetterTaskId,
+                        deadLetterTask.getReplayStatus(),
+                        DeadLetterReplayStatus.REPLAYING.code())
+                <= 0) {
+            throw BizException.of(ResultCode.CONFLICT, "error.dead_letter.replay_conflict");
         }
     }
 

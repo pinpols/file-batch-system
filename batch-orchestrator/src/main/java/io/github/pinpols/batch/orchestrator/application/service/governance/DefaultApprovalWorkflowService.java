@@ -35,13 +35,36 @@ public class DefaultApprovalWorkflowService implements ApprovalWorkflowService {
     @Transactional
     public String submit(ApprovalSubmitCommand command) {
         if (EmptyValues.hasText(command.sourceIdempotencyKey())) {
-            ApprovalCommandEntity existing = findBySourceIdempotencyKey(command);
+            ApprovalCommandEntity existing = findMatchingApproval(command);
             if (existing != null) {
-                ensureSameSubmission(command, existing);
                 return existing.getApprovalNo();
             }
         }
         String approvalNo = IdGenerator.newBusinessNo("apr");
+        ApprovalCommandEntity entity = buildPendingApproval(command, approvalNo);
+        int inserted = approvalCommandMapper.insert(entity);
+        if (inserted == 0 && EmptyValues.hasText(command.sourceIdempotencyKey())) {
+            ApprovalCommandEntity existing = findMatchingApproval(command);
+            if (existing != null) {
+                return existing.getApprovalNo();
+            }
+        }
+        if (inserted == 0) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.approval.submit_failed");
+        }
+        return approvalNo;
+    }
+
+    private ApprovalCommandEntity findMatchingApproval(ApprovalSubmitCommand command) {
+        ApprovalCommandEntity existing = findBySourceIdempotencyKey(command);
+        if (existing == null) {
+            return null;
+        }
+        ensureSameSubmission(command, existing);
+        return existing;
+    }
+
+    private ApprovalCommandEntity buildPendingApproval(ApprovalSubmitCommand command, String approvalNo) {
         ApprovalCommandEntity entity = new ApprovalCommandEntity();
         entity.setTenantId(command.tenantId());
         entity.setApprovalNo(approvalNo);
@@ -59,18 +82,7 @@ public class DefaultApprovalWorkflowService implements ApprovalWorkflowService {
                 EmptyValues.hasText(command.sourceIdempotencyKey()) ? command.sourceIdempotencyKey() : null);
         entity.setApprovalReason(command.approvalReason());
         entity.setSourceApprovalReason(command.approvalReason());
-        int inserted = approvalCommandMapper.insert(entity);
-        if (inserted == 0 && EmptyValues.hasText(command.sourceIdempotencyKey())) {
-            ApprovalCommandEntity existing = findBySourceIdempotencyKey(command);
-            if (existing != null) {
-                ensureSameSubmission(command, existing);
-                return existing.getApprovalNo();
-            }
-        }
-        if (inserted == 0) {
-            throw BizException.of(ResultCode.STATE_CONFLICT, "error.approval.submit_failed");
-        }
-        return approvalNo;
+        return entity;
     }
 
     private ApprovalCommandEntity findBySourceIdempotencyKey(ApprovalSubmitCommand command) {

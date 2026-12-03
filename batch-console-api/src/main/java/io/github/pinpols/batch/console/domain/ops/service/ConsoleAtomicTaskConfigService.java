@@ -80,34 +80,10 @@ public class ConsoleAtomicTaskConfigService {
         AtomicTaskTypeSchema schema = locateSchema(normalizedType);
 
         Map<String, Object> safeParams = parameters == null ? Map.of() : parameters;
-        // 1) 凭据字段及 Shell 命令参数中的内联凭据在写库前拒入。
-        SensitiveDataValidator.rejectIfContainsSensitiveKeys(
-                safeParams, "atomic_task_config." + normalizedType + ".parameters");
-        if ("shell".equals(normalizedType)) {
-            Object args = safeParams.get("args");
-            if (args instanceof Iterable<?> values) {
-                SensitiveDataValidator.rejectIfContainsInlineCredentials(
-                        values, "atomic_task_config.shell.parameters.args");
-            }
-            Object command = safeParams.get("command");
-            if (command instanceof String text) {
-                SensitiveDataValidator.rejectIfContainsInlineCredential(
-                        text, "atomic_task_config.shell.parameters.command");
-            }
-        }
-        // 2) parameters key 必须落 schema.parameters[].name;必填字段不可缺
+        rejectSensitiveParameters(normalizedType, safeParams);
         validateAgainstSchema(schema, safeParams);
 
-        String parametersJson;
-        try {
-            parametersJson = objectMapper.writeValueAsString(safeParams);
-        } catch (JsonProcessingException ex) {
-            // 业务参数序列化失败属于编程错误 / 不合规 JSON 输入,转 BizException 由 i18n 回退
-            throw BizException.of(
-                    ResultCode.INVALID_ARGUMENT,
-                    "error.atomic_task_config.parameters_not_serializable",
-                    ex.getOriginalMessage());
-        }
+        String parametersJson = serializeParameters(safeParams);
 
         AtomicTaskConfigCreateParam param = new AtomicTaskConfigCreateParam();
         param.setTenantId(resolvedTenantId);
@@ -131,6 +107,35 @@ public class ConsoleAtomicTaskConfigService {
                     ResultCode.SYSTEM_ERROR, "error.atomic_task_config.persist_readback_failed", param.getId());
         }
         return persisted;
+    }
+
+    private void rejectSensitiveParameters(String normalizedType, Map<String, Object> safeParams) {
+        SensitiveDataValidator.rejectIfContainsSensitiveKeys(
+                safeParams, "atomic_task_config." + normalizedType + ".parameters");
+        if ("shell".equals(normalizedType)) {
+            Object args = safeParams.get("args");
+            if (args instanceof Iterable<?> values) {
+                SensitiveDataValidator.rejectIfContainsInlineCredentials(
+                        values, "atomic_task_config.shell.parameters.args");
+            }
+            Object command = safeParams.get("command");
+            if (command instanceof String text) {
+                SensitiveDataValidator.rejectIfContainsInlineCredential(
+                        text, "atomic_task_config.shell.parameters.command");
+            }
+        }
+    }
+
+    private String serializeParameters(Map<String, Object> safeParams) {
+        try {
+            return objectMapper.writeValueAsString(safeParams);
+        } catch (JsonProcessingException ex) {
+            // 业务参数序列化失败属于编程错误 / 不合规 JSON 输入,转 BizException 由 i18n 回退
+            throw BizException.of(
+                    ResultCode.INVALID_ARGUMENT,
+                    "error.atomic_task_config.parameters_not_serializable",
+                    ex.getOriginalMessage());
+        }
     }
 
     private AtomicTaskTypeSchema locateSchema(String taskType) {

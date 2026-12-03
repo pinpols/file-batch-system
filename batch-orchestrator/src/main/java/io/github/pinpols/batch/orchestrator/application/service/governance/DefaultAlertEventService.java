@@ -48,16 +48,7 @@ public class DefaultAlertEventService implements AlertEventService {
         String resourceKey = EmptyValues.hasText(request.resourceKey()) ? request.resourceKey() : title;
         String fingerprint = AlertFingerprints.build(request.tenantId(), request.alertType(), resourceKey);
 
-        AlertEventEntity entity = new AlertEventEntity();
-        entity.setTenantId(request.tenantId());
-        entity.setServiceName(serviceName);
-        entity.setAlertType(request.alertType());
-        entity.setSeverity(severity);
-        entity.setTitle(title);
-        entity.setDetailJson(request.detailJson());
-        entity.setDedupFingerprint(fingerprint);
-        entity.setTraceId(request.traceId());
-        entity.setStatus(AlertStatus.OPEN.code());
+        AlertEventEntity entity = buildOpenAlert(request, serviceName, severity, title, fingerprint);
 
         alertEventMapper.insertOrMerge(entity);
         AlertEventEntity persisted = alertEventMapper.selectByFingerprint(request.tenantId(), fingerprint);
@@ -74,6 +65,21 @@ public class DefaultAlertEventService implements AlertEventService {
         if (!AlertStatus.CLOSED.code().equals(persisted.getStatus())) {
             publishToAlertmanagerAfterCommit(persisted);
         }
+    }
+
+    private AlertEventEntity buildOpenAlert(
+            AlertEmitCommand request, String serviceName, String severity, String title, String fingerprint) {
+        AlertEventEntity entity = new AlertEventEntity();
+        entity.setTenantId(request.tenantId());
+        entity.setServiceName(serviceName);
+        entity.setAlertType(request.alertType());
+        entity.setSeverity(severity);
+        entity.setTitle(title);
+        entity.setDetailJson(request.detailJson());
+        entity.setDedupFingerprint(fingerprint);
+        entity.setTraceId(request.traceId());
+        entity.setStatus(AlertStatus.OPEN.code());
+        return entity;
     }
 
     private void publishToAlertmanagerAfterCommit(AlertEventEntity entity) {

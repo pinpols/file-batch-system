@@ -166,29 +166,13 @@ public class ConsoleAiController {
             streamExecutor.execute(() -> {
                 LocaleContextHolder.setLocale(requestLocale);
                 try {
-                    active.send("started", Map.of("requestId", requestId));
-                    AiChatResponse result = prepared.execute(active);
-                    if (!active.isCancelled()) {
-                        active.send("completed", result);
-                    }
+                    sendStreamResult(prepared, active, requestId);
                 } catch (CancellationException ignored) {
                     // 客户端已停止；服务仍须结算并审计本轮请求。
                 } catch (Exception exception) {
-                    if (!active.isCancelled()) {
-                        try {
-                            String code = exception instanceof BizException bizException
-                                    ? bizException.getCode().code()
-                                    : "STREAM_FAILED";
-                            active.send("failed", Map.of("code", code));
-                        } catch (IOException | UncheckedIOException ignored) {
-                            active.cancel();
-                        }
-                    }
+                    sendStreamFailure(active, exception);
                 } finally {
-                    LocaleContextHolder.resetLocaleContext();
-                    active.finished.set(true);
-                    streamRegistry.remove(requestId, registration);
-                    emitter.complete();
+                    finishStream(active, registration, requestId, emitter);
                 }
             });
         } catch (RejectedExecutionException exception) {
@@ -196,6 +180,34 @@ public class ConsoleAiController {
             throw BizException.of(ResultCode.SERVICE_UNAVAILABLE, "error.ai.assistant_not_configured");
         }
         return emitter;
+    }
+
+    private void sendStreamResult(PreparedStream prepared, ActiveStream active, String requestId) throws IOException {
+        active.send("started", Map.of("requestId", requestId));
+        AiChatResponse result = prepared.execute(active);
+        if (!active.isCancelled()) {
+            active.send("completed", result);
+        }
+    }
+
+    private void sendStreamFailure(ActiveStream active, Exception exception) {
+        if (!active.isCancelled()) {
+            try {
+                String code = exception instanceof BizException bizException
+                        ? bizException.getCode().code()
+                        : "STREAM_FAILED";
+                active.send("failed", Map.of("code", code));
+            } catch (IOException | UncheckedIOException ignored) {
+                active.cancel();
+            }
+        }
+    }
+
+    private void finishStream(ActiveStream active, Registration registration, String requestId, SseEmitter emitter) {
+        LocaleContextHolder.resetLocaleContext();
+        active.finished.set(true);
+        streamRegistry.remove(requestId, registration);
+        emitter.complete();
     }
 
     @PostMapping("/chat/stream/{requestId}/cancel")

@@ -140,14 +140,7 @@ public class BatchDayReplayService {
         Instant tokenValidationTime = dateTimeSupport.nowInstant();
         BatchDayReplayPreviewTokenEntity token = lockValidPreviewToken(command, prepared, tokenValidationTime);
         if (token.consumedAt() != null) {
-            if (token.sessionId() == null) {
-                throw invalidPreviewToken();
-            }
-            BatchDayReplaySessionEntity existing = sessionMapper.selectById(command.tenantId(), token.sessionId());
-            if (existing == null) {
-                throw invalidPreviewToken();
-            }
-            return existing;
+            return requireConsumedSession(command, token);
         }
         if (entries.isEmpty()) {
             throw BizException.of(ResultCode.NOT_FOUND, "error.batch_day_replay.no_candidates");
@@ -155,7 +148,6 @@ public class BatchDayReplayService {
         String scope = prepared.scope();
         String executionMode = prepared.executionMode();
         String candidateSource = prepared.candidateSource();
-        String configVersionPolicy = prepared.configVersionPolicy();
         String initialStatus = command.autoApprove()
                 ? BatchDayReplaySessionStatus.RUNNING.code()
                 : BatchDayReplaySessionStatus.PENDING_APPROVAL.code();
@@ -163,58 +155,13 @@ public class BatchDayReplayService {
             throw invalidPreviewToken();
         }
 
-        BatchDayReplaySessionEntity.BatchDayReplaySessionEntityBuilder sessionBuilder =
-                BatchDayReplaySessionEntity.builder()
-                        .tenantId(command.tenantId())
-                        .replayOperationId(replayOperationId)
-                        .calendarCode(command.calendarCode())
-                        .bizDate(command.bizDate())
-                        .scope(scope)
-                        .executionMode(executionMode)
-                        .candidateSource(candidateSource);
-        String scopePayload = buildScopePayload(command, scope);
-        sessionBuilder.scopePayload(scopePayload);
-        String resultPolicy = resolveResultPolicy(command, executionMode);
-        sessionBuilder.resultPolicy(resultPolicy);
-        BatchDayReplaySessionEntity session = sessionBuilder
-                .configVersionPolicy(configVersionPolicy)
-                .configVersion(command.configVersion())
-                .reason(command.reason())
-                .status(initialStatus)
-                .totalCount(entries.size())
-                .succeededCount(0)
-                .failedCount(0)
-                .inFlightCount(0)
-                .requestedBy(command.requestedBy())
-                .startedAt(BatchDayReplaySessionStatus.RUNNING.code().equals(initialStatus) ? now : null)
-                .traceId(command.traceId())
-                .createdAt(now)
-                .updatedAt(now)
-                .build();
+        BatchDayReplaySessionEntity session =
+                buildReplaySession(command, replayOperationId, prepared, initialStatus, now);
 
-        try {
-            sessionMapper.insert(session);
-        } catch (DuplicateKeyException duplicate) {
-            throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_exists");
-        }
-        // Record 不可变，MyBatis useGeneratedKeys 写不回 id；用 active 唯一索引重读拿持久化后的行。
-        BatchDayReplaySessionEntity persisted = sessionMapper.selectActiveByCalendarBizDate(
-                command.tenantId(), command.calendarCode(), command.bizDate());
-        if (persisted == null || persisted.id() == null) {
-            throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_lost");
-        }
+        BatchDayReplaySessionEntity persisted = insertAndReadActiveSession(command, session);
 
-        // entries 关联 session_id
+        persistSessionEntries(command, persisted, entries);
         Long sessionId = persisted.id();
-        List<BatchDayReplayEntryEntity> linkedEntries = new ArrayList<>(entries.size());
-        for (BatchDayReplayEntryEntity e : entries) {
-            linkedEntries.add(e.toBuilder().sessionId(sessionId).build());
-        }
-        if (!command.tenantId().equals(persisted.tenantId())
-                || linkedEntries.stream().anyMatch(entry -> !command.tenantId().equals(entry.tenantId()))) {
-            throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_lost");
-        }
-        entryMapper.insertBatch(linkedEntries);
         if (previewTokenMapper.linkSession(command.tenantId(), token.tokenHash(), sessionId) != 1) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_lost");
         }
@@ -232,6 +179,86 @@ public class BatchDayReplayService {
                 entries.size(),
                 initialStatus);
         return persisted;
+    }
+
+    private void persistSessionEntries(
+            BatchDayReplaySubmitCommand command,
+            BatchDayReplaySessionEntity persisted,
+            List<BatchDayReplayEntryEntity> entries) {
+        Long sessionId = persisted.id();
+        List<BatchDayReplayEntryEntity> linkedEntries = new ArrayList<>(entries.size());
+        for (BatchDayReplayEntryEntity e : entries) {
+            linkedEntries.add(e.toBuilder().sessionId(sessionId).build());
+        }
+        if (!command.tenantId().equals(persisted.tenantId())
+                || linkedEntries.stream().anyMatch(entry -> !command.tenantId().equals(entry.tenantId()))) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_lost");
+        }
+        entryMapper.insertBatch(linkedEntries);
+    }
+
+    private BatchDayReplaySessionEntity insertAndReadActiveSession(
+            BatchDayReplaySubmitCommand command, BatchDayReplaySessionEntity session) {
+        try {
+            sessionMapper.insert(session);
+        } catch (DuplicateKeyException duplicate) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_exists");
+        }
+        // Record 不可变，MyBatis useGeneratedKeys 写不回 id；用 active 唯一索引重读拿持久化后的行。
+        BatchDayReplaySessionEntity persisted = sessionMapper.selectActiveByCalendarBizDate(
+                command.tenantId(), command.calendarCode(), command.bizDate());
+        if (persisted == null || persisted.id() == null) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.active_session_lost");
+        }
+        return persisted;
+    }
+
+    private BatchDayReplaySessionEntity buildReplaySession(
+            BatchDayReplaySubmitCommand command,
+            Long replayOperationId,
+            PreparedReplay prepared,
+            String initialStatus,
+            Instant now) {
+        BatchDayReplaySessionEntity.BatchDayReplaySessionEntityBuilder sessionBuilder =
+                BatchDayReplaySessionEntity.builder()
+                        .tenantId(command.tenantId())
+                        .replayOperationId(replayOperationId)
+                        .calendarCode(command.calendarCode())
+                        .bizDate(command.bizDate())
+                        .scope(prepared.scope())
+                        .executionMode(prepared.executionMode())
+                        .candidateSource(prepared.candidateSource());
+        String scopePayload = buildScopePayload(command, prepared.scope());
+        sessionBuilder.scopePayload(scopePayload);
+        String resultPolicy = resolveResultPolicy(command, prepared.executionMode());
+        sessionBuilder.resultPolicy(resultPolicy);
+        return sessionBuilder
+                .configVersionPolicy(prepared.configVersionPolicy())
+                .configVersion(command.configVersion())
+                .reason(command.reason())
+                .status(initialStatus)
+                .totalCount(prepared.entries().size())
+                .succeededCount(0)
+                .failedCount(0)
+                .inFlightCount(0)
+                .requestedBy(command.requestedBy())
+                .startedAt(BatchDayReplaySessionStatus.RUNNING.code().equals(initialStatus) ? now : null)
+                .traceId(command.traceId())
+                .createdAt(now)
+                .updatedAt(now)
+                .build();
+    }
+
+    private BatchDayReplaySessionEntity requireConsumedSession(
+            BatchDayReplaySubmitCommand command, BatchDayReplayPreviewTokenEntity token) {
+        if (token.sessionId() == null) {
+            throw invalidPreviewToken();
+        }
+        BatchDayReplaySessionEntity existing = sessionMapper.selectById(command.tenantId(), token.sessionId());
+        if (existing == null) {
+            throw invalidPreviewToken();
+        }
+        return existing;
     }
 
     /** 生成有时效的一次性预览凭证；不创建 session/entry，也不触发审批。 */
@@ -252,6 +279,11 @@ public class BatchDayReplayService {
                 tenantId, tokenHash, previewRequestHash, previewSnapshotHash, expiresAt, null, null);
         previewTokenMapper.insert(previewToken);
         BatchDayReplayPreviewResponse response = prepared.response();
+        return attachPreviewToken(response, rawToken, expiresAt);
+    }
+
+    private BatchDayReplayPreviewResponse attachPreviewToken(
+            BatchDayReplayPreviewResponse response, String rawToken, Instant expiresAt) {
         return BatchDayReplayPreviewResponse.builder()
                 .tenantId(response.tenantId())
                 .calendarCode(response.calendarCode())
@@ -496,6 +528,14 @@ public class BatchDayReplayService {
                 || entryMapper.retryFailedUnbound(tenantId, sessionId, entryId, now) != 1) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.batch_day_replay.retry_state_invalid");
         }
+        refreshRetriedSessionCounts(tenantId, sessionId, session, now);
+        appendRetryAudit(tenantId, sessionId, entryId, operatorId, reason, now);
+        refreshReplayOperation(session, now);
+        return sessionMapper.selectById(tenantId, sessionId);
+    }
+
+    private void refreshRetriedSessionCounts(
+            String tenantId, Long sessionId, BatchDayReplaySessionEntity session, Instant now) {
         long succeededCount =
                 entryMapper.countBySessionAndStatus(sessionId, BatchDayReplayEntryStatus.SUCCEEDED.code());
         long failedCount = entryMapper.countBySessionAndStatus(sessionId, BatchDayReplayEntryStatus.FAILED.code());
@@ -513,9 +553,6 @@ public class BatchDayReplayService {
                         .now(now)
                         .build();
         sessionMapper.updateCounts(batchDayReplaySessionUpdateCountsParam);
-        appendRetryAudit(tenantId, sessionId, entryId, operatorId, reason, now);
-        refreshReplayOperation(session, now);
-        return sessionMapper.selectById(tenantId, sessionId);
     }
 
     private void appendRetryAudit(
@@ -594,23 +631,10 @@ public class BatchDayReplayService {
         for (BatchDayReplayEntryEntity entry : entries) {
             Long versionId = entry.resultVersionId();
             try {
-                if (versionId == null) {
-                    throw BizException.of(
-                            ResultCode.INVALID_ARGUMENT, "error.batch_day_replay.outputs_only_version_missing");
-                }
-                promoteService.promote(tenantId, versionId);
-                UpdateBatchDayReplayEntryStatusParam statusUpdate =
-                        UpdateBatchDayReplayEntryStatusParam.succeededWithResult(entry.id(), versionId, now);
-                entryMapper.updateStatus(statusUpdate);
+                promoteAndRecordOutputEntrySuccess(tenantId, entry, versionId, now);
                 succeeded++;
             } catch (Exception failure) {
-                UpdateBatchDayReplayEntryStatusParam statusUpdate =
-                        UpdateBatchDayReplayEntryStatusParam.failedWithResult(
-                                entry.id(),
-                                versionId,
-                                truncate(failure.getMessage(), ENTRY_FAILURE_REASON_MAX_LENGTH),
-                                now);
-                entryMapper.updateStatus(statusUpdate);
+                recordOutputEntryFailure(entry, versionId, now, failure);
                 failed++;
                 log.warn(
                         "batch_day_replay outputs_only entry failed: sessionId={}, entryId={}, msg={}",
@@ -619,6 +643,17 @@ public class BatchDayReplayService {
                         SwallowedExceptionLogger.summary(failure));
             }
         }
+        completeOutputsOnlySession(tenantId, sessionId, session, now, succeeded, failed);
+        return sessionMapper.selectById(tenantId, sessionId);
+    }
+
+    private void completeOutputsOnlySession(
+            String tenantId,
+            Long sessionId,
+            BatchDayReplaySessionEntity session,
+            Instant now,
+            int succeeded,
+            int failed) {
         BatchDayReplaySessionUpdateCountsParam batchDayReplaySessionUpdateCountsParam2 =
                 BatchDayReplaySessionUpdateCountsParam.builder()
                         .tenantId(tenantId)
@@ -644,7 +679,24 @@ public class BatchDayReplayService {
                 succeeded,
                 failed,
                 terminalStatus);
-        return sessionMapper.selectById(tenantId, sessionId);
+    }
+
+    private void promoteAndRecordOutputEntrySuccess(
+            String tenantId, BatchDayReplayEntryEntity entry, Long versionId, Instant now) {
+        if (versionId == null) {
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.batch_day_replay.outputs_only_version_missing");
+        }
+        promoteService.promote(tenantId, versionId);
+        UpdateBatchDayReplayEntryStatusParam statusUpdate =
+                UpdateBatchDayReplayEntryStatusParam.succeededWithResult(entry.id(), versionId, now);
+        entryMapper.updateStatus(statusUpdate);
+    }
+
+    private void recordOutputEntryFailure(
+            BatchDayReplayEntryEntity entry, Long versionId, Instant now, Exception failure) {
+        UpdateBatchDayReplayEntryStatusParam statusUpdate = UpdateBatchDayReplayEntryStatusParam.failedWithResult(
+                entry.id(), versionId, truncate(failure.getMessage(), ENTRY_FAILURE_REASON_MAX_LENGTH), now);
+        entryMapper.updateStatus(statusUpdate);
     }
 
     private void refreshReplayOperation(BatchDayReplaySessionEntity session, Instant now) {

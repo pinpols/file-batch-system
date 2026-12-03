@@ -71,43 +71,63 @@ public class DefaultPartitionLifecycleService implements PartitionLifecycleServi
         }
         // 创建分区或批量写入前，先验证每个 bundle 来源，避免单个
         // 外租户文件导致部分分区记录被持久化。
+        validatePartitionSources(plan);
+        for (SchedulePlan.PartitionPlan partitionPlan : plan.getPartitions()) {
+            JobPartitionEntity partition =
+                    plannedPartition(plan, partitionPlan, jobInstance, jobInstanceId, initialStatus);
+            partitionEntities.add(partition);
+        }
+        persistPartitions(partitionEntities);
+        return partitionEntities;
+    }
+
+    private void validatePartitionSources(SchedulePlan plan) {
         for (SchedulePlan.PartitionPlan partitionPlan : plan.getPartitions()) {
             relatedFileReferenceValidator.validate(plan.getTenantId(), partitionPlan.getSourceFileId());
         }
-        for (SchedulePlan.PartitionPlan partitionPlan : plan.getPartitions()) {
-            JobPartitionEntity partitionEntity = new JobPartitionEntity();
-            partitionEntity.setTenantId(plan.getTenantId());
-            partitionEntity.setJobInstanceId(jobInstanceId);
-            partitionEntity.setJobInstanceBizDate(jobInstance.getBizDate());
-            partitionEntity.setPartitionNo(partitionPlan.getPartitionNo());
-            partitionEntity.setPartitionKey(partitionPlan.getPartitionKey());
-            partitionEntity.setPartitionStatus(resolveInitialPartitionStatus(partitionPlan, initialStatus));
-            partitionEntity.setWorkerGroup(plan.getWorkerGroup());
-            partitionEntity.setWorkerCode(
-                    partitionPlan.getWorkerRoute() == null
-                            ? null
-                            : partitionPlan.getWorkerRoute().getWorkerCode());
-            partitionEntity.setVersion(0L);
-            partitionEntity.setRetryCount(0);
-            partitionEntity.setBusinessKey(partitionPlan.getBusinessKey());
-            // idempotencyKey 绑定到 jobInstanceId，避免 FIXED_RATE 等同一天多次触发时
-            // 不同 job_instance 的分区互相冲突（partitionKey 仅作业务分片键，不作全局唯一约束）
-            // DBA-2026-05-20 P2-4: V124 partial UNIQUE (WHERE NOT NULL) 防 CLAIM 穿透依赖
-            // 调用方始终设非空,此处显式 Preconditions 回退,任何后续 partitionPlan.partitionNo 为 null 的
-            // 退化分支也会立刻 fail-fast,而不是悄悄写入数据库一行 NULL idempotency_key 绕过 UNIQUE。
-            Preconditions.require(partitionPlan.getPartitionNo() != null, "job_partition.partition_no");
-            String partitionIdempotencyKey = jobInstanceId + ":" + partitionPlan.getPartitionNo();
-            Preconditions.requireText(partitionIdempotencyKey, "job_partition.idempotency_key");
-            partitionEntity.setIdempotencyKey(partitionIdempotencyKey);
-            String inputSnapshot = buildInputSnapshot(plan, partitionPlan, jobInstanceId);
-            partitionEntity.setInputSnapshot(inputSnapshot);
-            partitionEntity.setDryRun(plan.isDryRun());
-            // ADR-046 文件束:把 plan 里的 per-file 绑定写进 partition(非束作业这些为 null)。
-            partitionEntity.setSourceFileId(partitionPlan.getSourceFileId());
-            partitionEntity.setTemplateCode(partitionPlan.getTemplateCode());
-            partitionEntity.setTargetRef(partitionPlan.getTargetRef());
-            partitionEntities.add(partitionEntity);
-        }
+    }
+
+    private JobPartitionEntity plannedPartition(
+            SchedulePlan plan,
+            SchedulePlan.PartitionPlan partitionPlan,
+            JobInstanceEntity jobInstance,
+            Long jobInstanceId,
+            String initialStatus) {
+        JobPartitionEntity partitionEntity = new JobPartitionEntity();
+        partitionEntity.setTenantId(plan.getTenantId());
+        partitionEntity.setJobInstanceId(jobInstanceId);
+        partitionEntity.setJobInstanceBizDate(jobInstance.getBizDate());
+        partitionEntity.setPartitionNo(partitionPlan.getPartitionNo());
+        partitionEntity.setPartitionKey(partitionPlan.getPartitionKey());
+        partitionEntity.setPartitionStatus(resolveInitialPartitionStatus(partitionPlan, initialStatus));
+        partitionEntity.setWorkerGroup(plan.getWorkerGroup());
+        partitionEntity.setWorkerCode(
+                partitionPlan.getWorkerRoute() == null
+                        ? null
+                        : partitionPlan.getWorkerRoute().getWorkerCode());
+        partitionEntity.setVersion(0L);
+        partitionEntity.setRetryCount(0);
+        partitionEntity.setBusinessKey(partitionPlan.getBusinessKey());
+        // idempotencyKey 绑定到 jobInstanceId，避免 FIXED_RATE 等同一天多次触发时
+        // 不同 job_instance 的分区互相冲突（partitionKey 仅作业务分片键，不作全局唯一约束）
+        // DBA-2026-05-20 P2-4: V124 partial UNIQUE (WHERE NOT NULL) 防 CLAIM 穿透依赖
+        // 调用方始终设非空,此处显式 Preconditions 回退,任何后续 partitionPlan.partitionNo 为 null 的
+        // 退化分支也会立刻 fail-fast,而不是悄悄写入数据库一行 NULL idempotency_key 绕过 UNIQUE。
+        Preconditions.require(partitionPlan.getPartitionNo() != null, "job_partition.partition_no");
+        String partitionIdempotencyKey = jobInstanceId + ":" + partitionPlan.getPartitionNo();
+        Preconditions.requireText(partitionIdempotencyKey, "job_partition.idempotency_key");
+        partitionEntity.setIdempotencyKey(partitionIdempotencyKey);
+        String inputSnapshot = buildInputSnapshot(plan, partitionPlan, jobInstanceId);
+        partitionEntity.setInputSnapshot(inputSnapshot);
+        partitionEntity.setDryRun(plan.isDryRun());
+        // ADR-046 文件束:把 plan 里的 per-file 绑定写进 partition(非束作业这些为 null)。
+        partitionEntity.setSourceFileId(partitionPlan.getSourceFileId());
+        partitionEntity.setTemplateCode(partitionPlan.getTemplateCode());
+        partitionEntity.setTargetRef(partitionPlan.getTargetRef());
+        return partitionEntity;
+    }
+
+    private void persistPartitions(List<JobPartitionEntity> partitionEntities) {
         // PERF(5.1): launch fan-out 由逐条 insert 改单条多行 INSERT（N 往返 → 1）；
         // useGeneratedKeys 按序回填每个 entity 的 id，下游 buildTask/releaseForDispatch 依赖。
         // R2:按固定 chunk 切批,防绑定参数越 PG 65535 上限整批回滚;subList 视图回填保证 id 顺序正确。
@@ -125,7 +145,6 @@ public class DefaultPartitionLifecycleService implements PartitionLifecycleServi
             }
             throw failure;
         }
-        return partitionEntities;
     }
 
     @Override

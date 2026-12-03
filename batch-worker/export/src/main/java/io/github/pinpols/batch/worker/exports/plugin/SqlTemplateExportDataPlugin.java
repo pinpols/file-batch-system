@@ -137,21 +137,7 @@ public class SqlTemplateExportDataPlugin implements ExportDataPlugin {
             runExplainCheck(baseSql, baseParams, context);
         }
         if (firstPage) {
-            // 排序键含 NULL 的行会被 keyset/哈希分片谓词静默过滤;检查不受当前 partition 谓词限制。
-            String nullProbeSql = buildNullSortValueProbeSql(baseSql, spec);
-            List<Map<String, Object>> nullSortValues = txTemplate.execute(status -> {
-                RlsTenantSessionSupport.applyIfPresent(businessDataSource);
-                return jdbc.queryForList(nullProbeSql, baseParams);
-            });
-            if (!EmptyValues.isEmpty(nullSortValues)) {
-                throw new WorkerConfigException(
-                        "sql_template_export sort column is NULL for the template query result (cursorColumn="
-                                + spec.cursorColumn()
-                                + (spec.tiebreakerColumnIsConfigured()
-                                        ? ", cursorTiebreakerColumn=" + spec.cursorTiebreakerColumn()
-                                        : "")
-                                + "); keyset pagination would silently drop those rows.");
-            }
+            requireNonNullSortKeys(baseSql, spec, baseParams);
         }
 
         ExportKeysetRange keysetRange =
@@ -177,6 +163,29 @@ public class SqlTemplateExportDataPlugin implements ExportDataPlugin {
             RlsTenantSessionSupport.applyIfPresent(businessDataSource);
             return pageJdbc.queryForList(finalSql, finalParams);
         });
+        return buildDetailPage(rows, spec, limit, composite);
+    }
+
+    private void requireNonNullSortKeys(String baseSql, SqlTemplateExportSpec spec, Map<String, Object> baseParams) {
+        // 排序键含 NULL 的行会被 keyset/哈希分片谓词静默过滤;检查不受当前 partition 谓词限制。
+        String nullProbeSql = buildNullSortValueProbeSql(baseSql, spec);
+        List<Map<String, Object>> nullSortValues = txTemplate.execute(status -> {
+            RlsTenantSessionSupport.applyIfPresent(businessDataSource);
+            return jdbc.queryForList(nullProbeSql, baseParams);
+        });
+        if (!EmptyValues.isEmpty(nullSortValues)) {
+            throw new WorkerConfigException(
+                    "sql_template_export sort column is NULL for the template query result (cursorColumn="
+                            + spec.cursorColumn()
+                            + (spec.tiebreakerColumnIsConfigured()
+                                    ? ", cursorTiebreakerColumn=" + spec.cursorTiebreakerColumn()
+                                    : "")
+                            + "); keyset pagination would silently drop those rows.");
+        }
+    }
+
+    private DetailPage buildDetailPage(
+            List<Map<String, Object>> rows, SqlTemplateExportSpec spec, int limit, boolean composite) {
         if (EmptyValues.isEmpty(rows)) {
             return DetailPage.empty();
         }

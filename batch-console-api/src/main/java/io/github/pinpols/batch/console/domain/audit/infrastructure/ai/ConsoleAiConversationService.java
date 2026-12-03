@@ -73,7 +73,6 @@ public class ConsoleAiConversationService {
         String requestedConversationId = input.requestedConversationId();
         String contextVersion = input.contextVersion();
         UUID clientTurnId = input.clientTurnId();
-        List<UUID> attachmentIds = input.attachmentIds();
         requirePersistenceEnabled();
         requireOwner(ownerUserId);
         if (!SUPPORTED_CONTEXT_VERSION.equals(contextVersion)) {
@@ -91,52 +90,72 @@ public class ConsoleAiConversationService {
         int retentionDays = properties.getPersistence().getRetentionDays();
         Duration retentionDuration = Duration.ofDays(retentionDays);
         OffsetDateTime expiresAt = now.plus(retentionDuration);
-        ConsoleAiConversationEntity conversation = mapper.selectForUpdate(tenantId, conversationId);
-        if (conversation == null) {
-            if (!creating) {
-                throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
-            }
-            conversation = new ConsoleAiConversationEntity();
-            conversation.setId(conversationId);
-            conversation.setTenantId(tenantId);
-            conversation.setOwnerUserId(ownerUserId);
-            conversation.setTitle("AI conversation");
-            conversation.setContextVersion(contextVersion);
-            conversation.setExpiresAt(expiresAt);
-            mapper.insertConversation(conversation);
-        } else if (!ownerUserId.equals(conversation.getOwnerUserId())) {
-            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
-        } else if (!conversation.getExpiresAt().isAfter(now)) {
-            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
-        }
+        lockOrCreateConversation(input, conversationId, creating, now, expiresAt);
 
         List<ConsoleAiTurnEntity> history = mapper.selectRecentCompleteTurns(
                 tenantId, conversationId, properties.getPersistence().getMaxHistoryTurns());
         Collections.reverse(history);
         history = boundHistory(history, properties.getPersistence().getMaxHistoryChars());
-        ConsoleAiConversationAllocateTurnNoParam consoleAiConversationAllocateTurnNoParam =
-                ConsoleAiConversationAllocateTurnNoParam.builder()
-                        .tenantId(tenantId)
-                        .conversationId(conversationId)
-                        .ownerUserId(ownerUserId)
-                        .expiresAt(expiresAt)
-                        .contextVersion(contextVersion)
-                        .build();
-        Long turnNo = mapper.allocateTurnNo(consoleAiConversationAllocateTurnNoParam);
-        if (turnNo == null) {
-            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
-        }
+        Long turnNo = allocateTurn(input, conversationId, expiresAt);
         persistStartedTurn(input, conversationId, turnNo);
+        bindTurnAttachments(input, conversationId, turnNo, expiresAt);
+        return new StartedTurn(conversationId, turnNo, history);
+    }
+
+    private void bindTurnAttachments(
+            ConsoleAiTurnStartInput input, String conversationId, Long turnNo, OffsetDateTime expiresAt) {
         ConsoleAiAttachmentBindingInput attachmentBinding = ConsoleAiAttachmentBindingInput.builder()
-                .tenantId(tenantId)
-                .ownerUserId(ownerUserId)
-                .ids(attachmentIds)
+                .tenantId(input.tenantId())
+                .ownerUserId(input.ownerUserId())
+                .ids(input.attachmentIds())
                 .conversationId(conversationId)
                 .turnNo(turnNo)
                 .expiresAt(expiresAt.toInstant())
                 .build();
         attachmentService.bind(attachmentBinding);
-        return new StartedTurn(conversationId, turnNo, history);
+    }
+
+    private Long allocateTurn(ConsoleAiTurnStartInput input, String conversationId, OffsetDateTime expiresAt) {
+        ConsoleAiConversationAllocateTurnNoParam consoleAiConversationAllocateTurnNoParam =
+                ConsoleAiConversationAllocateTurnNoParam.builder()
+                        .tenantId(input.tenantId())
+                        .conversationId(conversationId)
+                        .ownerUserId(input.ownerUserId())
+                        .expiresAt(expiresAt)
+                        .contextVersion(input.contextVersion())
+                        .build();
+        Long turnNo = mapper.allocateTurnNo(consoleAiConversationAllocateTurnNoParam);
+        if (turnNo == null) {
+            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
+        }
+        return turnNo;
+    }
+
+    private void lockOrCreateConversation(
+            ConsoleAiTurnStartInput input,
+            String conversationId,
+            boolean creating,
+            OffsetDateTime now,
+            OffsetDateTime expiresAt) {
+        ConsoleAiConversationEntity conversation = mapper.selectForUpdate(input.tenantId(), conversationId);
+        if (conversation != null) {
+            if (!input.ownerUserId().equals(conversation.getOwnerUserId())
+                    || !conversation.getExpiresAt().isAfter(now)) {
+                throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
+            }
+            return;
+        }
+        if (!creating) {
+            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
+        }
+        ConsoleAiConversationEntity created = new ConsoleAiConversationEntity();
+        created.setId(conversationId);
+        created.setTenantId(input.tenantId());
+        created.setOwnerUserId(input.ownerUserId());
+        created.setTitle("AI conversation");
+        created.setContextVersion(input.contextVersion());
+        created.setExpiresAt(expiresAt);
+        mapper.insertConversation(created);
     }
 
     /** 轮次分配后保存加密提示词；插入冲突仍回滚外层事务，附件只在该记录写入成功后绑定。 */

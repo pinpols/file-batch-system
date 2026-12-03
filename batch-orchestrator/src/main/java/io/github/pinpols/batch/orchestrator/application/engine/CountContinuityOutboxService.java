@@ -60,43 +60,51 @@ public class CountContinuityOutboxService {
         }
         WorkflowNodeRunEntity current =
                 workflowNodeRunMapper.selectLatestByWorkflowRunIdAndNodeCode(workflowRunId, nodeCode);
-        Inspection inspection = new Inspection(run, nodeCode, current, null, null);
+        Inspection unresolved = new Inspection(run, nodeCode, current, null, null);
+        Declaration declaration = loadConnectedDeclaration(unresolved);
+        if (declaration == null) {
+            return;
+        }
+        inspectExecutionOutputs(workflowRunId, unresolved, declaration, currentOutputJson);
+    }
+
+    private Declaration loadConnectedDeclaration(Inspection inspection) {
+        String nodeCode = inspection.nodeCode();
         WorkflowRunExecutionSnapshot snapshot;
         try {
-            snapshot = WorkflowRunExecutionSnapshot.from(run);
+            snapshot = WorkflowRunExecutionSnapshot.from(inspection.run());
         } catch (RuntimeException invalidSnapshot) {
             writeResult(inspection, Decision.unverified("SNAPSHOT_INVALID"));
-            return;
+            return null;
         }
         if (snapshot == null) {
             writeResult(inspection, Decision.unverified("SNAPSHOT_UNAVAILABLE"));
-            return;
+            return null;
         }
         WorkflowNodeEntity definition = snapshot.node(nodeCode);
         if (definition == null) {
             writeResult(inspection, Decision.unverified("NODE_DEFINITION_MISSING"));
-            return;
+            return null;
         }
         Map<String, Object> params;
         try {
             params = readObject(definition.getNodeParams());
         } catch (JsonProcessingException invalidParams) {
             writeResult(inspection, Decision.unverified("DECLARATION_INVALID"));
-            return;
+            return null;
         }
         Object raw = params.get("countContinuity");
         if (raw == null) {
-            return;
+            return null;
         }
         if (raw instanceof Map<?, ?> declaration && Boolean.FALSE.equals(declaration.get("enabled"))) {
-            return;
+            return null;
         }
         Declaration declaration = readDeclaration(raw);
         if (declaration == null || nodeCode.equals(declaration.upstreamNodeCode())) {
             writeResult(inspection, Decision.unverified("DECLARATION_INVALID"));
-            return;
+            return null;
         }
-        inspection = new Inspection(run, nodeCode, current, null, declaration);
         WorkflowNodeEntity upstreamDefinition = snapshot.node(declaration.upstreamNodeCode());
         boolean upstreamDefinitionIsUnavailableOrDisconnected = !Boolean.TRUE.equals(definition.getEnabled())
                 || upstreamDefinition == null
@@ -104,12 +112,22 @@ public class CountContinuityOutboxService {
                 || snapshot.incoming(nodeCode).stream()
                         .noneMatch(edge -> declaration.upstreamNodeCode().equals(edge.getFromNodeCode()));
         if (upstreamDefinitionIsUnavailableOrDisconnected) {
-            writeResult(inspection, Decision.unverified("DATA_EDGE_MISSING"));
-            return;
+            Inspection disconnected =
+                    new Inspection(inspection.run(), nodeCode, inspection.current(), null, declaration);
+            writeResult(disconnected, Decision.unverified("DATA_EDGE_MISSING"));
+            return null;
         }
+        return declaration;
+    }
+
+    private void inspectExecutionOutputs(
+            Long workflowRunId, Inspection unresolved, Declaration declaration, String currentOutputJson) {
+        WorkflowRunEntity run = unresolved.run();
+        String nodeCode = unresolved.nodeCode();
+        WorkflowNodeRunEntity current = unresolved.current();
         WorkflowNodeRunEntity upstream = workflowNodeRunMapper.selectLatestByWorkflowRunIdAndNodeCode(
                 workflowRunId, declaration.upstreamNodeCode());
-        inspection = new Inspection(run, nodeCode, current, upstream, declaration);
+        Inspection inspection = new Inspection(run, nodeCode, current, upstream, declaration);
         if (!successfulExecution(current, workflowRunId, nodeCode)) {
             writeResult(inspection, Decision.unverified("CURRENT_NOT_SUCCESS"));
             return;
@@ -118,20 +136,26 @@ public class CountContinuityOutboxService {
             writeResult(inspection, Decision.unverified("UPSTREAM_NOT_SUCCESS"));
             return;
         }
-        Decision decision;
+        Decision decision = comparePersistedOutputs(current, upstream, declaration, currentOutputJson);
+        writeResult(inspection, decision);
+    }
+
+    private Decision comparePersistedOutputs(
+            WorkflowNodeRunEntity current,
+            WorkflowNodeRunEntity upstream,
+            Declaration declaration,
+            String currentOutputJson) {
         try {
             Map<String, Object> currentOutput = readObject(current.getOutput());
             Map<String, Object> expectedCurrentOutput = readObject(currentOutputJson);
             if (!currentOutput.equals(expectedCurrentOutput)) {
-                decision = Decision.unverified("CURRENT_OUTPUT_CHANGED");
-            } else {
-                Map<String, Object> upstreamOutput = readObject(upstream.getOutput());
-                decision = compare(upstreamOutput, currentOutput, declaration);
+                return Decision.unverified("CURRENT_OUTPUT_CHANGED");
             }
+            Map<String, Object> upstreamOutput = readObject(upstream.getOutput());
+            return compare(upstreamOutput, currentOutput, declaration);
         } catch (JsonProcessingException invalidOutput) {
-            decision = Decision.unverified("OUTPUT_INVALID");
+            return Decision.unverified("OUTPUT_INVALID");
         }
-        writeResult(inspection, decision);
     }
 
     private boolean successfulExecution(WorkflowNodeRunEntity node, Long runId, String nodeCode) {

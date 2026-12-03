@@ -432,29 +432,7 @@ public class ConsoleApiExceptionHandler {
 
         static PgConstraintViolation classify(String rawMsg, PostgresConstraintViolation violation) {
             if (violation != null) {
-                if (violation.matches("23514", "batch", "job_dependency", "ck_job_dependency_acyclic")) {
-                    return JOB_DEPENDENCY_CYCLE;
-                }
-                if (violation.matches(
-                                "23503",
-                                "batch",
-                                "external_event_expectation_definition",
-                                "fk_external_event_expectation_workflow_calendar")
-                        || violation.matches(
-                                "23503",
-                                "batch",
-                                "file_group_expectation_definition",
-                                "fk_file_group_expectation_workflow_calendar")) {
-                    return WORKFLOW_CALENDAR_EXPECTATION;
-                }
-                PgConstraintViolation structuredKind =
-                        switch (violation.sqlState()) {
-                            case "23514" -> CHECK;
-                            case "23505" -> UNIQUE;
-                            case "23503" -> FOREIGN_KEY;
-                            case "23502" -> NOT_NULL;
-                            default -> UNKNOWN;
-                        };
+                PgConstraintViolation structuredKind = classifyStructured(violation);
                 if (structuredKind != UNKNOWN) {
                     return structuredKind;
                 }
@@ -470,6 +448,31 @@ public class ConsoleApiExceptionHandler {
                 }
             }
             return UNKNOWN;
+        }
+
+        private static PgConstraintViolation classifyStructured(PostgresConstraintViolation violation) {
+            if (violation.matches("23514", "batch", "job_dependency", "ck_job_dependency_acyclic")) {
+                return JOB_DEPENDENCY_CYCLE;
+            }
+            if (violation.matches(
+                            "23503",
+                            "batch",
+                            "external_event_expectation_definition",
+                            "fk_external_event_expectation_workflow_calendar")
+                    || violation.matches(
+                            "23503",
+                            "batch",
+                            "file_group_expectation_definition",
+                            "fk_file_group_expectation_workflow_calendar")) {
+                return WORKFLOW_CALENDAR_EXPECTATION;
+            }
+            return switch (violation.sqlState()) {
+                case "23514" -> CHECK;
+                case "23505" -> UNIQUE;
+                case "23503" -> FOREIGN_KEY;
+                case "23502" -> NOT_NULL;
+                default -> UNKNOWN;
+            };
         }
     }
 

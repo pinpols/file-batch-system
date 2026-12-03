@@ -101,40 +101,21 @@ public class MaintenanceStateHolder {
     /** Admin 热更新入口,使用当前操作员写入共享状态审计字段。 */
     @Transactional
     public MaintenanceState update(MaintenanceState next, String operator) {
-        boolean enabled = next.enabled();
-        boolean readOnly = next.readOnly();
-        String message = next.message();
-        Instant etaAt = next.etaAt();
-        Instant startsAt = next.startsAt();
-        List<String> affectedServices = normalizeServices(next.affectedServices());
-        MaintenanceState normalized = new MaintenanceState(
-                enabled,
-                readOnly,
-                message,
-                etaAt,
-                startsAt,
-                affectedServices,
-                state.get().version(),
-                state.get().updatedAt(),
-                true);
+        MaintenanceState normalized = normalizeForUpdate(next);
         MaintenanceState current = state.get();
-        String servicesJson = writeServices(normalized.affectedServices());
-        MaintenanceStateUpdateParam updateParam = MaintenanceStateUpdateParam.builder()
-                .enabled(normalized.enabled())
-                .readOnly(normalized.readOnly())
-                .message(normalized.message())
-                .etaAt(normalized.etaAt())
-                .startsAt(normalized.startsAt())
-                .affectedServicesJson(servicesJson)
-                .updatedBy(EmptyValues.isBlank(operator) ? "console-admin" : operator)
-                .expectedVersion(current.version())
-                .build();
+        MaintenanceStateUpdateParam updateParam = toUpdateParam(normalized, current, operator);
         int updated = mapper.updateIfVersion(updateParam);
         if (updated != 1) {
             refreshFromStore();
             throw new ConcurrentModificationException("maintenance state changed; reload and retry");
         }
-        MaintenanceState applied = new MaintenanceState(
+        MaintenanceState applied = toAppliedState(normalized, current);
+        publishAfterCommit(applied);
+        return applied;
+    }
+
+    private static MaintenanceState toAppliedState(MaintenanceState normalized, MaintenanceState current) {
+        return new MaintenanceState(
                 normalized.enabled(),
                 normalized.readOnly(),
                 normalized.message(),
@@ -144,6 +125,9 @@ public class MaintenanceStateHolder {
                 current.version() + 1,
                 Instant.now(),
                 true);
+    }
+
+    private void publishAfterCommit(MaintenanceState applied) {
         // 请求拦截和通知同步只能观察已提交状态；事务回滚不能留下虚假的维护窗口。
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -155,7 +139,40 @@ public class MaintenanceStateHolder {
         } else {
             state.set(applied);
         }
-        return applied;
+    }
+
+    private MaintenanceStateUpdateParam toUpdateParam(
+            MaintenanceState normalized, MaintenanceState current, String operator) {
+        String servicesJson = writeServices(normalized.affectedServices());
+        return MaintenanceStateUpdateParam.builder()
+                .enabled(normalized.enabled())
+                .readOnly(normalized.readOnly())
+                .message(normalized.message())
+                .etaAt(normalized.etaAt())
+                .startsAt(normalized.startsAt())
+                .affectedServicesJson(servicesJson)
+                .updatedBy(EmptyValues.isBlank(operator) ? "console-admin" : operator)
+                .expectedVersion(current.version())
+                .build();
+    }
+
+    private MaintenanceState normalizeForUpdate(MaintenanceState next) {
+        boolean enabled = next.enabled();
+        boolean readOnly = next.readOnly();
+        String message = next.message();
+        Instant etaAt = next.etaAt();
+        Instant startsAt = next.startsAt();
+        List<String> affectedServices = normalizeServices(next.affectedServices());
+        return new MaintenanceState(
+                enabled,
+                readOnly,
+                message,
+                etaAt,
+                startsAt,
+                affectedServices,
+                state.get().version(),
+                state.get().updatedAt(),
+                true);
     }
 
     /** 共享状态不可确认时保持写保护，直至当前副本重新确认状态。 */

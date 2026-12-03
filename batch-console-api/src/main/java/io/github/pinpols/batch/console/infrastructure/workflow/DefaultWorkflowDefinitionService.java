@@ -129,17 +129,7 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
         String validatedCalendarCode = validateCalendarReference(resolvedTenant, request.getCalendarCode());
         request.setCalendarCode(validatedCalendarCode);
 
-        WorkflowDefinitionEntity entity = new WorkflowDefinitionEntity();
-        entity.setTenantId(resolvedTenant);
-        entity.setWorkflowCode(request.getWorkflowCode());
-        entity.setWorkflowName(request.getWorkflowName());
-        entity.setWorkflowType(request.getWorkflowType());
-        applyScheduleConfiguration(entity, request, null);
-        String validatedScheduleDependency =
-                validateScheduleDependency(resolvedTenant, request.getDependsOnJobCode(), null);
-        entity.setDependsOnJobCode(validatedScheduleDependency);
-        entity.setVersion(1);
-        entity.setEnabled(request.getEnabled() == null || request.getEnabled());
+        WorkflowDefinitionEntity entity = buildNewDefinition(resolvedTenant, request);
         requirePublishedJobReferences(resolvedTenant, entity, request.getNodes());
         definitionMapper.insert(entity);
 
@@ -178,6 +168,21 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
         writeSupport.appendVersionSnapshot(command);
     }
 
+    private WorkflowDefinitionEntity buildNewDefinition(String resolvedTenant, WorkflowDefinitionSaveRequest request) {
+        WorkflowDefinitionEntity entity = new WorkflowDefinitionEntity();
+        entity.setTenantId(resolvedTenant);
+        entity.setWorkflowCode(request.getWorkflowCode());
+        entity.setWorkflowName(request.getWorkflowName());
+        entity.setWorkflowType(request.getWorkflowType());
+        applyScheduleConfiguration(entity, request, null);
+        String validatedScheduleDependency =
+                validateScheduleDependency(resolvedTenant, request.getDependsOnJobCode(), null);
+        entity.setDependsOnJobCode(validatedScheduleDependency);
+        entity.setVersion(1);
+        entity.setEnabled(request.getEnabled() == null || request.getEnabled());
+        return entity;
+    }
+
     @Override
     @Transactional
     public WorkflowDefinitionDetailResponse fullUpdate(
@@ -194,6 +199,29 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
                     ResultCode.INVALID_ARGUMENT, "error.workflow_full_update.code_immutable", def.getWorkflowCode());
         }
 
+        requireDesignLock(resolvedTenant, id, currentUser);
+
+        String dependsOnJobCode = validateCanvasUpdate(resolvedTenant, id, def, body);
+
+        WorkflowDefinitionVersionUpdateParam versionedUpdate =
+                buildVersionedUpdateParam(resolvedTenant, id, request, body, def, dependsOnJobCode);
+        int rows = definitionMapper.updateAndBumpVersion(versionedUpdate);
+        requireVersionUpdated(rows, request.getExpectedVersion(), def.getVersion());
+
+        Map<String, String> existingNodeParams = writeSupport.readNodeParams(resolvedTenant, id);
+        nodeMapper.deleteByWorkflowDefinitionId(id);
+        edgeMapper.deleteByWorkflowDefinitionId(id);
+        writeSupport.upsertNodesAndEdges(resolvedTenant, id, body, existingNodeParams);
+
+        appendFullUpdateSnapshot(resolvedTenant, id, def, body, currentUser);
+
+        cacheInvalidationService.evictWorkflowDefinition(resolvedTenant, def.getWorkflowCode());
+        publishRefresh(resolvedTenant, "workflow-definition-full-updated");
+
+        return loadDetail(resolvedTenant, id);
+    }
+
+    private void requireDesignLock(String resolvedTenant, Long id, String currentUser) {
         // 锁归属校验:必须当前 user 持锁(锁不存在 → CONFLICT 让前端重新申请;别人持锁 → CONFLICT 含 lockedBy)
         LockHolder holder = designLockService.currentHolder(resolvedTenant, id);
         if (holder == null) {
@@ -202,7 +230,68 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
         if (!holder.lockedBy().equals(currentUser)) {
             throw BizException.of(ResultCode.CONFLICT, "error.workflow_design_lock.held_by_other", holder.lockedBy());
         }
+    }
 
+    private WorkflowDefinitionVersionUpdateParam buildVersionedUpdateParam(
+            String resolvedTenant,
+            Long id,
+            WorkflowDefinitionFullUpdateRequest request,
+            WorkflowDefinitionSaveRequest body,
+            WorkflowDefinitionEntity def,
+            String dependsOnJobCode) {
+        return WorkflowDefinitionVersionUpdateParam.builder()
+                .tenantId(resolvedTenant)
+                .id(id)
+                .expectedVersion(request.getExpectedVersion())
+                .workflowName(body.getWorkflowName())
+                .workflowType(body.getWorkflowType())
+                .enabled(body.getEnabled() != null ? body.getEnabled() : def.getEnabled())
+                .scheduleType(def.getScheduleType())
+                .scheduleExpr(def.getScheduleExpr())
+                .timezone(def.getTimezone())
+                .triggerMode(def.getTriggerMode())
+                .calendarCode(def.getCalendarCode())
+                .dependsOnJobCode(dependsOnJobCode)
+                .description(def.getDescription())
+                .build();
+    }
+
+    private void requireVersionUpdated(int rows, Integer expectedVersion, Integer currentVersion) {
+        if (rows == 0) {
+            throw BizException.of(
+                    ResultCode.CONFLICT,
+                    "error.workflow_full_update.version_conflict",
+                    expectedVersion,
+                    currentVersion);
+        }
+    }
+
+    private void appendFullUpdateSnapshot(
+            String resolvedTenant,
+            Long id,
+            WorkflowDefinitionEntity def,
+            WorkflowDefinitionSaveRequest body,
+            String currentUser) {
+        // 画布保存不写定时开关，快照必须取保存后的实际值，不能用保存前读取的开关。
+        WorkflowDefinitionEntity persisted = Preconditions.requireFound(
+                definitionMapper.selectById(resolvedTenant, id), ERR_WORKFLOW_NOT_FOUND + id);
+        // 同事务追加版本快照(workflow-dag-designer Polish):版本号取 CAS 更新后的实际值。
+        // 版本协作者序列化当前持久化后的 entity list — 与 detail 读路径一致，
+        // 避免基于 request DTO 序列化导致下游字段差异。
+        WorkflowVersionSnapshotCommand snapshotCommand = WorkflowVersionSnapshotCommand.builder()
+                .tenantId(resolvedTenant)
+                .definitionId(id)
+                .workflowCode(def.getWorkflowCode())
+                .version(persisted.getVersion())
+                .body(body)
+                .scheduleEnabled(persisted.getScheduleEnabled())
+                .savedBy(currentUser)
+                .build();
+        writeSupport.appendVersionSnapshot(snapshotCommand);
+    }
+
+    private String validateCanvasUpdate(
+            String resolvedTenant, Long id, WorkflowDefinitionEntity def, WorkflowDefinitionSaveRequest body) {
         assertManagedSingleJobGraph(resolvedTenant, def, body);
         String previousCalendarCode = def.getCalendarCode();
         applyScheduleConfiguration(def, body, def);
@@ -221,57 +310,7 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
         effectiveDefinition.setEnabled(body.getEnabled() != null ? body.getEnabled() : def.getEnabled());
         effectiveDefinition.setScheduleEnabled(def.getScheduleEnabled());
         requirePublishedJobReferences(resolvedTenant, effectiveDefinition, body.getNodes());
-
-        WorkflowDefinitionVersionUpdateParam versionedUpdate = WorkflowDefinitionVersionUpdateParam.builder()
-                .tenantId(resolvedTenant)
-                .id(id)
-                .expectedVersion(request.getExpectedVersion())
-                .workflowName(body.getWorkflowName())
-                .workflowType(body.getWorkflowType())
-                .enabled(body.getEnabled() != null ? body.getEnabled() : def.getEnabled())
-                .scheduleType(def.getScheduleType())
-                .scheduleExpr(def.getScheduleExpr())
-                .timezone(def.getTimezone())
-                .triggerMode(def.getTriggerMode())
-                .calendarCode(def.getCalendarCode())
-                .dependsOnJobCode(dependsOnJobCode)
-                .description(def.getDescription())
-                .build();
-        int rows = definitionMapper.updateAndBumpVersion(versionedUpdate);
-        if (rows == 0) {
-            throw BizException.of(
-                    ResultCode.CONFLICT,
-                    "error.workflow_full_update.version_conflict",
-                    request.getExpectedVersion(),
-                    def.getVersion());
-        }
-
-        Map<String, String> existingNodeParams = writeSupport.readNodeParams(resolvedTenant, id);
-        nodeMapper.deleteByWorkflowDefinitionId(id);
-        edgeMapper.deleteByWorkflowDefinitionId(id);
-        writeSupport.upsertNodesAndEdges(resolvedTenant, id, body, existingNodeParams);
-
-        // 画布保存不写定时开关，快照必须取保存后的实际值，不能用保存前读取的开关。
-        WorkflowDefinitionEntity persisted = Preconditions.requireFound(
-                definitionMapper.selectById(resolvedTenant, id), ERR_WORKFLOW_NOT_FOUND + id);
-        // 同事务追加版本快照(workflow-dag-designer Polish):版本号取 CAS 更新后的实际值。
-        // 版本协作者序列化当前持久化后的 entity list — 与 detail 读路径一致，
-        // 避免基于 request DTO 序列化导致下游字段差异。
-        WorkflowVersionSnapshotCommand snapshotCommand = WorkflowVersionSnapshotCommand.builder()
-                .tenantId(resolvedTenant)
-                .definitionId(id)
-                .workflowCode(def.getWorkflowCode())
-                .version(persisted.getVersion())
-                .body(body)
-                .scheduleEnabled(persisted.getScheduleEnabled())
-                .savedBy(currentUser)
-                .build();
-        writeSupport.appendVersionSnapshot(snapshotCommand);
-
-        cacheInvalidationService.evictWorkflowDefinition(resolvedTenant, def.getWorkflowCode());
-        publishRefresh(resolvedTenant, "workflow-definition-full-updated");
-
-        return loadDetail(resolvedTenant, id);
+        return dependsOnJobCode;
     }
 
     @Override
@@ -322,28 +361,7 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
         if (Boolean.TRUE.equals(current.getEnabled())) {
             requireSavedJobReferences(resolvedTenant, id);
         }
-        String dependsOnJobCode = validateScheduleDependency(
-                resolvedTenant, request.getDependsOnJobCode(), current.getSingleJobDefinitionId());
-        String scheduleType = request.getScheduleType().trim();
-        String triggerMode = EmptyValues.hasText(request.getTriggerMode())
-                ? request.getTriggerMode().trim()
-                : defaultTriggerMode(scheduleType);
-        String validatedCalendarCode = validateCalendarReference(resolvedTenant, request.getCalendarCode());
-        request.setCalendarCode(validatedCalendarCode);
-        rejectCalendarChangeWithExpectations(resolvedTenant, id, current.getCalendarCode(), request.getCalendarCode());
-        String scheduleExpr =
-                "CRON".equals(scheduleType) || "FIXED_RATE".equals(scheduleType) ? request.getScheduleExpr() : null;
-        WorkflowScheduleUpdateParam scheduleUpdate = WorkflowScheduleUpdateParam.builder()
-                .tenantId(resolvedTenant)
-                .id(id)
-                .expectedVersion(request.getExpectedVersion())
-                .scheduleType(scheduleType)
-                .scheduleExpr(scheduleExpr)
-                .timezone(request.getTimezone())
-                .triggerMode(triggerMode)
-                .calendarCode(request.getCalendarCode())
-                .dependsOnJobCode(dependsOnJobCode)
-                .build();
+        WorkflowScheduleUpdateParam scheduleUpdate = prepareScheduleUpdate(resolvedTenant, id, request, current);
         int rows = definitionMapper.updateScheduleConfiguration(scheduleUpdate);
         if (rows == 0) {
             throw BizException.of(
@@ -355,6 +373,40 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
         WorkflowDefinitionEntity updatedDefinitionRead = definitionMapper.selectById(resolvedTenant, id);
         WorkflowDefinitionEntity updated =
                 Preconditions.requireFound(updatedDefinitionRead, ERR_WORKFLOW_NOT_FOUND + id);
+        appendScheduleSnapshot(resolvedTenant, id, updated, currentUser);
+        cacheInvalidationService.evictWorkflowDefinition(resolvedTenant, updated.getWorkflowCode());
+        publishRefresh(resolvedTenant, "workflow-schedule-updated");
+        return loadDetail(resolvedTenant, id);
+    }
+
+    private WorkflowScheduleUpdateParam prepareScheduleUpdate(
+            String resolvedTenant, Long id, WorkflowScheduleUpdateRequest request, WorkflowDefinitionEntity current) {
+        String dependsOnJobCode = validateScheduleDependency(
+                resolvedTenant, request.getDependsOnJobCode(), current.getSingleJobDefinitionId());
+        String scheduleType = request.getScheduleType().trim();
+        String triggerMode = EmptyValues.hasText(request.getTriggerMode())
+                ? request.getTriggerMode().trim()
+                : defaultTriggerMode(scheduleType);
+        String validatedCalendarCode = validateCalendarReference(resolvedTenant, request.getCalendarCode());
+        request.setCalendarCode(validatedCalendarCode);
+        rejectCalendarChangeWithExpectations(resolvedTenant, id, current.getCalendarCode(), request.getCalendarCode());
+        String scheduleExpr =
+                "CRON".equals(scheduleType) || "FIXED_RATE".equals(scheduleType) ? request.getScheduleExpr() : null;
+        return WorkflowScheduleUpdateParam.builder()
+                .tenantId(resolvedTenant)
+                .id(id)
+                .expectedVersion(request.getExpectedVersion())
+                .scheduleType(scheduleType)
+                .scheduleExpr(scheduleExpr)
+                .timezone(request.getTimezone())
+                .triggerMode(triggerMode)
+                .calendarCode(request.getCalendarCode())
+                .dependsOnJobCode(dependsOnJobCode)
+                .build();
+    }
+
+    private void appendScheduleSnapshot(
+            String resolvedTenant, Long id, WorkflowDefinitionEntity updated, String currentUser) {
         WorkflowDefinitionSaveRequest snapshot = new WorkflowDefinitionSaveRequest();
         snapshot.setWorkflowName(updated.getWorkflowName());
         snapshot.setWorkflowType(updated.getWorkflowType());
@@ -375,9 +427,6 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
                 .savedBy(currentUser)
                 .build();
         writeSupport.appendVersionSnapshot(snapshotCommand);
-        cacheInvalidationService.evictWorkflowDefinition(resolvedTenant, updated.getWorkflowCode());
-        publishRefresh(resolvedTenant, "workflow-schedule-updated");
-        return loadDetail(resolvedTenant, id);
     }
 
     private String validateScheduleDependency(String tenantId, String requestedJobCode, Long managedJobDefinitionId) {

@@ -77,6 +77,11 @@ public class CompleteStep implements ExportStageStep {
             fileMetadata.put(PipelineRuntimeKeys.EXPORT_SNAPSHOT, attrs.get(PipelineRuntimeKeys.EXPORT_SNAPSHOT));
         }
         fileRecords.updateFileStatus(fileId, nextStatus, fileMetadata);
+        appendCompletionAudit(context, attrs, fileId);
+        return ExportStageResult.success(stage());
+    }
+
+    private void appendCompletionAudit(ExportJobContext context, Map<String, Object> attrs, Long fileId) {
         Map<String, Object> detailSummary = new LinkedHashMap<>();
         detailSummary.put(KEY_RECORD_COUNT, attrs.get(KEY_RECORD_COUNT));
         detailSummary.put(PipelineRuntimeKeys.FILE_SIZE_BYTES, attrs.get(PipelineRuntimeKeys.FILE_SIZE_BYTES));
@@ -96,6 +101,5 @@ public class CompleteStep implements ExportStageStep {
                 .evidenceRef(evidenceRef)
                 .detailSummary(detailSummary)
                 .build());
-        return ExportStageResult.success(stage());
     }
 }

@@ -51,6 +51,12 @@ public class QuartzCronPreviewService implements CronPreviewService {
         }
         cron.setTimeZone(TimeZone.getTimeZone(timezoneProvider.defaultZone()));
 
+        List<String> next = nextFireTimes(cron, previewCount);
+        return new CronPreviewResponse(
+                trimmed, true, null, next, timezoneProvider.defaultZone().getId());
+    }
+
+    private List<String> nextFireTimes(CronExpression cron, int previewCount) {
         List<String> next = new ArrayList<>(previewCount);
         // 当前时刻走统一入口 BatchDateTimeSupport.nowInstant()(coding-conventions §20.1 禁止业务代码直接用
         // Instant.now());Quartz 的 CronExpression 只接受 java.util.Date,故在边界用 Date.from 桥接,
@@ -62,7 +68,6 @@ public class QuartzCronPreviewService implements CronPreviewService {
             next.add(fireTime.toInstant().toString());
             cursor = fireTime;
         }
-        return new CronPreviewResponse(
-                trimmed, true, null, next, timezoneProvider.defaultZone().getId());
+        return next;
     }
 }

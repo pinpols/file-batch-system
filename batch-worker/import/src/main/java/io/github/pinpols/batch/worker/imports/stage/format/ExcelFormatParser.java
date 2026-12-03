@@ -103,6 +103,7 @@ public class ExcelFormatParser implements FormatParser {
                 importPayload == null ? null : importPayload.headerRows(), templateConfig, "header_rows", 1);
         List<ColumnBinding> bindings = loadColumnBindings(support.templateFieldMappings(templateConfig));
         long previewRows = resolvePreviewRows(templateConfig);
+        SaxRowOptions rowOptions = new SaxRowOptions(preserveLogicalRow, headerRows, bindings, previewRows);
 
         Path tempFile = null;
         if (excelBytes.length > FILE_BACKED_THRESHOLD_BYTES) {
@@ -112,35 +113,7 @@ public class ExcelFormatParser implements FormatParser {
         try (OPCPackage pkg = tempFile != null
                 ? OPCPackage.open(tempFile.toFile(), PackageAccess.READ)
                 : OPCPackage.open(new ByteArrayInputStream(excelBytes))) {
-            XSSFReader reader = new XSSFReader(pkg);
-            ReadOnlySharedStringsTable strings = new ReadOnlySharedStringsTable(pkg);
-            StylesTable styles = reader.getStylesTable();
-            DataFormatter formatter = new DataFormatter();
-            XSSFReader.SheetIterator iter = (XSSFReader.SheetIterator) reader.getSheetsData();
-            SheetSelector selector = resolveSheetSelector(templateConfig);
-            List<String> seenSheetNames = new ArrayList<>();
-            int idx = 0;
-            while (iter.hasNext()) {
-                try (InputStream sheetStream = iter.next()) {
-                    String sheetName = iter.getSheetName();
-                    seenSheetNames.add(sheetName);
-                    if (selector.matches(idx, sheetName)) {
-                        SaxRowAccumulator accumulator = new SaxRowAccumulator(
-                                context, writer, preserveLogicalRow, headerRows, bindings, previewRows);
-                        parseSheetXml(sheetStream, accumulator, styles, strings, formatter);
-                        return accumulator.recordNo;
-                    }
-                }
-                idx++;
-            }
-            // Item 5：按名选 sheet 但没匹配上 → 明确报错列出实际 sheet 名,而非静默返回 0。
-            if (selector.byName()) {
-                throw BizException.of(
-                        ResultCode.INVALID_ARGUMENT,
-                        "error.import.parse.excel_sheet_not_found",
-                        selector.sheetName(),
-                        seenSheetNames.toString());
-            }
+            return parseSelectedSheet(pkg, context, writer, templateConfig, rowOptions);
         } finally {
             if (tempFile != null) {
                 try {
@@ -149,6 +122,49 @@ public class ExcelFormatParser implements FormatParser {
                     // best-effort,JVM 退出时 OS 也会清理 /tmp
                 }
             }
+        }
+    }
+
+    private long parseSelectedSheet(
+            OPCPackage pkg,
+            ImportJobContext context,
+            BufferedWriter writer,
+            Object templateConfig,
+            SaxRowOptions rowOptions)
+            throws Exception {
+        XSSFReader reader = new XSSFReader(pkg);
+        ReadOnlySharedStringsTable strings = new ReadOnlySharedStringsTable(pkg);
+        StylesTable styles = reader.getStylesTable();
+        DataFormatter formatter = new DataFormatter();
+        XSSFReader.SheetIterator iter = (XSSFReader.SheetIterator) reader.getSheetsData();
+        SheetSelector selector = resolveSheetSelector(templateConfig);
+        List<String> seenSheetNames = new ArrayList<>();
+        int idx = 0;
+        while (iter.hasNext()) {
+            try (InputStream sheetStream = iter.next()) {
+                String sheetName = iter.getSheetName();
+                seenSheetNames.add(sheetName);
+                if (selector.matches(idx, sheetName)) {
+                    SaxRowAccumulator accumulator = new SaxRowAccumulator(
+                            context,
+                            writer,
+                            rowOptions.preserveLogicalRow(),
+                            rowOptions.headerRows(),
+                            rowOptions.bindings(),
+                            rowOptions.previewRows());
+                    parseSheetXml(sheetStream, accumulator, styles, strings, formatter);
+                    return accumulator.recordNo;
+                }
+            }
+            idx++;
+        }
+        // Item 5：按名选 sheet 但没匹配上 → 明确报错列出实际 sheet 名,而非静默返回 0。
+        if (selector.byName()) {
+            throw BizException.of(
+                    ResultCode.INVALID_ARGUMENT,
+                    "error.import.parse.excel_sheet_not_found",
+                    selector.sheetName(),
+                    seenSheetNames.toString());
         }
         return 0L;
     }
@@ -333,6 +349,9 @@ public class ExcelFormatParser implements FormatParser {
     private record ColumnBinding(String source, String target) {}
 
     /** sheet 选择策略:按 index 或按名。 */
+    private record SaxRowOptions(
+            boolean preserveLogicalRow, int headerRows, List<ColumnBinding> bindings, long previewRows) {}
+
     private record SheetSelector(int index, String sheetName) {
         static SheetSelector byIndex(int index) {
             return new SheetSelector(index, null);
@@ -422,26 +441,14 @@ public class ExcelFormatParser implements FormatParser {
             if (currentRow.isEmpty()) {
                 return;
             }
-            int maxCol = currentRow.lastKey();
-            List<String> cells = new ArrayList<>(maxCol + 1);
-            for (int c = 0; c <= maxCol; c++) {
-                cells.add(currentRow.getOrDefault(c, ""));
-            }
+            List<String> cells = readCurrentCells();
             if (isAllBlank(cells)) {
                 return;
             }
             if (headerRowsSeen < headerRows) {
                 headerRowsSeen++;
                 if (headerRowsSeen == headerRows) {
-                    headers = new ArrayList<>(cells);
-                    while (headers.size() > MAX_EXCEL_COLUMNS) {
-                        headers.remove(headers.size() - 1);
-                    }
-                    if (headers.isEmpty()) {
-                        headers = support.defaultHeaders();
-                    }
-                    // Item 3：表头解析完成即做存在性校验,缺列 fail-fast(BizException 沿 SAX parse 抛出)。
-                    validateHeaders(headers, bindings);
+                    installHeaders(cells);
                 }
                 return;
             }
@@ -449,6 +456,35 @@ public class ExcelFormatParser implements FormatParser {
                 headers = support.defaultHeaders();
             }
             recordNo++;
+            writeContentRow(cells);
+            // Item 3：preview 抽样到上限,早停,不全量解析剩余行。
+            if (previewRows > 0 && recordNo >= previewRows) {
+                throw new PreviewLimitReachedException();
+            }
+        }
+
+        private List<String> readCurrentCells() {
+            int maxCol = currentRow.lastKey();
+            List<String> cells = new ArrayList<>(maxCol + 1);
+            for (int c = 0; c <= maxCol; c++) {
+                cells.add(currentRow.getOrDefault(c, ""));
+            }
+            return cells;
+        }
+
+        private void installHeaders(List<String> cells) {
+            headers = new ArrayList<>(cells);
+            while (headers.size() > MAX_EXCEL_COLUMNS) {
+                headers.remove(headers.size() - 1);
+            }
+            if (headers.isEmpty()) {
+                headers = support.defaultHeaders();
+            }
+            // Item 3：表头解析完成即做存在性校验,缺列 fail-fast(BizException 沿 SAX parse 抛出)。
+            validateHeaders(headers, bindings);
+        }
+
+        private void writeContentRow(List<String> cells) {
             try {
                 Map<String, String> rowMap = buildRowMapFromCells(cells, headers, bindings);
                 support.collectSchemaFields(context, rowMap);
@@ -473,10 +509,6 @@ public class ExcelFormatParser implements FormatParser {
                 SourceLocator sourceLocator = new SourceLocator(physicalRow, errorColumn);
                 support.recordParseError(
                         context, recordNo, ERROR_CODE_EXCEL_INVALID, errorMessage, cells, sourceLocator);
-            }
-            // Item 3：preview 抽样到上限,早停,不全量解析剩余行。
-            if (previewRows > 0 && recordNo >= previewRows) {
-                throw new PreviewLimitReachedException();
             }
         }
 

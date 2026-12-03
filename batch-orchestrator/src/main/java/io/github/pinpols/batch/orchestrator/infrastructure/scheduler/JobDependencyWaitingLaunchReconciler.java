@@ -151,6 +151,11 @@ public class JobDependencyWaitingLaunchReconciler {
             return;
         }
 
+        retryRestoredLaunch(tenantId, entry, restored);
+    }
+
+    private void retryRestoredLaunch(
+            String tenantId, JobDependencyWaitingLaunchEntity entry, Optional<LaunchRequest> restored) {
         try {
             LaunchRequest launchRequest = restored.get();
             LaunchResponse response = launchServiceProvider.getObject().launch(launchRequest);

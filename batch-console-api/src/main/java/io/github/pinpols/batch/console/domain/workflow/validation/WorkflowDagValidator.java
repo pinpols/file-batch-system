@@ -66,13 +66,21 @@ public class WorkflowDagValidator {
         List<NodeItem> nodes = request.getNodes() == null ? List.of() : request.getNodes();
         List<EdgeItem> edges = request.getEdges() == null ? List.of() : request.getEdges();
 
-        // 1. 节点数上限
         if (nodes.size() > MAX_NODES) {
             throw BizException.of(
                     ResultCode.VALIDATION_ERROR, "error.workflow.dag.too_many_nodes", nodes.size(), MAX_NODES);
         }
 
-        // 2. nodeCode 唯一 + 收集节点信息
+        DagNodes dagNodes = validateNodes(nodes);
+        Set<String> nodeCodes = dagNodes.codes();
+        validateEdgeEndpoints(edges, nodeCodes);
+        DagAdjacency adjacency = buildAdjacency(nodeCodes, edges);
+        detectCycle(nodeCodes, adjacency.links(), adjacency.inDegree());
+        detectUnreachable(dagNodes.startCode(), nodeCodes, adjacency.links());
+        validateNodeReferences(nodes, adjacency.inDegree(), adjacency.outDegree());
+    }
+
+    private DagNodes validateNodes(List<NodeItem> nodes) {
         Set<String> nodeCodes = new HashSet<>();
         List<String> startNodes = new ArrayList<>();
         List<String> endNodes = new ArrayList<>();
@@ -95,7 +103,6 @@ public class WorkflowDagValidator {
             }
         }
 
-        // 3/4. START / END 数量
         if (startNodes.size() != 1) {
             throw BizException.of(
                     ResultCode.VALIDATION_ERROR, "error.workflow.dag.start_count_invalid", startNodes.size());
@@ -103,8 +110,10 @@ public class WorkflowDagValidator {
         if (endNodes.isEmpty()) {
             throw BizException.of(ResultCode.VALIDATION_ERROR, "error.workflow.dag.missing_end");
         }
+        return new DagNodes(nodeCodes, startNodes.get(0));
+    }
 
-        // 5. 边端点必须存在
+    private void validateEdgeEndpoints(List<EdgeItem> edges, Set<String> nodeCodes) {
         for (EdgeItem e : edges) {
             if (!nodeCodes.contains(e.getFromNodeCode())) {
                 throw BizException.of(
@@ -121,8 +130,9 @@ public class WorkflowDagValidator {
                         e.getToNodeCode());
             }
         }
+    }
 
-        // 构建邻接表 + 出度统计
+    private DagAdjacency buildAdjacency(Set<String> nodeCodes, List<EdgeItem> edges) {
         Map<String, List<String>> adj = new HashMap<>();
         Map<String, Integer> inDegree = new HashMap<>();
         Map<String, Integer> outDegree = new HashMap<>();
@@ -136,16 +146,13 @@ public class WorkflowDagValidator {
             inDegree.merge(e.getToNodeCode(), 1, Integer::sum);
             outDegree.merge(e.getFromNodeCode(), 1, Integer::sum);
         }
-
-        // 6. 无环 — Kahn 拓扑排序;visited < total 即存在环
-        detectCycle(nodeCodes, adj, inDegree);
-
-        // 7. 无孤立节点 — 从 START BFS,每个非 START 节点必须可达
-        detectUnreachable(startNodes.get(0), nodeCodes, adj);
-
-        // 8/9/10/11. 节点字段引用完整性
-        validateNodeReferences(nodes, inDegree, outDegree);
+        return new DagAdjacency(adj, inDegree, outDegree);
     }
+
+    private record DagNodes(Set<String> codes, String startCode) {}
+
+    private record DagAdjacency(
+            Map<String, List<String>> links, Map<String, Integer> inDegree, Map<String, Integer> outDegree) {}
 
     /** JOB / retired FILE_STEP / GATEWAY 节点字段引用完整性。 */
     private void validateNodeReferences(

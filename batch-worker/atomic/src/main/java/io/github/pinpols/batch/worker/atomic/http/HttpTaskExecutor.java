@@ -218,38 +218,10 @@ public class HttpTaskExecutor implements BatchTaskExecutor {
     @Override
     public TaskResult execute(TaskContext ctx) {
         try {
-            // Lane C:扫 parameters,但排除 HTTP executor 协议显式的 `auth` 子树(其内
-            // username/password/token 是 protocol 一部分)。其他位置出现的 password / token / secret 仍拒。
-            // Console 表单层已负责提示 auth.password 优先使用 env reference；此处仍保留协议兼容白名单。
-            Map<String, Object> paramsForScan = ctx.parameters();
-            if (paramsForScan != null && paramsForScan.containsKey(PARAM_AUTH)) {
-                Map<String, Object> filtered = new LinkedHashMap<>(paramsForScan);
-                filtered.remove(PARAM_AUTH);
-                SensitiveDataValidator.rejectIfContainsSensitiveKeys(filtered, "atomic.http.parameters");
-            } else {
-                SensitiveDataValidator.rejectIfContainsSensitiveKeys(paramsForScan, "atomic.http.parameters");
-            }
+            validateParameters(ctx.parameters());
             Invocation inv = parseInvocation(ctx);
             if (ctx.isDryRun()) {
-                // ADR-026 §dry-run:不发出 HTTP 请求,只回传将要发的 method + url + header keys + body 长度。
-                // 不回传 header value(可能含 auth bearer / cookie),不回传 body 文本(可能含敏感载荷)。
-                String plannedEndpoint = SecretMasking.maskEndpoint(inv.uri.toString());
-                Map<String, Object> planned = new LinkedHashMap<>();
-                planned.put(PipelineRuntimeKeys.DRY_RUN, true);
-                planned.put("plannedAction", "http");
-                planned.put(PARAM_METHOD, inv.method);
-                planned.put(PARAM_URL, plannedEndpoint);
-                planned.put("headerKeys", List.copyOf(inv.headers.keySet()));
-                planned.put("bodyBytes", inv.body == null ? 0 : inv.body.getBytes(StandardCharsets.UTF_8).length);
-                planned.put(PARAM_TIMEOUT, inv.timeout.toSeconds());
-                planned.put(PARAM_EXPECT_STATUS, inv.expectedStatus);
-                log.info(
-                        "http executor dry-run skipped real request: tenantId={}, jobCode={}, method={}," + " url={}",
-                        ctx.tenantId(),
-                        ctx.jobCode(),
-                        inv.method,
-                        plannedEndpoint);
-                return TaskResult.ok("dry-run: " + inv.method + " " + plannedEndpoint + " (not sent)", planned);
+                return planDryRun(ctx, inv);
             }
             return runWithRetry(inv);
         } catch (HttpValidationException ex) {
@@ -279,6 +251,41 @@ public class HttpTaskExecutor implements BatchTaskExecutor {
             String failureMessage = exceptionMessage == null ? ex.getClass().getSimpleName() : ex.getMessage();
             return AtomicErrorCode.fail(AtomicErrorCode.EXECUTION_FAILED, failureMessage, ex);
         }
+    }
+
+    private void validateParameters(Map<String, Object> paramsForScan) {
+        // Lane C:扫 parameters,但排除 HTTP executor 协议显式的 `auth` 子树(其内
+        // username/password/token 是 protocol 一部分)。其他位置出现的 password / token / secret 仍拒。
+        // Console 表单层已负责提示 auth.password 优先使用 env reference；此处仍保留协议兼容白名单。
+        if (paramsForScan != null && paramsForScan.containsKey(PARAM_AUTH)) {
+            Map<String, Object> filtered = new LinkedHashMap<>(paramsForScan);
+            filtered.remove(PARAM_AUTH);
+            SensitiveDataValidator.rejectIfContainsSensitiveKeys(filtered, "atomic.http.parameters");
+        } else {
+            SensitiveDataValidator.rejectIfContainsSensitiveKeys(paramsForScan, "atomic.http.parameters");
+        }
+    }
+
+    private TaskResult planDryRun(TaskContext ctx, Invocation inv) {
+        // ADR-026 §dry-run:不发出 HTTP 请求,只回传将要发的 method + url + header keys + body 长度。
+        // 不回传 header value(可能含 auth bearer / cookie),不回传 body 文本(可能含敏感载荷)。
+        String plannedEndpoint = SecretMasking.maskEndpoint(inv.uri.toString());
+        Map<String, Object> planned = new LinkedHashMap<>();
+        planned.put(PipelineRuntimeKeys.DRY_RUN, true);
+        planned.put("plannedAction", "http");
+        planned.put(PARAM_METHOD, inv.method);
+        planned.put(PARAM_URL, plannedEndpoint);
+        planned.put("headerKeys", List.copyOf(inv.headers.keySet()));
+        planned.put("bodyBytes", inv.body == null ? 0 : inv.body.getBytes(StandardCharsets.UTF_8).length);
+        planned.put(PARAM_TIMEOUT, inv.timeout.toSeconds());
+        planned.put(PARAM_EXPECT_STATUS, inv.expectedStatus);
+        log.info(
+                "http executor dry-run skipped real request: tenantId={}, jobCode={}, method={}," + " url={}",
+                ctx.tenantId(),
+                ctx.jobCode(),
+                inv.method,
+                plannedEndpoint);
+        return TaskResult.ok("dry-run: " + inv.method + " " + plannedEndpoint + " (not sent)", planned);
     }
 
     // ─── parsing + validation ────────────────────────────────────────────────────

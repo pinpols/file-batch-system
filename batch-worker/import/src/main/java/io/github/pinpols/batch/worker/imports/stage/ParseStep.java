@@ -135,58 +135,12 @@ public class ParseStep implements ImportStageStep {
             stagingFile = ImportStageSupport.createStagingFile(context, "parsed");
             long totalCount = parsePayloads(
                     context, payloadText, importPayload, attrs.get(PipelineRuntimeKeys.TEMPLATE_CONFIG), stagingFile);
-            // 默认按行 mod 切片:partitionCount > 1 且未关闭时,流式过滤 staging 文件,只保留属于本 partition 的行。
-            // (lineNo 0-based;partitionNo 1-based;条件 lineNo % count == partitionNo - 1)
-            // totalCount = 文件原始行数(全部 partition 视角);parsedCount = 本 partition 实际处理的行数
-            long partitionedCount = applyPartitionFilter(
-                    context, stagingFile, totalCount, attrs.get(PipelineRuntimeKeys.TEMPLATE_CONFIG));
-            attrs.put(PipelineRuntimeKeys.PARSED_RECORDS_PATH, stagingFile.toString());
-            // 切片时 parsedCount 应反映本 partition 视角(下游 LoadStep 用它做 audit + step output);
-            // 不切片时维持原有 support.numberValue(...) 值回退,保持与历史行为一致。
-            Object existingParsedCount = attrs.get(KEY_PARSED_COUNT);
-            long parsedCountValue =
-                    partitionedCount != totalCount ? partitionedCount : support.numberValue(existingParsedCount);
-            attrs.put(KEY_PARSED_COUNT, parsedCountValue);
-            attrs.put(PipelineRuntimeKeys.IMPORT_TOTAL_COUNT, totalCount);
-            if (totalCount == 0 && support.numberValue(attrs.get(PipelineRuntimeKeys.IMPORT_SKIPPED_COUNT)) == 0) {
-                ImportStageSupport.deleteQuietly(stagingFile);
-                return ImportStageResult.failure(
-                        stage(),
-                        "IMPORT_PARSE_EMPTY",
-                        "error.import.parse.empty",
-                        new Object[0],
-                        "no records parsed",
-                        ERROR_OBJECT_MAPPER);
+            registerParsedRecords(context, attrs, stagingFile, totalCount);
+            ImportStageResult rejected = rejectInvalidParsedOutput(context, attrs, stagingFile, totalCount);
+            if (rejected != null) {
+                return rejected;
             }
-            if (!support.withinThreshold(context)) {
-                support.markThresholdExceeded(context);
-                ImportStageSupport.deleteQuietly(stagingFile);
-                return ImportStageResult.failure(
-                        stage(),
-                        "IMPORT_SKIP_THRESHOLD_EXCEEDED",
-                        "error.import.skip_threshold_exceeded",
-                        new Object[0],
-                        "skip threshold exceeded",
-                        ERROR_OBJECT_MAPPER);
-            }
-            Number parsedCount = support.numberValue(attrs.get(KEY_PARSED_COUNT));
-            Number skippedCount = support.numberValue(attrs.get(PipelineRuntimeKeys.IMPORT_SKIPPED_COUNT));
-            long badRecordCount = badRecordCount(context);
-            ImportStageSupport.updateFileStatusRecoverAware(
-                    fileRecords,
-                    context,
-                    FileStatus.PARSED.code(),
-                    Map.of(
-                            KEY_PARSED_COUNT,
-                            parsedCount,
-                            PipelineRuntimeKeys.IMPORT_TOTAL_COUNT,
-                            totalCount,
-                            PipelineRuntimeKeys.IMPORT_SKIPPED_COUNT,
-                            skippedCount,
-                            "badRecordCount",
-                            badRecordCount,
-                            PipelineRuntimeKeys.PARSED_RECORDS_PATH,
-                            stagingFile.toString()));
+            markFileParsed(context, attrs, stagingFile, totalCount);
             return ImportStageResult.success(stage());
         } catch (BizException biz) {
             // 业务级 fail-fast(Excel 表头缺列 / sheet 名找不到 / 二进制 .xls 不支持 等):
@@ -237,6 +191,71 @@ public class ParseStep implements ImportStageStep {
                 }
             }
         }
+    }
+
+    private void registerParsedRecords(
+            ImportJobContext context, Map<String, Object> attrs, Path stagingFile, long totalCount) throws Exception {
+        // 默认按行 mod 切片:partitionCount > 1 且未关闭时,流式过滤 staging 文件,只保留属于本 partition 的行。
+        // (lineNo 0-based;partitionNo 1-based;条件 lineNo % count == partitionNo - 1)
+        // totalCount = 文件原始行数(全部 partition 视角);parsedCount = 本 partition 实际处理的行数
+        long partitionedCount =
+                applyPartitionFilter(context, stagingFile, totalCount, attrs.get(PipelineRuntimeKeys.TEMPLATE_CONFIG));
+        attrs.put(PipelineRuntimeKeys.PARSED_RECORDS_PATH, stagingFile.toString());
+        // 切片时 parsedCount 应反映本 partition 视角(下游 LoadStep 用它做 audit + step output);
+        // 不切片时维持原有 support.numberValue(...) 值回退,保持与历史行为一致。
+        Object existingParsedCount = attrs.get(KEY_PARSED_COUNT);
+        long parsedCountValue =
+                partitionedCount != totalCount ? partitionedCount : support.numberValue(existingParsedCount);
+        attrs.put(KEY_PARSED_COUNT, parsedCountValue);
+        attrs.put(PipelineRuntimeKeys.IMPORT_TOTAL_COUNT, totalCount);
+    }
+
+    private ImportStageResult rejectInvalidParsedOutput(
+            ImportJobContext context, Map<String, Object> attrs, Path stagingFile, long totalCount) {
+        if (totalCount == 0 && support.numberValue(attrs.get(PipelineRuntimeKeys.IMPORT_SKIPPED_COUNT)) == 0) {
+            ImportStageSupport.deleteQuietly(stagingFile);
+            return ImportStageResult.failure(
+                    stage(),
+                    "IMPORT_PARSE_EMPTY",
+                    "error.import.parse.empty",
+                    new Object[0],
+                    "no records parsed",
+                    ERROR_OBJECT_MAPPER);
+        }
+        if (!support.withinThreshold(context)) {
+            support.markThresholdExceeded(context);
+            ImportStageSupport.deleteQuietly(stagingFile);
+            return ImportStageResult.failure(
+                    stage(),
+                    "IMPORT_SKIP_THRESHOLD_EXCEEDED",
+                    "error.import.skip_threshold_exceeded",
+                    new Object[0],
+                    "skip threshold exceeded",
+                    ERROR_OBJECT_MAPPER);
+        }
+        return null;
+    }
+
+    private void markFileParsed(
+            ImportJobContext context, Map<String, Object> attrs, Path stagingFile, long totalCount) {
+        Number parsedCount = support.numberValue(attrs.get(KEY_PARSED_COUNT));
+        Number skippedCount = support.numberValue(attrs.get(PipelineRuntimeKeys.IMPORT_SKIPPED_COUNT));
+        long badRecordCount = badRecordCount(context);
+        ImportStageSupport.updateFileStatusRecoverAware(
+                fileRecords,
+                context,
+                FileStatus.PARSED.code(),
+                Map.of(
+                        KEY_PARSED_COUNT,
+                        parsedCount,
+                        PipelineRuntimeKeys.IMPORT_TOTAL_COUNT,
+                        totalCount,
+                        PipelineRuntimeKeys.IMPORT_SKIPPED_COUNT,
+                        skippedCount,
+                        "badRecordCount",
+                        badRecordCount,
+                        PipelineRuntimeKeys.PARSED_RECORDS_PATH,
+                        stagingFile.toString()));
     }
 
     // ADR-041 Phase1.1:opt-in 剥离 trailer 控制记录(末行)。仅 trailer_template.present=true 生效,

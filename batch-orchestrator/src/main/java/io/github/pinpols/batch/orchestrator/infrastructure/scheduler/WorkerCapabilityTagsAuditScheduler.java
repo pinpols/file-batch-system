@@ -76,6 +76,10 @@ public class WorkerCapabilityTagsAuditScheduler {
             invalidCount.set(0L);
             return;
         }
+        reportInvalidCapabilityTags(rows, logSampleLimit);
+    }
+
+    private void reportInvalidCapabilityTags(List<InvalidCapabilityTagsParam> rows, int logSampleLimit) {
         int confirmed = 0;
         int logged = 0;
         for (InvalidCapabilityTagsParam row : rows) {

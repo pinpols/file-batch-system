@@ -44,15 +44,28 @@ public class WorkflowRunReplaySnapshotResolver {
 
     public Snapshot resolve(ReplayOperationEntity operation, String targetRequestId) {
         validateOperation(operation, targetRequestId);
-        Map<String, Object> envelope = readMap(operation.snapshotPayload());
-        String sealedPayload = requiredText(envelope.get("sealedSnapshotPayload"));
-        String snapshotJson = reveal(sealedPayload);
-        String actualSnapshotHash = Hashes.sha256Hex(snapshotJson);
-        if (!actualSnapshotHash.equals(operation.snapshotHash())) {
-            throw invalidSnapshot();
-        }
+        Map<String, Object> snapshot = readVerifiedReplaySnapshot(operation);
+        ReplaySnapshotData data = decodeSnapshotData(snapshot);
+        requireMatchingReplaySnapshot(operation, targetRequestId, data);
+        String executionSnapshotJson =
+                restoreExecutionSnapshot(operation, targetRequestId, snapshot, data.sourceExecutionSnapshot());
+        requireRestoredExecutionSnapshot(data, executionSnapshotJson);
+        Map<String, Object> launchParams = buildReplayLaunchParams(data);
+        return new Snapshot(
+                data.tenantId(),
+                data.workflowDefinitionId(),
+                data.workflowVersion(),
+                data.calendarCode(),
+                data.bizDate(),
+                data.dataIntervalStart(),
+                data.dataIntervalEnd(),
+                data.dryRun(),
+                data.singleJobDefinitionId(),
+                launchParams,
+                executionSnapshotJson);
+    }
 
-        Map<String, Object> snapshot = readMap(snapshotJson);
+    private ReplaySnapshotData decodeSnapshotData(Map<String, Object> snapshot) {
         Map<String, Object> preview = readMap(snapshot.get("preview"));
         String sourceExecutionSnapshotJson = requiredText(snapshot.get("sourceExecutionSnapshot"));
         Map<String, Object> sourceExecutionSnapshot = readMap(sourceExecutionSnapshotJson);
@@ -72,73 +85,115 @@ public class WorkflowRunReplaySnapshotResolver {
         Boolean dryRun = snapshot.get("dryRun") instanceof Boolean value ? value : null;
         Instant dataIntervalStart = instant(preview.get("dataIntervalStart"));
         Instant dataIntervalEnd = instant(preview.get("dataIntervalEnd"));
-        boolean operationMatchesSnapshot = operation.tenantId().equals(tenantId)
-                && operation.sourceWorkflowRunId().equals(sourceWorkflowRunId)
+        return new ReplaySnapshotData(
+                tenantId,
+                sourceWorkflowRunId,
+                workflowDefinitionId,
+                workflowVersion,
+                bizDate,
+                calendarCode,
+                resultPolicy,
+                configVersionPolicy,
+                configVersion,
+                singleJobDefinitionId,
+                dryRun,
+                dataIntervalStart,
+                dataIntervalEnd,
+                sourceExecutionSnapshot,
+                rootParams);
+    }
+
+    private void requireMatchingReplaySnapshot(
+            ReplayOperationEntity operation, String targetRequestId, ReplaySnapshotData data) {
+        boolean operationMatchesSnapshot = operation.tenantId().equals(data.tenantId())
+                && operation.sourceWorkflowRunId().equals(data.sourceWorkflowRunId())
                 && operation.fromDate() == null
                 && operation.throughDate() == null
-                && operation.calendarCode().equals(calendarCode)
-                && operation.resultPolicy().equals(resultPolicy)
-                && operation.configVersionPolicy().equals(configVersionPolicy)
-                && Objects.equals(operation.configVersion(), configVersion);
+                && operation.calendarCode().equals(data.calendarCode())
+                && operation.resultPolicy().equals(data.resultPolicy())
+                && operation.configVersionPolicy().equals(data.configVersionPolicy())
+                && Objects.equals(operation.configVersion(), data.configVersion());
         boolean operationSupportsFullReplay = operationMatchesSnapshot
                 && "FULL_WORKFLOW".equals(operation.scope())
                 && "REPLAY".equals(operation.executionMode());
         boolean targetRequestMatches = operationSupportsFullReplay
                 && (operation.targetRequestId() == null
                         || operation.targetRequestId().equals(targetRequestId));
-        boolean snapshotHasDryRunValue = targetRequestMatches && dryRun != null;
+        boolean snapshotHasDryRunValue = targetRequestMatches && data.dryRun() != null;
         boolean sourceExecutionDefinitionMatches = false;
         if (snapshotHasDryRunValue) {
-            Long sourceWorkflowDefinitionId = positiveLong(sourceExecutionSnapshot.get("workflowDefinitionId"));
-            if (workflowDefinitionId.equals(sourceWorkflowDefinitionId)) {
-                Integer sourceWorkflowVersion = positiveInteger(sourceExecutionSnapshot.get("workflowVersion"));
-                if (workflowVersion.equals(sourceWorkflowVersion)) {
-                    sourceExecutionDefinitionMatches =
-                            calendarCode.equals(sourceExecutionSnapshot.get("workflowCalendarCode"));
+            Long sourceWorkflowDefinitionId =
+                    positiveLong(data.sourceExecutionSnapshot().get("workflowDefinitionId"));
+            if (data.workflowDefinitionId().equals(sourceWorkflowDefinitionId)) {
+                Integer sourceWorkflowVersion =
+                        positiveInteger(data.sourceExecutionSnapshot().get("workflowVersion"));
+                if (data.workflowVersion().equals(sourceWorkflowVersion)) {
+                    sourceExecutionDefinitionMatches = data.calendarCode()
+                            .equals(data.sourceExecutionSnapshot().get("workflowCalendarCode"));
                 }
             }
         }
         boolean replaySnapshotIsValid = sourceExecutionDefinitionMatches
-                && !(dataIntervalStart != null
-                        && dataIntervalEnd != null
-                        && !dataIntervalStart.isBefore(dataIntervalEnd))
-                && (dataIntervalStart != null) == (dataIntervalEnd != null);
+                && !(data.dataIntervalStart() != null
+                        && data.dataIntervalEnd() != null
+                        && !data.dataIntervalStart().isBefore(data.dataIntervalEnd()))
+                && (data.dataIntervalStart() != null) == (data.dataIntervalEnd() != null);
         if (!replaySnapshotIsValid) {
             throw invalidSnapshot();
         }
+    }
 
-        String executionSnapshotJson =
-                restoreExecutionSnapshot(operation, targetRequestId, snapshot, sourceExecutionSnapshot);
+    private void requireRestoredExecutionSnapshot(ReplaySnapshotData data, String executionSnapshotJson) {
         WorkflowRunEntity snapshotRun = new WorkflowRunEntity();
-        snapshotRun.setTenantId(tenantId);
-        snapshotRun.setWorkflowDefinitionId(workflowDefinitionId);
-        snapshotRun.setWorkflowVersionSnapshot(workflowVersion);
+        snapshotRun.setTenantId(data.tenantId());
+        snapshotRun.setWorkflowDefinitionId(data.workflowDefinitionId());
+        snapshotRun.setWorkflowVersionSnapshot(data.workflowVersion());
         snapshotRun.setExecutionSnapshot(executionSnapshotJson);
         WorkflowRunExecutionSnapshot restoredSnapshot = WorkflowRunExecutionSnapshot.from(snapshotRun);
         if (restoredSnapshot == null) {
             throw invalidSnapshot();
         }
+    }
 
-        Map<String, Object> launchParams = new LinkedHashMap<>(rootParams);
-        launchParams.put(RESULT_POLICY_PARAM, resultPolicy);
-        launchParams.put(CONFIG_POLICY_PARAM, configVersionPolicy);
-        if (configVersion == null) {
+    private Map<String, Object> buildReplayLaunchParams(ReplaySnapshotData data) {
+        Map<String, Object> launchParams = new LinkedHashMap<>(data.rootParams());
+        launchParams.put(RESULT_POLICY_PARAM, data.resultPolicy());
+        launchParams.put(CONFIG_POLICY_PARAM, data.configVersionPolicy());
+        if (data.configVersion() == null) {
             launchParams.remove(CONFIG_VERSION_PARAM);
         } else {
-            launchParams.put(CONFIG_VERSION_PARAM, configVersion);
+            launchParams.put(CONFIG_VERSION_PARAM, data.configVersion());
         }
-        return new Snapshot(
-                tenantId,
-                workflowDefinitionId,
-                workflowVersion,
-                calendarCode,
-                bizDate,
-                dataIntervalStart,
-                dataIntervalEnd,
-                dryRun,
-                singleJobDefinitionId,
-                launchParams,
-                executionSnapshotJson);
+        return launchParams;
+    }
+
+    private record ReplaySnapshotData(
+            String tenantId,
+            Long sourceWorkflowRunId,
+            Long workflowDefinitionId,
+            Integer workflowVersion,
+            LocalDate bizDate,
+            String calendarCode,
+            String resultPolicy,
+            String configVersionPolicy,
+            Integer configVersion,
+            Long singleJobDefinitionId,
+            Boolean dryRun,
+            Instant dataIntervalStart,
+            Instant dataIntervalEnd,
+            Map<String, Object> sourceExecutionSnapshot,
+            Map<String, Object> rootParams) {}
+
+    private Map<String, Object> readVerifiedReplaySnapshot(ReplayOperationEntity operation) {
+        Map<String, Object> envelope = readMap(operation.snapshotPayload());
+        String sealedPayload = requiredText(envelope.get("sealedSnapshotPayload"));
+        String snapshotJson = reveal(sealedPayload);
+        String actualSnapshotHash = Hashes.sha256Hex(snapshotJson);
+        if (!actualSnapshotHash.equals(operation.snapshotHash())) {
+            throw invalidSnapshot();
+        }
+
+        return readMap(snapshotJson);
     }
 
     private String restoreExecutionSnapshot(

@@ -32,49 +32,63 @@ public final class ConsoleAiImageNormalizer {
         String detected = detect(input);
         try (ImageInputStream stream = ImageIO.createImageInputStream(new ByteArrayInputStream(input))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(stream);
-            if (!readers.hasNext()) throw invalidImage();
+            if (!readers.hasNext()) {
+                throw invalidImage();
+            }
             ImageReader reader = readers.next();
             try {
-                reader.setInput(stream, false, true);
-                int width = reader.getWidth(0);
-                int height = reader.getHeight(0);
-                if (width < 1 || height < 1) {
-                    throw invalidImage();
-                }
-                if (width > limits.getMaxSide() || height > limits.getMaxSide()) {
-                    throw invalidImage();
-                }
-                boolean pixelCountExceedsLimit = (long) width * height > limits.getMaxPixels();
-                if (pixelCountExceedsLimit) {
-                    throw invalidImage();
-                }
-                boolean hasUnexpectedImageCount = reader.getNumImages(true) != 1;
-                if (hasUnexpectedImageCount) {
-                    throw invalidImage();
-                }
-                BufferedImage source = reader.read(0);
-                boolean jpeg = "image/jpeg".equals(detected);
-                BufferedImage clean = new BufferedImage(
-                        width, height, jpeg ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
-                Graphics2D graphics = clean.createGraphics();
-                try {
-                    graphics.drawImage(source, 0, 0, null);
-                } finally {
-                    graphics.dispose();
-                }
-                ByteArrayOutputStream output = new ByteArrayOutputStream();
-                String format = jpeg ? "jpeg" : "png";
-                boolean imageWritten = ImageIO.write(clean, format, output);
-                if (!imageWritten || output.size() > limits.getMaxFileBytes()) {
-                    throw invalidImage();
-                }
-                return new NormalizedImage(output.toByteArray(), jpeg ? "image/jpeg" : "image/png", width, height);
+                return decodeNormalizedImage(stream, reader, detected, limits);
             } finally {
                 reader.dispose();
             }
         } catch (IOException | IllegalArgumentException exception) {
             throw invalidImage();
         }
+    }
+
+    private static NormalizedImage decodeNormalizedImage(
+            ImageInputStream stream, ImageReader reader, String detected, ConsoleAiProperties.Image limits)
+            throws IOException {
+        reader.setInput(stream, false, true);
+        int width = reader.getWidth(0);
+        int height = reader.getHeight(0);
+        if (width < 1 || height < 1) {
+            throw invalidImage();
+        }
+        if (width > limits.getMaxSide() || height > limits.getMaxSide()) {
+            throw invalidImage();
+        }
+        boolean pixelCountExceedsLimit = (long) width * height > limits.getMaxPixels();
+        if (pixelCountExceedsLimit) {
+            throw invalidImage();
+        }
+        boolean hasUnexpectedImageCount = reader.getNumImages(true) != 1;
+        if (hasUnexpectedImageCount) {
+            throw invalidImage();
+        }
+        BufferedImage source = reader.read(0);
+        return reencodeImage(source, detected, width, height, limits);
+    }
+
+    private static NormalizedImage reencodeImage(
+            BufferedImage source, String detected, int width, int height, ConsoleAiProperties.Image limits)
+            throws IOException {
+        boolean jpeg = "image/jpeg".equals(detected);
+        BufferedImage clean =
+                new BufferedImage(width, height, jpeg ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = clean.createGraphics();
+        try {
+            graphics.drawImage(source, 0, 0, null);
+        } finally {
+            graphics.dispose();
+        }
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        String format = jpeg ? "jpeg" : "png";
+        boolean imageWritten = ImageIO.write(clean, format, output);
+        if (!imageWritten || output.size() > limits.getMaxFileBytes()) {
+            throw invalidImage();
+        }
+        return new NormalizedImage(output.toByteArray(), jpeg ? "image/jpeg" : "image/png", width, height);
     }
 
     private static String detect(byte[] bytes) {

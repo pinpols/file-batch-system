@@ -145,18 +145,7 @@ public class TriggerLaunchConsumer {
         BatchMdc.put(StructuredLogField.REQUEST_ID, request.requestId());
         Timer.Sample consumeSample = Timer.start(meterRegistry);
         try {
-            // P1 fix(be-kafka-rls):tenantId 非空且非占位时绑 RLS holder,让 biz DS 事务起点把
-            // app.tenant_id 推到 PG session,触发 biz.* RLS policy。tenantId="unknown" 不绑,
-            // 让 RLS Phase B 严格策略拒绝(防伪造)。
-            final String boundTenantId = tenantId;
-            final LaunchRequest boundRequest = request;
-            LaunchResponse response;
-            if (EmptyValues.isNotBlank(boundTenantId) && !"unknown".equals(boundTenantId)) {
-                response = RlsTenantContextHolder.runWithTenant(
-                        boundTenantId, () -> launchApplicationService.launchFromTrustedQueue(boundRequest));
-            } else {
-                response = launchApplicationService.launchFromTrustedQueue(boundRequest);
-            }
+            LaunchResponse response = launchInTenantContext(tenantId, request);
             log.debug(
                     "TriggerLaunchConsumer launch succeeded: tenantId={} requestId={} instanceNo={}",
                     tenantId,
@@ -224,6 +213,17 @@ public class TriggerLaunchConsumer {
             BatchMdc.removeAll(
                     StructuredLogField.TENANT_ID, StructuredLogField.TRACE_ID, StructuredLogField.REQUEST_ID);
         }
+    }
+
+    private LaunchResponse launchInTenantContext(String tenantId, LaunchRequest request) {
+        // P1 fix(be-kafka-rls):tenantId 非空且非占位时绑 RLS holder,让 biz DS 事务起点把
+        // app.tenant_id 推到 PG session,触发 biz.* RLS policy。tenantId="unknown" 不绑,
+        // 让 RLS Phase B 严格策略拒绝(防伪造)。
+        if (EmptyValues.isNotBlank(tenantId) && !"unknown".equals(tenantId)) {
+            return RlsTenantContextHolder.runWithTenant(
+                    tenantId, () -> launchApplicationService.launchFromTrustedQueue(request));
+        }
+        return launchApplicationService.launchFromTrustedQueue(request);
     }
 
     private LaunchRequest readRequestOrAcknowledgeInvalidEnvelope(

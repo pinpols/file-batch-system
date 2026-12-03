@@ -144,21 +144,7 @@ public class GenericJdbcMappedExportDataPlugin implements ExportDataPlugin {
         cols.setLength(cols.length() - 1);
         String fk = JdbcMappedSqlValidator.quotePg(spec.detailFkColumn());
         if (cursor == null) {
-            // 首页预检: 排序键含 NULL 的行会被 keyset/哈希分片谓词静默过滤,必须先明确失败。
-            // 检查不受当前 partition 谓词限制,覆盖哈希会过滤掉的行。
-            String nullProbeSql = buildNullSortValueProbeSql(fq, fk, ob, tb);
-            List<Map<String, Object>> nullSortValues = txTemplate.execute(status -> {
-                RlsTenantSessionSupport.applyIfPresent(businessDataSource);
-                return jdbcTemplate.queryForList(nullProbeSql, batchId);
-            });
-            if (EmptyValues.isNotEmpty(nullSortValues)) {
-                throw new WorkerConfigException("jdbc_mapped_export sort column is NULL for batchId="
-                        + batchId
-                        + " (orderByColumn="
-                        + ob
-                        + (tb == null ? "" : ", tiebreakerColumn=" + tb)
-                        + "); keyset pagination would silently drop those rows.");
-            }
+            requireNonNullSortKeys(fq, fk, ob, tb, batchId);
         }
         ExportKeysetRange keysetRange = keysetRangePlanner.resolve(context, () -> minMax(spec, batchId));
         DetailSql detailSql = new DetailSql(cols.toString(), fq, fk, ob, tb);
@@ -172,6 +158,34 @@ public class GenericJdbcMappedExportDataPlugin implements ExportDataPlugin {
             RlsTenantSessionSupport.applyIfPresent(businessDataSource);
             return jdbcTemplate.queryForList(finalSql, sqlArgs);
         });
+        return buildDetailPage(rows, spec, limit, composite, orderColumnSelected, tiebreakerColumnSelected);
+    }
+
+    private void requireNonNullSortKeys(String fq, String fk, String ob, String tb, Long batchId) {
+        // 首页预检: 排序键含 NULL 的行会被 keyset/哈希分片谓词静默过滤,必须先明确失败。
+        // 检查不受当前 partition 谓词限制,覆盖哈希会过滤掉的行。
+        String nullProbeSql = buildNullSortValueProbeSql(fq, fk, ob, tb);
+        List<Map<String, Object>> nullSortValues = txTemplate.execute(status -> {
+            RlsTenantSessionSupport.applyIfPresent(businessDataSource);
+            return jdbcTemplate.queryForList(nullProbeSql, batchId);
+        });
+        if (EmptyValues.isNotEmpty(nullSortValues)) {
+            throw new WorkerConfigException("jdbc_mapped_export sort column is NULL for batchId="
+                    + batchId
+                    + " (orderByColumn="
+                    + ob
+                    + (tb == null ? "" : ", tiebreakerColumn=" + tb)
+                    + "); keyset pagination would silently drop those rows.");
+        }
+    }
+
+    private DetailPage buildDetailPage(
+            List<Map<String, Object>> rows,
+            JdbcMappedExportSpec spec,
+            int limit,
+            boolean composite,
+            boolean orderColumnSelected,
+            boolean tiebreakerColumnSelected) {
         if (EmptyValues.isEmpty(rows)) {
             return DetailPage.empty();
         }
@@ -319,22 +333,7 @@ public class GenericJdbcMappedExportDataPlugin implements ExportDataPlugin {
                 .append(" = ?");
         List<Object> args = new ArrayList<>();
         args.add(batchId);
-        if (range != null && range.active()) {
-            sql.append(" AND ")
-                    .append(ob)
-                    .append(" >= ?")
-                    .append(" AND ")
-                    .append(ob)
-                    .append(range.includeUpper() ? " <= ?" : " < ?");
-            args.add(range.loN());
-            args.add(range.hiN());
-        } else if (range != null && range.partitionCount() > 1) {
-            sql.append(" AND ((hashtext(").append(ob).append("::text) % ?) + ?) % ? = ?");
-            args.add(range.partitionCount());
-            args.add(range.partitionCount());
-            args.add(range.partitionCount());
-            args.add(range.partitionNo() - 1);
-        }
+        appendRangePredicate(sql, args, ob, range);
         appendCursorPredicate(sql, args, ob, tb, cursorValues);
         sql.append(" ORDER BY ").append(ob).append(" ASC");
         if (tb != null) {
@@ -345,6 +344,26 @@ public class GenericJdbcMappedExportDataPlugin implements ExportDataPlugin {
         String querySql = sql.toString();
         Object[] queryArgs = args.toArray();
         return new PagedQuery(querySql, queryArgs);
+    }
+
+    private static void appendRangePredicate(
+            StringBuilder sql, List<Object> args, String orderColumn, ExportKeysetRange range) {
+        if (range != null && range.active()) {
+            sql.append(" AND ")
+                    .append(orderColumn)
+                    .append(" >= ?")
+                    .append(" AND ")
+                    .append(orderColumn)
+                    .append(range.includeUpper() ? " <= ?" : " < ?");
+            args.add(range.loN());
+            args.add(range.hiN());
+        } else if (range != null && range.partitionCount() > 1) {
+            sql.append(" AND ((hashtext(").append(orderColumn).append("::text) % ?) + ?) % ? = ?");
+            args.add(range.partitionCount());
+            args.add(range.partitionCount());
+            args.add(range.partitionCount());
+            args.add(range.partitionNo() - 1);
+        }
     }
 
     /**

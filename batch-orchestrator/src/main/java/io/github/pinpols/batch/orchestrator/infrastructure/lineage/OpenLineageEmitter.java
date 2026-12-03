@@ -112,13 +112,7 @@ public class OpenLineageEmitter {
         return buildRunEvent(run, terminalStatus, finishedAt, List.of());
     }
 
-    /** 构建 spec-compliant OpenLineage RunEvent(COMPLETE / FAIL)。 */
-    Map<String, Object> buildRunEvent(
-            WorkflowRunEntity run, String terminalStatus, Instant finishedAt, List<OpenLineageDatasetRow> datasets) {
-        boolean success = WorkflowRunStatus.SUCCESS.code().equals(terminalStatus)
-                || WorkflowRunStatus.SUCCESS_DRY_RUN.code().equals(terminalStatus);
-        Instant eventTime = finishedAt != null ? finishedAt : Instant.now();
-
+    private Map<String, Object> buildRunNode(WorkflowRunEntity run, Instant finishedAt) {
         Map<String, Object> nominalTime = new LinkedHashMap<>();
         if (run.getStartedAt() != null) {
             Instant startedAt = run.getStartedAt();
@@ -145,6 +139,10 @@ public class OpenLineageEmitter {
             runNode.put("facets", runFacets);
         }
 
+        return runNode;
+    }
+
+    private Map<String, Object> buildJobNode(WorkflowRunEntity run) {
         Map<String, Object> jobFacets = new LinkedHashMap<>();
         Map<String, Object> docFacet = new LinkedHashMap<>();
         docFacet.put("_producer", props.getProducer());
@@ -168,6 +166,18 @@ public class OpenLineageEmitter {
         jobNode.put("name", jobName(run));
         jobNode.put("facets", jobFacets);
 
+        return jobNode;
+    }
+
+    /** 构建 spec-compliant OpenLineage RunEvent(COMPLETE / FAIL)。 */
+    Map<String, Object> buildRunEvent(
+            WorkflowRunEntity run, String terminalStatus, Instant finishedAt, List<OpenLineageDatasetRow> datasets) {
+        boolean success = WorkflowRunStatus.SUCCESS.code().equals(terminalStatus)
+                || WorkflowRunStatus.SUCCESS_DRY_RUN.code().equals(terminalStatus);
+        Instant eventTime = finishedAt != null ? finishedAt : Instant.now();
+
+        Map<String, Object> runNode = buildRunNode(run, finishedAt);
+        Map<String, Object> jobNode = buildJobNode(run);
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("eventType", success ? "COMPLETE" : "FAIL");
         String eventTimeText = eventTime.toString();

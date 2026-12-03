@@ -87,30 +87,9 @@ class TenantConfigInitTenantExecutor {
         applyHandlers.bindTenantContext(tenantId);
         InitMode mode = Nullables.coalesce(request.getMode(), InitMode.SKIP_EXISTING);
         ApplyContext ctx = new ApplyContext(tenantId, mode, operator, dryRun);
-        ItemStats jobStats;
-        ItemStats workflowStats;
-        ItemStats channelStats;
-        ItemStats templateStats;
-        ItemStats queueStats;
-        ItemStats windowStats;
-        ItemStats calendarStats;
-        ItemStats quotaStats;
-        ItemStats alertStats;
-        List<JobDefinitionSpec> jobSpecs;
+        AppliedConfiguration applied;
         try {
-            calendarStats = applyHandlers.applyBusinessCalendars(request.getBusinessCalendars(), ctx);
-            jobSpecs = copyJobSpecs(request.getJobDefinitions());
-            jobStats = applyHandlers.applyJobDefinitions(jobSpecs, ctx);
-            workflowStats = applyHandlers.applyWorkflowDefinitions(request.getWorkflowDefinitions(), ctx);
-            if (!dryRun) {
-                applyHandlers.ensureManagedSingleJobWorkflows(jobSpecs, tenantId);
-            }
-            channelStats = applyHandlers.applyFileChannels(request.getFileChannels(), ctx);
-            templateStats = applyHandlers.applyFileTemplates(request.getFileTemplates(), ctx);
-            queueStats = applyHandlers.applyResourceQueues(request.getResourceQueues(), ctx);
-            windowStats = applyHandlers.applyBatchWindows(request.getBatchWindows(), ctx);
-            quotaStats = applyHandlers.applyQuotaPolicies(request.getQuotaPolicies(), ctx);
-            alertStats = applyHandlers.applyAlertRoutings(request.getAlertRoutings(), ctx);
+            applied = applyConfiguration(request, ctx, tenantId, dryRun);
         } catch (Exception ex) {
             log.warn(
                     "[TenantConfigBatchInit] failed for tenant={}: {}",
@@ -121,40 +100,104 @@ class TenantConfigInitTenantExecutor {
             String failureMessage = TenantConfigFailureMessages.forFailure(ex);
             return TenantInitResult.failed(tenantId, failureMessage);
         }
-        if (request.isStrict()) {
-            int totalFailed = jobStats.failed()
-                    + workflowStats.failed()
-                    + channelStats.failed()
-                    + templateStats.failed()
-                    + queueStats.failed()
-                    + windowStats.failed()
-                    + calendarStats.failed()
-                    + quotaStats.failed()
-                    + alertStats.failed();
+        requireStrictSuccess(request.isStrict(), tenantId, applied);
+        invalidateRuntimeCaches(
+                tenantId,
+                dryRun,
+                new ItemStatsBundle(
+                        applied.jobStats(),
+                        applied.workflowStats(),
+                        applied.windowStats(),
+                        applied.calendarStats(),
+                        applied.quotaStats(),
+                        applied.queueStats()),
+                !EmptyValues.isEmpty(applied.jobSpecs()));
+        return successfulTenantInit(tenantId, applied);
+    }
+
+    private void requireStrictSuccess(boolean strict, String tenantId, AppliedConfiguration applied) {
+        if (strict) {
+            int totalFailed = applied.jobStats().failed()
+                    + applied.workflowStats().failed()
+                    + applied.channelStats().failed()
+                    + applied.templateStats().failed()
+                    + applied.queueStats().failed()
+                    + applied.windowStats().failed()
+                    + applied.calendarStats().failed()
+                    + applied.quotaStats().failed()
+                    + applied.alertStats().failed();
             if (totalFailed > 0) {
                 throw new StrictBundleAbortedException(
                         "strict bundle aborted: " + totalFailed + " spec(s) failed for tenant=" + tenantId);
             }
         }
-        invalidateRuntimeCaches(
-                tenantId,
-                dryRun,
-                new ItemStatsBundle(jobStats, workflowStats, windowStats, calendarStats, quotaStats, queueStats),
-                !EmptyValues.isEmpty(jobSpecs));
+    }
+
+    private TenantInitResult successfulTenantInit(String tenantId, AppliedConfiguration applied) {
         return TenantInitResult.builder()
                 .tenantId(tenantId)
                 .success(true)
                 .errorMessage(null)
-                .jobDefinitions(jobStats)
-                .workflowDefinitions(workflowStats)
-                .fileChannels(channelStats)
-                .fileTemplates(templateStats)
-                .resourceQueues(queueStats)
-                .batchWindows(windowStats)
-                .businessCalendars(calendarStats)
-                .quotaPolicies(quotaStats)
-                .alertRoutings(alertStats)
+                .jobDefinitions(applied.jobStats())
+                .workflowDefinitions(applied.workflowStats())
+                .fileChannels(applied.channelStats())
+                .fileTemplates(applied.templateStats())
+                .resourceQueues(applied.queueStats())
+                .batchWindows(applied.windowStats())
+                .businessCalendars(applied.calendarStats())
+                .quotaPolicies(applied.quotaStats())
+                .alertRoutings(applied.alertStats())
                 .build();
+    }
+
+    private record AppliedConfiguration(
+            ItemStats jobStats,
+            ItemStats workflowStats,
+            ItemStats channelStats,
+            ItemStats templateStats,
+            ItemStats queueStats,
+            ItemStats windowStats,
+            ItemStats calendarStats,
+            ItemStats quotaStats,
+            ItemStats alertStats,
+            List<JobDefinitionSpec> jobSpecs) {}
+
+    private AppliedConfiguration applyConfiguration(
+            TenantConfigBatchInitRequest request, ApplyContext ctx, String tenantId, boolean dryRun) {
+        ItemStats jobStats;
+        ItemStats workflowStats;
+        ItemStats channelStats;
+        ItemStats templateStats;
+        ItemStats queueStats;
+        ItemStats windowStats;
+        ItemStats calendarStats;
+        ItemStats quotaStats;
+        ItemStats alertStats;
+        List<JobDefinitionSpec> jobSpecs;
+        calendarStats = applyHandlers.applyBusinessCalendars(request.getBusinessCalendars(), ctx);
+        jobSpecs = copyJobSpecs(request.getJobDefinitions());
+        jobStats = applyHandlers.applyJobDefinitions(jobSpecs, ctx);
+        workflowStats = applyHandlers.applyWorkflowDefinitions(request.getWorkflowDefinitions(), ctx);
+        if (!dryRun) {
+            applyHandlers.ensureManagedSingleJobWorkflows(jobSpecs, tenantId);
+        }
+        channelStats = applyHandlers.applyFileChannels(request.getFileChannels(), ctx);
+        templateStats = applyHandlers.applyFileTemplates(request.getFileTemplates(), ctx);
+        queueStats = applyHandlers.applyResourceQueues(request.getResourceQueues(), ctx);
+        windowStats = applyHandlers.applyBatchWindows(request.getBatchWindows(), ctx);
+        quotaStats = applyHandlers.applyQuotaPolicies(request.getQuotaPolicies(), ctx);
+        alertStats = applyHandlers.applyAlertRoutings(request.getAlertRoutings(), ctx);
+        return new AppliedConfiguration(
+                jobStats,
+                workflowStats,
+                channelStats,
+                templateStats,
+                queueStats,
+                windowStats,
+                calendarStats,
+                quotaStats,
+                alertStats,
+                jobSpecs);
     }
 
     private record ItemStatsBundle(

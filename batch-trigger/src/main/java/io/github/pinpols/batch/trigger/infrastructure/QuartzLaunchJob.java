@@ -123,6 +123,20 @@ public class QuartzLaunchJob implements Job {
                 : shouldOpenMisfireApproval
                         ? "MISFIRE_APPROVAL"
                         : triggerType == TriggerType.CATCH_UP ? "CATCH_UP" : "SCHEDULED";
+        recordActualFire(context, descriptor, scheduledFireTime, actualFireTime, fireKind);
+        if (shouldOpenMisfireApproval) {
+            openMisfireApproval(descriptor, scheduledFireTime);
+            return;
+        }
+        launchObservedFire(context, descriptor, scheduledFireTime, actualFireTime, triggerType, readinessRetry);
+    }
+
+    private void recordActualFire(
+            JobExecutionContext context,
+            TriggerDescriptor descriptor,
+            Instant scheduledFireTime,
+            Instant actualFireTime,
+            String fireKind) {
         try {
             occurrenceRecorder.recordActualFire(new ScheduledOccurrenceFireParam(
                     descriptor.getTenantId(),
@@ -140,15 +154,25 @@ public class QuartzLaunchJob implements Job {
                     descriptor.getWorkflowDefinitionId(),
                     e);
         }
-        if (shouldOpenMisfireApproval) {
-            misfireHandler.handle(TriggerSchedulerFacade.quartzIdentity(descriptor));
-            String catchUpBusinessNo = IdGenerator.newBusinessNo("quartz");
-            String catchUpTraceId = IdGenerator.newTraceId();
-            ScheduledTriggerCommand catchUpCommand = new ScheduledTriggerCommand(
-                    descriptor, scheduledFireTime, TriggerType.CATCH_UP, catchUpBusinessNo, catchUpTraceId);
-            triggerService.createPendingCatchUp(catchUpCommand);
-            return;
-        }
+    }
+
+    private void openMisfireApproval(TriggerDescriptor descriptor, Instant scheduledFireTime) {
+        misfireHandler.handle(TriggerSchedulerFacade.quartzIdentity(descriptor));
+        String catchUpBusinessNo = IdGenerator.newBusinessNo("quartz");
+        String catchUpTraceId = IdGenerator.newTraceId();
+        ScheduledTriggerCommand catchUpCommand = new ScheduledTriggerCommand(
+                descriptor, scheduledFireTime, TriggerType.CATCH_UP, catchUpBusinessNo, catchUpTraceId);
+        triggerService.createPendingCatchUp(catchUpCommand);
+    }
+
+    private void launchObservedFire(
+            JobExecutionContext context,
+            TriggerDescriptor descriptor,
+            Instant scheduledFireTime,
+            Instant actualFireTime,
+            TriggerType triggerType,
+            boolean readinessRetry)
+            throws JobExecutionException {
         try {
             String businessNo = IdGenerator.newBusinessNo("quartz");
             String traceId = IdGenerator.newTraceId();

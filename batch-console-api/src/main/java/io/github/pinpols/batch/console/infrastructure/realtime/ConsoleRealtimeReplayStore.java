@@ -82,6 +82,45 @@ public class ConsoleRealtimeReplayStore implements RealtimeReplayStore {
         if (EmptyValues.isEmpty(rawEntries)) {
             return new ReplayBatch(List.of(), false);
         }
+        List<ConsoleRealtimeStreamEnvelope> envelopes = decodeReplayEntries(tenantId, stream, rawEntries);
+        if (envelopes.isEmpty()) {
+            return new ReplayBatch(List.of(), false);
+        }
+
+        int cursorIndex = findCursorIndex(envelopes, afterCursor);
+        List<ConsoleRealtimeStreamEnvelope> result = eventsAfterCursor(envelopes, cursorIndex, eventType);
+        return new ReplayBatch(Collections.unmodifiableList(result), cursorIndex >= 0);
+    }
+
+    private static List<ConsoleRealtimeStreamEnvelope> eventsAfterCursor(
+            List<ConsoleRealtimeStreamEnvelope> envelopes, int cursorIndex, String eventType) {
+        List<ConsoleRealtimeStreamEnvelope> result = new ArrayList<>();
+        int startIndex = cursorIndex >= 0 ? cursorIndex + 1 : 0;
+        for (int index = startIndex; index < envelopes.size(); index++) {
+            ConsoleRealtimeStreamEnvelope envelope = envelopes.get(index);
+            boolean eventTypeDoesNotMatchFilter =
+                    EmptyValues.isNotBlank(eventType) && !eventType.equals(envelope.eventType());
+            if (eventTypeDoesNotMatchFilter) {
+                continue;
+            }
+            result.add(envelope);
+        }
+        return result;
+    }
+
+    private static int findCursorIndex(List<ConsoleRealtimeStreamEnvelope> envelopes, String afterCursor) {
+        int cursorIndex = -1;
+        for (int index = 0; index < envelopes.size(); index++) {
+            if (afterCursor.equals(envelopes.get(index).cursor())) {
+                cursorIndex = index;
+                break;
+            }
+        }
+        return cursorIndex;
+    }
+
+    private List<ConsoleRealtimeStreamEnvelope> decodeReplayEntries(
+            String tenantId, String stream, List<String> rawEntries) {
         List<ConsoleRealtimeStreamEnvelope> envelopes = new ArrayList<>(rawEntries.size());
         for (String raw : rawEntries) {
             try {
@@ -98,29 +137,7 @@ public class ConsoleRealtimeReplayStore implements RealtimeReplayStore {
                 realtimeMetrics.recordReplayDecodeFailure(stream);
             }
         }
-        if (envelopes.isEmpty()) {
-            return new ReplayBatch(List.of(), false);
-        }
-
-        int cursorIndex = -1;
-        for (int index = 0; index < envelopes.size(); index++) {
-            if (afterCursor.equals(envelopes.get(index).cursor())) {
-                cursorIndex = index;
-                break;
-            }
-        }
-        List<ConsoleRealtimeStreamEnvelope> result = new ArrayList<>();
-        int startIndex = cursorIndex >= 0 ? cursorIndex + 1 : 0;
-        for (int index = startIndex; index < envelopes.size(); index++) {
-            ConsoleRealtimeStreamEnvelope envelope = envelopes.get(index);
-            boolean eventTypeDoesNotMatchFilter =
-                    EmptyValues.isNotBlank(eventType) && !eventType.equals(envelope.eventType());
-            if (eventTypeDoesNotMatchFilter) {
-                continue;
-            }
-            result.add(envelope);
-        }
-        return new ReplayBatch(Collections.unmodifiableList(result), cursorIndex >= 0);
+        return envelopes;
     }
 
     private String bufferKey(String tenantId, String stream) {

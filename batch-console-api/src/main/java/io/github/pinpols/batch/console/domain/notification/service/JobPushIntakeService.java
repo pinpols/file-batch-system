@@ -43,15 +43,33 @@ public class JobPushIntakeService {
         if (state == null) throw new IllegalArgumentException("invalid Job terminal status");
         long jobId = ((Number) job.get("jobInstanceId")).longValue();
         String eventType = "JOB_" + job.get("instanceStatus");
-        String decision = Boolean.TRUE.equals(job.get("dryRun")) || state.isDryRunTerminal()
-                ? "DRY_RUN"
-                : !properties.isEnabled() || !properties.getJobNotify().isEnabled()
-                        ? "DISABLED"
-                        : EmptyValues.isBlank(operator) ? "NO_OPERATOR" : "QUEUED";
+        String decision = decideJobPush(job, state, operator);
         List<ConsolePushSubscriptionEntity> devices =
                 "QUEUED".equals(decision) ? subscriptions.findByTenantAndUser(tenant, operator) : List.of();
         if ("QUEUED".equals(decision) && EmptyValues.isEmpty(Objects.requireNonNull(devices)))
             decision = "NO_SUBSCRIPTIONS";
+        requireDevicesBelongToJobOperator(tenant, operator, devices);
+        String payload = buildJobPushPayload(tenant, eventKey, job, jobId, state);
+        JobPushDecisionInsertParam decisionParam =
+                new JobPushDecisionInsertParam(tenant, eventKey, jobId, operator, decision, eventType, payload);
+        if (deliveries.insertDecision(decisionParam) != 1) {
+            throw new IllegalStateException("first Job Push decision was not inserted");
+        }
+        insertDeviceIntentions(decisionParam, devices);
+    }
+
+    private String decideJobPush(Map<String, Object> job, JobInstanceStatus state, String operator) {
+        if (Boolean.TRUE.equals(job.get("dryRun")) || state.isDryRunTerminal()) {
+            return "DRY_RUN";
+        }
+        if (!properties.isEnabled() || !properties.getJobNotify().isEnabled()) {
+            return "DISABLED";
+        }
+        return EmptyValues.isBlank(operator) ? "NO_OPERATOR" : "QUEUED";
+    }
+
+    private void requireDevicesBelongToJobOperator(
+            String tenant, String operator, List<ConsolePushSubscriptionEntity> devices) {
         for (ConsolePushSubscriptionEntity device : devices) {
             boolean deviceDoesNotMatchFrozenJobOperator = !tenant.equals(device.getTenantId())
                     || !operator.equals(device.getUsername())
@@ -61,21 +79,31 @@ public class JobPushIntakeService {
                 throw new IllegalStateException("Push device does not belong to the frozen Job operator");
             }
         }
+    }
+
+    private String buildJobPushPayload(
+            String tenant, String eventKey, Map<String, Object> job, long jobId, JobInstanceStatus state) {
         Object jobCode = job.get("jobCode");
         String title = "任务 " + jobCode + " " + statusLabel(state);
         String body = "tenant=" + tenant + " · instance #" + jobId;
         String tag = "job-" + Hashes.sha256Hex(eventKey);
         String url = "/m/jobs/" + jobId + "?tenantId=" + URLEncoder.encode(tenant, StandardCharsets.UTF_8);
         PushPayload pushPayload = new PushPayload(title, body, tag, url);
-        String payload = JsonUtils.toJson(pushPayload);
-        JobPushDecisionInsertParam decisionParam =
-                new JobPushDecisionInsertParam(tenant, eventKey, jobId, operator, decision, eventType, payload);
-        if (deliveries.insertDecision(decisionParam) != 1) {
-            throw new IllegalStateException("first Job Push decision was not inserted");
-        }
+        return JsonUtils.toJson(pushPayload);
+    }
+
+    private void insertDeviceIntentions(
+            JobPushDecisionInsertParam decision, List<ConsolePushSubscriptionEntity> devices) {
         for (ConsolePushSubscriptionEntity device : devices) {
             JobPushDeviceInsertParam deviceParam = new JobPushDeviceInsertParam(
-                    tenant, eventKey, jobId, operator, device.getId(), fingerprint(device), eventType, payload);
+                    decision.tenantId(),
+                    decision.eventKey(),
+                    decision.jobId(),
+                    decision.operator(),
+                    device.getId(),
+                    fingerprint(device),
+                    decision.eventType(),
+                    decision.payload());
             if (deliveries.insertDevice(deviceParam) != 1) {
                 throw new IllegalStateException("first Job Push device intention was not inserted");
             }

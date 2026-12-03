@@ -143,7 +143,7 @@ public class DefaultTriggerService implements TriggerService {
         if (!hasWorkflowTarget) {
             throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.trigger.workflow_target_required");
         }
-        if (hasWorkflowTarget && command.request().workflowDefinitionId() <= 0) {
+        if (command.request().workflowDefinitionId() <= 0) {
             throw BizException.of(ResultCode.INVALID_ARGUMENT, REQUEST_BODY_REQUIRED);
         }
         if (!triggerRequestMapper.existsEnabledWorkflowDefinition(

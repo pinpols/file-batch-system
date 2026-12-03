@@ -72,6 +72,11 @@ public class DefaultConsoleFileDownloadApplicationService implements ConsoleFile
         if (fileRecord == null) {
             throw BizException.of(ResultCode.NOT_FOUND, "error.file.record_not_found");
         }
+        requireDownloadAccess(effectiveTenant, fileId, approvalId);
+        return openDownloadArtifact(fileRecord);
+    }
+
+    private void requireDownloadAccess(String effectiveTenant, Long fileId, String approvalId) {
         String templateCode = fileRecordMapper.selectTemplateCodeByFileId(effectiveTenant, fileId);
         FileTemplateSecurityFlagsView security = EmptyValues.hasText(templateCode)
                 ? fileTemplateConfigMapper.selectSecurityFlagsByTemplateCode(effectiveTenant, templateCode)
@@ -85,6 +90,9 @@ public class DefaultConsoleFileDownloadApplicationService implements ConsoleFile
         if (EmptyValues.hasText(approvalId)) {
             approvalClient.requireApprovedApproval(effectiveTenant, approvalId, ApprovalTargetBinding.file(fileId));
         }
+    }
+
+    private FileDownloadArtifact openDownloadArtifact(FileRecordStorageView fileRecord) {
         String bucket = fileRecord.storageBucket();
         if (!EmptyValues.hasText(bucket)) {
             bucket = s3StorageProperties.getBucket();

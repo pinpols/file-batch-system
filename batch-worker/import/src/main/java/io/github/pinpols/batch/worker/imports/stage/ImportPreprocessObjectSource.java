@@ -185,26 +185,9 @@ public final class ImportPreprocessObjectSource {
                             StandardOpenOption.CREATE,
                             StandardOpenOption.TRUNCATE_EXISTING,
                             StandardOpenOption.WRITE)) {
-                BufferedInputStream source = new BufferedInputStream(in, 64 * 1024);
-                long sliceLength = rawEnd - rawStart;
-                if (slice.partitionNo() == 1) {
-                    source.mark(3);
-                    byte[] prefix = source.readNBytes(3);
-                    if (EncodingUtils.stripUtf8Bom(prefix).length < prefix.length) {
-                        // 原始分片边界包含 BOM；扣除被剥离的字节后仍让首片承接首行。
-                        sliceLength = Math.max(0, sliceLength - prefix.length);
-                    } else {
-                        source.reset();
-                    }
-                }
-                keptBytes = copyPartitionRange(source, out, sliceLength, slice.partitionNo() > 1);
+                keptBytes = copyRequestedRange(in, out, slice, rawEnd - rawStart);
             }
-            context.getAttributes().put(PipelineRuntimeKeys.IMPORT_LARGE_TEXT_PATH, spool.toString());
-            context.getAttributes().put(PipelineRuntimeKeys.IMPORT_LARGE_TEXT_CHARSET, slice.charset());
-            context.getAttributes().put(PipelineRuntimeKeys.PARTITION_PRESLICED, Boolean.TRUE);
-            context.setRawPayload("");
-            context.getAttributes().remove(PipelineRuntimeKeys.IMPORT_NORMALIZED_PAYLOAD);
-            context.getAttributes().remove(PipelineRuntimeKeys.IMPORT_BINARY_PAYLOAD);
+            publishRangeSpool(context, spool, slice);
             log.info(
                     "import preprocess range-sliced object to spool: bucket={}, object={}, partition={}/{},"
                             + " offset={}, sliceBytes={}, keptBytes={}, spool={}",
@@ -239,6 +222,31 @@ public final class ImportPreprocessObjectSource {
                     causeSummary);
             return streamObjectToSpoolAndReturn(context, importPayload, templateConfig, templateConfigObject);
         }
+    }
+
+    private long copyRequestedRange(InputStream in, OutputStream out, RangeSlice slice, long sliceLength)
+            throws IOException {
+        BufferedInputStream source = new BufferedInputStream(in, 64 * 1024);
+        if (slice.partitionNo() == 1) {
+            source.mark(3);
+            byte[] prefix = source.readNBytes(3);
+            if (EncodingUtils.stripUtf8Bom(prefix).length < prefix.length) {
+                // 原始分片边界包含 BOM；扣除被剥离的字节后仍让首片承接首行。
+                sliceLength = Math.max(0, sliceLength - prefix.length);
+            } else {
+                source.reset();
+            }
+        }
+        return copyPartitionRange(source, out, sliceLength, slice.partitionNo() > 1);
+    }
+
+    private void publishRangeSpool(ImportJobContext context, Path spool, RangeSlice slice) {
+        context.getAttributes().put(PipelineRuntimeKeys.IMPORT_LARGE_TEXT_PATH, spool.toString());
+        context.getAttributes().put(PipelineRuntimeKeys.IMPORT_LARGE_TEXT_CHARSET, slice.charset());
+        context.getAttributes().put(PipelineRuntimeKeys.PARTITION_PRESLICED, Boolean.TRUE);
+        context.setRawPayload("");
+        context.getAttributes().remove(PipelineRuntimeKeys.IMPORT_NORMALIZED_PAYLOAD);
+        context.getAttributes().remove(PipelineRuntimeKeys.IMPORT_BINARY_PAYLOAD);
     }
 
     static boolean canStreamObjectDirect(ImportPayload importPayload, Map<String, Object> templateConfig) {
@@ -309,41 +317,49 @@ public final class ImportPreprocessObjectSource {
             throws IOException {
         BufferedInputStream in =
                 rawIn instanceof BufferedInputStream buffered ? buffered : new BufferedInputStream(rawIn, 64 * 1024);
-        long consumed = 0;
-        long written = 0;
-        int b;
-        if (skipPartialFirstLine) {
-            while ((b = in.read()) >= 0) {
-                consumed++;
-                if (b == '\n') {
-                    break;
-                }
-            }
-        }
-        while (consumed <= sliceLen) {
-            int c = in.read();
-            if (c < 0) {
+        long skipped = skipPartialFirstLine ? discardPartialFirstLine(in) : 0;
+        PartitionRangeWriter writer = new PartitionRangeWriter(in, out);
+        while (skipped + writer.written <= sliceLen) {
+            if (!writer.copyNextLine()) {
                 break;
             }
-            consumed++;
-            out.write(c);
-            written++;
-            if (c == '\n') {
-                continue;
+        }
+        return writer.written;
+    }
+
+    private static long discardPartialFirstLine(InputStream in) throws IOException {
+        long skipped = 0;
+        int next;
+        while ((next = in.read()) >= 0) {
+            skipped++;
+            if (next == '\n') {
+                break;
             }
-            while ((c = in.read()) >= 0) {
-                consumed++;
-                out.write(c);
+        }
+        return skipped;
+    }
+
+    private static final class PartitionRangeWriter {
+        private final InputStream in;
+        private final OutputStream out;
+        private long written;
+
+        private PartitionRangeWriter(InputStream in, OutputStream out) {
+            this.in = in;
+            this.out = out;
+        }
+
+        private boolean copyNextLine() throws IOException {
+            int next;
+            while ((next = in.read()) >= 0) {
+                out.write(next);
                 written++;
-                if (c == '\n') {
-                    break;
+                if (next == '\n') {
+                    return true;
                 }
             }
-            if (c < 0) {
-                break;
-            }
+            return false;
         }
-        return written;
     }
 
     private byte[] downloadObjectBytes(ImportPayload importPayload) {

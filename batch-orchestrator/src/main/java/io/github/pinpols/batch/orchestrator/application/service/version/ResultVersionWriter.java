@@ -94,85 +94,20 @@ public class ResultVersionWriter {
 
         String promotionPolicy = resolvePromotionPolicy(instance);
         Instant now = dateTimeSupport.nowInstant();
-        String status;
-        Instant effectiveAt;
-        String dqGateStatus = null;
-        boolean dryRun = Boolean.TRUE.equals(instance.getDryRun());
-        if (dryRun) {
-            // ADR-026 dry-run：不进 EFFECTIVE 链，落 DRY_RUN 状态供运维核对，不超越也不影响实盘版本
-            status = ResultVersionMapper.VersionStatus.DRY_RUN.name();
-            effectiveAt = null;
-        } else {
-            // ADR-021 DQ gate：若 BLOCKER 失败 → 强制 MANUAL_APPROVAL（即使 resultPolicy=CREATE_NEW_VERSION）
-            DataQualityGateOutcome dqOutcome = runDqGateSafely(instance, businessKey);
-            DataQualityGateOutcome.GateStatus gateStatus = dqOutcome.status();
-            dqGateStatus = gateStatus == DataQualityGateOutcome.GateStatus.NO_RULES ? null : gateStatus.name();
-            boolean dqBlocked = dqOutcome.status() == DataQualityGateOutcome.GateStatus.BLOCKED;
-            // PARTIAL_FAILED（部分分片失败）不得自动进 EFFECTIVE：否则下游 readiness/asset_partition 会把不
-            // 完整结果当完整消费（违反 roadmap §2.2「PARTIAL_FAILED 不得被静默消费」）。强制 PENDING +
-            // MANUAL_APPROVAL,由运维重跑失败分片（→ 全 SUCCESS → EFFECTIVE）或人工确认后才可用;
-            // 且不 supersede 旧 EFFECTIVE（部分失败的重跑不得把上一版好结果降级）。
-            boolean partialFailed = JobInstanceStatus.PARTIAL_FAILED.code().equals(instance.getInstanceStatus());
-            boolean versionCannotPromoteAutomatically =
-                    dqBlocked || partialFailed || PROMOTION_MANUAL_APPROVAL.equals(promotionPolicy);
-            if (versionCannotPromoteAutomatically) {
-                status = ResultVersionMapper.VersionStatus.PENDING.name();
-                effectiveAt = null;
-                if (partialFailed) {
-                    promotionPolicy = PROMOTION_MANUAL_APPROVAL;
-                    log.warn(
-                            "PARTIAL_FAILED terminal -> result_version set to PENDING (not automatically EFFECTIVE; prevents downstream"
-                                    + " consumption of partial results): tenantId={}, businessKey={}, jobInstanceId={}",
-                            tenantId,
-                            businessKey,
-                            instance.getId());
-                }
-                if (dqBlocked) {
-                    promotionPolicy = PROMOTION_MANUAL_APPROVAL;
-                    log.warn(
-                            "DQ gate BLOCKED → result_version forced to PENDING/MANUAL_APPROVAL:"
-                                    + " tenantId={}, businessKey={}, jobInstanceId={}",
-                            tenantId,
-                            businessKey,
-                            instance.getId());
-                }
-            } else {
-                // AUTO_LATEST：先把同 business_key 的旧 EFFECTIVE 推到 SUPERSEDED，再插入新 EFFECTIVE
-                resultVersionMapper.supersedePriorEffective(tenantId, businessKey, now);
-                status = ResultVersionMapper.VersionStatus.EFFECTIVE.name();
-                effectiveAt = now;
-            }
-        }
+        VersionPromotion promotion = resolveVersionPromotion(instance, tenantId, businessKey, promotionPolicy, now);
 
         Integer maxVersion = resultVersionMapper.selectMaxVersionNo(tenantId, businessKey);
         int versionNo = (maxVersion == null ? 0 : maxVersion) + 1;
 
-        final String finalDqGateStatus = dqGateStatus;
-        String payloadJson = serializeOutputs(outputs);
-        String generatedBy = resolveGeneratedBy(instance);
-        ResultVersionEntity newVersion = ResultVersionEntity.builder()
-                .dqGateStatus(finalDqGateStatus)
-                .tenantId(tenantId)
-                .businessKey(businessKey)
-                .versionNo(versionNo)
-                .jobInstanceId(instance.getId())
-                .status(status)
-                .effectiveAt(effectiveAt)
-                .payloadStorage(PAYLOAD_STORAGE_INLINE_JSON)
-                .payloadJson(payloadJson)
-                .generatedAt(now)
-                .generatedBy(generatedBy)
-                .promotionPolicy(promotionPolicy)
-                .createdAt(now)
-                .updatedAt(now)
-                .build();
+        NextVersion version = new NextVersion(tenantId, businessKey, versionNo, now);
+        ResultVersionEntity newVersion = buildResultVersion(instance, outputs, version, promotion);
         ResultVersionEntity persisted = resultVersionMapper.insertReturning(newVersion);
         if (persisted == null) {
             throw new IllegalStateException("result_version insert returned no row: tenantId=" + tenantId
                     + ", businessKey=" + businessKey
                     + ", jobInstanceId=" + instance.getId());
         }
-        if (ResultVersionMapper.VersionStatus.EFFECTIVE.name().equals(status)) {
+        if (ResultVersionMapper.VersionStatus.EFFECTIVE.name().equals(promotion.status())) {
             assetPartitionService.materializeEffectiveJobPartition(instance, persisted);
         }
 
@@ -181,9 +116,82 @@ public class ResultVersionWriter {
                 tenantId,
                 businessKey,
                 versionNo,
-                status,
+                promotion.status(),
                 instance.getId());
     }
+
+    private VersionPromotion resolveVersionPromotion(
+            JobInstanceEntity instance, String tenantId, String businessKey, String promotionPolicy, Instant now) {
+        boolean dryRun = Boolean.TRUE.equals(instance.getDryRun());
+        if (dryRun) {
+            // ADR-026 dry-run：不进 EFFECTIVE 链，落 DRY_RUN 状态供运维核对，不超越也不影响实盘版本
+            return new VersionPromotion(ResultVersionMapper.VersionStatus.DRY_RUN.name(), promotionPolicy, null, null);
+        }
+        // ADR-021 DQ gate：若 BLOCKER 失败 → 强制 MANUAL_APPROVAL（即使 resultPolicy=CREATE_NEW_VERSION）
+        DataQualityGateOutcome dqOutcome = runDqGateSafely(instance, businessKey);
+        DataQualityGateOutcome.GateStatus gateStatus = dqOutcome.status();
+        String dqGateStatus = gateStatus == DataQualityGateOutcome.GateStatus.NO_RULES ? null : gateStatus.name();
+        boolean dqBlocked = dqOutcome.status() == DataQualityGateOutcome.GateStatus.BLOCKED;
+        // PARTIAL_FAILED（部分分片失败）不得自动进 EFFECTIVE：否则下游 readiness/asset_partition 会把不
+        // 完整结果当完整消费（违反 roadmap §2.2「PARTIAL_FAILED 不得被静默消费」）。强制 PENDING +
+        // MANUAL_APPROVAL,由运维重跑失败分片（→ 全 SUCCESS → EFFECTIVE）或人工确认后才可用;
+        // 且不 supersede 旧 EFFECTIVE（部分失败的重跑不得把上一版好结果降级）。
+        boolean partialFailed = JobInstanceStatus.PARTIAL_FAILED.code().equals(instance.getInstanceStatus());
+        boolean versionCannotPromoteAutomatically =
+                dqBlocked || partialFailed || PROMOTION_MANUAL_APPROVAL.equals(promotionPolicy);
+        if (versionCannotPromoteAutomatically) {
+            if (partialFailed) {
+                promotionPolicy = PROMOTION_MANUAL_APPROVAL;
+                log.warn(
+                        "PARTIAL_FAILED terminal -> result_version set to PENDING (not automatically EFFECTIVE; prevents downstream"
+                                + " consumption of partial results): tenantId={}, businessKey={}, jobInstanceId={}",
+                        tenantId,
+                        businessKey,
+                        instance.getId());
+            }
+            if (dqBlocked) {
+                promotionPolicy = PROMOTION_MANUAL_APPROVAL;
+                log.warn(
+                        "DQ gate BLOCKED → result_version forced to PENDING/MANUAL_APPROVAL:"
+                                + " tenantId={}, businessKey={}, jobInstanceId={}",
+                        tenantId,
+                        businessKey,
+                        instance.getId());
+            }
+            return new VersionPromotion(
+                    ResultVersionMapper.VersionStatus.PENDING.name(), promotionPolicy, null, dqGateStatus);
+        }
+        // AUTO_LATEST：先把同 business_key 的旧 EFFECTIVE 推到 SUPERSEDED，再插入新 EFFECTIVE
+        resultVersionMapper.supersedePriorEffective(tenantId, businessKey, now);
+        return new VersionPromotion(
+                ResultVersionMapper.VersionStatus.EFFECTIVE.name(), promotionPolicy, now, dqGateStatus);
+    }
+
+    private ResultVersionEntity buildResultVersion(
+            JobInstanceEntity instance, Map<String, Object> outputs, NextVersion version, VersionPromotion promotion) {
+        String payloadJson = serializeOutputs(outputs);
+        String generatedBy = resolveGeneratedBy(instance);
+        return ResultVersionEntity.builder()
+                .dqGateStatus(promotion.dqGateStatus())
+                .tenantId(version.tenantId())
+                .businessKey(version.businessKey())
+                .versionNo(version.versionNo())
+                .jobInstanceId(instance.getId())
+                .status(promotion.status())
+                .effectiveAt(promotion.effectiveAt())
+                .payloadStorage(PAYLOAD_STORAGE_INLINE_JSON)
+                .payloadJson(payloadJson)
+                .generatedAt(version.now())
+                .generatedBy(generatedBy)
+                .promotionPolicy(promotion.policy())
+                .createdAt(version.now())
+                .updatedAt(version.now())
+                .build();
+    }
+
+    private record VersionPromotion(String status, String policy, Instant effectiveAt, String dqGateStatus) {}
+
+    private record NextVersion(String tenantId, String businessKey, int versionNo, Instant now) {}
 
     /** 业务主键格式（ADR-017 §业务主键定义）：{@code job:{jobCode}:{bizDate}}。 */
     private String buildBusinessKey(JobInstanceEntity instance) {

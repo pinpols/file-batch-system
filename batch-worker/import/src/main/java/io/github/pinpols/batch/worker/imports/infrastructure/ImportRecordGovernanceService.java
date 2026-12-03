@@ -187,6 +187,14 @@ public class ImportRecordGovernanceService {
         if (!hasRequiredFileContext) {
             return;
         }
+        String errorOutputPath = writeBadRecordOutput(context, attrs, fileId, badRecords);
+        Map<String, Object> metadata = buildErrorOutputMetadata(attrs, badRecords, errorOutputPath);
+        fileRecords.updateFileMetadata(fileId, metadata);
+        appendErrorOutputAudit(context, attrs, fileId, metadata);
+    }
+
+    private String writeBadRecordOutput(
+            ImportJobContext context, Map<String, Object> attrs, Long fileId, List<ImportBadRecord> badRecords) {
         String errorOutputPath = null;
         ErrorSinkType sinkType = resolveErrorSinkType();
         if (sinkType == ErrorSinkType.ERROR_FILE || sinkType == ErrorSinkType.BOTH) {
@@ -199,6 +207,11 @@ public class ImportRecordGovernanceService {
             errorOutputPath =
                     errorOutputStorage.writeErrorOutput(context.getTenantId(), String.valueOf(fileId), outputRecords);
         }
+        return errorOutputPath;
+    }
+
+    private Map<String, Object> buildErrorOutputMetadata(
+            Map<String, Object> attrs, List<ImportBadRecord> badRecords, String errorOutputPath) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("badRecordCount", badRecords.size());
         long successCount = numberValue(attrs.get(ImportRuntimeKeys.SUCCESS_COUNT));
@@ -227,7 +240,11 @@ public class ImportRecordGovernanceService {
         if (EmptyValues.hasText(errorOutputPath)) {
             metadata.put("errorOutputPath", errorOutputPath);
         }
-        fileRecords.updateFileMetadata(fileId, metadata);
+        return metadata;
+    }
+
+    private void appendErrorOutputAudit(
+            ImportJobContext context, Map<String, Object> attrs, Long fileId, Map<String, Object> metadata) {
         FileAuditParamBuilder auditBuilder = FileAuditParam.builder()
                 .fileId(fileId)
                 .tenantId(context.getTenantId())

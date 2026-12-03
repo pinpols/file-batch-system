@@ -60,6 +60,11 @@ public class ReadinessWaitService {
         if (identityIsIncomplete) {
             return false;
         }
+        ReadinessWaitEntity wait = readinessWait(command);
+        return readinessWaitMapper.insertIgnore(wait) == 1;
+    }
+
+    private ReadinessWaitEntity readinessWait(ReadinessWaitHandoverCommand command) {
         ReadinessWaitEntity wait = new ReadinessWaitEntity();
         wait.setTenantId(command.tenantId());
         wait.setWorkflowDefinitionId(command.workflowDefinitionId());
@@ -78,7 +83,7 @@ public class ReadinessWaitService {
         if (wait.getScheduleVersion() == null) {
             wait.setScheduleVersion(0);
         }
-        return readinessWaitMapper.insertIgnore(wait) == 1;
+        return wait;
     }
 
     /** 单轮扫描；返回本轮释放/超窗计数。 */
@@ -92,81 +97,99 @@ public class ReadinessWaitService {
         int timedOut = 0;
         int deferred = 0;
         for (ReadinessWaitEntity pendingWait : pendingWaits) {
-            readinessWaitMapper.recordProbe(pendingWait.getTenantId(), pendingWait.getId());
-            if (allDependenciesReady(pendingWait)) {
-                TriggerReadinessRecoveryClient.RecoveryOutcome outcome = recoveryClient.recover(pendingWait);
-                if (outcome == TriggerReadinessRecoveryClient.RecoveryOutcome.LAUNCHED) {
-                    int updated = readinessWaitMapper.markReleased(ReadinessWaitReleaseParam.builder()
-                            .tenantId(pendingWait.getTenantId())
-                            .id(pendingWait.getId())
-                            .releasedAt(now)
-                            .status(STATUS_RELEASED)
-                            .build());
-                    if (updated != 1) {
-                        continue;
-                    }
-                    meterRegistry.counter(METRIC_RELEASED).increment();
-                    released++;
-                    log.info(
-                            "readiness wait released and recovery driven: tenantId={}, workflowDefinitionId={},"
-                                    + " scheduledFireTime={}",
-                            pendingWait.getTenantId(),
-                            pendingWait.getWorkflowDefinitionId(),
-                            pendingWait.getScheduledFireTime());
-                    continue;
-                }
-                if (outcome == TriggerReadinessRecoveryClient.RecoveryOutcome.ALREADY_TERMINATED) {
-                    // occurrence 已是终态（如被 Trigger 扫尾器超时终结）：fire 永远不会发生，
-                    // 等待直接终结，不再空转到 deadline 才解除批日结算阻塞。
-                    int updated = readinessWaitMapper.markTerminal(ReadinessWaitTerminalParam.builder()
-                            .tenantId(pendingWait.getTenantId())
-                            .id(pendingWait.getId())
-                            .status(STATUS_TIMED_OUT)
-                            .errorCode("occurrence-already-terminated")
-                            .occurredAt(now)
-                            .build());
-                    if (updated != 1) {
-                        continue;
-                    }
-                    meterRegistry.counter(METRIC_TIMED_OUT).increment();
-                    timedOut++;
-                    log.info(
-                            "readiness wait terminated because the occurrence is already settled:"
-                                    + " tenantId={}, workflowDefinitionId={}, scheduledFireTime={}",
-                            pendingWait.getTenantId(),
-                            pendingWait.getWorkflowDefinitionId(),
-                            pendingWait.getScheduledFireTime());
-                    continue;
-                }
-                // NOT_READY / FAILED：保持 PENDING，避免把未启动误记为已释放。
-                deferred++;
-                continue;
-            }
-            if (!now.isBefore(pendingWait.getDeadline())) {
-                int updated = readinessWaitMapper.markTerminal(ReadinessWaitTerminalParam.builder()
-                        .tenantId(pendingWait.getTenantId())
-                        .id(pendingWait.getId())
-                        .status(STATUS_TIMED_OUT)
-                        .errorCode("readiness-window-exceeded")
-                        .occurredAt(now)
-                        .build());
-                if (updated != 1) {
-                    continue;
-                }
-                meterRegistry.counter(METRIC_TIMED_OUT).increment();
-                timedOut++;
-                log.error(
-                        "readiness wait exceeded its window; wait terminated and settlement unblocked:"
-                                + " tenantId={}, workflowDefinitionId={}, scheduledFireTime={}, deadline={}",
-                        pendingWait.getTenantId(),
-                        pendingWait.getWorkflowDefinitionId(),
-                        pendingWait.getScheduledFireTime(),
-                        pendingWait.getDeadline());
-            } else {
-                deferred++;
+            switch (probeWait(pendingWait, now)) {
+                case RELEASED -> released++;
+                case TIMED_OUT -> timedOut++;
+                case DEFERRED -> deferred++;
+                case UNCHANGED -> {}
             }
         }
         return new SweepOutcome(released, timedOut, deferred);
+    }
+
+    private SweepDisposition probeWait(ReadinessWaitEntity pendingWait, Instant now) {
+        readinessWaitMapper.recordProbe(pendingWait.getTenantId(), pendingWait.getId());
+        if (allDependenciesReady(pendingWait)) {
+            return recoverReadyWait(pendingWait, now);
+        }
+        if (now.isBefore(pendingWait.getDeadline())) {
+            return SweepDisposition.DEFERRED;
+        }
+        if (!markTimedOut(pendingWait, now, "readiness-window-exceeded")) {
+            return SweepDisposition.UNCHANGED;
+        }
+        log.error(
+                "readiness wait exceeded its window; wait terminated and settlement unblocked:"
+                        + " tenantId={}, workflowDefinitionId={}, scheduledFireTime={}, deadline={}",
+                pendingWait.getTenantId(),
+                pendingWait.getWorkflowDefinitionId(),
+                pendingWait.getScheduledFireTime(),
+                pendingWait.getDeadline());
+        return SweepDisposition.TIMED_OUT;
+    }
+
+    private SweepDisposition recoverReadyWait(ReadinessWaitEntity pendingWait, Instant now) {
+        TriggerReadinessRecoveryClient.RecoveryOutcome outcome = recoveryClient.recover(pendingWait);
+        if (outcome == TriggerReadinessRecoveryClient.RecoveryOutcome.LAUNCHED) {
+            return releaseRecoveredWait(pendingWait, now);
+        }
+        if (outcome != TriggerReadinessRecoveryClient.RecoveryOutcome.ALREADY_TERMINATED) {
+            // NOT_READY / FAILED：保持 PENDING，避免把未启动误记为已释放。
+            return SweepDisposition.DEFERRED;
+        }
+        // 已终结的 occurrence 不会再触发，立即解除批日结算阻塞。
+        if (!markTimedOut(pendingWait, now, "occurrence-already-terminated")) {
+            return SweepDisposition.UNCHANGED;
+        }
+        log.info(
+                "readiness wait terminated because the occurrence is already settled:"
+                        + " tenantId={}, workflowDefinitionId={}, scheduledFireTime={}",
+                pendingWait.getTenantId(),
+                pendingWait.getWorkflowDefinitionId(),
+                pendingWait.getScheduledFireTime());
+        return SweepDisposition.TIMED_OUT;
+    }
+
+    private SweepDisposition releaseRecoveredWait(ReadinessWaitEntity pendingWait, Instant now) {
+        ReadinessWaitReleaseParam release = ReadinessWaitReleaseParam.builder()
+                .tenantId(pendingWait.getTenantId())
+                .id(pendingWait.getId())
+                .releasedAt(now)
+                .status(STATUS_RELEASED)
+                .build();
+        if (readinessWaitMapper.markReleased(release) != 1) {
+            return SweepDisposition.UNCHANGED;
+        }
+        meterRegistry.counter(METRIC_RELEASED).increment();
+        log.info(
+                "readiness wait released and recovery driven: tenantId={}, workflowDefinitionId={},"
+                        + " scheduledFireTime={}",
+                pendingWait.getTenantId(),
+                pendingWait.getWorkflowDefinitionId(),
+                pendingWait.getScheduledFireTime());
+        return SweepDisposition.RELEASED;
+    }
+
+    private boolean markTimedOut(ReadinessWaitEntity pendingWait, Instant now, String errorCode) {
+        ReadinessWaitTerminalParam timeout = ReadinessWaitTerminalParam.builder()
+                .tenantId(pendingWait.getTenantId())
+                .id(pendingWait.getId())
+                .status(STATUS_TIMED_OUT)
+                .errorCode(errorCode)
+                .occurredAt(now)
+                .build();
+        if (readinessWaitMapper.markTerminal(timeout) != 1) {
+            return false;
+        }
+        meterRegistry.counter(METRIC_TIMED_OUT).increment();
+        return true;
+    }
+
+    private enum SweepDisposition {
+        RELEASED,
+        TIMED_OUT,
+        DEFERRED,
+        UNCHANGED
     }
 
     /** 正常 fire 成功后由 Trigger 回调取消等待，避免重复恢复启动。 */

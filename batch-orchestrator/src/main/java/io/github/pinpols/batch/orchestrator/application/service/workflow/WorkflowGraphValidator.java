@@ -158,6 +158,28 @@ public class WorkflowGraphValidator {
 
         detectCycles(byCode.keySet(), outgoing, errors);
 
+        validateGraphBoundaries(byCode, outgoing, incoming, errors);
+        validateDslNodeRefs(byCode, errors);
+
+        validateDependencySpecifications(byCode, errors);
+        validateNodeJoinMode(byCode.values(), incoming, errors);
+
+        Map<String, JobDefinitionView> jobDefByCode = loadJobDefinitions(byCode, errors);
+        Set<String> optionalNodes = collectOptionalNodes(byCode);
+        validateOutputContracts(byCode, jobDefByCode, optionalNodes, errors, warnings);
+        validateCalendarTimezoneConsistency(byCode.values(), jobDefByCode, warnings);
+
+        return WorkflowValidationResult.builder()
+                .errors(errors)
+                .warnings(warnings)
+                .build();
+    }
+
+    private void validateGraphBoundaries(
+            Map<String, WorkflowNodeEntity> byCode,
+            Map<String, List<String>> outgoing,
+            Map<String, List<String>> incoming,
+            List<ValidationIssue> errors) {
         Set<String> startCodes = new HashSet<>();
         Set<String> endCodes = new HashSet<>();
         for (WorkflowNodeEntity n : byCode.values()) {
@@ -167,26 +189,25 @@ public class WorkflowGraphValidator {
 
         validateStartEndEdges(startCodes, endCodes, incoming, outgoing, errors);
         validateReachability(byCode.keySet(), startCodes, endCodes, outgoing, incoming, errors);
-        validateDslNodeRefs(byCode, errors);
+    }
 
+    private void validateDependencySpecifications(
+            Map<String, WorkflowNodeEntity> byCode, List<ValidationIssue> errors) {
         for (WorkflowNodeEntity n : byCode.values()) {
             validateCrossDayDeps(n, errors);
             errors.addAll(waitSensorSpecValidator.validate(n));
         }
+    }
 
-        validateNodeJoinMode(byCode.values(), incoming, errors);
-
-        Map<String, JobDefinitionView> jobDefByCode = loadJobDefinitions(byCode, errors);
-        Set<String> optionalNodes = collectOptionalNodes(byCode);
+    private void validateOutputContracts(
+            Map<String, WorkflowNodeEntity> byCode,
+            Map<String, JobDefinitionView> jobDefByCode,
+            Set<String> optionalNodes,
+            List<ValidationIssue> errors,
+            List<ValidationIssue> warnings) {
         for (WorkflowNodeEntity n : byCode.values()) {
             validateOutputContractRefs(n, byCode, jobDefByCode, optionalNodes, errors, warnings);
         }
-        validateCalendarTimezoneConsistency(byCode.values(), jobDefByCode, warnings);
-
-        return WorkflowValidationResult.builder()
-                .errors(errors)
-                .warnings(warnings)
-                .build();
     }
 
     private static <T> List<T> nullToEmpty(List<T> list) {

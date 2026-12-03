@@ -124,6 +124,16 @@ public class InstanceManagementApplicationService {
                     "cannot cancel partition from " + partition.getPartitionStatus());
         }
 
+        List<JobTaskEntity> pendingTasks = loadCancellablePartitionTasks(tenantId, id, partition);
+        Instant finishedAt = BatchDateTimeSupport.utcNow();
+        JobTaskEntity progressTask = cancelPendingPartitionTasks(tenantId, pendingTasks);
+        JobInstanceEntity progressedInstance = markPartitionCancelled(tenantId, id, partition);
+        advanceCancelledPartition(tenantId, progressTask, progressedInstance, finishedAt);
+        applicationEventPublisher.publishEvent(new WaitingCapacityReleasedEvent(tenantId));
+        return new PartitionAction(id, PartitionStatus.CANCELLED.code());
+    }
+
+    private List<JobTaskEntity> loadCancellablePartitionTasks(String tenantId, Long id, JobPartitionEntity partition) {
         JobTaskQuery partitionTaskQuery = JobTaskQuery.ofPartition(tenantId, partition.getJobInstanceId(), id);
         List<JobTaskEntity> partitionTasks = jobTaskMapper.selectByQuery(partitionTaskQuery);
         List<JobTaskEntity> pendingTasks = partitionTasks.stream()
@@ -137,8 +147,10 @@ public class InstanceManagementApplicationService {
         if (hasRunningTask) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.common.concurrent_modification");
         }
+        return pendingTasks;
+    }
 
-        Instant finishedAt = BatchDateTimeSupport.utcNow();
+    private JobTaskEntity cancelPendingPartitionTasks(String tenantId, List<JobTaskEntity> pendingTasks) {
         JobTaskEntity progressTask = null;
         for (JobTaskEntity task : pendingTasks) {
             JobTaskEntity cancelledTask = jobTaskMapper.finishTask(FinishTaskParam.builder()
@@ -158,7 +170,10 @@ public class InstanceManagementApplicationService {
                 progressTask = cancelledTask;
             }
         }
+        return progressTask;
+    }
 
+    private JobInstanceEntity markPartitionCancelled(String tenantId, Long id, JobPartitionEntity partition) {
         JobInstanceEntity progressedInstance =
                 jobPartitionMapper.markTerminalStatusAndLoadInstance(MarkPartitionStatusParam.builder()
                         .tenantId(tenantId)
@@ -174,7 +189,11 @@ public class InstanceManagementApplicationService {
         if (progressedInstance == null) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.common.concurrent_modification");
         }
+        return progressedInstance;
+    }
 
+    private void advanceCancelledPartition(
+            String tenantId, JobTaskEntity progressTask, JobInstanceEntity progressedInstance, Instant finishedAt) {
         TaskOutcomeCommand command = TaskOutcomeCommand.builder()
                 .tenantId(tenantId)
                 .taskId(progressTask.getId())
@@ -183,8 +202,6 @@ public class InstanceManagementApplicationService {
                 .errorMessage("Cancelled before task execution by partition operation")
                 .build();
         taskOutcomeInstanceProgressor.advance(command, progressTask, progressedInstance, finishedAt);
-        applicationEventPublisher.publishEvent(new WaitingCapacityReleasedEvent(tenantId));
-        return new PartitionAction(id, PartitionStatus.CANCELLED.code());
     }
 
     public PartitionAction retryPartition(String tenantId, Long id) {

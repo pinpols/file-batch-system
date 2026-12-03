@@ -84,7 +84,15 @@ public class DefaultConsoleResourceQueueApplicationService implements ConsoleRes
         String tenantId = tenantGuard.resolveTenant(request.getTenantId());
         ResourceQueueRow selectedQueue = resourceQueueMapper.selectById(tenantId, id);
         ResourceQueueRow existing = Preconditions.requireFound(selectedQueue, "resource queue not found");
-        ResourceQueueUpdateParam params = ResourceQueueUpdateParam.builder()
+        ResourceQueueUpdateParam params = mergeQueueChanges(tenantId, id, request, existing);
+        resourceQueueMapper.update(params);
+        ResourceQueueRow updatedQueue = resourceQueueMapper.selectById(tenantId, id);
+        return ResourceQueueResponse.from(updatedQueue);
+    }
+
+    private ResourceQueueUpdateParam mergeQueueChanges(
+            String tenantId, Long id, ResourceQueueUpdateRequest request, ResourceQueueRow existing) {
+        return ResourceQueueUpdateParam.builder()
                 .tenantId(tenantId)
                 .id(id)
                 .queueName(Nullables.coalesce(request.getQueueName(), existing.queueName()))
@@ -100,9 +108,6 @@ public class DefaultConsoleResourceQueueApplicationService implements ConsoleRes
                 .enabled(Nullables.coalesce(request.getEnabled(), existing.enabled()))
                 .description(Nullables.coalesce(request.getDescription(), existing.description()))
                 .build();
-        resourceQueueMapper.update(params);
-        ResourceQueueRow updatedQueue = resourceQueueMapper.selectById(tenantId, id);
-        return ResourceQueueResponse.from(updatedQueue);
     }
 
     @Override

@@ -111,27 +111,8 @@ public class KafkaOutboxPublisher implements OutboxPublisher {
         }
         String topic = topicResolver.resolve(event.getEventType(), dispatchMessage);
         if (topic != null) {
-            // 当指定了 selectedWorkerId 时，走 node-direct 拓扑（base.node.{workerId}），跳过
-            // TENANT/PRIORITY 后缀。worker 端 topicPattern 仅匹配 base / base.<single-segment> /
-            // base.node.<workerCode> 三种形式，**不**匹配组合形式 base.<tenant>.node.<workerCode>，
-            // 否则会出现 producer 写到 base.t1.node.X 但 worker 订阅 base.node.X 的不匹配，
-            // 任务卡在 CREATED 永不下发（被 e2e ImportFailureE2eIT/OutboxForwarderE2eIT 等暴露）。
-            String targetTopic;
-            if (dispatchMessage != null && dispatchMessage.selectedWorkerId() != null) {
-                String baseTopic = topicResolver.resolveBaseTopic(event.getEventType());
-                targetTopic = BatchTopics.directDispatchTopic(baseTopic, dispatchMessage.selectedWorkerId());
-            } else {
-                targetTopic = topic;
-            }
-            String workerId = dispatchMessage == null ? null : dispatchMessage.selectedWorkerId();
-            String kafkaKey = dispatchKafkaKey(event, dispatchMessage);
-            String payloadJson = event.getPayloadJson();
-            W3cTraceContext traceContext = dispatchMessage == null ? null : dispatchMessage.traceContext();
-            CompletableFuture<MqPublishResult> publishFuture =
-                    sendWithTraceContext(targetTopic, kafkaKey, payloadJson, traceContext);
-            return trackDelivery(publishFuture, event, targetTopic, workerId);
+            return publishDispatch(event, dispatchMessage, topic);
         }
-
         // R6 P0-4：ADR-030 §F verifier.failure.v1 走专用 topic，运维告警 / SLO 直接订阅，
         // 不再混入通用 outbox fallback 桶（之前会被 ops 默认 ACL 屏蔽，告警系统拿不到）。
         String resolvedDedicatedTopic = resolveDedicatedTopic(event.getEventType());
@@ -142,6 +123,33 @@ public class KafkaOutboxPublisher implements OutboxPublisher {
             return trackDelivery(publishFuture, event, dedicatedTopic, null);
         }
 
+        return publishFallback(event);
+    }
+
+    private CompletableFuture<Boolean> publishDispatch(
+            OutboxEventEntity event, TaskDispatchMessage dispatchMessage, String topic) {
+        // 当指定了 selectedWorkerId 时，走 node-direct 拓扑（base.node.{workerId}），跳过
+        // TENANT/PRIORITY 后缀。worker 端 topicPattern 仅匹配 base / base.<single-segment> /
+        // base.node.<workerCode> 三种形式，**不**匹配组合形式 base.<tenant>.node.<workerCode>，
+        // 否则会出现 producer 写到 base.t1.node.X 但 worker 订阅 base.node.X 的不匹配，
+        // 任务卡在 CREATED 永不下发（被 e2e ImportFailureE2eIT/OutboxForwarderE2eIT 等暴露）。
+        String targetTopic;
+        if (dispatchMessage != null && dispatchMessage.selectedWorkerId() != null) {
+            String baseTopic = topicResolver.resolveBaseTopic(event.getEventType());
+            targetTopic = BatchTopics.directDispatchTopic(baseTopic, dispatchMessage.selectedWorkerId());
+        } else {
+            targetTopic = topic;
+        }
+        String workerId = dispatchMessage == null ? null : dispatchMessage.selectedWorkerId();
+        String kafkaKey = dispatchKafkaKey(event, dispatchMessage);
+        String payloadJson = event.getPayloadJson();
+        W3cTraceContext traceContext = dispatchMessage == null ? null : dispatchMessage.traceContext();
+        CompletableFuture<MqPublishResult> publishFuture =
+                sendWithTraceContext(targetTopic, kafkaKey, payloadJson, traceContext);
+        return trackDelivery(publishFuture, event, targetTopic, workerId);
+    }
+
+    private CompletableFuture<Boolean> publishFallback(OutboxEventEntity event) {
         // fallback：非任务派发类 outbox，统一包装成 BatchEventMessage 投递到默认 topic，便于通用消费者/审计。
         String fallbackTopic = topicNamespace.topic(governance.outbox().getDefaultTopic());
         Object payload = JsonUtils.fromJson(event.getPayloadJson(), Object.class);

@@ -121,30 +121,7 @@ public class DefaultConsoleJobRecoveryService implements ConsoleJobRecoveryServi
         String tenantId = ops.resolveTenant(request.getTenantId());
         boolean workflowNodeReplay = "WORKFLOW_NODE".equalsIgnoreCase(request.getCompensationType());
         if (!ops.hasText(request.getApprovalId())) {
-            if (workflowNodeReplay) {
-                boolean workflowNodeReplayRequestIsIncomplete = request.getSourceWorkflowRunId() == null
-                        || request.getSourceWorkflowNodeRunId() == null
-                        || !ops.hasText(request.getOperationKey())
-                        || !ops.hasText(request.getPreviewToken())
-                        || request.getReplayOperationId() != null;
-                if (workflowNodeReplayRequestIsIncomplete) {
-                    throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.workflow.replay_preview_required");
-                }
-                Long replayOperationId = ops.createPendingWorkflowNodeReplay(request);
-                request.setReplayOperationId(replayOperationId);
-            }
-            String approvalIdempotencyKey = workflowNodeReplay ? request.getOperationKey() : idempotencyKey;
-            ApprovalSubmitContext approvalCtx = ApprovalSubmitContext.builder()
-                    .approvalType(JOB_TYPE_COMPENSATION)
-                    .actionType(JOB_TYPE_COMPENSATION)
-                    .targetType(
-                            "WORKFLOW_NODE".equalsIgnoreCase(request.getCompensationType()) ? "WORKFLOW_NODE" : "JOB")
-                    .targetId(String.valueOf(request.getTargetId()))
-                    .payload(request)
-                    .approvalReason(request.getReason())
-                    .idempotencyKey(approvalIdempotencyKey)
-                    .build();
-            String result = ops.submitApproval(approvalCtx);
+            String result = submitCompensationApproval(request, idempotencyKey, workflowNodeReplay);
             ops.publishRefresh(tenantId);
             return result;
         }
@@ -152,6 +129,40 @@ public class DefaultConsoleJobRecoveryService implements ConsoleJobRecoveryServi
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.replay_preview_required");
         }
         ops.requireApprovedApproval(tenantId, request.getApprovalId(), JOB_TYPE_COMPENSATION, request);
+        CompensationPayload compensationPayload = approvedCompensationPayload(request, tenantId);
+        String result = ops.submitCompensation(compensationPayload, idempotencyKey);
+        ops.publishRefresh(tenantId);
+        return result;
+    }
+
+    private String submitCompensationApproval(
+            CompensationCommandRequest request, String idempotencyKey, boolean workflowNodeReplay) {
+        if (workflowNodeReplay) {
+            boolean workflowNodeReplayRequestIsIncomplete = request.getSourceWorkflowRunId() == null
+                    || request.getSourceWorkflowNodeRunId() == null
+                    || !ops.hasText(request.getOperationKey())
+                    || !ops.hasText(request.getPreviewToken())
+                    || request.getReplayOperationId() != null;
+            if (workflowNodeReplayRequestIsIncomplete) {
+                throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.workflow.replay_preview_required");
+            }
+            Long replayOperationId = ops.createPendingWorkflowNodeReplay(request);
+            request.setReplayOperationId(replayOperationId);
+        }
+        String approvalIdempotencyKey = workflowNodeReplay ? request.getOperationKey() : idempotencyKey;
+        ApprovalSubmitContext approvalCtx = ApprovalSubmitContext.builder()
+                .approvalType(JOB_TYPE_COMPENSATION)
+                .actionType(JOB_TYPE_COMPENSATION)
+                .targetType("WORKFLOW_NODE".equalsIgnoreCase(request.getCompensationType()) ? "WORKFLOW_NODE" : "JOB")
+                .targetId(String.valueOf(request.getTargetId()))
+                .payload(request)
+                .approvalReason(request.getReason())
+                .idempotencyKey(approvalIdempotencyKey)
+                .build();
+        return ops.submitApproval(approvalCtx);
+    }
+
+    private CompensationPayload approvedCompensationPayload(CompensationCommandRequest request, String tenantId) {
         // CPD-OFF: compensation 和 compensate 按设计将不同的请求契约规范化
         // 为相同的领域审计载荷。
         CompensationPayload.CompensationPayloadBuilder compensationPayloadBuilder = CompensationPayload.builder()
@@ -180,9 +191,7 @@ public class DefaultConsoleJobRecoveryService implements ConsoleJobRecoveryServi
                 .sourceWorkflowNodeRunId(request.getSourceWorkflowNodeRunId())
                 .replayOperationId(request.getReplayOperationId())
                 .build();
-        String result = ops.submitCompensation(compensationPayload, idempotencyKey);
-        ops.publishRefresh(tenantId);
-        return result;
+        return compensationPayload;
     }
 
     @Override

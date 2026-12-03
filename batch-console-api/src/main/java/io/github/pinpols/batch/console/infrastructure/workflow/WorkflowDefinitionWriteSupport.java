@@ -131,6 +131,30 @@ public final class WorkflowDefinitionWriteSupport {
         List<WorkflowNodeEntity> nodes = nodeMapper.selectByQuery(nodeQuery);
         WorkflowEdgeQuery edgeQuery = WorkflowEdgeQuery.ofDefinition(tenantId, definitionId, null);
         List<WorkflowEdgeEntity> edges = edgeMapper.selectByQuery(edgeQuery);
+        WorkflowDefinitionVersionInsertParam param =
+                snapshotInsertParam(tenantId, definitionId, workflowCode, version, body, scheduleEnabled);
+        try {
+            param.setNodesJson(objectMapper.writeValueAsString(nodes));
+            param.setEdgesJson(objectMapper.writeValueAsString(edges));
+        } catch (JsonProcessingException exception) {
+            // 主路径已持久化成功；序列化失败必须让事务回滚，避免主表和历史表分裂。
+            throw BizException.of(
+                    ResultCode.SYSTEM_ERROR,
+                    "error.workflow.version_snapshot.serialize_failed",
+                    exception.getMessage());
+        }
+        param.setSavedBy(savedBy);
+        // summary 暂留 null，前端尚未提交该字段。
+        versionMapper.insertVersionSnapshot(param);
+    }
+
+    private WorkflowDefinitionVersionInsertParam snapshotInsertParam(
+            String tenantId,
+            Long definitionId,
+            String workflowCode,
+            Integer version,
+            WorkflowDefinitionSaveRequest body,
+            Boolean scheduleEnabled) {
         WorkflowDefinitionVersionInsertParam param = new WorkflowDefinitionVersionInsertParam();
         param.setTenantId(tenantId);
         param.setWorkflowDefinitionId(definitionId);
@@ -146,19 +170,7 @@ public final class WorkflowDefinitionWriteSupport {
         param.setTriggerMode(body.getTriggerMode());
         param.setCalendarCode(body.getCalendarCode());
         param.setDependsOnJobCode(body.getDependsOnJobCode());
-        try {
-            param.setNodesJson(objectMapper.writeValueAsString(nodes));
-            param.setEdgesJson(objectMapper.writeValueAsString(edges));
-        } catch (JsonProcessingException exception) {
-            // 主路径已持久化成功；序列化失败必须让事务回滚，避免主表和历史表分裂。
-            throw BizException.of(
-                    ResultCode.SYSTEM_ERROR,
-                    "error.workflow.version_snapshot.serialize_failed",
-                    exception.getMessage());
-        }
-        param.setSavedBy(savedBy);
-        // summary 暂留 null，前端尚未提交该字段。
-        versionMapper.insertVersionSnapshot(param);
+        return param;
     }
 
     public List<WorkflowNodeEntity> readNodesJson(String json) {

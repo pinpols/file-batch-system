@@ -50,54 +50,80 @@ final class ExportPageGenerationCoordinator {
                     : ctx.dataPlugin().loadDetailPage(ctx.dataCtx(), batchIdLong, ctx.pageSize(), null);
         }
         int pageNo = 0;
-        while (true) {
-            if (page == null) {
-                break;
-            }
+        while (page != null) {
             List<Map<String, Object>> details = page.rows();
             if (EmptyValues.isEmpty(details)) {
                 break;
             }
-            long pageStartCount = recordCount;
-            for (Map<String, Object> detail : details) {
-                if (ctx.maxRows() > 0 && recordCount >= ctx.maxRows()) {
-                    throw new ExportRowLimitExceededException(recordCount + 1, ctx.maxRows());
-                }
-                rowWriter.writeRow(ctx.batch(), detail, recordCount);
-                recordCount++;
-                if (recordCount % PROGRESS_PUBLISH_EVERY_N_ROWS == 0) {
-                    publishProgress(ctx, recordCount);
-                }
-            }
             Object cursor = page.nextCursor();
-            // 终页不记 null cursor；下一次续跑必须从最后一个有效页边界开始，避免重复写整份文件。
-            boolean checkpointCanResumeWithFileCursor = checkpoint != null && fileSync != null && cursor != null;
-            if (checkpointCanResumeWithFileCursor) {
-                boolean reportSync = ctx.progressRegistry() != null
-                        && recordCount / PROGRESS_PUBLISH_EVERY_N_ROWS > pageStartCount / PROGRESS_PUBLISH_EVERY_N_ROWS;
-                if (reportSync) {
-                    ctx.progressRegistry()
-                            .publish(ctx.jobContext(), "GENERATE", recordCount, null, Milestone.SYNCING_FILE);
-                }
-                long byteOffset = fileSync.flushAndSync();
-                checkpoint.advance(byteOffset, cursor, recordCount);
-                if (reportSync) {
-                    publishProgress(ctx, recordCount);
-                }
-            }
+            recordCount = writeAndCheckpointPage(ctx, fileSync, rowWriter, details, cursor, recordCount);
             if (cursor == null) {
                 break;
             }
-            if (++pageNo >= DEFAULT_MAX_PAGES) {
-                throw new IllegalStateException("export page iteration exceeded MAX_PAGES="
-                        + DEFAULT_MAX_PAGES
-                        + "; data plugin likely returning stale cursor");
-            }
+            pageNo++;
+            validatePageLimit(pageNo);
             page = ctx.dataPlugin().loadDetailPage(ctx.dataCtx(), batchIdLong, ctx.pageSize(), cursor);
         }
         // 最后一页可能不足节流阈值，终态仍需上报准确计数。
         publishProgress(ctx, recordCount);
         return recordCount;
+    }
+
+    private static long writeAndCheckpointPage(
+            ExportFormatContext ctx,
+            FileSync fileSync,
+            PageRowWriter rowWriter,
+            List<Map<String, Object>> details,
+            Object cursor,
+            long pageStartCount)
+            throws Exception {
+        long recordCount = writePageRows(ctx, rowWriter, details, pageStartCount);
+        checkpointPage(ctx, fileSync, cursor, pageStartCount, recordCount);
+        return recordCount;
+    }
+
+    private static void validatePageLimit(int pageNo) {
+        if (pageNo >= DEFAULT_MAX_PAGES) {
+            throw new IllegalStateException("export page iteration exceeded MAX_PAGES="
+                    + DEFAULT_MAX_PAGES
+                    + "; data plugin likely returning stale cursor");
+        }
+    }
+
+    private static long writePageRows(
+            ExportFormatContext ctx, PageRowWriter rowWriter, List<Map<String, Object>> details, long recordCount)
+            throws Exception {
+        for (Map<String, Object> detail : details) {
+            if (ctx.maxRows() > 0 && recordCount >= ctx.maxRows()) {
+                throw new ExportRowLimitExceededException(recordCount + 1, ctx.maxRows());
+            }
+            rowWriter.writeRow(ctx.batch(), detail, recordCount);
+            recordCount++;
+            if (recordCount % PROGRESS_PUBLISH_EVERY_N_ROWS == 0) {
+                publishProgress(ctx, recordCount);
+            }
+        }
+        return recordCount;
+    }
+
+    private static void checkpointPage(
+            ExportFormatContext ctx, FileSync fileSync, Object cursor, long pageStartCount, long recordCount)
+            throws Exception {
+        // 终页不记 null cursor；下一次续跑必须从最后一个有效页边界开始，避免重复写整份文件。
+        GenerateCheckpoint checkpoint = ctx.checkpoint();
+        boolean checkpointCanResumeWithFileCursor = checkpoint != null && fileSync != null && cursor != null;
+        if (checkpointCanResumeWithFileCursor) {
+            boolean reportSync = ctx.progressRegistry() != null
+                    && recordCount / PROGRESS_PUBLISH_EVERY_N_ROWS > pageStartCount / PROGRESS_PUBLISH_EVERY_N_ROWS;
+            if (reportSync) {
+                ctx.progressRegistry().publish(ctx.jobContext(), "GENERATE", recordCount, null, Milestone.SYNCING_FILE);
+            }
+            long byteOffset = fileSync.flushAndSync();
+            checkpoint.advance(byteOffset, cursor, recordCount);
+            if (reportSync) {
+                publishProgress(ctx, recordCount);
+            }
+        }
     }
 
     private static void publishProgress(ExportFormatContext ctx, long recordCount) {

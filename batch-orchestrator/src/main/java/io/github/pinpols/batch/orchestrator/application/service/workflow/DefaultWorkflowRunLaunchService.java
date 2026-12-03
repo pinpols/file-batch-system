@@ -165,6 +165,18 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
         }
         WorkflowRunEntity existing =
                 workflowRunMapper.selectByTenantAndTriggerRequestId(request.tenantId(), triggerRequest.getId());
+        RunPreparation preparation = resolveLaunchPreparation(request, triggerRequest, existing);
+        WorkflowRunEntity run = prepareRunWithSerializationRetry(preparation);
+        if (run == null) {
+            return new LaunchResponse(request.requestId(), preparation.traceId());
+        }
+        completeWorkflowLaunch(preparation, run);
+        String workflowRunId = run.getId().toString();
+        return new LaunchResponse(workflowRunId, preparation.traceId());
+    }
+
+    private RunPreparation resolveLaunchPreparation(
+            LaunchRequest request, TriggerRequestEntity triggerRequest, WorkflowRunEntity existing) {
         WorkflowLaunchWaitSnapshot capacitySnapshot =
                 existing == null ? waitingLaunchService.findSnapshot(request) : null;
         ReplayResolution replayResolution = resolveReplayResolution(request, existing, capacitySnapshot);
@@ -201,20 +213,21 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
         if (capacitySnapshot != null) {
             traceId = capacitySnapshot.traceId();
         }
-        RunPreparation preparation = new RunPreparation(
+        return new RunPreparation(
                 effectiveRequest, request, triggerRequest, definition, traceId, replaySnapshot, capacitySnapshot);
-        WorkflowRunEntity run = prepareRunWithSerializationRetry(preparation);
-        if (run == null) {
-            return new LaunchResponse(request.requestId(), traceId);
-        }
+    }
+
+    private void completeWorkflowLaunch(RunPreparation preparation, WorkflowRunEntity run) {
+        LaunchRequest request = preparation.originalRequest();
+        TriggerRequestEntity triggerRequest = preparation.triggerRequest();
         String eventCalendarCode = null;
         boolean eventLaunchHasBusinessDate = TriggerType.EVENT.code().equals(triggerRequest.getTriggerType())
                 && triggerRequest.getExternalEventCode() != null
                 && request.bizDate() != null;
         if (eventLaunchHasBusinessDate) {
-            eventCalendarCode = resolveWorkflowCalendarCode(run, definition);
+            eventCalendarCode = resolveWorkflowCalendarCode(run, preparation.definition());
         }
-        dispatchInitialNodes(effectiveRequest, run, traceId);
+        dispatchInitialNodes(preparation.request(), run, preparation.traceId());
         triggerRequestMapper.updateAcceptance(
                 request.tenantId(), request.requestId(), TriggerRequestStatus.LAUNCHED.code(), null);
         if (EmptyValues.isNotBlank(eventCalendarCode)) {
@@ -228,8 +241,6 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
             externalEventExpectationService.markSatisfied(satisfactionRequest);
         }
         waitingLaunchService.markResumed(request);
-        String workflowRunId = run.getId().toString();
-        return new LaunchResponse(workflowRunId, traceId);
     }
 
     /** 容量等待保存执行输入，Replay 操作授权仍以本次接纳时的状态为准。 */

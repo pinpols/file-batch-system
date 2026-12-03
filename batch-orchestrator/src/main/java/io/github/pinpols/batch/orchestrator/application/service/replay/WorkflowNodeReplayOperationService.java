@@ -74,18 +74,16 @@ public class WorkflowNodeReplayOperationService {
         String rawToken = rawTokenId.toString();
         Instant now = dateTimeSupport.nowInstant();
         Instant expiresAt = now.plus(PREVIEW_TTL);
-        ReplayOperationPreviewTokenEntity.ReplayOperationPreviewTokenEntityBuilder previewTokenBuilder =
-                ReplayOperationPreviewTokenEntity.builder().tenantId(command.tenantId());
-        String tokenHash = Hashes.sha256Hex(rawToken);
-        previewTokenBuilder
-                .tokenHash(tokenHash)
-                .operationKey(operationKey.toString())
-                .requestHash(requestHash)
-                .snapshotHash(snapshotHash)
-                .snapshotPayload(snapshotPayload)
-                .expiresAt(expiresAt)
-                .createdAt(now);
-        tokenMapper.insert(previewTokenBuilder.build());
+        PreviewTokenWindow token = new PreviewTokenWindow(operationKey, rawToken, now, expiresAt);
+        persistNodePreviewToken(command.tenantId(), token, requestHash, snapshotHash, snapshotPayload);
+        return nodePreviewResponse(command, source, replayCommand, token);
+    }
+
+    private WorkflowNodeReplayPreviewResponse nodePreviewResponse(
+            WorkflowNodeReplayCommand command,
+            WorkflowNodeReplayTarget source,
+            CompensationSubmitCommand replayCommand,
+            PreviewTokenWindow token) {
         JobInstanceEntity sourceInstance = source.sourceJobInstance();
         String tenantId = command.tenantId();
         Long sourceRunId = source.sourceRun().getId();
@@ -102,7 +100,7 @@ public class WorkflowNodeReplayOperationService {
         List<String> warnings = List.of(SIDE_EFFECT_WARNING);
         return WorkflowNodeReplayPreviewResponse.builder()
                 .tenantId(tenantId)
-                .operationKey(operationKey)
+                .operationKey(token.operationKey())
                 .sourceWorkflowRunId(sourceRunId)
                 .sourceWorkflowNodeRunId(sourceNodeRunId)
                 .sourceNodeCode(sourceNodeCode)
@@ -114,11 +112,33 @@ public class WorkflowNodeReplayOperationService {
                 .resultPolicy(resultPolicy)
                 .configVersionPolicy(configVersionPolicy)
                 .configVersion(configVersion)
-                .previewToken(rawToken)
-                .expiresAt(expiresAt)
+                .previewToken(token.rawToken())
+                .expiresAt(token.expiresAt())
                 .warnings(warnings)
                 .build();
     }
+
+    private void persistNodePreviewToken(
+            String tenantId,
+            PreviewTokenWindow token,
+            String requestHash,
+            String snapshotHash,
+            String snapshotPayload) {
+        ReplayOperationPreviewTokenEntity.ReplayOperationPreviewTokenEntityBuilder previewTokenBuilder =
+                ReplayOperationPreviewTokenEntity.builder().tenantId(tenantId);
+        String tokenHash = Hashes.sha256Hex(token.rawToken());
+        previewTokenBuilder
+                .tokenHash(tokenHash)
+                .operationKey(token.operationKey().toString())
+                .requestHash(requestHash)
+                .snapshotHash(snapshotHash)
+                .snapshotPayload(snapshotPayload)
+                .expiresAt(token.expiresAt())
+                .createdAt(token.createdAt());
+        tokenMapper.insert(previewTokenBuilder.build());
+    }
+
+    private record PreviewTokenWindow(UUID operationKey, String rawToken, Instant createdAt, Instant expiresAt) {}
 
     /** 按精确预览快照先创建持久父操作，再由 Console 提交审批。 */
     @Transactional
@@ -142,29 +162,9 @@ public class WorkflowNodeReplayOperationService {
         }
 
         String tokenHash = Hashes.sha256Hex(command.previewToken());
-        ReplayOperationPreviewTokenEntity token;
-        try {
-            token = tokenMapper.selectForUpdate(command.tenantId(), tokenHash);
-        } catch (PessimisticLockingFailureException concurrentConsumption) {
-            throw invalidPreview();
-        }
-        boolean previewTokenDoesNotMatchSubmittedRequest = token == null
-                || !command.operationKey().toString().equals(token.operationKey())
-                || !requestHash.equals(token.requestHash());
-        if (previewTokenDoesNotMatchSubmittedRequest) {
-            throw invalidPreview();
-        }
+        ReplayOperationPreviewTokenEntity token = lockMatchingNodePreview(command, tokenHash, requestHash);
         if (token.consumedAt() != null) {
-            ReplayOperationEntity consumedOperation = token.operationId() == null
-                    ? null
-                    : operationMapper.selectById(command.tenantId(), token.operationId());
-            boolean consumedOperationMatchesPendingRequest = consumedOperation != null
-                    && requestHash.equals(consumedOperation.requestHash())
-                    && ReplayOperationStatus.PENDING_APPROVAL.code().equals(consumedOperation.status());
-            if (consumedOperationMatchesPendingRequest) {
-                return consumedOperation;
-            }
-            throw invalidPreview();
+            return requireConsumedPendingOperation(command, token, requestHash);
         }
 
         Instant now = dateTimeSupport.nowInstant();
@@ -180,6 +180,31 @@ public class WorkflowNodeReplayOperationService {
             throw invalidPreview();
         }
 
+        NodeReplaySnapshot replaySnapshot = new NodeReplaySnapshot(requestHash, snapshotHash, snapshotPayload);
+        ReplayOperationEntity operation = buildPendingNodeReplay(command, replayCommand, source, replaySnapshot, now);
+        return insertAndLinkNodeOperation(command, tokenHash, operation);
+    }
+
+    private ReplayOperationEntity insertAndLinkNodeOperation(
+            WorkflowNodeReplayCommand command, String tokenHash, ReplayOperationEntity operation) {
+        operationMapper.insert(operation);
+        ReplayOperationEntity persisted = operationMapper.selectByIdentity(
+                command.tenantId(), command.operationKey().toString());
+        boolean operationWasNotPersistedOrTokenLinkFailed = persisted == null
+                || persisted.id() == null
+                || tokenMapper.linkOperation(command.tenantId(), tokenHash, persisted.id()) != 1;
+        if (operationWasNotPersistedOrTokenLinkFailed) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.replay_operation_not_persisted");
+        }
+        return persisted;
+    }
+
+    private ReplayOperationEntity buildPendingNodeReplay(
+            WorkflowNodeReplayCommand command,
+            CompensationSubmitCommand replayCommand,
+            WorkflowNodeReplayTarget source,
+            NodeReplaySnapshot replaySnapshot,
+            Instant now) {
         ReplayOperationEntity.ReplayOperationEntityBuilder operationBuilder = ReplayOperationEntity.builder()
                 .tenantId(command.tenantId())
                 .operationKey(command.operationKey().toString())
@@ -201,14 +226,14 @@ public class WorkflowNodeReplayOperationService {
                 .sourceWorkflowRunId(source.sourceRun().getId())
                 .sourceWorkflowNodeRunId(source.sourceNodeRun().getId())
                 .sourceJobInstanceId(source.sourceJobInstance().getId())
-                .requestHash(requestHash)
-                .snapshotHash(snapshotHash)
-                .snapshotPayload(snapshotPayload);
+                .requestHash(replaySnapshot.requestHash())
+                .snapshotHash(replaySnapshot.snapshotHash())
+                .snapshotPayload(replaySnapshot.snapshotPayload());
         String normalizedReason = command.reason().trim();
         operationBuilder.reason(normalizedReason);
         String normalizedRequestedBy = command.requestedBy().trim();
         operationBuilder.requestedBy(normalizedRequestedBy);
-        ReplayOperationEntity operation = operationBuilder
+        return operationBuilder
                 .totalCount(1)
                 .succeededCount(0)
                 .failedCount(0)
@@ -217,16 +242,39 @@ public class WorkflowNodeReplayOperationService {
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
-        operationMapper.insert(operation);
-        ReplayOperationEntity persisted = operationMapper.selectByIdentity(
-                command.tenantId(), command.operationKey().toString());
-        boolean operationWasNotPersistedOrTokenLinkFailed = persisted == null
-                || persisted.id() == null
-                || tokenMapper.linkOperation(command.tenantId(), tokenHash, persisted.id()) != 1;
-        if (operationWasNotPersistedOrTokenLinkFailed) {
-            throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.replay_operation_not_persisted");
+    }
+
+    private record NodeReplaySnapshot(String requestHash, String snapshotHash, String snapshotPayload) {}
+
+    private ReplayOperationEntity requireConsumedPendingOperation(
+            WorkflowNodeReplayCommand command, ReplayOperationPreviewTokenEntity token, String requestHash) {
+        ReplayOperationEntity consumedOperation = token.operationId() == null
+                ? null
+                : operationMapper.selectById(command.tenantId(), token.operationId());
+        boolean consumedOperationMatchesPendingRequest = consumedOperation != null
+                && requestHash.equals(consumedOperation.requestHash())
+                && ReplayOperationStatus.PENDING_APPROVAL.code().equals(consumedOperation.status());
+        if (consumedOperationMatchesPendingRequest) {
+            return consumedOperation;
         }
-        return persisted;
+        throw invalidPreview();
+    }
+
+    private ReplayOperationPreviewTokenEntity lockMatchingNodePreview(
+            WorkflowNodeReplayCommand command, String tokenHash, String requestHash) {
+        ReplayOperationPreviewTokenEntity token;
+        try {
+            token = tokenMapper.selectForUpdate(command.tenantId(), tokenHash);
+        } catch (PessimisticLockingFailureException concurrentConsumption) {
+            throw invalidPreview();
+        }
+        boolean previewTokenDoesNotMatchSubmittedRequest = token == null
+                || !command.operationKey().toString().equals(token.operationKey())
+                || !requestHash.equals(token.requestHash());
+        if (previewTokenDoesNotMatchSubmittedRequest) {
+            throw invalidPreview();
+        }
+        return token;
     }
 
     private WorkflowNodeReplayTarget resolveSafeSource(WorkflowNodeReplayCommand command) {

@@ -475,6 +475,15 @@ public class LaunchBatchDayService {
 
         boolean treatAsCutoff = "CUTOFF".equalsIgnoreCase(dayStatus) || pastCutoff;
         boolean lateAccepted = treatAsCutoff && isWithinLateArrivalTolerance(batchDay, calendarCode);
+        Map<String, Object> routedParams = lateArrivalParams(request, batchDay, dayStatus, lateAccepted);
+        if (lateAccepted) {
+            return acceptLateArrival(request, calendarCode, batchDay, routedParams);
+        }
+        return routeLateArrivalToCatchUp(request, loaded, calendarCode, batchDay, triggerType, routedParams);
+    }
+
+    private Map<String, Object> lateArrivalParams(
+            LaunchRequest request, BatchDayInstanceEntity batchDay, String dayStatus, boolean lateAccepted) {
         Map<String, Object> routedParams = new LinkedHashMap<>();
         if (request.params() != null) {
             routedParams.putAll(request.params());
@@ -485,16 +494,31 @@ public class LaunchBatchDayService {
         if (batchDay.cutoffAt() != null) {
             routedParams.put("batchDayCutoffAt", batchDay.cutoffAt().toString());
         }
-        if (lateAccepted) {
-            String tenantId = request.tenantId();
-            Integer lateArrivalToleranceMin = resolveLateArrivalToleranceMin(tenantId, calendarCode);
-            routedParams.put("lateArrivalToleranceMin", lateArrivalToleranceMin);
-            emitLateArrivalAlert(request, calendarCode, batchDay, "BATCH_DAY_LATE_ACCEPTED", "WARN");
-            return request.toBuilder()
-                    .triggerType(TriggerType.EVENT)
-                    .params(routedParams)
-                    .build();
-        }
+        return routedParams;
+    }
+
+    private LaunchRequest acceptLateArrival(
+            LaunchRequest request,
+            String calendarCode,
+            BatchDayInstanceEntity batchDay,
+            Map<String, Object> routedParams) {
+        String tenantId = request.tenantId();
+        Integer lateArrivalToleranceMin = resolveLateArrivalToleranceMin(tenantId, calendarCode);
+        routedParams.put("lateArrivalToleranceMin", lateArrivalToleranceMin);
+        emitLateArrivalAlert(request, calendarCode, batchDay, "BATCH_DAY_LATE_ACCEPTED", "WARN");
+        return request.toBuilder()
+                .triggerType(TriggerType.EVENT)
+                .params(routedParams)
+                .build();
+    }
+
+    private LaunchRequest routeLateArrivalToCatchUp(
+            LaunchRequest request,
+            LaunchLoadResult loaded,
+            String calendarCode,
+            BatchDayInstanceEntity batchDay,
+            TriggerType triggerType,
+            Map<String, Object> routedParams) {
         // late-rejected：先 DB CAS 把当前 trigger_type 翻为 CATCH_UP. P0-2 之前 expected 仅 EVENT,
         // 现在所有非 RERUN/CATCH_UP/SUBJOB 的 triggerType 都可能进入此路径, expected 用 request 自身的 triggerType code.
         // CAS 未命中说明并发路径已改过状态, 以 DB 的最新 trigger_type 为准同步内存,

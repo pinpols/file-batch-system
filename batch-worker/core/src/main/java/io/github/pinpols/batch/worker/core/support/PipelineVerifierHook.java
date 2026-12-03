@@ -97,67 +97,85 @@ public class PipelineVerifierHook {
             if (applicable.isEmpty()) {
                 return VerifierHookResult.NO_FATAL;
             }
-            // payload = 顶层 attributes ∪ NODE_OUTPUTS。NODE_OUTPUTS 是 worker
-            // buildSuccessResponse 写的"对外契约"键集（recordCount / fileId / receiptCode /
-            // publishedCount 等），verifier 应该按这个 schema 写；展平合并避免每个 verifier 自己
-            // dig 进嵌套 map。同名键 NODE_OUTPUTS 覆盖顶层（前者是规范输出，后者可能是中间态）。
-            Map<String, Object> payload = new LinkedHashMap<>(attributes);
-            Object outputs = attributes.get(PipelineRuntimeKeys.NODE_OUTPUTS);
-            if (outputs instanceof Map<?, ?> outputsMap) {
-                outputsMap.forEach((k, v) -> {
-                    if (k != null) {
-                        payload.put(k.toString(), v);
-                    }
-                });
-            }
-            VerifyContext context = VerifyContext.builder()
-                    .tenantId(tenantId)
-                    .jobType(jobType)
-                    .jobInstanceId(jobInstanceId)
-                    .taskId(taskId)
-                    .stageCode(stageCode)
-                    .payload(payload)
-                    .build();
-            List<Map<String, Object>> failures = new ArrayList<>();
-            boolean fatalFailure = false;
-            String firstFatalCode = null;
-            String firstFatalMessage = null;
-            for (ContentVerifier verifier : applicable) {
-                VerifyResult result = registry.run(verifier, context);
-                if (!result.passed()) {
-                    Map<String, Object> entry = new LinkedHashMap<>();
-                    entry.put("code", result.code());
-                    entry.put("message", result.message());
-                    entry.put("evidence", result.evidence());
-                    entry.put("fatal", verifier.fatal());
-                    failures.add(entry);
-                    if (verifier.fatal() && !fatalFailure) {
-                        fatalFailure = true;
-                        firstFatalCode = result.code();
-                        firstFatalMessage = result.message();
-                    }
-                    log.warn(
-                            "ContentVerifier failed: code={}, reason={}, fatal={}, tenantId={}, taskId={},"
-                                    + " evidence={}",
-                            verifier.code(),
-                            result.code(),
-                            verifier.fatal(),
-                            tenantId,
-                            taskId,
-                            result.evidence());
-                }
-            }
-            if (!failures.isEmpty()) {
-                attributes.put(PipelineRuntimeKeys.VERIFIER_FAILURES, failures);
-            }
-            return !fatalFailure
-                    ? VerifierHookResult.NO_FATAL
-                    : new VerifierHookResult(true, firstFatalCode, firstFatalMessage);
+            VerifyContext context = buildVerifyContext(tenantId, jobType, jobInstanceId, taskId, stageCode, attributes);
+            return collectVerifierFailures(registry, applicable, context, attributes);
         } catch (RuntimeException ex) {
             // Hook 不允许把 verifier 路径异常透传到 pipeline 主链路
             SwallowedExceptionLogger.warn(PipelineVerifierHook.class, "catch:RuntimeException", ex);
             return VerifierHookResult.NO_FATAL;
         }
+    }
+
+    private VerifyContext buildVerifyContext(
+            String tenantId,
+            JobType jobType,
+            Long jobInstanceId,
+            Long taskId,
+            String stageCode,
+            Map<String, Object> attributes) {
+        // payload = 顶层 attributes ∪ NODE_OUTPUTS。NODE_OUTPUTS 是 worker
+        // buildSuccessResponse 写的"对外契约"键集（recordCount / fileId / receiptCode /
+        // publishedCount 等），verifier 应该按这个 schema 写；展平合并避免每个 verifier 自己
+        // dig 进嵌套 map。同名键 NODE_OUTPUTS 覆盖顶层（前者是规范输出，后者可能是中间态）。
+        Map<String, Object> payload = new LinkedHashMap<>(attributes);
+        Object outputs = attributes.get(PipelineRuntimeKeys.NODE_OUTPUTS);
+        if (outputs instanceof Map<?, ?> outputsMap) {
+            outputsMap.forEach((k, v) -> {
+                if (k != null) {
+                    payload.put(k.toString(), v);
+                }
+            });
+        }
+        return VerifyContext.builder()
+                .tenantId(tenantId)
+                .jobType(jobType)
+                .jobInstanceId(jobInstanceId)
+                .taskId(taskId)
+                .stageCode(stageCode)
+                .payload(payload)
+                .build();
+    }
+
+    private VerifierHookResult collectVerifierFailures(
+            ContentVerifierRegistry registry,
+            List<ContentVerifier> verifiers,
+            VerifyContext context,
+            Map<String, Object> attributes) {
+        List<Map<String, Object>> failures = new ArrayList<>();
+        boolean fatalFailure = false;
+        String firstFatalCode = null;
+        String firstFatalMessage = null;
+        for (ContentVerifier verifier : verifiers) {
+            VerifyResult result = registry.run(verifier, context);
+            if (!result.passed()) {
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("code", result.code());
+                entry.put("message", result.message());
+                entry.put("evidence", result.evidence());
+                entry.put("fatal", verifier.fatal());
+                failures.add(entry);
+                if (verifier.fatal() && !fatalFailure) {
+                    fatalFailure = true;
+                    firstFatalCode = result.code();
+                    firstFatalMessage = result.message();
+                }
+                log.warn(
+                        "ContentVerifier failed: code={}, reason={}, fatal={}, tenantId={}, taskId={},"
+                                + " evidence={}",
+                        verifier.code(),
+                        result.code(),
+                        verifier.fatal(),
+                        context.tenantId(),
+                        context.taskId(),
+                        result.evidence());
+            }
+        }
+        if (!failures.isEmpty()) {
+            attributes.put(PipelineRuntimeKeys.VERIFIER_FAILURES, failures);
+        }
+        return !fatalFailure
+                ? VerifierHookResult.NO_FATAL
+                : new VerifierHookResult(true, firstFatalCode, firstFatalMessage);
     }
 
     private static JobType resolveJobType(String pipelineType) {

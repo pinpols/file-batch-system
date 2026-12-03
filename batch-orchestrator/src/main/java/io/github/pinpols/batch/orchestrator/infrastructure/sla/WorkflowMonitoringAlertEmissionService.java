@@ -45,6 +45,26 @@ public class WorkflowMonitoringAlertEmissionService {
             return false;
         }
         WorkflowMonitoringAlertCandidate candidate = current.get(0);
+        String detailJson = buildAlertDetail(candidate);
+        emitCurrentAlert(tenantId, candidate, detailJson);
+        return true;
+    }
+
+    private void emitCurrentAlert(String tenantId, WorkflowMonitoringAlertCandidate candidate, String detailJson) {
+        AlertEmitCommand request = AlertEmitCommand.builder()
+                .tenantId(tenantId)
+                .serviceName("batch-orchestrator")
+                .alertType(candidate.violation().alertType())
+                .severity(candidate.severity())
+                .title(candidate.violation().title(candidate.workflowCode()))
+                .detailJson(detailJson)
+                .resourceKey(candidate.resourceKey())
+                .traceId(candidate.traceId())
+                .build();
+        alertEventService.emit(request);
+    }
+
+    private String buildAlertDetail(WorkflowMonitoringAlertCandidate candidate) {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("monitoringResourceKey", candidate.resourceKey());
         detail.put("workflowDefinitionId", candidate.workflowDefinitionId().toString());
@@ -66,18 +86,6 @@ public class WorkflowMonitoringAlertEmissionService {
         detail.put("opportunityClosedAt", candidate.opportunityClosedAt());
         detail.put("monitoringDeadlineAt", candidate.monitoringDeadlineAt());
         detail.put("violationReason", candidate.violation().name());
-        String detailJson = JsonUtils.toJson(detail);
-        AlertEmitCommand request = AlertEmitCommand.builder()
-                .tenantId(tenantId)
-                .serviceName("batch-orchestrator")
-                .alertType(candidate.violation().alertType())
-                .severity(candidate.severity())
-                .title(candidate.violation().title(candidate.workflowCode()))
-                .detailJson(detailJson)
-                .resourceKey(candidate.resourceKey())
-                .traceId(candidate.traceId())
-                .build();
-        alertEventService.emit(request);
-        return true;
+        return JsonUtils.toJson(detail);
     }
 }

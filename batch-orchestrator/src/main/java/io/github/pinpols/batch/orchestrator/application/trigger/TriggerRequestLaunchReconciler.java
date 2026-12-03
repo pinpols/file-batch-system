@@ -88,6 +88,10 @@ public class TriggerRequestLaunchReconciler {
         if (EmptyValues.isEmpty(rows)) {
             return;
         }
+        reconcileScannedRows(rows, olderThan);
+    }
+
+    private void reconcileScannedRows(List<TriggerRequestLaunchReconcileRow> rows, Instant olderThan) {
         int reconciled = 0;
         int skipped = 0;
         for (TriggerRequestLaunchReconcileRow row : rows) {

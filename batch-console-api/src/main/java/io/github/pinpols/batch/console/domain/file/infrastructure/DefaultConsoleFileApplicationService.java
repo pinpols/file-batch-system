@@ -293,6 +293,10 @@ public class DefaultConsoleFileApplicationService implements ConsoleFileApplicat
         if (fileRecord == null) {
             throw BizException.of(ResultCode.NOT_FOUND, "error.file.record_not_found");
         }
+        return uploadStoredContent(fileRecord, file);
+    }
+
+    private ConsoleFileOperationResponse uploadStoredContent(FileRecordStorageView fileRecord, MultipartFile file) {
         String storageType = fileRecord.storageType();
         if ("LOCAL".equalsIgnoreCase(storageType)) {
             throw BizException.of(
@@ -308,6 +312,16 @@ public class DefaultConsoleFileApplicationService implements ConsoleFileApplicat
         if (!EmptyValues.hasText(bucket)) {
             bucket = s3StorageProperties.getBucket();
         }
+        String contentType = resolveUploadContentType(fileRecord, file);
+        try (InputStream inputStream = file.getInputStream()) {
+            objectStore.put(bucket, storagePath, inputStream, file.getSize(), contentType);
+            return new ConsoleFileOperationResponse("UPLOADED");
+        } catch (IOException exception) {
+            throw new IllegalStateException("failed to open upload stream", exception);
+        }
+    }
+
+    private String resolveUploadContentType(FileRecordStorageView fileRecord, MultipartFile file) {
         String contentType = file.getContentType();
         if (!EmptyValues.hasText(contentType)) {
             contentType = fileRecord.mimeType();
@@ -315,12 +329,7 @@ public class DefaultConsoleFileApplicationService implements ConsoleFileApplicat
         if (!EmptyValues.hasText(contentType)) {
             contentType = "application/octet-stream";
         }
-        try (InputStream inputStream = file.getInputStream()) {
-            objectStore.put(bucket, storagePath, inputStream, file.getSize(), contentType);
-            return new ConsoleFileOperationResponse("UPLOADED");
-        } catch (IOException exception) {
-            throw new IllegalStateException("failed to open upload stream", exception);
-        }
+        return contentType;
     }
 
     @Override

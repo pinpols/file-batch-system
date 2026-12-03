@@ -264,44 +264,8 @@ public class FilesystemObjectStore implements BatchObjectStore {
         if (!Files.isDirectory(scanRoot)) {
             return new ObjectListing(List.of(), null);
         }
-        PriorityQueue<ObjectSummary> smallestKeys =
-                new PriorityQueue<>(Comparator.comparing(ObjectSummary::key).reversed());
-        try (Stream<Path> walk = Files.walk(scanRoot)) {
-            Iterator<Path> iterator = walk.iterator();
-            long scanned = 0L;
-            while (iterator.hasNext()) {
-                Path p = iterator.next();
-                scanned++;
-                if (scanned > maxListScanEntries) {
-                    throw new ObjectStoreException("filesystem object list scan entries exceeded limit: bucket="
-                            + bucket
-                            + ", prefix="
-                            + safePrefix
-                            + ", maxListScanEntries="
-                            + maxListScanEntries);
-                }
-                if (!Files.isRegularFile(p) || isHiddenOrTemp(p)) {
-                    continue;
-                }
-                String relKey = relativeKey(bucketRoot, p);
-                if (!relKey.startsWith(safePrefix)) {
-                    continue;
-                }
-                if (afterMarker != null && relKey.compareTo(afterMarker) <= 0) {
-                    continue;
-                }
-                long size = Files.size(p);
-                FileTime mtime = Files.getLastModifiedTime(p);
-                Instant lastModified = mtime.toInstant();
-                String etag = syntheticEtag(size, lastModified);
-                smallestKeys.add(new ObjectSummary(relKey, size, lastModified, etag));
-                if (smallestKeys.size() > maxKeys + 1) {
-                    smallestKeys.poll();
-                }
-            }
-        } catch (IOException | UncheckedIOException ex) {
-            throw mapException("list", bucket, safePrefix, ex);
-        }
+        ListingScope scope = new ListingScope(bucket, bucketRoot, scanRoot, safePrefix, afterMarker, maxKeys);
+        PriorityQueue<ObjectSummary> smallestKeys = collectListingPage(scope);
         List<ObjectSummary> sorted = new ArrayList<>(smallestKeys);
         sorted.sort(Comparator.comparing(ObjectSummary::key));
         boolean hasMore = sorted.size() > maxKeys;
@@ -309,6 +273,51 @@ public class FilesystemObjectStore implements BatchObjectStore {
         String nextMarker =
                 hasMore && !page.isEmpty() ? page.get(page.size() - 1).key() : null;
         return new ObjectListing(List.copyOf(page), nextMarker);
+    }
+
+    private record ListingScope(
+            String bucket, Path bucketRoot, Path scanRoot, String safePrefix, String afterMarker, int maxKeys) {}
+
+    private PriorityQueue<ObjectSummary> collectListingPage(ListingScope scope) {
+        PriorityQueue<ObjectSummary> smallestKeys =
+                new PriorityQueue<>(Comparator.comparing(ObjectSummary::key).reversed());
+        try (Stream<Path> walk = Files.walk(scope.scanRoot())) {
+            Iterator<Path> iterator = walk.iterator();
+            long scanned = 0L;
+            while (iterator.hasNext()) {
+                Path p = iterator.next();
+                scanned++;
+                if (scanned > maxListScanEntries) {
+                    throw new ObjectStoreException("filesystem object list scan entries exceeded limit: bucket="
+                            + scope.bucket()
+                            + ", prefix="
+                            + scope.safePrefix()
+                            + ", maxListScanEntries="
+                            + maxListScanEntries);
+                }
+                if (!Files.isRegularFile(p) || isHiddenOrTemp(p)) {
+                    continue;
+                }
+                String relKey = relativeKey(scope.bucketRoot(), p);
+                if (!relKey.startsWith(scope.safePrefix())) {
+                    continue;
+                }
+                if (scope.afterMarker() != null && relKey.compareTo(scope.afterMarker()) <= 0) {
+                    continue;
+                }
+                long size = Files.size(p);
+                FileTime mtime = Files.getLastModifiedTime(p);
+                Instant lastModified = mtime.toInstant();
+                String etag = syntheticEtag(size, lastModified);
+                smallestKeys.add(new ObjectSummary(relKey, size, lastModified, etag));
+                if (smallestKeys.size() > scope.maxKeys() + 1) {
+                    smallestKeys.poll();
+                }
+            }
+        } catch (IOException | UncheckedIOException ex) {
+            throw mapException("list", scope.bucket(), scope.safePrefix(), ex);
+        }
+        return smallestKeys;
     }
 
     @Override

@@ -188,60 +188,60 @@ public class TenantConfigPackageRowProjections {
     }
 
     List<Map<String, Object>> toExcelFileTemplateRows(List<FileTemplateConfigQueryView> templates) {
-        return templates.stream()
-                .map(template -> {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("id", template.id());
-                    row.put("tenant_id", template.tenantId());
-                    row.put("template_code", template.templateCode());
-                    row.put("template_name", template.templateName());
-                    row.put("template_type", template.templateType());
-                    row.put("biz_type", template.bizType());
-                    row.put("file_format_type", template.fileFormatType());
-                    row.put("charset", template.charset());
-                    row.put("target_charset", template.targetCharset());
-                    row.put("with_bom", template.withBom());
-                    row.put("line_separator", template.lineSeparator());
-                    row.put("delimiter", template.delimiter());
-                    row.put("quote_char", template.quoteChar());
-                    row.put("escape_char", template.escapeChar());
-                    row.put("record_length", template.recordLength());
-                    row.put("header_rows", template.headerRows());
-                    row.put("footer_rows", template.footerRows());
-                    row.put("header_template", template.headerTemplate());
-                    row.put("trailer_template", template.trailerTemplate());
-                    row.put("checksum_type", template.checksumType());
-                    row.put("compress_type", template.compressType());
-                    row.put("encrypt_type", template.encryptType());
-                    row.put("naming_rule", template.namingRule());
-                    row.put("field_mappings", template.fieldMappings());
-                    row.put("validation_rule_set", template.validationRuleSet());
-                    row.put("default_query_code", template.defaultQueryCode());
-                    row.put("default_query_sql", template.defaultQuerySql());
-                    row.put("query_param_schema", template.queryParamSchema());
-                    row.put("streaming_enabled", template.streamingEnabled());
-                    row.put("page_size", template.pageSize());
-                    row.put("fetch_size", template.fetchSize());
-                    row.put("chunk_size", template.chunkSize());
-                    row.put("preview_masking_enabled", template.previewMaskingEnabled());
-                    row.put("error_line_masking_enabled", template.errorLineMaskingEnabled());
-                    row.put("log_masking_enabled", template.logMaskingEnabled());
-                    row.put("content_encryption_enabled", template.contentEncryptionEnabled());
-                    row.put("encryption_key_ref", template.encryptionKeyRef());
-                    row.put("download_requires_approval", template.downloadRequiresApproval());
-                    row.put("masking_rule_set", template.maskingRuleSet());
-                    row.put("load_target_ref", template.loadTargetRef());
-                    row.put("export_data_ref", template.exportDataRef());
-                    row.put("enabled", template.enabled());
-                    row.put("version", template.version());
-                    row.put("description", template.description());
-                    row.put("created_by", template.createdBy());
-                    row.put("updated_by", template.updatedBy());
-                    row.put("created_at", template.createdAt());
-                    row.put("updated_at", template.updatedAt());
-                    return row;
-                })
-                .toList();
+        return templates.stream().map(this::toExcelFileTemplateRow).toList();
+    }
+
+    private Map<String, Object> toExcelFileTemplateRow(FileTemplateConfigQueryView template) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", template.id());
+        row.put("tenant_id", template.tenantId());
+        row.put("template_code", template.templateCode());
+        row.put("template_name", template.templateName());
+        row.put("template_type", template.templateType());
+        row.put("biz_type", template.bizType());
+        row.put("file_format_type", template.fileFormatType());
+        row.put("charset", template.charset());
+        row.put("target_charset", template.targetCharset());
+        row.put("with_bom", template.withBom());
+        row.put("line_separator", template.lineSeparator());
+        row.put("delimiter", template.delimiter());
+        row.put("quote_char", template.quoteChar());
+        row.put("escape_char", template.escapeChar());
+        row.put("record_length", template.recordLength());
+        row.put("header_rows", template.headerRows());
+        row.put("footer_rows", template.footerRows());
+        row.put("header_template", template.headerTemplate());
+        row.put("trailer_template", template.trailerTemplate());
+        row.put("checksum_type", template.checksumType());
+        row.put("compress_type", template.compressType());
+        row.put("encrypt_type", template.encryptType());
+        row.put("naming_rule", template.namingRule());
+        row.put("field_mappings", template.fieldMappings());
+        row.put("validation_rule_set", template.validationRuleSet());
+        row.put("default_query_code", template.defaultQueryCode());
+        row.put("default_query_sql", template.defaultQuerySql());
+        row.put("query_param_schema", template.queryParamSchema());
+        row.put("streaming_enabled", template.streamingEnabled());
+        row.put("page_size", template.pageSize());
+        row.put("fetch_size", template.fetchSize());
+        row.put("chunk_size", template.chunkSize());
+        row.put("preview_masking_enabled", template.previewMaskingEnabled());
+        row.put("error_line_masking_enabled", template.errorLineMaskingEnabled());
+        row.put("log_masking_enabled", template.logMaskingEnabled());
+        row.put("content_encryption_enabled", template.contentEncryptionEnabled());
+        row.put("encryption_key_ref", template.encryptionKeyRef());
+        row.put("download_requires_approval", template.downloadRequiresApproval());
+        row.put("masking_rule_set", template.maskingRuleSet());
+        row.put("load_target_ref", template.loadTargetRef());
+        row.put("export_data_ref", template.exportDataRef());
+        row.put("enabled", template.enabled());
+        row.put("version", template.version());
+        row.put("description", template.description());
+        row.put("created_by", template.createdBy());
+        row.put("updated_by", template.updatedBy());
+        row.put("created_at", template.createdAt());
+        row.put("updated_at", template.updatedAt());
+        return row;
     }
 
     List<Map<String, Object>> toWfDefRows(List<WorkflowDefinitionEntity> entities, Map<Long, String> jobCodeById) {

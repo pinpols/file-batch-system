@@ -51,44 +51,11 @@ public class JobSlaViolationProcessor {
         BatchMdc.put(StructuredLogField.JOB_INSTANCE_ID, String.valueOf(candidate.getId()));
         try {
             Map<String, Object> extra = buildExtra(candidate, now);
-            JobExecutionLogEntity alertLog = new JobExecutionLogEntity();
-            alertLog.setTenantId(candidate.getTenantId());
-            alertLog.setJobInstanceId(candidate.getId());
-            alertLog.setLogLevel("WARN");
-            alertLog.setLogType(AuditLogConstants.LOG_TYPE_ALARM);
-            alertLog.setTraceId(candidate.getTraceId());
-            alertLog.setMessage("job SLA violated: " + extra.get(KEY_VIOLATION_REASON));
-            alertLog.setDetailRef(AuditLogConstants.DETAIL_REF_JOB_SLA);
-            String alertExtraJson = JsonUtils.toJson(extra);
-            alertLog.setExtraJson(alertExtraJson);
-            jobExecutionLogMapper.insert(alertLog);
+            writeAlertLog(candidate, extra);
 
-            JobExecutionLogEntity auditLog = new JobExecutionLogEntity();
-            auditLog.setTenantId(candidate.getTenantId());
-            auditLog.setJobInstanceId(candidate.getId());
-            auditLog.setLogLevel("INFO");
-            auditLog.setLogType(AuditLogConstants.LOG_TYPE_AUDIT);
-            auditLog.setTraceId(candidate.getTraceId());
-            auditLog.setMessage("SLA_ALERTED_AT_UPDATED");
-            auditLog.setDetailRef(AuditLogConstants.DETAIL_REF_JOB_INSTANCE_SLA_ALERTED_AT);
-            Map<String, Object> auditExtra = new LinkedHashMap<>(extra);
-            auditExtra.put("operatorId", AuditLogConstants.OPERATOR_ID_SYSTEM_SLA_SCHEDULER);
-            auditExtra.put("operatorType", AuditLogConstants.OPERATOR_TYPE_SYSTEM);
-            String auditExtraJson = JsonUtils.toJson(auditExtra);
-            auditLog.setExtraJson(auditExtraJson);
-            jobExecutionLogMapper.insert(auditLog);
+            writeAlertTimestampAudit(candidate, extra);
 
-            AlertEmitCommand request = AlertEmitCommand.builder()
-                    .tenantId(candidate.getTenantId())
-                    .serviceName("batch-orchestrator")
-                    .alertType("JOB_SLA_VIOLATION")
-                    .severity("WARN")
-                    .title("job SLA violated: " + extra.get(KEY_VIOLATION_REASON))
-                    .detailJson(JsonUtils.toJson(extra))
-                    .resourceKey(String.valueOf(candidate.getId()))
-                    .traceId(candidate.getTraceId())
-                    .build();
-            alertEventService.emit(request);
+            emitSlaAlert(candidate, extra);
             log.warn(
                     "job SLA violation detected: tenantId={}, jobInstanceId={}, instanceNo={}, extra={}",
                     candidate.getTenantId(),
@@ -101,6 +68,51 @@ public class JobSlaViolationProcessor {
             BatchMdc.remove(StructuredLogField.TRACE_ID);
             BatchMdc.remove(StructuredLogField.TENANT_ID);
         }
+    }
+
+    private void emitSlaAlert(JobSlaCandidate candidate, Map<String, Object> extra) {
+        AlertEmitCommand request = AlertEmitCommand.builder()
+                .tenantId(candidate.getTenantId())
+                .serviceName("batch-orchestrator")
+                .alertType("JOB_SLA_VIOLATION")
+                .severity("WARN")
+                .title("job SLA violated: " + extra.get(KEY_VIOLATION_REASON))
+                .detailJson(JsonUtils.toJson(extra))
+                .resourceKey(String.valueOf(candidate.getId()))
+                .traceId(candidate.getTraceId())
+                .build();
+        alertEventService.emit(request);
+    }
+
+    private void writeAlertTimestampAudit(JobSlaCandidate candidate, Map<String, Object> extra) {
+        JobExecutionLogEntity auditLog = new JobExecutionLogEntity();
+        auditLog.setTenantId(candidate.getTenantId());
+        auditLog.setJobInstanceId(candidate.getId());
+        auditLog.setLogLevel("INFO");
+        auditLog.setLogType(AuditLogConstants.LOG_TYPE_AUDIT);
+        auditLog.setTraceId(candidate.getTraceId());
+        auditLog.setMessage("SLA_ALERTED_AT_UPDATED");
+        auditLog.setDetailRef(AuditLogConstants.DETAIL_REF_JOB_INSTANCE_SLA_ALERTED_AT);
+        Map<String, Object> auditExtra = new LinkedHashMap<>(extra);
+        auditExtra.put("operatorId", AuditLogConstants.OPERATOR_ID_SYSTEM_SLA_SCHEDULER);
+        auditExtra.put("operatorType", AuditLogConstants.OPERATOR_TYPE_SYSTEM);
+        String auditExtraJson = JsonUtils.toJson(auditExtra);
+        auditLog.setExtraJson(auditExtraJson);
+        jobExecutionLogMapper.insert(auditLog);
+    }
+
+    private void writeAlertLog(JobSlaCandidate candidate, Map<String, Object> extra) {
+        JobExecutionLogEntity alertLog = new JobExecutionLogEntity();
+        alertLog.setTenantId(candidate.getTenantId());
+        alertLog.setJobInstanceId(candidate.getId());
+        alertLog.setLogLevel("WARN");
+        alertLog.setLogType(AuditLogConstants.LOG_TYPE_ALARM);
+        alertLog.setTraceId(candidate.getTraceId());
+        alertLog.setMessage("job SLA violated: " + extra.get(KEY_VIOLATION_REASON));
+        alertLog.setDetailRef(AuditLogConstants.DETAIL_REF_JOB_SLA);
+        String alertExtraJson = JsonUtils.toJson(extra);
+        alertLog.setExtraJson(alertExtraJson);
+        jobExecutionLogMapper.insert(alertLog);
     }
 
     /** 候选扫描之外再锁定当前实例,让终态提交与升级通知有确定的先后顺序。 */

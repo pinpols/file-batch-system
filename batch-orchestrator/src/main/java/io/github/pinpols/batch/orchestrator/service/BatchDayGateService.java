@@ -68,16 +68,36 @@ public class BatchDayGateService {
         if (!EmptyValues.hasText(calendarCode) || request.bizDate() == null) {
             return GateDecision.allow();
         }
-        // FROZEN 优先于前日门闩。CATCH_UP / RERUN 显式覆盖 frozen 限制(运维补救路径)。
-        if (!isFrozenBypassTrigger(request.triggerType())) {
-            BatchDayInstanceEntity currentDay = batchDayInstanceMapper.selectByTenantCalendarBizDate(
-                    request.tenantId(), calendarCode, request.bizDate());
-            if (currentDay != null && Boolean.TRUE.equals(currentDay.frozen())) {
-                String reason = "BATCH_DAY_FROZEN";
-                reject(request, loaded.triggerRequest(), currentDay, reason);
-                return GateDecision.reject(reason);
-            }
+        GateDecision frozen = evaluateFrozenDay(request, loaded, calendarCode);
+        if (!frozen.allowed()) {
+            return frozen;
         }
+        return evaluatePreviousDay(request, loaded, effectiveParams, traceId, calendarCode, job);
+    }
+
+    private GateDecision evaluateFrozenDay(
+            LaunchRequest request, LaunchValidationService.LaunchLoadResult loaded, String calendarCode) {
+        // FROZEN 优先于前日门闩。CATCH_UP / RERUN 显式覆盖 frozen 限制(运维补救路径)。
+        if (isFrozenBypassTrigger(request.triggerType())) {
+            return GateDecision.allow();
+        }
+        BatchDayInstanceEntity currentDay = batchDayInstanceMapper.selectByTenantCalendarBizDate(
+                request.tenantId(), calendarCode, request.bizDate());
+        if (currentDay != null && Boolean.TRUE.equals(currentDay.frozen())) {
+            String reason = "BATCH_DAY_FROZEN";
+            reject(request, loaded.triggerRequest(), currentDay, reason);
+            return GateDecision.reject(reason);
+        }
+        return GateDecision.allow();
+    }
+
+    private GateDecision evaluatePreviousDay(
+            LaunchRequest request,
+            LaunchValidationService.LaunchLoadResult loaded,
+            Map<String, Object> effectiveParams,
+            String traceId,
+            String calendarCode,
+            JobDefinitionView job) {
         String configuredDependencyScope = job.previousDayDependencyScope();
         String scope = normalize(configuredDependencyScope, "INHERIT");
         if ("NONE".equals(scope)) {
@@ -101,30 +121,39 @@ public class BatchDayGateService {
         // SAME_JOB / SAME_JOB_GROUP 细粒度: 在 batch_day_instance 之外, 还要看
         // job_instance 维度的实际终态(防止 calendar 已 SETTLED 但同组某 job 上一日还在 RUNNING)。
         boolean usesFineGrainedDependencyScope = "SAME_JOB".equals(scope) || "SAME_JOB_GROUP".equals(scope);
+        String blockerReason;
         if (usesFineGrainedDependencyScope) {
-            String fineReason = checkFineGrainedDependency(scope, request, job, prevBizDate);
-            if (fineReason != null) {
-                if (POLICY_REJECT_IF_PREVIOUS_OPEN.equals(policy)) {
-                    reject(request, loaded.triggerRequest(), previous, fineReason);
-                    return GateDecision.reject(fineReason);
-                }
-                waitLaunch(request, loaded.triggerRequest(), effectiveParams, traceId, previous, fineReason);
-                return GateDecision.waiting(fineReason);
-            }
-            // 细粒度通过 → 不再用 batch_day_instance 维度卡住, 即使日历级是 IN_FLIGHT 也允许
+            blockerReason = checkFineGrainedDependency(scope, request, job, prevBizDate);
+        } else {
+            boolean previousDayClosed = previous == null || isPreviousDayReleasable(previous.dayStatus());
+            blockerReason = previousDayClosed ? null : "PREVIOUS_BATCH_DAY_NOT_CLOSED";
+        }
+        if (blockerReason == null) {
             return GateDecision.allow();
         }
-        if (previous == null || isPreviousDayReleasable(previous.dayStatus())) {
-            return GateDecision.allow();
-        }
-        String reason = "PREVIOUS_BATCH_DAY_NOT_CLOSED";
-        if (POLICY_REJECT_IF_PREVIOUS_OPEN.equals(policy)) {
-            reject(request, loaded.triggerRequest(), previous, reason);
-            return GateDecision.reject(reason);
-        }
-        waitLaunch(request, loaded.triggerRequest(), effectiveParams, traceId, previous, reason);
-        return GateDecision.waiting(reason);
+        return applyPreviousDayBlock(
+                request,
+                loaded.triggerRequest(),
+                effectiveParams,
+                traceId,
+                new PreviousDayBlock(previous, policy, blockerReason));
     }
+
+    private GateDecision applyPreviousDayBlock(
+            LaunchRequest request,
+            TriggerRequestEntity triggerRequest,
+            Map<String, Object> effectiveParams,
+            String traceId,
+            PreviousDayBlock block) {
+        if (POLICY_REJECT_IF_PREVIOUS_OPEN.equals(block.policy())) {
+            reject(request, triggerRequest, block.day(), block.reason());
+            return GateDecision.reject(block.reason());
+        }
+        waitLaunch(request, triggerRequest, effectiveParams, traceId, block.day(), block.reason());
+        return GateDecision.waiting(block.reason());
+    }
+
+    private record PreviousDayBlock(BatchDayInstanceEntity day, String policy, String reason) {}
 
     /**
      * SAME_JOB / SAME_JOB_GROUP 细粒度检查。

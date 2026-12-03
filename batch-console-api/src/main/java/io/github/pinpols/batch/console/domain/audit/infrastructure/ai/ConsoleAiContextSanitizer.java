@@ -43,16 +43,7 @@ final class ConsoleAiContextSanitizer {
         }
         Map<String, String> safeContext = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : normalized.entrySet()) {
-            String key = entry.getKey();
-            if (!V1_FIELDS.contains(key) || !(entry.getValue() instanceof String value)) {
-                throw invalid("v1 context accepts only pageType, objectType and objectId strings");
-            }
-            int maxLength = "objectId".equals(key) ? OBJECT_ID_MAX_LENGTH : CONTEXT_FIELD_MAX_LENGTH;
-            String sanitized = ConsoleTextSanitizer.safeInput(value);
-            if (sanitized.length() > maxLength) {
-                throw invalid("v1 context field exceeds maximum length");
-            }
-            safeContext.put(key, sanitized);
+            sanitizeField(entry, safeContext);
         }
         String json = JsonUtils.toJson(safeContext);
         int effectiveMaxChars = Math.min(maxChars, HARD_MAX_CONTEXT_CHARS);
@@ -60,6 +51,19 @@ final class ConsoleAiContextSanitizer {
             throw invalid("context exceeds maximum serialized length");
         }
         return json;
+    }
+
+    private static void sanitizeField(Map.Entry<String, Object> entry, Map<String, String> safeContext) {
+        String key = entry.getKey();
+        if (!V1_FIELDS.contains(key) || !(entry.getValue() instanceof String value)) {
+            throw invalid("v1 context accepts only pageType, objectType and objectId strings");
+        }
+        int maxLength = "objectId".equals(key) ? OBJECT_ID_MAX_LENGTH : CONTEXT_FIELD_MAX_LENGTH;
+        String sanitized = ConsoleTextSanitizer.safeInput(value);
+        if (sanitized.length() > maxLength) {
+            throw invalid("v1 context field exceeds maximum length");
+        }
+        safeContext.put(key, sanitized);
     }
 
     private static Map<String, Object> pageContextMap(AiPageContextRequest pageContext) {

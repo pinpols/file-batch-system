@@ -74,6 +74,11 @@ public class KafkaTriggerEventPublisher implements TriggerEventPublisher {
             PublishResult failure = PublishResult.fail(failureMessage);
             return CompletableFuture.completedFuture(failure);
         }
+        Map<String, String> headers = publishHeaders(launchRequest, envelope, traceId);
+        return sendEnvelope(topic, messageKey, envelope, payload, headers);
+    }
+
+    private Map<String, String> publishHeaders(LaunchRequest launchRequest, LaunchEnvelope envelope, String traceId) {
         Map<String, String> headers = new LinkedHashMap<>();
         if (EmptyValues.isNotBlank(traceId)) {
             headers.put(HEADER_TRACE_ID, traceId);
@@ -82,6 +87,11 @@ public class KafkaTriggerEventPublisher implements TriggerEventPublisher {
             headers.put(HEADER_TENANT_ID, launchRequest.tenantId());
         }
         headers.put(HEADER_ENVELOPE_VERSION, String.valueOf(envelope.envelopeVersion()));
+        return headers;
+    }
+
+    private CompletableFuture<PublishResult> sendEnvelope(
+            String topic, String messageKey, LaunchEnvelope envelope, String payload, Map<String, String> headers) {
         try {
             CompletableFuture<MqPublishResult> sendFuture;
             try (Scope ignored = OtelTracePropagation.restore(envelope.traceContext())) {

@@ -36,17 +36,7 @@ public class XmlFormatParser implements FormatParser {
         if (!request.hasText()) {
             return 0L;
         }
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        factory.setNamespaceAware(true);
-        DocumentBuilder builder = factory.newDocumentBuilder();
-        Document doc;
-        try (BufferedReader reader = request.openTextReader()) {
-            doc = builder.parse(new InputSource(reader));
-        }
+        Document doc = readXmlDocument(request);
         String recordElement = resolveXmlRecordElement(request.templateConfig());
         NodeList nodes = doc.getElementsByTagNameNS("*", recordElement);
         if (nodes.getLength() == 0) {
@@ -59,35 +49,57 @@ public class XmlFormatParser implements FormatParser {
                 continue;
             }
             recordNo++;
-            try {
-                Map<String, String> row = new LinkedHashMap<>();
-                NodeList children = element.getChildNodes();
-                for (int j = 0; j < children.getLength(); j++) {
-                    if (children.item(j) instanceof Element child) {
-                        String fieldName = localElementName(child);
-                        String childText = child.getTextContent();
-                        String trimmedChildText = childText == null ? null : childText.trim();
-                        row.put(fieldName, trimmedChildText);
-                    }
-                }
-                support.collectSchemaFields(context, row);
-                ParseSupport.ParsedRecordWriteParam writeParam = ParseSupport.ParsedRecordWriteParam.builder()
-                        .context(context)
-                        .writer(writer)
-                        .row(row)
-                        .preserveLogicalRow(preserveLogicalRow)
-                        .recordNo(recordNo)
-                        .errorCode(ERROR_CODE_XML_INVALID)
-                        .rawRecord(row)
-                        .build();
-                support.writeParsedRecord(writeParam);
-            } catch (Exception exception) {
-                SwallowedExceptionLogger.warn(XmlFormatParser.class, "catch:Exception", exception);
-
-                support.recordParseError(context, recordNo, ERROR_CODE_XML_INVALID, exception.getMessage(), element);
-            }
+            parseRecordElement(context, writer, preserveLogicalRow, recordNo, element);
         }
         return recordNo;
+    }
+
+    private Document readXmlDocument(FormatParseRequest request) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        factory.setNamespaceAware(true);
+        DocumentBuilder builder = factory.newDocumentBuilder();
+        try (BufferedReader reader = request.openTextReader()) {
+            return builder.parse(new InputSource(reader));
+        }
+    }
+
+    private void parseRecordElement(
+            ImportJobContext context,
+            BufferedWriter writer,
+            boolean preserveLogicalRow,
+            long recordNo,
+            Element element) {
+        try {
+            Map<String, String> row = new LinkedHashMap<>();
+            NodeList children = element.getChildNodes();
+            for (int j = 0; j < children.getLength(); j++) {
+                if (children.item(j) instanceof Element child) {
+                    String fieldName = localElementName(child);
+                    String childText = child.getTextContent();
+                    String trimmedChildText = childText == null ? null : childText.trim();
+                    row.put(fieldName, trimmedChildText);
+                }
+            }
+            support.collectSchemaFields(context, row);
+            ParseSupport.ParsedRecordWriteParam writeParam = ParseSupport.ParsedRecordWriteParam.builder()
+                    .context(context)
+                    .writer(writer)
+                    .row(row)
+                    .preserveLogicalRow(preserveLogicalRow)
+                    .recordNo(recordNo)
+                    .errorCode(ERROR_CODE_XML_INVALID)
+                    .rawRecord(row)
+                    .build();
+            support.writeParsedRecord(writeParam);
+        } catch (Exception exception) {
+            SwallowedExceptionLogger.warn(XmlFormatParser.class, "catch:Exception", exception);
+
+            support.recordParseError(context, recordNo, ERROR_CODE_XML_INVALID, exception.getMessage(), element);
+        }
     }
 
     private String resolveXmlRecordElement(Object templateConfigObject) {

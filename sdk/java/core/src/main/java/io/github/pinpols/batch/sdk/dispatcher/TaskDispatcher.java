@@ -352,6 +352,10 @@ public class TaskDispatcher {
                     msg.taskId());
             return DispatchDecision.RETRY_LATER;
         }
+        return submitForClaimDecision(msg);
+    }
+
+    private DispatchDecision submitForClaimDecision(TaskDispatchMessage msg) {
         CompletableFuture<DispatchDecision> claimDecision = new CompletableFuture<>();
         try {
             executor.execute(() -> {

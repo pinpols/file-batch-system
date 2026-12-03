@@ -145,51 +145,7 @@ public class ArchiveSchemaDriftCheck {
     public void checkColumnTypesOnStartup() {
         List<String> diffs = new ArrayList<>();
         for (String hot : ARCHIVED_TABLES) {
-            Map<String, ColumnMeta> hotMeta = columnMetaOf("batch", hot);
-            Map<String, ColumnMeta> coldMeta = columnMetaOf("archive", hot + "_archive");
-            if (hotMeta.isEmpty() || coldMeta.isEmpty()) {
-                // 与 checkOnStartup 行为一致:任一侧表缺失,skip(列名集合检查会回退)
-                continue;
-            }
-            Set<String> shared = new TreeSet<>(hotMeta.keySet());
-            shared.retainAll(coldMeta.keySet());
-            for (String col : shared) {
-                ColumnMeta h = hotMeta.get(col);
-                ColumnMeta c = coldMeta.get(col);
-                if (!Objects.equals(h.dataType(), c.dataType())) {
-                    diffs.add(hot + "." + col + " data_type hot=" + h.dataType() + " cold=" + c.dataType());
-                }
-                // varchar(N) / numeric(P,S) 的长度/精度差异在 character_maximum_length / numeric_*,
-                // data_type 不带,必须显式比对
-                if (!Objects.equals(h.characterMaximumLength(), c.characterMaximumLength())) {
-                    diffs.add(hot
-                            + "."
-                            + col
-                            + " character_maximum_length hot="
-                            + h.characterMaximumLength()
-                            + " cold="
-                            + c.characterMaximumLength());
-                }
-                if (!Objects.equals(h.numericPrecision(), c.numericPrecision())
-                        || !Objects.equals(h.numericScale(), c.numericScale())) {
-                    diffs.add(hot
-                            + "."
-                            + col
-                            + " numeric precision/scale hot="
-                            + h.numericPrecision()
-                            + "/"
-                            + h.numericScale()
-                            + " cold="
-                            + c.numericPrecision()
-                            + "/"
-                            + c.numericScale());
-                }
-                // 只报 "cold 比 hot 严格" 方向 — cold NOT NULL + hot NULLABLE 会让 NULL 行 INSERT 失败
-                if ("NO".equalsIgnoreCase(c.isNullable()) && "YES".equalsIgnoreCase(h.isNullable())) {
-                    diffs.add(
-                            hot + "." + col + " is_nullable hot=YES cold=NO (cold rejects NULL rows hot may produce)");
-                }
-            }
+            compareColumnTypes(hot, diffs);
         }
         if (!diffs.isEmpty()) {
             for (String d : diffs) {
@@ -203,6 +159,53 @@ public class ArchiveSchemaDriftCheck {
                     + "See logs above for per-column diff.");
         }
         log.info("archive column type drift check passed for {} tables", ARCHIVED_TABLES.size());
+    }
+
+    private void compareColumnTypes(String hot, List<String> diffs) {
+        Map<String, ColumnMeta> hotMeta = columnMetaOf("batch", hot);
+        Map<String, ColumnMeta> coldMeta = columnMetaOf("archive", hot + "_archive");
+        if (hotMeta.isEmpty() || coldMeta.isEmpty()) {
+            // 与 checkOnStartup 行为一致:任一侧表缺失,skip(列名集合检查会回退)
+            return;
+        }
+        Set<String> shared = new TreeSet<>(hotMeta.keySet());
+        shared.retainAll(coldMeta.keySet());
+        for (String col : shared) {
+            ColumnMeta h = hotMeta.get(col);
+            ColumnMeta c = coldMeta.get(col);
+            if (!Objects.equals(h.dataType(), c.dataType())) {
+                diffs.add(hot + "." + col + " data_type hot=" + h.dataType() + " cold=" + c.dataType());
+            }
+            // varchar(N) / numeric(P,S) 的长度/精度差异在 character_maximum_length / numeric_*,
+            // data_type 不带,必须显式比对
+            if (!Objects.equals(h.characterMaximumLength(), c.characterMaximumLength())) {
+                diffs.add(hot
+                        + "."
+                        + col
+                        + " character_maximum_length hot="
+                        + h.characterMaximumLength()
+                        + " cold="
+                        + c.characterMaximumLength());
+            }
+            if (!Objects.equals(h.numericPrecision(), c.numericPrecision())
+                    || !Objects.equals(h.numericScale(), c.numericScale())) {
+                diffs.add(hot
+                        + "."
+                        + col
+                        + " numeric precision/scale hot="
+                        + h.numericPrecision()
+                        + "/"
+                        + h.numericScale()
+                        + " cold="
+                        + c.numericPrecision()
+                        + "/"
+                        + c.numericScale());
+            }
+            // 只报 "cold 比 hot 严格" 方向 — cold NOT NULL + hot NULLABLE 会让 NULL 行 INSERT 失败
+            if ("NO".equalsIgnoreCase(c.isNullable()) && "YES".equalsIgnoreCase(h.isNullable())) {
+                diffs.add(hot + "." + col + " is_nullable hot=YES cold=NO (cold rejects NULL rows hot may produce)");
+            }
+        }
     }
 
     private Map<String, ColumnMeta> columnMetaOf(String schema, String table) {

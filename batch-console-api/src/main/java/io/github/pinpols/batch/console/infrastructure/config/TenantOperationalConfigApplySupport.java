@@ -100,18 +100,8 @@ final class TenantOperationalConfigApplySupport {
     }
 
     void upsertBusinessCalendar(String tenantId, BusinessCalendarSpec spec, String operator, Long existingId) {
-        BusinessCalendarUpsertParam param = new BusinessCalendarUpsertParam();
-        param.setTenantId(tenantId);
         String calendarCode = CodeNormalizer.toConfigFormOrNull(spec.getCalendarCode());
-        param.setCalendarCode(calendarCode);
-        param.setCalendarName(spec.getCalendarName());
-        param.setTimezone(Nullables.coalesce(spec.getTimezone(), CommonConstants.DEFAULT_TIMEZONE_ID));
-        param.setHolidayRollRule(spec.getHolidayRollRule());
-        param.setCatchUpPolicy(spec.getCatchUpPolicy());
-        param.setCatchUpMaxDays(spec.getCatchUpMaxDays());
-        param.setEnabled(Nullables.coalesce(spec.getEnabled(), true));
-        param.setCreatedBy(operator);
-        param.setUpdatedBy(operator);
+        BusinessCalendarUpsertParam param = buildCalendarUpdate(tenantId, spec, operator, calendarCode);
         businessCalendarMapper.upsertBusinessCalendar(param);
 
         if (spec.getHolidays() == null || spec.getHolidays().isEmpty()) {
@@ -125,6 +115,28 @@ final class TenantOperationalConfigApplySupport {
         if (existingId != null) {
             calendarHolidayMapper.deleteByCalendarId(calendarId);
         }
+        List<CalendarHolidayBatchInsertParam> holidayRows = buildCalendarHolidays(tenantId, calendarId, spec);
+        calendarHolidayMapper.batchInsert(holidayRows);
+    }
+
+    private BusinessCalendarUpsertParam buildCalendarUpdate(
+            String tenantId, BusinessCalendarSpec spec, String operator, String calendarCode) {
+        BusinessCalendarUpsertParam param = new BusinessCalendarUpsertParam();
+        param.setTenantId(tenantId);
+        param.setCalendarCode(calendarCode);
+        param.setCalendarName(spec.getCalendarName());
+        param.setTimezone(Nullables.coalesce(spec.getTimezone(), CommonConstants.DEFAULT_TIMEZONE_ID));
+        param.setHolidayRollRule(spec.getHolidayRollRule());
+        param.setCatchUpPolicy(spec.getCatchUpPolicy());
+        param.setCatchUpMaxDays(spec.getCatchUpMaxDays());
+        param.setEnabled(Nullables.coalesce(spec.getEnabled(), true));
+        param.setCreatedBy(operator);
+        param.setUpdatedBy(operator);
+        return param;
+    }
+
+    private List<CalendarHolidayBatchInsertParam> buildCalendarHolidays(
+            String tenantId, Long calendarId, BusinessCalendarSpec spec) {
         List<CalendarHolidayBatchInsertParam> holidayRows = new ArrayList<>();
         for (String date : spec.getHolidays()) {
             CalendarHolidayBatchInsertParam row = CalendarHolidayBatchInsertParam.builder()
@@ -137,7 +149,7 @@ final class TenantOperationalConfigApplySupport {
                     .build();
             holidayRows.add(row);
         }
-        calendarHolidayMapper.batchInsert(holidayRows);
+        return holidayRows;
     }
 
     TenantQuotaPolicyRow findQuotaPolicy(String tenantId, TenantQuotaPolicySpec spec) {

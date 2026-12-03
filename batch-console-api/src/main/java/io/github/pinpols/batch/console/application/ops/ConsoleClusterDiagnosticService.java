@@ -222,6 +222,30 @@ public class ConsoleClusterDiagnosticService {
                 ? null
                 : valueOrZero(diagnosticMapper.countOnlineWorkersForGroup(resolved, normalizedWorkerGroup));
 
+        List<Finding> findings = diagnoseInstance(
+                instance,
+                partitionStatusCounts,
+                taskStatusCounts,
+                outboxStatusCounts,
+                workerIssues,
+                onlineWorkersForGroup);
+
+        return new ConsoleInstanceDiagnosisResponse(
+                resolved,
+                instance.id(),
+                EmptyValues.isEmpty(findings),
+                instanceSummary(instance),
+                summary(partitionStatusCounts, taskStatusCounts, outboxStatusCounts, onlineWorkersForGroup),
+                findings);
+    }
+
+    private List<Finding> diagnoseInstance(
+            JobInstanceDiagnosticView instance,
+            List<ClusterStatusCountView> partitionStatusCounts,
+            List<ClusterStatusCountView> taskStatusCounts,
+            List<OutboxStatusCountView> outboxStatusCounts,
+            List<ActiveTaskWorkerIssueView> workerIssues,
+            Long onlineWorkersForGroup) {
         List<Finding> findings = new ArrayList<>();
         long totalPartitions = totalCount(partitionStatusCounts);
         long totalTasks = totalCount(taskStatusCounts);
@@ -297,14 +321,7 @@ public class ConsoleClusterDiagnosticService {
                     recommendations,
                     workerIssueEvidence(issue)));
         });
-
-        return new ConsoleInstanceDiagnosisResponse(
-                resolved,
-                instance.id(),
-                EmptyValues.isEmpty(findings),
-                instanceSummary(instance),
-                summary(partitionStatusCounts, taskStatusCounts, outboxStatusCounts, onlineWorkersForGroup),
-                findings);
+        return findings;
     }
 
     private static long valueOrZero(Long value) {

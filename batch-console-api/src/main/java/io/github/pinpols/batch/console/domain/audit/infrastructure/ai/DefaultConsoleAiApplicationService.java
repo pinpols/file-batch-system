@@ -246,19 +246,39 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         String metadataTraceId = requestMetadata.traceId();
         String generatedTraceId = IdGenerator.newTraceId();
         String traceId = firstNonBlank(metadataTraceId, generatedTraceId);
+        ChatRequestIdentity identity = new ChatRequestIdentity(tenantId, requestId, traceId, sessionId);
         if (!gateResult.approved()) {
-            RejectedRequestContext rejectedRequestContext = RejectedRequestContext.builder()
-                    .tenantId(tenantId)
-                    .metadata(requestMetadata)
-                    .requestId(requestId)
-                    .traceId(traceId)
-                    .sessionId(sessionId)
-                    .prompt(prompt)
-                    .gateResult(gateResult)
-                    .build();
-            return recordRejectedRequest(rejectedRequestContext);
+            return rejectChat(identity, requestMetadata, prompt, gateResult);
         }
+        PreparedChatCall prepared = prepareApprovedChat(identity, request, requestMetadata, prompt, gateResult);
+        return executeApprovedChat(prepared, requestMetadata, prompt, gateResult, observer);
+    }
 
+    private AiChatResponse rejectChat(
+            ChatRequestIdentity identity,
+            ConsoleRequestMetadata requestMetadata,
+            String prompt,
+            AiPromptGateResult gateResult) {
+        RejectedRequestContext rejectedRequestContext = RejectedRequestContext.builder()
+                .tenantId(identity.tenantId())
+                .metadata(requestMetadata)
+                .requestId(identity.requestId())
+                .traceId(identity.traceId())
+                .sessionId(identity.sessionId())
+                .prompt(prompt)
+                .gateResult(gateResult)
+                .build();
+        return recordRejectedRequest(rejectedRequestContext);
+    }
+
+    private PreparedChatCall prepareApprovedChat(
+            ChatRequestIdentity identity,
+            AiChatRequest request,
+            ConsoleRequestMetadata requestMetadata,
+            String prompt,
+            AiPromptGateResult gateResult) {
+        String tenantId = identity.tenantId();
+        String sessionId = identity.sessionId();
         String contextJson = ConsoleAiContextSanitizer.sanitize(
                 request.getContextVersion(),
                 request.getContext(),
@@ -288,17 +308,33 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         String promptPayload = buildPrompt(promptAssemblyContext);
         boolean toolsEnabled = tools != null;
         String systemPrompt = buildSystemPrompt(snippets, toolsEnabled);
+        ChatRequestIdentity effectiveIdentity =
+                new ChatRequestIdentity(tenantId, identity.requestId(), identity.traceId(), sessionId);
+        return new PreparedChatCall(
+                effectiveIdentity, chatClients, hasImages, snippets, tools, persistedTurn, promptPayload, systemPrompt);
+    }
+
+    private AiChatResponse executeApprovedChat(
+            PreparedChatCall prepared,
+            ConsoleRequestMetadata requestMetadata,
+            String prompt,
+            AiPromptGateResult gateResult,
+            StreamObserver observer) {
+        ChatRequestIdentity identity = prepared.identity();
+        String tenantId = identity.tenantId();
+        ConsoleAiConversationService.StartedTurn persistedTurn = prepared.persistedTurn();
         List<ConsoleAiAttachmentUseCase.ImageContent> images;
         ConsoleAiCostService.Reservation reservation;
         try {
-            images = hasImages
+            images = prepared.hasImages()
                     ? attachmentService.contentsForTurn(
                             tenantId,
                             requestMetadata.operatorId(),
                             persistedTurn.conversationId(),
                             persistedTurn.turnNo())
                     : List.of();
-            reservation = costService.reserve(tenantId, promptPayload, systemPrompt, images.size());
+            reservation =
+                    costService.reserve(tenantId, prepared.promptPayload(), prepared.systemPrompt(), images.size());
         } catch (RuntimeException exception) {
             completeReservationRejectedTurn(tenantId, persistedTurn, exception);
             throw exception;
@@ -309,7 +345,13 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         String modelName;
         ModelCallResult modelCall;
         try {
-            modelCall = callModel(chatClients, snippets, promptPayload, images, tools, observer);
+            modelCall = callModel(
+                    prepared.clients(),
+                    prepared.snippets(),
+                    prepared.promptPayload(),
+                    images,
+                    prepared.tools(),
+                    observer);
             if (observer != null && observer.isCancelled()) {
                 throw new CancellationException("AI stream cancelled");
             }
@@ -320,34 +362,15 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             if (exception instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
-            AuditRequest auditRequest = AuditRequest.builder()
-                    .tenantId(tenantId)
-                    .requestId(requestId)
-                    .traceId(traceId)
-                    .sessionId(sessionId)
-                    .operatorId(requestMetadata.operatorId())
-                    .build();
-            AiChatResponse degraded = degradeAndAudit(auditRequest, prompt, gateResult, exception, failedCost);
-            if (persistedTurn != null) {
-                ConsoleAiConversationService.TurnCompletion failedTurnCompletion =
-                        ConsoleAiConversationService.TurnCompletion.builder()
-                                .tenantId(tenantId)
-                                .conversationId(persistedTurn.conversationId())
-                                .turnNo(persistedTurn.turnNo())
-                                .response(degraded.getAnswer())
-                                .decision(AiPromptDecision.FAILED.code())
-                                .estimatedCostUsd(failedCost.amount())
-                                .build();
-                conversationService.completeTurn(failedTurnCompletion);
-            }
-            return degraded;
+            FailedChat failed = new FailedChat(prompt, gateResult, exception, failedCost);
+            return completeFailedChat(identity, requestMetadata.operatorId(), persistedTurn, failed);
         }
 
         ApprovedChatExecution execution = ApprovedChatExecution.builder()
                 .tenantId(tenantId)
-                .requestId(requestId)
-                .traceId(traceId)
-                .sessionId(sessionId)
+                .requestId(identity.requestId())
+                .traceId(identity.traceId())
+                .sessionId(identity.sessionId())
                 .operatorId(requestMetadata.operatorId())
                 .prompt(prompt)
                 .gateResult(gateResult)
@@ -355,11 +378,55 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                 .modelCall(modelCall)
                 .modelName(modelName)
                 .reservation(reservation)
-                .snippets(snippets)
+                .snippets(prepared.snippets())
                 .persistedTurn(persistedTurn)
                 .build();
         return completeApprovedChat(execution);
     }
+
+    private AiChatResponse completeFailedChat(
+            ChatRequestIdentity identity,
+            String operatorId,
+            ConsoleAiConversationService.StartedTurn persistedTurn,
+            FailedChat failed) {
+        AuditRequest auditRequest = AuditRequest.builder()
+                .tenantId(identity.tenantId())
+                .requestId(identity.requestId())
+                .traceId(identity.traceId())
+                .sessionId(identity.sessionId())
+                .operatorId(operatorId)
+                .build();
+        AiChatResponse degraded =
+                degradeAndAudit(auditRequest, failed.prompt(), failed.gateResult(), failed.exception(), failed.cost());
+        if (persistedTurn != null) {
+            ConsoleAiConversationService.TurnCompletion failedTurnCompletion =
+                    ConsoleAiConversationService.TurnCompletion.builder()
+                            .tenantId(identity.tenantId())
+                            .conversationId(persistedTurn.conversationId())
+                            .turnNo(persistedTurn.turnNo())
+                            .response(degraded.getAnswer())
+                            .decision(AiPromptDecision.FAILED.code())
+                            .estimatedCostUsd(failed.cost().amount())
+                            .build();
+            conversationService.completeTurn(failedTurnCompletion);
+        }
+        return degraded;
+    }
+
+    private record ChatRequestIdentity(String tenantId, String requestId, String traceId, String sessionId) {}
+
+    private record PreparedChatCall(
+            ChatRequestIdentity identity,
+            ConsoleAiClients clients,
+            boolean hasImages,
+            List<ConsoleAiKnowledgeBase.Snippet> snippets,
+            ConsoleAiTools tools,
+            ConsoleAiConversationService.StartedTurn persistedTurn,
+            String promptPayload,
+            String systemPrompt) {}
+
+    private record FailedChat(
+            String prompt, AiPromptGateResult gateResult, Exception exception, ConsoleAiCostService.CostResult cost) {}
 
     /** 在任何持久化和费用预留前确认提供商与图片能力，保留准入失败的原错误优先级。 */
     private PreparedChatClients prepareChatClients(AiChatRequest request) {

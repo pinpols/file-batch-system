@@ -117,6 +117,67 @@ public abstract class AbstractTaskConsumer
         }
     }
 
+    private boolean executeAcceptedMessage(
+            String payload, TaskDispatchMessage message, WorkerRegistration registration) {
+        try {
+            // P1 fix(be-kafka-rls):tenantId 非空且非占位时绑 RLS holder,让 biz DS 事务起点把
+            // app.tenant_id 推到 PG session,触发 RLS policy。tenantId=null/"unknown" 不绑
+            // (让 RLS Phase B 严格策略拒绝,防伪造)。accepts() 已校验非空 → 此处一般不会为 null,但保留双保险。
+            String tenantId = message.tenantId();
+            WorkerExecutionResult result;
+            boolean hasKnownTenantIdentity = EmptyValues.isNotBlank(tenantId) && !"unknown".equals(tenantId);
+            if (hasKnownTenantIdentity) {
+                result = RlsTenantContextHolder.runWithTenant(
+                        tenantId, () -> taskDispatchExecutor().execute(message, registration.getWorkerId()));
+            } else {
+                result = taskDispatchExecutor().execute(message, registration.getWorkerId());
+            }
+            if (result == null) {
+                log.info(
+                        "{} task skipped after claim check: taskId={}",
+                        workerConfiguration().workerType(),
+                        message.taskId());
+                return true;
+            }
+            log.debug(
+                    "{} task processed: taskId={}, success={}, message={}",
+                    workerConfiguration().workerType(),
+                    result.taskId(),
+                    result.success(),
+                    SwallowedExceptionLogger.safeMessage(result.message()));
+            return true;
+        } catch (Exception ex) {
+            // R1-P2-7 / S1-7：区分 orchestrator 5xx（transient，不该进 DLQ）vs 业务 4xx/不可恢复（DLQ）。
+            // 5xx / 网络异常通常因 orchestrator rolling restart / DB 短暂不可达，要走 listener 自然重试；
+            // 进 DLQ 的话静默把任务丢到死信里，触发任务卡住（lease reclaim 回退，但是 detection 延迟大）。
+            if (isTransientOrchestratorFailure(ex)) {
+                log.warn(
+                        "{} task transient failure (5xx/network) — NOT entering DLQ, will retry: taskId={},"
+                                + " error={}",
+                        workerConfiguration().workerType(),
+                        message.taskId(),
+                        SwallowedExceptionLogger.summary(ex));
+                return false; // 由 consume() 显式 nack，Kafka 回退 offset 后重投
+            }
+            // 不可恢复 / 业务 4xx → DLQ + commit offset
+            log.error(
+                    "{} task execution failed — publishing to DLQ: taskId={}, error={}",
+                    workerConfiguration().workerType(),
+                    message.taskId(),
+                    SwallowedExceptionLogger.summary(ex));
+            // #4-3: 先确认 DLQ 写入成功再提交偏移量，避免消息双重丢失
+            if (!publishToDlqSafely(payload, ex.getMessage())) {
+                // DLQ 写入失败：不提交偏移量，Kafka 将重新投递该消息
+                log.error(
+                        "{} failed to write to the DLQ; offset will not be committed so the message can be redelivered: taskId={}",
+                        workerConfiguration().workerType(),
+                        message.taskId());
+                return false;
+            }
+            return true;
+        }
+    }
+
     /**
      * ADR-046 P2 切片 2.3c:批量消费入口(公共,所有 worker 子类共用)。仅当 {@code batch.worker.batch-claim.enabled=true} 时
      * autoStartup,用批量 container factory 一次收 K 条交 {@link #doConsumeBatch}(claim-batch + 逐 partition
@@ -215,74 +276,14 @@ public abstract class AbstractTaskConsumer
         // C-2.2: 所有 acquired=true 之后的出口（包括 JSON 解析异常 / accepts 失败 / 业务异常）
         // 都必须经过 finally 释放 permit。之前 try 从 executor 调用才起，
         // 导致 JsonUtils.fromJson 抛异常时 permit 泄漏，多次触发后信号量耗尽 → 背压失效。
-        TaskDispatchMessage message = null;
         try {
-            message = JsonUtils.fromJson(payload, TaskDispatchMessage.class);
+            TaskDispatchMessage message = JsonUtils.fromJson(payload, TaskDispatchMessage.class);
             WorkerRegistration registration = workerLoop().ensureStarted();
             if (!accepts(message, registration)) {
                 return true;
             }
             injectMdc(message, registration);
-            try {
-                // P1 fix(be-kafka-rls):tenantId 非空且非占位时绑 RLS holder,让 biz DS 事务起点把
-                // app.tenant_id 推到 PG session,触发 RLS policy。tenantId=null/"unknown" 不绑
-                // (让 RLS Phase B 严格策略拒绝,防伪造)。accepts() 已校验非空 → 此处一般不会为 null,但保留双保险。
-                final TaskDispatchMessage finalMessage = message;
-                final WorkerRegistration finalRegistration = registration;
-                String tenantId = finalMessage.tenantId();
-                WorkerExecutionResult result;
-                boolean hasKnownTenantIdentity = EmptyValues.isNotBlank(tenantId) && !"unknown".equals(tenantId);
-                if (hasKnownTenantIdentity) {
-                    result = RlsTenantContextHolder.runWithTenant(
-                            tenantId,
-                            () -> taskDispatchExecutor().execute(finalMessage, finalRegistration.getWorkerId()));
-                } else {
-                    result = taskDispatchExecutor().execute(finalMessage, finalRegistration.getWorkerId());
-                }
-                if (result == null) {
-                    log.info(
-                            "{} task skipped after claim check: taskId={}",
-                            workerConfiguration().workerType(),
-                            message.taskId());
-                    return true;
-                }
-                log.debug(
-                        "{} task processed: taskId={}, success={}, message={}",
-                        workerConfiguration().workerType(),
-                        result.taskId(),
-                        result.success(),
-                        SwallowedExceptionLogger.safeMessage(result.message()));
-                return true;
-            } catch (Exception ex) {
-                // R1-P2-7 / S1-7：区分 orchestrator 5xx（transient，不该进 DLQ）vs 业务 4xx/不可恢复（DLQ）。
-                // 5xx / 网络异常通常因 orchestrator rolling restart / DB 短暂不可达，要走 listener 自然重试；
-                // 进 DLQ 的话静默把任务丢到死信里，触发任务卡住（lease reclaim 回退，但是 detection 延迟大）。
-                if (isTransientOrchestratorFailure(ex)) {
-                    log.warn(
-                            "{} task transient failure (5xx/network) — NOT entering DLQ, will retry: taskId={},"
-                                    + " error={}",
-                            workerConfiguration().workerType(),
-                            message.taskId(),
-                            SwallowedExceptionLogger.summary(ex));
-                    return false; // 由 consume() 显式 nack，Kafka 回退 offset 后重投
-                }
-                // 不可恢复 / 业务 4xx → DLQ + commit offset
-                log.error(
-                        "{} task execution failed — publishing to DLQ: taskId={}, error={}",
-                        workerConfiguration().workerType(),
-                        message.taskId(),
-                        SwallowedExceptionLogger.summary(ex));
-                // #4-3: 先确认 DLQ 写入成功再提交偏移量，避免消息双重丢失
-                if (!publishToDlqSafely(payload, ex.getMessage())) {
-                    // DLQ 写入失败：不提交偏移量，Kafka 将重新投递该消息
-                    log.error(
-                            "{} failed to write to the DLQ; offset will not be committed so the message can be redelivered: taskId={}",
-                            workerConfiguration().workerType(),
-                            message.taskId());
-                    return false;
-                }
-                return true;
-            }
+            return executeAcceptedMessage(payload, message, registration);
         } catch (Exception parseOrStartupEx) {
             // 解析 / ensureStarted 阶段的异常：payload 无法反序列化或 worker 未起来。
             // 送 DLQ 避免毒丸阻塞队列；若 DLQ 也异常退出则 return false 让 Kafka 重投。

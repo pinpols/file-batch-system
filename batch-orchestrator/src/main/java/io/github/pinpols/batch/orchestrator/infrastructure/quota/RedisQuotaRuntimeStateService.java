@@ -161,10 +161,31 @@ public class RedisQuotaRuntimeStateService implements QuotaRuntimeStateService {
         if (staticCheck.isPresent()) {
             return staticCheck.get();
         }
-        int normalizedBurst = precheck.normalizedBurst();
-        int normalizedRequested = precheck.normalizedRequested();
-        QuotaResetPolicy policy = precheck.policy();
+        ReservationWindow window = reservationWindow(precheck.policy());
+        int slidingHours = Math.max(1, request.policy().slidingWindowHours());
+        String key = BatchRedisKeys.quotaState(
+                request.owner().tenantId(),
+                request.owner().quotaScope(),
+                request.owner().ownerCode());
+        List<Object> result;
+        try {
+            result = reserveRuntimeCapacity(request, precheck, window, key, slidingHours);
+        } catch (DataAccessException ex) {
+            return handleReservationBackendFailure(request, ex);
+        }
+        if (EmptyValues.isEmpty(result)) {
+            return ResourceCheck.allow();
+        }
+        long allowed = parseLong(asString(result.get(0)));
+        if (allowed != 1L) {
+            return waitForCapacity(request);
+        }
 
+        indexReservedOwner(request);
+        return ResourceCheck.allow();
+    }
+
+    private ReservationWindow reservationWindow(QuotaResetPolicy policy) {
         Instant now = BatchDateTimeSupport.utcNow();
         long nowMillis = now.toEpochMilli();
         long calendarStartMillis = 0L;
@@ -176,60 +197,57 @@ public class RedisQuotaRuntimeStateService implements QuotaRuntimeStateService {
             calendarStartMillis = start.toEpochMilli();
             calendarEndMillis = end.toEpochMilli();
         }
-        int slidingHours = Math.max(1, request.policy().slidingWindowHours());
+        return new ReservationWindow(nowMillis, calendarStartMillis, calendarEndMillis);
+    }
 
-        String key = BatchRedisKeys.quotaState(
-                request.owner().tenantId(),
-                request.owner().quotaScope(),
-                request.owner().ownerCode());
+    private List<Object> reserveRuntimeCapacity(
+            QuotaReservationRequest request,
+            QuotaReservationSupport.Precheck precheck,
+            ReservationWindow window,
+            String key,
+            int slidingHours) {
+        String requestTimeMillis = Long.toString(window.nowMillis());
+        int baseCap = request.policy().baseCap();
+        List<Object> reservationResult = redis.evalList(
+                EVAL_RESERVE_SCRIPT,
+                key,
+                requestTimeMillis,
+                Integer.toString(baseCap),
+                Integer.toString(precheck.normalizedBurst()),
+                Integer.toString(precheck.normalizedRequested()),
+                Long.toString(request.currentActiveCount()),
+                precheck.policy().name(),
+                Long.toString(window.calendarStartMillis()),
+                Long.toString(window.calendarEndMillis()),
+                Integer.toString(slidingHours));
+        return reservationResult;
+    }
 
-        List<Object> result;
-        try {
-            result = redis.evalList(
-                    EVAL_RESERVE_SCRIPT,
-                    key,
-                    Long.toString(nowMillis),
-                    Integer.toString(request.policy().baseCap()),
-                    Integer.toString(normalizedBurst),
-                    Integer.toString(normalizedRequested),
-                    Long.toString(request.currentActiveCount()),
-                    policy.name(),
-                    Long.toString(calendarStartMillis),
-                    Long.toString(calendarEndMillis),
-                    Integer.toString(slidingHours));
-        } catch (DataAccessException ex) {
-            String tenantId = request.owner().tenantId();
-            String quotaScope = request.owner().quotaScope();
-            String ownerCode = request.owner().ownerCode();
-            String causeSummary = SwallowedExceptionLogger.summary(ex);
-            log.warn(
-                    "redis quota evaluateAndReserve failed; failureMode={}, tenant={}, scope={}, owner={},"
-                            + " cause={}",
-                    redisFailureMode,
-                    tenantId,
-                    quotaScope,
-                    ownerCode,
-                    causeSummary);
-            if ("FAIL_OPEN".equalsIgnoreCase(redisFailureMode)) {
-                return ResourceCheck.allow();
-            }
-            QuotaReservationRequest unavailableBackendRequest = new QuotaReservationRequest(
-                    request.owner(),
-                    request.policy(),
-                    request.currentActiveCount(),
-                    request.requestedCount(),
-                    new QuotaReservationReason("QUOTA_BACKEND_UNAVAILABLE", "quota coordination backend unavailable"));
-            return waitForCapacity(unavailableBackendRequest);
-        }
-
-        if (EmptyValues.isEmpty(result)) {
+    private ResourceCheck handleReservationBackendFailure(QuotaReservationRequest request, DataAccessException ex) {
+        String tenantId = request.owner().tenantId();
+        String quotaScope = request.owner().quotaScope();
+        String ownerCode = request.owner().ownerCode();
+        String causeSummary = SwallowedExceptionLogger.summary(ex);
+        log.warn(
+                "redis quota evaluateAndReserve failed; failureMode={}, tenant={}, scope={}, owner={}," + " cause={}",
+                redisFailureMode,
+                tenantId,
+                quotaScope,
+                ownerCode,
+                causeSummary);
+        if ("FAIL_OPEN".equalsIgnoreCase(redisFailureMode)) {
             return ResourceCheck.allow();
         }
-        long allowed = parseLong(asString(result.get(0)));
-        if (allowed != 1L) {
-            return waitForCapacity(request);
-        }
+        QuotaReservationRequest unavailableBackendRequest = new QuotaReservationRequest(
+                request.owner(),
+                request.policy(),
+                request.currentActiveCount(),
+                request.requestedCount(),
+                new QuotaReservationReason("QUOTA_BACKEND_UNAVAILABLE", "quota coordination backend unavailable"));
+        return waitForCapacity(unavailableBackendRequest);
+    }
 
+    private void indexReservedOwner(QuotaReservationRequest request) {
         // 命中即把 owner 加入租户索引，供 snapshot 调度器枚举
         try {
             String indexKey = BatchRedisKeys.quotaStateIndex(request.owner().tenantId());
@@ -243,8 +261,9 @@ public class RedisQuotaRuntimeStateService implements QuotaRuntimeStateService {
             String causeSummary = SwallowedExceptionLogger.summary(ex);
             log.debug("redis quota index update failed: {}", causeSummary);
         }
-        return ResourceCheck.allow();
     }
+
+    private record ReservationWindow(long nowMillis, long calendarStartMillis, long calendarEndMillis) {}
 
     @Override
     public QuotaRuntimeSnapshot describe(QuotaDescribeRequest request) {
@@ -283,6 +302,10 @@ public class RedisQuotaRuntimeStateService implements QuotaRuntimeStateService {
             return QuotaRuntimeSnapshot.withoutWindow(policy.name(), burstLimit);
         }
 
+        return runtimeSnapshot(entries, policy, burstLimit);
+    }
+
+    private QuotaRuntimeSnapshot runtimeSnapshot(Map<Object, Object> entries, QuotaResetPolicy policy, int burstLimit) {
         long nowMillis = BatchDateTimeSupport.utcNow().toEpochMilli();
         String windowExpiresAt = asString(entries.get("windowExpiresAt"));
         long winEndMillis = parseLong(windowExpiresAt);

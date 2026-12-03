@@ -79,10 +79,7 @@ public class DatabaseQuotaRuntimeStateService implements QuotaRuntimeStateServic
         if (staticCheck.isPresent()) {
             return staticCheck.get();
         }
-        int normalizedBurst = precheck.normalizedBurst();
-        int normalizedRequested = precheck.normalizedRequested();
         QuotaResetPolicy policy = precheck.policy();
-
         Instant now = BatchDateTimeSupport.utcNow();
         StateContext stateContext = new StateContext(
                 request.owner(), policy.name(), now, request.policy().slidingWindowHours());
@@ -93,14 +90,22 @@ public class DatabaseQuotaRuntimeStateService implements QuotaRuntimeStateServic
             return ResourceCheck.allow();
         }
 
+        return reserveRuntimeCapacity(request, precheck, state, now);
+    }
+
+    private ResourceCheck reserveRuntimeCapacity(
+            QuotaReservationRequest request,
+            QuotaReservationSupport.Precheck precheck,
+            QuotaRuntimeStateEntity state,
+            Instant now) {
         int borrowedNeeded = Math.max(0, (int) (request.currentActiveCount()
-                + normalizedRequested
+                + precheck.normalizedRequested()
                 - request.policy().baseCap()));
         if (borrowedNeeded == 0) {
             persist(state);
             return ResourceCheck.allow();
         }
-        if (borrowedNeeded > normalizedBurst) {
+        if (borrowedNeeded > precheck.normalizedBurst()) {
             return waitForCapacity(request);
         }
         int currentPeak = state.peakBorrowedCount() == null ? 0 : Math.max(0, state.peakBorrowedCount());
@@ -139,6 +144,11 @@ public class DatabaseQuotaRuntimeStateService implements QuotaRuntimeStateServic
         if (state == null) {
             return QuotaRuntimeSnapshot.withoutWindow(policy.name(), burstLimit);
         }
+        return quotaWindowSnapshot(state, policy, burstLimit);
+    }
+
+    private QuotaRuntimeSnapshot quotaWindowSnapshot(
+            QuotaRuntimeStateEntity state, QuotaResetPolicy policy, int burstLimit) {
         int peakBorrowed = state.peakBorrowedCount() == null ? 0 : Math.max(0, state.peakBorrowedCount());
         int remaining = Math.max(0, burstLimit - peakBorrowed);
         return new QuotaRuntimeSnapshot(

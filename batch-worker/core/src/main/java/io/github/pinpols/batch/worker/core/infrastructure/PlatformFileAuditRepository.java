@@ -27,6 +27,12 @@ public class PlatformFileAuditRepository {
     private final PlatformFileRuntimeMapper mapper;
 
     public Long insertFileErrorRecord(FileErrorRecordParam param) {
+        PlatformFileErrorInsertParam values = buildFileErrorInsertValues(param);
+        mapper.insertFileErrorRecord(values);
+        return values.getId();
+    }
+
+    private PlatformFileErrorInsertParam buildFileErrorInsertValues(FileErrorRecordParam param) {
         String tenantId = param.getTenantId();
         Long fileId = param.getFileId();
         Long pipelineInstanceId = param.getPipelineInstanceId();
@@ -40,7 +46,7 @@ public class PlatformFileAuditRepository {
         String rawRecordJson = toJson(param.getRawRecord());
         Long sourceRowNum = param.getSourceRowNum();
         String sourceColumn = truncate(param.getSourceColumn(), SOURCE_COLUMN_MAX_LENGTH);
-        PlatformFileErrorInsertParam values = PlatformFileErrorInsertParam.builder()
+        return PlatformFileErrorInsertParam.builder()
                 .tenantId(tenantId)
                 .fileId(fileId)
                 .pipelineInstanceId(pipelineInstanceId)
@@ -55,8 +61,6 @@ public class PlatformFileAuditRepository {
                 .sourceRowNum(sourceRowNum)
                 .sourceColumn(sourceColumn)
                 .build();
-        mapper.insertFileErrorRecord(values);
-        return values.getId();
     }
 
     public void appendAudit(FileAuditParam param) {

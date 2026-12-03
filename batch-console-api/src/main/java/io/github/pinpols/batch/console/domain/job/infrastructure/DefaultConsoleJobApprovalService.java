@@ -116,15 +116,7 @@ public class DefaultConsoleJobApprovalService implements ConsoleJobApprovalServi
     public String approveCatchUp(ConsoleCatchUpApprovalRequest request, String idempotencyKey) {
         String tenantId = ops.resolveTenant(request.getTenantId());
         if (!ops.hasText(request.getApprovalId())) {
-            ApprovalSubmitContext approvalCtx = ApprovalSubmitContext.builder()
-                    .approvalType(CATCH_UP)
-                    .actionType(CATCH_UP)
-                    .targetType(CATCH_UP)
-                    .targetId(request.getRequestId())
-                    .payload(request)
-                    .approvalReason(request.getReason())
-                    .idempotencyKey(idempotencyKey)
-                    .build();
+            ApprovalSubmitContext approvalCtx = catchUpApprovalContext(request, idempotencyKey);
             String result = ops.submitApproval(approvalCtx);
             ops.publishRefresh(tenantId);
             return result;
@@ -135,6 +127,27 @@ public class DefaultConsoleJobApprovalService implements ConsoleJobApprovalServi
             ops.publishRefresh(tenantId);
             return result;
         }
+        ConsoleLaunchCommand launchCommand = approvedCatchUpLaunch(tenantId, request, idempotencyKey);
+        String result = ops.delegateLaunch(launchCommand);
+        ops.publishRefresh(tenantId);
+        return result;
+    }
+
+    private ApprovalSubmitContext catchUpApprovalContext(ConsoleCatchUpApprovalRequest request, String idempotencyKey) {
+        ApprovalSubmitContext approvalCtx = ApprovalSubmitContext.builder()
+                .approvalType(CATCH_UP)
+                .actionType(CATCH_UP)
+                .targetType(CATCH_UP)
+                .targetId(request.getRequestId())
+                .payload(request)
+                .approvalReason(request.getReason())
+                .idempotencyKey(idempotencyKey)
+                .build();
+        return approvalCtx;
+    }
+
+    private ConsoleLaunchCommand approvedCatchUpLaunch(
+            String tenantId, ConsoleCatchUpApprovalRequest request, String idempotencyKey) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("operationType", "CATCH_UP_APPROVAL");
         params.put("approvalMode", "MANUAL_APPROVAL");
@@ -151,7 +164,7 @@ public class DefaultConsoleJobApprovalService implements ConsoleJobApprovalServi
             params.put("jobCode", sanitizedJobCode);
         }
         Long managedWorkflowId = resolveManagedWorkflowId(tenantId, request.getJobCode());
-        ConsoleLaunchCommand launchCommand = new ConsoleLaunchCommand(
+        return new ConsoleLaunchCommand(
                 tenantId,
                 sanitizedJobCode,
                 managedWorkflowId,
@@ -159,9 +172,6 @@ public class DefaultConsoleJobApprovalService implements ConsoleJobApprovalServi
                 TriggerType.CATCH_UP,
                 params,
                 idempotencyKey);
-        String result = ops.delegateLaunch(launchCommand);
-        ops.publishRefresh(tenantId);
-        return result;
     }
 
     @Override
@@ -176,7 +186,8 @@ public class DefaultConsoleJobApprovalService implements ConsoleJobApprovalServi
         LocalDate parsedBizDate = ops.parseBizDate(bizDate);
         String safeReason = ConsoleTextSanitizer.safeInput(request.getReason(), REASON_MAX_LENGTH);
         List<String> requested = sanitizedRequestedJobCodes(request.getJobCodes());
-        String requestJson = JsonUtils.toJson(new BatchRequestIdentity(bizDate, calendarCode, requested, safeReason));
+        BatchRequestIdentity identity = new BatchRequestIdentity(bizDate, calendarCode, requested, safeReason);
+        String requestJson = JsonUtils.toJson(identity);
         BatchDayCatchUpOperation existing = operationStore.find(tenantId, idempotencyKey, requestJson);
         if (existing != null) {
             return completedResponse(existing);
@@ -192,48 +203,10 @@ public class DefaultConsoleJobApprovalService implements ConsoleJobApprovalServi
         }
         List<String> jobCodes =
                 requested == null ? resolveJobCodes(tenantId, calendarCode, parsedBizDate, null) : requested;
-        Map<String, Long> workflowTargets = new LinkedHashMap<>();
-        for (String jobCode : jobCodes) {
-            workflowTargets.put(jobCode, resolveManagedWorkflowId(tenantId, jobCode));
-        }
-        List<FrozenTarget> targets = new ArrayList<>();
-        List<BatchDayCatchUpProgress.Item> pending = new ArrayList<>();
-        for (String jobCode : jobCodes) {
-            String itemIdempotencyKey = idempotencyKey + ":" + jobCode;
-            if (policyType == CatchUpPolicyType.AUTO
-                    && itemIdempotencyKey.length() > AUTO_ITEM_IDEMPOTENCY_KEY_MAX_LENGTH) {
-                itemIdempotencyKey = shortenItemKey(idempotencyKey, jobCode, "batchday-auto-");
-            }
-            ApprovalSubmitCommand approval = null;
-            if (policyType != CatchUpPolicyType.AUTO) {
-                ConsoleCatchUpApprovalRequest approvalRequest = new ConsoleCatchUpApprovalRequest();
-                approvalRequest.setTenantId(tenantId);
-                approvalRequest.setJobCode(jobCode);
-                approvalRequest.setBizDate(bizDate);
-                approvalRequest.setBatchDayCalendarCode(calendarCode);
-                approvalRequest.setReason(safeReason);
-                if (itemIdempotencyKey.length() > APPROVAL_ITEM_IDEMPOTENCY_KEY_MAX_LENGTH) {
-                    itemIdempotencyKey = shortenItemKey(idempotencyKey, jobCode, "batchday-");
-                }
-                String requester = ConsoleTextSanitizer.safeInput(
-                        requestMetadataResolver.current().operatorId(), REQUESTER_ID_MAX_LENGTH);
-                approval = ApprovalSubmitCommand.builder()
-                        .tenantId(tenantId)
-                        .approvalType(CATCH_UP)
-                        .actionType(CATCH_UP)
-                        .targetType(CATCH_UP)
-                        .payloadJson(JsonUtils.toJson(approvalRequest))
-                        .requesterId(requester)
-                        .approvalReason(safeReason)
-                        .idempotencyKey(itemIdempotencyKey)
-                        .build();
-            }
-            targets.add(new FrozenTarget(jobCode, itemIdempotencyKey, workflowTargets.get(jobCode), approval));
-            pending.add(BatchDayCatchUpProgress.Item.pending(jobCode, itemIdempotencyKey));
-        }
-        FrozenBatch snapshot = new FrozenBatch(bizDate, calendarCode, catchUpPolicy, targets);
-        BatchDayCatchUpOperation operation = operationStore.prepare(new BatchDayCatchUpOperationStore.Prepare(
-                tenantId, idempotencyKey, requestJson, JsonUtils.toJson(snapshot), JsonUtils.toJson(pending)));
+        Map<String, Long> workflowTargets = resolveCatchUpWorkflows(tenantId, jobCodes);
+        CatchUpPreparation input =
+                new CatchUpPreparation(tenantId, idempotencyKey, identity, catchUpPolicy, policyType);
+        BatchDayCatchUpOperation operation = prepareCatchUpOperation(input, jobCodes, workflowTargets, requestJson);
         if (!"PREPARED".equals(operation.operationStatus())) {
             return completedResponse(operation);
         }
@@ -243,6 +216,75 @@ public class DefaultConsoleJobApprovalService implements ConsoleJobApprovalServi
         ops.publishRefresh(tenantId);
         return completedResponse(operation);
     }
+
+    private Map<String, Long> resolveCatchUpWorkflows(String tenantId, List<String> jobCodes) {
+        Map<String, Long> workflowTargets = new LinkedHashMap<>();
+        for (String jobCode : jobCodes) {
+            workflowTargets.put(jobCode, resolveManagedWorkflowId(tenantId, jobCode));
+        }
+        return workflowTargets;
+    }
+
+    private BatchDayCatchUpOperation prepareCatchUpOperation(
+            CatchUpPreparation input, List<String> jobCodes, Map<String, Long> workflowTargets, String requestJson) {
+        List<FrozenTarget> targets = new ArrayList<>();
+        List<BatchDayCatchUpProgress.Item> pending = new ArrayList<>();
+        for (String jobCode : jobCodes) {
+            FrozenTarget target = freezeCatchUpTarget(input, jobCode, workflowTargets);
+            targets.add(target);
+            pending.add(BatchDayCatchUpProgress.Item.pending(jobCode, target.sourceKey()));
+        }
+        FrozenBatch snapshot = new FrozenBatch(
+                input.identity().bizDate(), input.identity().calendarCode(), input.policyCode(), targets);
+        BatchDayCatchUpOperationStore.Prepare operation = new BatchDayCatchUpOperationStore.Prepare(
+                input.tenantId(),
+                input.idempotencyKey(),
+                requestJson,
+                JsonUtils.toJson(snapshot),
+                JsonUtils.toJson(pending));
+        return operationStore.prepare(operation);
+    }
+
+    private FrozenTarget freezeCatchUpTarget(
+            CatchUpPreparation input, String jobCode, Map<String, Long> workflowTargets) {
+        String itemIdempotencyKey = input.idempotencyKey() + ":" + jobCode;
+        if (input.policyType() == CatchUpPolicyType.AUTO
+                && itemIdempotencyKey.length() > AUTO_ITEM_IDEMPOTENCY_KEY_MAX_LENGTH) {
+            itemIdempotencyKey = shortenItemKey(input.idempotencyKey(), jobCode, "batchday-auto-");
+        }
+        ApprovalSubmitCommand approval = null;
+        if (input.policyType() != CatchUpPolicyType.AUTO) {
+            ConsoleCatchUpApprovalRequest approvalRequest = new ConsoleCatchUpApprovalRequest();
+            approvalRequest.setTenantId(input.tenantId());
+            approvalRequest.setJobCode(jobCode);
+            approvalRequest.setBizDate(input.identity().bizDate());
+            approvalRequest.setBatchDayCalendarCode(input.identity().calendarCode());
+            approvalRequest.setReason(input.identity().reason());
+            if (itemIdempotencyKey.length() > APPROVAL_ITEM_IDEMPOTENCY_KEY_MAX_LENGTH) {
+                itemIdempotencyKey = shortenItemKey(input.idempotencyKey(), jobCode, "batchday-");
+            }
+            String requester = ConsoleTextSanitizer.safeInput(
+                    requestMetadataResolver.current().operatorId(), REQUESTER_ID_MAX_LENGTH);
+            approval = ApprovalSubmitCommand.builder()
+                    .tenantId(input.tenantId())
+                    .approvalType(CATCH_UP)
+                    .actionType(CATCH_UP)
+                    .targetType(CATCH_UP)
+                    .payloadJson(JsonUtils.toJson(approvalRequest))
+                    .requesterId(requester)
+                    .approvalReason(input.identity().reason())
+                    .idempotencyKey(itemIdempotencyKey)
+                    .build();
+        }
+        return new FrozenTarget(jobCode, itemIdempotencyKey, workflowTargets.get(jobCode), approval);
+    }
+
+    private record CatchUpPreparation(
+            String tenantId,
+            String idempotencyKey,
+            BatchRequestIdentity identity,
+            String policyCode,
+            CatchUpPolicyType policyType) {}
 
     private BatchDayCatchUpOperation submitFrozenTargets(
             String tenantId, BatchDayCatchUpOperation operation, FrozenBatch frozen, String safeReason) {
@@ -294,6 +336,24 @@ public class DefaultConsoleJobApprovalService implements ConsoleJobApprovalServi
                         || item.status() == BatchDayCatchUpProgress.ItemStatus.IN_FLIGHT)) {
             throw BizException.of(ResultCode.STATE_CONFLICT, CONFLICT_MESSAGE);
         }
+        FrozenContinuation continuation = resolveFrozenContinuation(operation);
+        validatePendingTargets(operation, items, continuation.batch(), continuation.identity());
+        for (int index = 0; index < items.size(); index++) {
+            if (items.get(index).status() != BatchDayCatchUpProgress.ItemStatus.PENDING) continue;
+            FrozenTarget target = continuation.batch().targets().get(index);
+            operation = submitPendingItem(
+                    resolvedTenant,
+                    operation,
+                    continuation.batch(),
+                    target,
+                    continuation.identity().reason());
+        }
+        operation = operationStore.complete(resolvedTenant, operation.requestKeyHash(), operation.revision());
+        ops.publishRefresh(resolvedTenant);
+        return completedResponse(operation);
+    }
+
+    private FrozenContinuation resolveFrozenContinuation(BatchDayCatchUpOperation operation) {
         FrozenBatch batch = JsonUtils.fromJsonStrict(operation.snapshotJson(), FrozenBatch.class);
         BatchRequestIdentity identity = JsonUtils.fromJsonStrict(operation.requestJson(), BatchRequestIdentity.class);
         boolean invalidSnapshotIdentity = batch == null
@@ -306,29 +366,32 @@ public class DefaultConsoleJobApprovalService implements ConsoleJobApprovalServi
                         && !CatchUpPolicyType.MANUAL_APPROVAL.code().equals(batch.catchUpPolicy()))) {
             throw BizException.of(ResultCode.STATE_CONFLICT, CONFLICT_MESSAGE);
         }
-        validatePendingTargets(operation, items, batch, identity);
-        for (int index = 0; index < items.size(); index++) {
-            if (items.get(index).status() != BatchDayCatchUpProgress.ItemStatus.PENDING) continue;
-            FrozenTarget target = batch.targets().get(index);
-            operation = operationStore.startItem(
-                    resolvedTenant, operation.requestKeyHash(), operation.revision(), target.sourceKey());
-            String referenceNo;
-            try {
-                referenceNo = CatchUpPolicyType.AUTO.code().equals(batch.catchUpPolicy())
-                        ? submitFrozenTarget(resolvedTenant, batch, target, identity.reason())
-                        : approvalClient.submitApproval(target.approval());
-            } catch (RuntimeException failure) {
-                operationStore.markItemUnknown(
-                        resolvedTenant, operation.requestKeyHash(), operation.revision(), target.sourceKey());
-                throw failure;
-            }
-            operation = operationStore.acceptItem(
-                    resolvedTenant, operation.requestKeyHash(), operation.revision(), target.sourceKey(), referenceNo);
-        }
-        operation = operationStore.complete(resolvedTenant, operation.requestKeyHash(), operation.revision());
-        ops.publishRefresh(resolvedTenant);
-        return completedResponse(operation);
+        return new FrozenContinuation(batch, identity);
     }
+
+    private BatchDayCatchUpOperation submitPendingItem(
+            String resolvedTenant,
+            BatchDayCatchUpOperation operation,
+            FrozenBatch batch,
+            FrozenTarget target,
+            String reason) {
+        operation = operationStore.startItem(
+                resolvedTenant, operation.requestKeyHash(), operation.revision(), target.sourceKey());
+        String referenceNo;
+        try {
+            referenceNo = CatchUpPolicyType.AUTO.code().equals(batch.catchUpPolicy())
+                    ? submitFrozenTarget(resolvedTenant, batch, target, reason)
+                    : approvalClient.submitApproval(target.approval());
+        } catch (RuntimeException failure) {
+            operationStore.markItemUnknown(
+                    resolvedTenant, operation.requestKeyHash(), operation.revision(), target.sourceKey());
+            throw failure;
+        }
+        return operationStore.acceptItem(
+                resolvedTenant, operation.requestKeyHash(), operation.revision(), target.sourceKey(), referenceNo);
+    }
+
+    private record FrozenContinuation(FrozenBatch batch, BatchRequestIdentity identity) {}
 
     private void validatePendingTargets(
             BatchDayCatchUpOperation operation,

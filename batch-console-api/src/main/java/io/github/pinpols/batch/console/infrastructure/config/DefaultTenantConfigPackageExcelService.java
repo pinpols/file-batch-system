@@ -171,6 +171,13 @@ public class DefaultTenantConfigPackageExcelService implements TenantConfigPacka
         boolean includePlatformFields = applyAuthorization.canViewPlatformFields();
         // R2-P1-9: 数据快照在请求线程里取（事务上下文），但 workbook 写入流的动作推迟到
         // StreamingResponseBody 阶段——Spring 在响应渲染时调用 lambda，避免堆里 buffer 整份 byte[]。
+        List<List<Map<String, Object>>> sheets = collectExportSheets(tid, includePlatformFields);
+        ConfigPackageExcelWorkbookWriter writer = workbookWriter();
+        String fileName = "tenant-config-package-" + tid + "-" + dateTimeSupport.currentFileTimestamp() + ".xlsx";
+        return new ExcelDownload(fileName, out -> writer.writeExportWorkbook(out, sheets));
+    }
+
+    private List<List<Map<String, Object>>> collectExportSheets(String tid, boolean includePlatformFields) {
         List<Map<String, Object>> resourceQueues = List.of();
         if (includePlatformFields) {
             ResourceQueueQuery queueQuery = ResourceQueueQuery.allForTenant(tid);
@@ -213,7 +220,7 @@ public class DefaultTenantConfigPackageExcelService implements TenantConfigPacka
         workflowMonitoringPolicyMapper.setTenantContext(tid);
         List<Map<String, Object>> workflowMonitoringPolicies = toWorkflowMonitoringPolicyRows(
                 tid, wfEntities, workflowMonitoringPolicyMapper.selectByTenant(tid), includePlatformFields);
-        List<List<Map<String, Object>>> sheets = List.of(
+        return List.of(
                 resourceQueues,
                 businessCalendars,
                 batchWindows,
@@ -225,9 +232,6 @@ public class DefaultTenantConfigPackageExcelService implements TenantConfigPacka
                 wfNodes,
                 wfEdges,
                 workflowMonitoringPolicies);
-        ConfigPackageExcelWorkbookWriter writer = workbookWriter();
-        String fileName = "tenant-config-package-" + tid + "-" + dateTimeSupport.currentFileTimestamp() + ".xlsx";
-        return new ExcelDownload(fileName, out -> writer.writeExportWorkbook(out, sheets));
     }
 
     private static List<Map<String, Object>> toWorkflowMonitoringPolicyRows(
@@ -302,30 +306,34 @@ public class DefaultTenantConfigPackageExcelService implements TenantConfigPacka
         for (ConfigPackageSheetSpecs.SheetDef sheet : specs.build().stream()
                 .filter(def -> !PIPELINE_SHEET.equals(def.name()) && !STEP_SHEET.equals(def.name()))
                 .toList()) {
-            List<TenantConfigPackageExcelGuideResponse.ColumnGuide> columns = new ArrayList<>();
-            String sheetAppliesTo = appliesToFor(sheet.name(), "");
-            for (String column : sheet.columns()) {
-                ConsoleExcelStyles.ColumnGuide guide = sheet.guides().get(column);
-                boolean required = guide != null && guide.required();
-                TenantConfigPackageExcelGuideResponse.ColumnGuide columnGuide =
-                        TenantConfigPackageExcelGuideResponse.ColumnGuide.builder()
-                                .columnName(column)
-                                .required(required)
-                                .readOnly(guide != null && guide.readOnly())
-                                .guideLevel(guideLevelFor(sheet.name(), column, required))
-                                .format(guide == null ? "" : guide.formatHint())
-                                .allowedValues(guide == null ? List.of() : guide.allowedValues())
-                                .description(guide == null ? "" : guide.description())
-                                .example(guide == null ? "" : guide.example())
-                                .fillExample(fillExampleFor(sheet.name(), column, guide))
-                                .defaultBehavior(defaultBehaviorFor(column, guide))
-                                .appliesTo(appliesToFor(sheet.name(), column))
-                                .build();
-                columns.add(columnGuide);
-            }
-            sheets.add(new TenantConfigPackageExcelGuideResponse.SheetGuide(sheet.name(), sheetAppliesTo, columns));
+            sheets.add(describeSheet(sheet));
         }
         return new TenantConfigPackageExcelGuideResponse(sheets);
+    }
+
+    private TenantConfigPackageExcelGuideResponse.SheetGuide describeSheet(ConfigPackageSheetSpecs.SheetDef sheet) {
+        List<TenantConfigPackageExcelGuideResponse.ColumnGuide> columns = new ArrayList<>();
+        String sheetAppliesTo = appliesToFor(sheet.name(), "");
+        for (String column : sheet.columns()) {
+            ConsoleExcelStyles.ColumnGuide guide = sheet.guides().get(column);
+            boolean required = guide != null && guide.required();
+            TenantConfigPackageExcelGuideResponse.ColumnGuide columnGuide =
+                    TenantConfigPackageExcelGuideResponse.ColumnGuide.builder()
+                            .columnName(column)
+                            .required(required)
+                            .readOnly(guide != null && guide.readOnly())
+                            .guideLevel(guideLevelFor(sheet.name(), column, required))
+                            .format(guide == null ? "" : guide.formatHint())
+                            .allowedValues(guide == null ? List.of() : guide.allowedValues())
+                            .description(guide == null ? "" : guide.description())
+                            .example(guide == null ? "" : guide.example())
+                            .fillExample(fillExampleFor(sheet.name(), column, guide))
+                            .defaultBehavior(defaultBehaviorFor(column, guide))
+                            .appliesTo(appliesToFor(sheet.name(), column))
+                            .build();
+            columns.add(columnGuide);
+        }
+        return new TenantConfigPackageExcelGuideResponse.SheetGuide(sheet.name(), sheetAppliesTo, columns);
     }
 
     private List<Map<String, Object>> withCalendarHolidayValues(List<CalendarQueryRow> rows) {

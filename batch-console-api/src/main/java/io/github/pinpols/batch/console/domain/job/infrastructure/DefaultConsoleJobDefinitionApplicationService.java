@@ -116,6 +116,24 @@ public class DefaultConsoleJobDefinitionApplicationService implements ConsoleJob
                     ResultCode.CONFLICT.detailKey(),
                     "job code already exists: " + request.getJobCode());
         }
+        JobCreation creation = prepareJobCreation(request, tenantId, dependencyCodes);
+        JobDefinitionEntity entity = creation.definition();
+        ConsoleRequestMetadata requestMetadata = requestMetadataResolver.current();
+        String operator = requestMetadata.operatorId();
+        entity.setCreatedBy(operator);
+        entity.setUpdatedBy(operator);
+        jobDefinitionMapper.insert(entity);
+        dependencyRuleWriter.replace(tenantId, entity.getJobCode(), dependencyRules);
+        cacheInvalidationService.evictJobDefinition(tenantId, entity.getJobCode());
+        singleJobWorkflowProvisioner.provision(entity);
+        JobMonitoringPolicyUpsertParam monitoringPolicy = createMonitoringPolicy(request, creation, tenantId, operator);
+        saveMonitoringPolicy(tenantId, monitoringPolicy);
+        JobDefinitionView createdDefinition = jobDefinitionMapper.selectById(tenantId, entity.getId());
+        return toResponse(createdDefinition);
+    }
+
+    private JobCreation prepareJobCreation(
+            JobDefinitionCreateRequest request, String tenantId, List<String> dependencyCodes) {
         JobDefinitionEntity entity = new JobDefinitionEntity();
         entity.setTenantId(tenantId);
         entity.setJobCode(request.getJobCode());
@@ -140,31 +158,39 @@ public class DefaultConsoleJobDefinitionApplicationService implements ConsoleJob
         entity.setPriority(request.getPriority() == null ? 5 : request.getPriority());
         entity.setEnabled(request.getEnabled() != null && request.getEnabled());
         entity.setDescription(request.getDescription());
-        ConsoleRequestMetadata requestMetadata = requestMetadataResolver.current();
-        String operator = requestMetadata.operatorId();
-        entity.setCreatedBy(operator);
-        entity.setUpdatedBy(operator);
-        jobDefinitionMapper.insert(entity);
-        dependencyRuleWriter.replace(tenantId, entity.getJobCode(), dependencyRules);
-        cacheInvalidationService.evictJobDefinition(tenantId, entity.getJobCode());
-        singleJobWorkflowProvisioner.provision(entity);
+        return new JobCreation(
+                entity,
+                softRuntimeSeconds,
+                startGraceSeconds,
+                completionDeadlineLocalTime,
+                completionDeadlineDayOffset);
+    }
+
+    private JobMonitoringPolicyUpsertParam createMonitoringPolicy(
+            JobDefinitionCreateRequest request, JobCreation creation, String tenantId, String operator) {
+        JobDefinitionEntity entity = creation.definition();
         JobMonitoringPolicyUpsertParam monitoringPolicy = JobMonitoringPolicyUpsertParam.builder()
                 .tenantId(tenantId)
                 .jobDefinitionId(entity.getId())
-                .softRuntimeSeconds(softRuntimeSeconds)
+                .softRuntimeSeconds(creation.softRuntimeSeconds())
                 .softRuntimeSeverity(severityOrWarn(request.getSoftRuntimeSeverity()))
-                .startGraceSeconds(valueOrZero(startGraceSeconds))
+                .startGraceSeconds(valueOrZero(creation.startGraceSeconds()))
                 .startGraceSeverity(severityOrWarn(request.getStartGraceSeverity()))
-                .completionDeadlineLocalTime(completionDeadlineLocalTime)
-                .completionDeadlineDayOffset(completionDeadlineDayOffset)
+                .completionDeadlineLocalTime(creation.completionDeadlineLocalTime())
+                .completionDeadlineDayOffset(creation.completionDeadlineDayOffset())
                 .dependencyCompletionWindowSeconds(valueOrZero(request.getDependencyCompletionWindowSeconds()))
                 .completionDeadlineSeverity(severityOrWarn(request.getCompletionDeadlineSeverity()))
                 .updatedBy(operator)
                 .build();
-        saveMonitoringPolicy(tenantId, monitoringPolicy);
-        JobDefinitionView createdDefinition = jobDefinitionMapper.selectById(tenantId, entity.getId());
-        return toResponse(createdDefinition);
+        return monitoringPolicy;
     }
+
+    private record JobCreation(
+            JobDefinitionEntity definition,
+            int softRuntimeSeconds,
+            Integer startGraceSeconds,
+            LocalTime completionDeadlineLocalTime,
+            int completionDeadlineDayOffset) {}
 
     @Override
     @Transactional
@@ -195,6 +221,24 @@ public class DefaultConsoleJobDefinitionApplicationService implements ConsoleJob
         validateMonitoringCompletionMode(completionDeadlineLocalTime, effectiveDependencyCompletionWindowSeconds);
         ConsoleRequestMetadata requestMetadata = requestMetadataResolver.current();
         String operator = requestMetadata.operatorId();
+        JobDefinitionMaintenanceUpdateParam param =
+                maintenanceParam(tenantId, request, existing, dependsOnJobCode, completionDeadlineLocalTime, operator);
+        jobDefinitionMapper.updateJobDefinitionMaintenance(param);
+        dependencyRuleWriter.replace(tenantId, existing.getJobCode(), dependencyRules);
+        cacheInvalidationService.evictJobDefinition(tenantId, existing.getJobCode());
+        JobMonitoringPolicyUpsertParam monitoringPolicy = monitorPolicyFromMaintenance(tenantId, id, param, operator);
+        jobDefinitionMapper.upsertJobMonitoringPolicy(monitoringPolicy);
+        JobDefinitionView updatedDefinition = jobDefinitionMapper.selectById(tenantId, id);
+        return toResponse(updatedDefinition);
+    }
+
+    private JobDefinitionMaintenanceUpdateParam maintenanceParam(
+            String tenantId,
+            JobDefinitionUpdateRequest request,
+            JobDefinitionView existing,
+            String dependsOnJobCode,
+            LocalTime completionDeadlineLocalTime,
+            String operator) {
         JobDefinitionMaintenanceUpdateParam param = new JobDefinitionMaintenanceUpdateParam();
         param.setTenantId(tenantId);
         param.setJobCode(existing.getJobCode());
@@ -203,9 +247,11 @@ public class DefaultConsoleJobDefinitionApplicationService implements ConsoleJob
         applyMonitoringUpdate(param, request, existing, dependsOnJobCode, completionDeadlineLocalTime);
         applyUpdateExecutionSettings(param, request, existing);
         param.setUpdatedBy(operator);
-        jobDefinitionMapper.updateJobDefinitionMaintenance(param);
-        dependencyRuleWriter.replace(tenantId, existing.getJobCode(), dependencyRules);
-        cacheInvalidationService.evictJobDefinition(tenantId, existing.getJobCode());
+        return param;
+    }
+
+    private JobMonitoringPolicyUpsertParam monitorPolicyFromMaintenance(
+            String tenantId, Long id, JobDefinitionMaintenanceUpdateParam param, String operator) {
         JobMonitoringPolicyUpsertParam.JobMonitoringPolicyUpsertParamBuilder monitoringPolicyBuilder =
                 JobMonitoringPolicyUpsertParam.builder();
         monitoringPolicyBuilder.tenantId(tenantId);
@@ -219,10 +265,7 @@ public class DefaultConsoleJobDefinitionApplicationService implements ConsoleJob
         monitoringPolicyBuilder.dependencyCompletionWindowSeconds(param.getDependencyCompletionWindowSeconds());
         monitoringPolicyBuilder.completionDeadlineSeverity(param.getCompletionDeadlineSeverity());
         monitoringPolicyBuilder.updatedBy(operator);
-        JobMonitoringPolicyUpsertParam monitoringPolicy = monitoringPolicyBuilder.build();
-        jobDefinitionMapper.upsertJobMonitoringPolicy(monitoringPolicy);
-        JobDefinitionView updatedDefinition = jobDefinitionMapper.selectById(tenantId, id);
-        return toResponse(updatedDefinition);
+        return monitoringPolicyBuilder.build();
     }
 
     /** 更新前已核实 Workflow 调度所有权；这里只保留原有字段缺省与规范化规则。 */
@@ -474,16 +517,25 @@ public class DefaultConsoleJobDefinitionApplicationService implements ConsoleJob
         cacheInvalidationService.evictJobDefinition(resolved, request.getNewJobCode());
         singleJobWorkflowProvisioner.provision(copied);
         jobDefinitionMapper.copyJobMonitoringPolicy(resolved, id, copied.getId(), operator);
-        JobDefinitionView refreshedCopy = jobDefinitionMapper.selectById(resolved, copied.getId());
-        copied = Preconditions.requireFound(refreshedCopy, "copied job definition not found");
-        JobDefinitionMaintenanceUpdateParam param =
-                JobDefinitionCopyOverrideMapper.create(request, copied, resolved, operator);
-        jobDefinitionMapper.updateJobDefinitionMaintenance(param);
-        Integer copiedSoftRuntimeSeconds = valueOrZero(copied.getSoftRuntimeSeconds());
-        upsertMonitoringPolicy(resolved, copied.getId(), copied, copiedSoftRuntimeSeconds, operator);
+        CopyOverride override = prepareCopyOverride(request, copied.getId(), resolved, operator);
+        jobDefinitionMapper.updateJobDefinitionMaintenance(override.param());
+        JobDefinitionView refreshedCopy = override.refreshedCopy();
+        Integer copiedSoftRuntimeSeconds = valueOrZero(refreshedCopy.getSoftRuntimeSeconds());
+        upsertMonitoringPolicy(resolved, refreshedCopy.getId(), refreshedCopy, copiedSoftRuntimeSeconds, operator);
         JobDefinitionView copiedDefinition = jobDefinitionMapper.selectByUniqueKey(resolved, request.getNewJobCode());
         return toResponse(copiedDefinition);
     }
+
+    private CopyOverride prepareCopyOverride(
+            JobDefinitionCopyRequest request, Long copiedId, String resolved, String operator) {
+        JobDefinitionView selected = jobDefinitionMapper.selectById(resolved, copiedId);
+        JobDefinitionView refreshedCopy = Preconditions.requireFound(selected, "copied job definition not found");
+        JobDefinitionMaintenanceUpdateParam param =
+                JobDefinitionCopyOverrideMapper.create(request, refreshedCopy, resolved, operator);
+        return new CopyOverride(refreshedCopy, param);
+    }
+
+    private record CopyOverride(JobDefinitionView refreshedCopy, JobDefinitionMaintenanceUpdateParam param) {}
 
     private ConsoleJobDefinitionResponse toResponse(JobDefinitionView e) {
         List<String> existingDependencies = resolveExistingDependencies(e);

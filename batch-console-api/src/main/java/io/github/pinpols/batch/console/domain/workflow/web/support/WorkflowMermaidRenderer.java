@@ -37,6 +37,12 @@ public final class WorkflowMermaidRenderer {
                     .append(detail.version() == null ? "?" : detail.version())
                     .append("\n");
         }
+        Map<String, String> nodeIds = appendNodes(detail, sb);
+        appendEdges(detail, sb, nodeIds);
+        return sb.toString();
+    }
+
+    private static Map<String, String> appendNodes(WorkflowDefinitionDetailResponse detail, StringBuilder sb) {
         Map<String, String> nodeIds = new HashMap<>();
         List<ConsoleWorkflowNodeResponse> nodes = detail.nodes() == null ? List.of() : detail.nodes();
         for (ConsoleWorkflowNodeResponse n : nodes) {
@@ -45,6 +51,11 @@ public final class WorkflowMermaidRenderer {
             nodeIds.put(n.nodeCode(), id);
             sb.append("  ").append(id).append(shapeFor(n)).append("\n");
         }
+        return nodeIds;
+    }
+
+    private static void appendEdges(
+            WorkflowDefinitionDetailResponse detail, StringBuilder sb, Map<String, String> nodeIds) {
         List<ConsoleWorkflowEdgeResponse> edges = detail.edges() == null ? List.of() : detail.edges();
         for (ConsoleWorkflowEdgeResponse e : edges) {
             if (!EmptyValues.hasText(e.fromNodeCode()) || !EmptyValues.hasText(e.toNodeCode())) continue;
@@ -56,7 +67,6 @@ public final class WorkflowMermaidRenderer {
             String to = nodeIds.getOrDefault(toNodeCode, fallbackToNodeId);
             sb.append("  ").append(from).append(arrowFor(e)).append(to).append("\n");
         }
-        return sb.toString();
     }
 
     private static String shapeFor(ConsoleWorkflowNodeResponse n) {

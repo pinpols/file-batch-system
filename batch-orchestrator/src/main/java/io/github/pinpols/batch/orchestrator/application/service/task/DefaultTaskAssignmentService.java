@@ -200,6 +200,11 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
         if (current.getNonIdempotentStartedAt() != null) {
             return true;
         }
+        return authorizeAndMarkNonIdempotentStart(tenantId, taskId, workerCode, partitionInvocationId, current);
+    }
+
+    private boolean authorizeAndMarkNonIdempotentStart(
+            String tenantId, Long taskId, String workerCode, String partitionInvocationId, JobTaskEntity current) {
         ExternalOutcomeAuthorization authorization = consumeExternalOutcomeAuthorization(current);
         if (authorization == ExternalOutcomeAuthorization.REJECTED) {
             return false;
@@ -209,7 +214,7 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
         }
         // 同一任务中其他非幂等步骤重复写入标记时按幂等处理。
         current = jobTaskMapper.selectById(tenantId, taskId);
-        partition = jobPartitionMapper.selectById(tenantId, current.getJobPartitionId());
+        JobPartitionEntity partition = jobPartitionMapper.selectById(tenantId, current.getJobPartitionId());
         boolean started = current.getNonIdempotentStartedAt() != null
                 && isCurrentExecutionOwner(current, tenantId, workerCode, partitionInvocationId)
                 && partition != null
@@ -343,22 +348,29 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
             return new TaskHeartbeatResult(false, false);
         }
         boolean cancelRequested = Boolean.TRUE.equals(current.getCancelRequested());
-        if (executionStarted && !cancelRequested) {
-            if (executionAttemptId != null
-                    && jobTaskMapper.confirmExecutionAttempt(tenantId, taskId, executionAttemptId) == 0) {
-                // 回滚本次续租，避免被拒绝的旧尝试延长当前租约。
-                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-                return new TaskHeartbeatResult(false, false);
-            }
-            int marked = jobInstanceMapper.markExecutionStarted(tenantId, current.getJobInstanceId());
-            if (marked == 0) {
-                throw BizException.of(ResultCode.STATE_CONFLICT, "error.task.claim_not_available");
-            }
+        boolean startRequested = executionStarted && !cancelRequested;
+        if (startRequested && !confirmHeartbeatExecutionStart(tenantId, taskId, current, executionAttemptId)) {
+            return new TaskHeartbeatResult(false, false);
         }
         if (EmptyValues.isNotBlank(detailsJson)) {
             jobTaskMapper.updateHeartbeatDetails(tenantId, taskId, detailsJson);
         }
         return new TaskHeartbeatResult(true, cancelRequested);
+    }
+
+    private boolean confirmHeartbeatExecutionStart(
+            String tenantId, Long taskId, JobTaskEntity current, String executionAttemptId) {
+        if (executionAttemptId != null
+                && jobTaskMapper.confirmExecutionAttempt(tenantId, taskId, executionAttemptId) == 0) {
+            // 回滚本次续租，避免被拒绝的旧尝试延长当前租约。
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return false;
+        }
+        int marked = jobInstanceMapper.markExecutionStarted(tenantId, current.getJobInstanceId());
+        if (marked == 0) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.task.claim_not_available");
+        }
+        return true;
     }
 
     /** 保留任意进度载荷，只有明确的 JSON 布尔真值才能声明执行入口。 */
@@ -408,6 +420,12 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
         Instant renewalTime = BatchDateTimeSupport.utcNow();
         long leaseDurationSeconds = partitionLeaseProperties.getExpireSeconds();
         Instant leaseExpireAt = renewalTime.plusSeconds(leaseDurationSeconds);
+        List<RenewLeaseBatchItem> sqlItems = collectRenewableLeases(items);
+        Map<String, RenewLeaseBatchRow> renewedByKey = renewLeasesByKey(sqlItems, leaseExpireAt);
+        return alignLeaseRenewals(items, renewedByKey);
+    }
+
+    private List<RenewLeaseBatchItem> collectRenewableLeases(List<LeaseRenewCommand> items) {
         List<RenewLeaseBatchItem> sqlItems = new ArrayList<>(items.size());
         for (LeaseRenewCommand item : items) {
             if (item == null) {
@@ -436,6 +454,11 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
                     .invocationId(invocationId)
                     .build());
         }
+        return sqlItems;
+    }
+
+    private Map<String, RenewLeaseBatchRow> renewLeasesByKey(
+            List<RenewLeaseBatchItem> sqlItems, Instant leaseExpireAt) {
         Map<String, RenewLeaseBatchRow> renewedByKey = new HashMap<>();
         if (EmptyValues.isNotEmpty(sqlItems)) {
             for (RenewLeaseBatchRow row :
@@ -443,6 +466,11 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
                 renewedByKey.put(row.getTenantId() + "\u0000" + row.getTaskId(), row);
             }
         }
+        return renewedByKey;
+    }
+
+    private List<TaskHeartbeatResult> alignLeaseRenewals(
+            List<LeaseRenewCommand> items, Map<String, RenewLeaseBatchRow> renewedByKey) {
         List<TaskHeartbeatResult> results = new ArrayList<>(items.size());
         for (LeaseRenewCommand item : items) {
             RenewLeaseBatchRow row = item == null ? null : renewedByKey.get(item.tenantId() + "\u0000" + item.taskId());
@@ -580,6 +608,17 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
                 ? null
                 : jobPartitionMapper.selectById(tenantId, task.getJobPartitionId());
         JobDefinitionView definition = jobDefinitionMapper.selectById(instance.getJobDefinitionId());
+        EffectiveTaskConfig effectiveConfig = effectiveConfig(tenantId, taskId, task, instance, partition, definition);
+        return effectiveConfig;
+    }
+
+    private EffectiveTaskConfig effectiveConfig(
+            String tenantId,
+            Long taskId,
+            JobTaskEntity task,
+            JobInstanceEntity instance,
+            JobPartitionEntity partition,
+            JobDefinitionView definition) {
         Map<String, Object> instanceSnapshot = parseInstanceSnapshot(instance);
         Map<String, Object> executionPolicy = executionPolicySnapshot(instanceSnapshot);
         boolean hasExecutionPolicySnapshot = instanceSnapshot.containsKey("executionPolicy");

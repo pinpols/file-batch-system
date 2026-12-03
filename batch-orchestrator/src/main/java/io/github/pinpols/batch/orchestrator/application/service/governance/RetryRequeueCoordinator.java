@@ -106,66 +106,11 @@ public final class RetryRequeueCoordinator {
                     jobInstance.getId() == null ? null : String.valueOf(jobInstance.getId()));
         }
         try {
-            JobTaskQuery partitionTaskQuery =
-                    JobTaskQuery.ofPartition(tenantId, jobInstance.getId(), partition.getId());
-            List<JobTaskEntity> tasks = jobTaskMapper.selectByQuery(partitionTaskQuery);
-            JobTaskEntity task = tasks.stream()
-                    .sorted((left, right) -> Integer.compare(
-                            left.getTaskSeq() == null ? 0 : left.getTaskSeq(),
-                            right.getTaskSeq() == null ? 0 : right.getTaskSeq()))
-                    .findFirst()
-                    .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "error.task.retry_not_found"));
-            List<JobTaskEntity> unknownOutcomeTasks = tasks.stream()
-                    .filter(candidate -> TaskErrorCodes.EXTERNAL_OUTCOME_UNKNOWN.equals(candidate.getErrorCode()))
-                    .toList();
-            if (allowVerifiedUnknownOutcome && EmptyValues.isEmpty(Objects.requireNonNull(unknownOutcomeTasks))) {
-                throw BizException.of(
-                        ResultCode.STATE_CONFLICT, "error.dead_letter.external_outcome_resolution_not_applicable");
-            }
-            if (allowVerifiedUnknownOutcome) {
-                if (unknownOutcomeTasks.size() != 1) {
-                    requireResolvedExternalOutcome(unknownOutcomeTasks);
-                }
-                task = unknownOutcomeTasks.getFirst();
-                String actualSourceReference = jobInstance.getInstanceNo() + ":" + task.getId();
-                if (!actualSourceReference.equals(expectedSourceReference)) {
-                    throw BizException.of(
-                            ResultCode.STATE_CONFLICT, "error.dead_letter.external_outcome_source_mismatch");
-                }
-                if (jobTaskMapper.markExternalOutcomeResolution(tenantId, task.getId(), task.getVersion()) <= 0) {
-                    throw new TransientConflictException(
-                            "external outcome resolution already consumed or task version changed: taskId="
-                                    + task.getId());
-                }
-                task.setVersion(task.getVersion() + 1);
-            } else if (!EmptyValues.isEmpty(Objects.requireNonNull(unknownOutcomeTasks))) {
-                requireResolvedExternalOutcome(unknownOutcomeTasks);
-            }
+            JobTaskEntity task = resolveTaskForRequeue(
+                    tenantId, partition, jobInstance, allowVerifiedUnknownOutcome, expectedSourceReference);
 
-            JobStepInstanceEntity stepInstance = jobStepInstanceMapper.selectByJobTaskId(tenantId, task.getId());
-            if (stepInstance != null) {
-                int nextRetryCount = Objects.requireNonNullElse(stepInstance.getRetryCount(), 0) + 1;
-                jobStepInstanceMapper.resetForRetryByJobTaskId(
-                        tenantId, task.getId(), nextRetryCount, StepInstanceStatus.READY.code());
-            }
-            if (jobPartitionMapper.resetForDispatch(
-                            tenantId, partition.getId(), PartitionStatus.READY.code(), partition.getVersion())
-                    <= 0) {
-                throw new TransientConflictException(
-                        "partition version conflict, requeue aborted: partitionId=" + partition.getId());
-            }
-            if (jobTaskMapper.resetForRetry(tenantId, task.getId(), TaskStatus.READY.code(), task.getVersion()) <= 0) {
-                throw new TransientConflictException("task version conflict, requeue aborted: taskId=" + task.getId());
-            }
-            TaskDispatchEventCommand dispatchCommand = TaskDispatchEventCommand.builder()
-                    .jobInstance(jobInstance)
-                    .task(task)
-                    .partition(partition)
-                    .traceId(jobInstance.getTraceId())
-                    .eventKey(eventKey)
-                    .runModeOverride(RunMode.RETRY)
-                    .build();
-            taskDispatchOutboxService.writeDispatchEvent(dispatchCommand);
+            resetForRedispatch(tenantId, partition, task);
+            writeRetryDispatchEvent(jobInstance, task, partition, eventKey);
         } finally {
             if (injectMdc) {
                 BatchMdc.remove(StructuredLogField.JOB_INSTANCE_ID);
@@ -173,6 +118,78 @@ public final class RetryRequeueCoordinator {
                 BatchMdc.remove(StructuredLogField.TENANT_ID);
             }
         }
+    }
+
+    private void writeRetryDispatchEvent(
+            JobInstanceEntity jobInstance, JobTaskEntity task, JobPartitionEntity partition, String eventKey) {
+        TaskDispatchEventCommand dispatchCommand = TaskDispatchEventCommand.builder()
+                .jobInstance(jobInstance)
+                .task(task)
+                .partition(partition)
+                .traceId(jobInstance.getTraceId())
+                .eventKey(eventKey)
+                .runModeOverride(RunMode.RETRY)
+                .build();
+        taskDispatchOutboxService.writeDispatchEvent(dispatchCommand);
+    }
+
+    private void resetForRedispatch(String tenantId, JobPartitionEntity partition, JobTaskEntity task) {
+        JobStepInstanceEntity stepInstance = jobStepInstanceMapper.selectByJobTaskId(tenantId, task.getId());
+        if (stepInstance != null) {
+            int nextRetryCount = Objects.requireNonNullElse(stepInstance.getRetryCount(), 0) + 1;
+            jobStepInstanceMapper.resetForRetryByJobTaskId(
+                    tenantId, task.getId(), nextRetryCount, StepInstanceStatus.READY.code());
+        }
+        if (jobPartitionMapper.resetForDispatch(
+                        tenantId, partition.getId(), PartitionStatus.READY.code(), partition.getVersion())
+                <= 0) {
+            throw new TransientConflictException(
+                    "partition version conflict, requeue aborted: partitionId=" + partition.getId());
+        }
+        if (jobTaskMapper.resetForRetry(tenantId, task.getId(), TaskStatus.READY.code(), task.getVersion()) <= 0) {
+            throw new TransientConflictException("task version conflict, requeue aborted: taskId=" + task.getId());
+        }
+    }
+
+    private JobTaskEntity resolveTaskForRequeue(
+            String tenantId,
+            JobPartitionEntity partition,
+            JobInstanceEntity jobInstance,
+            boolean allowVerifiedUnknownOutcome,
+            String expectedSourceReference) {
+        JobTaskQuery partitionTaskQuery = JobTaskQuery.ofPartition(tenantId, jobInstance.getId(), partition.getId());
+        List<JobTaskEntity> tasks = jobTaskMapper.selectByQuery(partitionTaskQuery);
+        JobTaskEntity task = tasks.stream()
+                .sorted((left, right) -> Integer.compare(
+                        left.getTaskSeq() == null ? 0 : left.getTaskSeq(),
+                        right.getTaskSeq() == null ? 0 : right.getTaskSeq()))
+                .findFirst()
+                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "error.task.retry_not_found"));
+        List<JobTaskEntity> unknownOutcomeTasks = tasks.stream()
+                .filter(candidate -> TaskErrorCodes.EXTERNAL_OUTCOME_UNKNOWN.equals(candidate.getErrorCode()))
+                .toList();
+        if (allowVerifiedUnknownOutcome && EmptyValues.isEmpty(Objects.requireNonNull(unknownOutcomeTasks))) {
+            throw BizException.of(
+                    ResultCode.STATE_CONFLICT, "error.dead_letter.external_outcome_resolution_not_applicable");
+        }
+        if (allowVerifiedUnknownOutcome) {
+            if (unknownOutcomeTasks.size() != 1) {
+                requireResolvedExternalOutcome(unknownOutcomeTasks);
+            }
+            task = unknownOutcomeTasks.getFirst();
+            String actualSourceReference = jobInstance.getInstanceNo() + ":" + task.getId();
+            if (!actualSourceReference.equals(expectedSourceReference)) {
+                throw BizException.of(ResultCode.STATE_CONFLICT, "error.dead_letter.external_outcome_source_mismatch");
+            }
+            if (jobTaskMapper.markExternalOutcomeResolution(tenantId, task.getId(), task.getVersion()) <= 0) {
+                throw new TransientConflictException(
+                        "external outcome resolution already consumed or task version changed: taskId=" + task.getId());
+            }
+            task.setVersion(task.getVersion() + 1);
+        } else if (!EmptyValues.isEmpty(Objects.requireNonNull(unknownOutcomeTasks))) {
+            requireResolvedExternalOutcome(unknownOutcomeTasks);
+        }
+        return task;
     }
 
     void requeueTaskWithoutPartition(String tenantId, JobTaskEntity task, String eventKey) {

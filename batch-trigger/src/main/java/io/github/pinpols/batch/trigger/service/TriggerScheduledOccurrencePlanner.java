@@ -61,26 +61,51 @@ public class TriggerScheduledOccurrencePlanner {
         boolean coverageCurrent = coverage != null
                 && occurrenceMapper.isCoverageCurrentForTenantConfiguration(
                         descriptor.getTenantId(), descriptor.getWorkflowDefinitionId());
-        Instant scanAfter;
-        if (coverageCurrent) {
-            scanAfter = coverage.coverageThrough().minusMillis(1);
-        } else {
-            Instant replanFrom = configurationUpdatedAt;
-            if (replanFrom == null) {
-                replanFrom = now;
-            }
-            if (replanFrom.isBefore(coverageFrom)) {
-                replanFrom = coverageFrom;
-            }
-            scanAfter = replanFrom.minusMillis(1);
-        }
+        Instant scanAfter = resolveScanStart(coverage, coverageFrom, coverageCurrent, configurationUpdatedAt, now);
         Instant requestedThrough = now.plus(LOOKAHEAD);
         Instant requestedCoverageThrough =
                 coverage == null || coverage.coverageThrough().isBefore(requestedThrough)
                         ? requestedThrough
                         : coverage.coverageThrough();
         ScanWindow scanWindow = enumerateBoundedWindow(trigger, scanAfter, requestedCoverageThrough);
-        List<Instant> fireTimes = scanWindow.fireTimes();
+        insertPlannedFires(descriptor, scheduleVersion, calendarCode, calendar, fallbackZone, scanWindow.fireTimes());
+        occurrenceMapper.supersedeFuturePlanned(
+                descriptor.getTenantId(), descriptor.getWorkflowDefinitionId(), scheduleVersion, now);
+        long currentConfigurationRevision = occurrenceMapper.lockTenantConfigurationRevision(descriptor.getTenantId());
+        if (currentConfigurationRevision != configurationRevision) {
+            throw new IllegalStateException("Tenant configuration changed during scheduled occurrence materialization");
+        }
+        CoverageRange range = new CoverageRange(coverageFrom, scanWindow.coverageThrough());
+        recordCoverage(descriptor, configurationRevision, scheduleVersion, calendarCode, range, now);
+        return scanWindow.fireTimes().size();
+    }
+
+    private Instant resolveScanStart(
+            ScheduledOccurrenceCoverage coverage,
+            Instant coverageFrom,
+            boolean coverageCurrent,
+            Instant configurationUpdatedAt,
+            Instant now) {
+        if (coverageCurrent) {
+            return coverage.coverageThrough().minusMillis(1);
+        }
+        Instant replanFrom = configurationUpdatedAt;
+        if (replanFrom == null) {
+            replanFrom = now;
+        }
+        if (replanFrom.isBefore(coverageFrom)) {
+            replanFrom = coverageFrom;
+        }
+        return replanFrom.minusMillis(1);
+    }
+
+    private void insertPlannedFires(
+            TriggerDescriptor descriptor,
+            int scheduleVersion,
+            String calendarCode,
+            CalendarBizDateDefinition calendar,
+            ZoneId fallbackZone,
+            List<Instant> fireTimes) {
         List<ScheduledOccurrencePlanBatchParam.Fire> batch = new ArrayList<>(MAX_FIRES_PER_INSERT);
         for (Instant fireTime : fireTimes) {
             LocalDate bizDate = bizDateResolver.resolve(fireTime, fallbackZone, calendar);
@@ -93,12 +118,17 @@ public class TriggerScheduledOccurrencePlanner {
         if (EmptyValues.isNotEmpty(batch)) {
             insertBatch(descriptor, scheduleVersion, calendarCode, batch);
         }
-        occurrenceMapper.supersedeFuturePlanned(
-                descriptor.getTenantId(), descriptor.getWorkflowDefinitionId(), scheduleVersion, now);
-        long currentConfigurationRevision = occurrenceMapper.lockTenantConfigurationRevision(descriptor.getTenantId());
-        if (currentConfigurationRevision != configurationRevision) {
-            throw new IllegalStateException("Tenant configuration changed during scheduled occurrence materialization");
-        }
+    }
+
+    private record CoverageRange(Instant from, Instant through) {}
+
+    private void recordCoverage(
+            TriggerDescriptor descriptor,
+            long configurationRevision,
+            int scheduleVersion,
+            String calendarCode,
+            CoverageRange range,
+            Instant now) {
         ScheduledOccurrenceRecordCoverageParam scheduledOccurrenceRecordCoverageParam =
                 ScheduledOccurrenceRecordCoverageParam.builder()
                         .tenantId(descriptor.getTenantId())
@@ -106,12 +136,11 @@ public class TriggerScheduledOccurrencePlanner {
                         .configurationRevision(configurationRevision)
                         .scheduleVersion(scheduleVersion)
                         .calendarCode(calendarCode)
-                        .coverageFrom(coverageFrom)
-                        .coverageThrough(scanWindow.coverageThrough())
+                        .coverageFrom(range.from())
+                        .coverageThrough(range.through())
                         .completedAt(now)
                         .build();
         occurrenceMapper.recordCoverage(scheduledOccurrenceRecordCoverageParam);
-        return fireTimes.size();
     }
 
     private ScanWindow enumerateBoundedWindow(

@@ -106,18 +106,20 @@ public class ConsoleAuthController {
         if (currentToken != null) {
             jwtService.revoke(currentToken);
         }
-        response.addHeader(
-                HttpHeaders.SET_COOKIE,
-                ResponseCookie.from(CONSOLE_TOKEN_COOKIE, "")
-                        .httpOnly(true)
-                        // R7-A1-P2：与 buildTokenCookie 一致，由 cookie-secure 配置开关。
-                        .secure(securityProperties.isCookieSecure())
-                        .sameSite("Lax")
-                        .path("/")
-                        .maxAge(0)
-                        .build()
-                        .toString());
+        response.addHeader(HttpHeaders.SET_COOKIE, expiredConsoleTokenCookie());
         return ResponseEntity.noContent().build();
+    }
+
+    private String expiredConsoleTokenCookie() {
+        return ResponseCookie.from(CONSOLE_TOKEN_COOKIE, "")
+                .httpOnly(true)
+                // R7-A1-P2：与 buildTokenCookie 一致，由 cookie-secure 配置开关。
+                .secure(securityProperties.isCookieSecure())
+                .sameSite("Lax")
+                .path("/")
+                .maxAge(0)
+                .build()
+                .toString();
     }
 
     private String extractTokenFromCookie(HttpServletRequest request) {

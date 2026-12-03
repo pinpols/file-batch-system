@@ -93,6 +93,28 @@ public class DefaultWorkerSelector implements WorkerSelector {
         String resourceProfile = resolveResourceProfile(request, queue);
         WorkerRegistryEntity selected = pickBest(candidates, request.getRequiredCapability(), resourceProfile);
 
+        WorkerRegistryEntity fallback = selectSharedTenantFallback(request, selected, workerGroup, resourceProfile);
+        if (fallback != null) {
+            route.setWorkerCode(fallback.routingCode());
+            route.setAvailable(true);
+            return route;
+        }
+
+        if (selected == null) {
+            reportNoWorkerMatch(request, workerGroup, resourceProfile, candidates);
+            route.setAvailable(false);
+            return route;
+        }
+        route.setWorkerCode(selected.routingCode());
+        route.setAvailable(true);
+        return route;
+    }
+
+    private WorkerRegistryEntity selectSharedTenantFallback(
+            ResourceSchedulingRequest request,
+            WorkerRegistryEntity selected,
+            String workerGroup,
+            String resourceProfile) {
         // 共享 worker 池 fallback（仅本地联调 / 共享 dev 环境）：主租户查不到 ONLINE worker 时，
         // 按 batch.resource-scheduler.shared-tenant-fallback 配置的租户再查一次。
         // 生产 profile 不应设置此配置，以保留 docs/agent-baseline.md §多租户隔离 的原严格语义。
@@ -112,40 +134,38 @@ public class DefaultWorkerSelector implements WorkerSelector {
                         fallbackTenant,
                         workerGroup,
                         fallbackSelected.workerCode());
-                route.setWorkerCode(fallbackSelected.routingCode());
-                route.setAvailable(true);
-                return route;
             }
+            return fallbackSelected;
         }
+        return null;
+    }
 
-        if (selected == null) {
-            // A-3.2 a: 空集不再静默阻塞——记 WARN + 计数，让 Grafana / 告警能发现：
-            //   - candidates.isEmpty 说明整组 worker 下线（或 workerGroup 配错）
-            //   - resourceTag 全不匹配说明 queue 配置与 worker 实际 tag 失配
-            // 保留阻塞语义以确保任务不会跑到错误环境（安全优先，见 v3 A-3.2）。
-            String reason =
-                    EmptyValues.isEmpty(candidates) ? "no_online_workers_in_group" : "no_worker_matches_resource_tag";
-            String throttleKey = request.getTenantId() + '|' + workerGroup + '|' + reason;
-            ThrottledLogger.Decision decision = noMatchLogThrottle.evaluate(throttleKey);
-            if (decision.shouldLog()) {
-                log.warn(
-                        "worker selection returned no match: tenantId={}, workerGroup={}, resourceProfile={},"
-                                + " candidates={}, reason={}, suppressedSincePrevious={} — task will block in"
-                                + " WAITING until operator intervenes",
-                        request.getTenantId(),
-                        workerGroup,
-                        resourceProfile,
-                        candidates.size(),
-                        reason,
-                        decision.suppressedSincePrevious());
-            }
-            incrementNoMatchCounter(request, resourceProfile, reason);
-            route.setAvailable(false);
-            return route;
+    private void reportNoWorkerMatch(
+            ResourceSchedulingRequest request,
+            String workerGroup,
+            String resourceProfile,
+            List<WorkerRegistryEntity> candidates) {
+        // A-3.2 a: 空集不再静默阻塞——记 WARN + 计数，让 Grafana / 告警能发现：
+        //   - candidates.isEmpty 说明整组 worker 下线（或 workerGroup 配错）
+        //   - resourceTag 全不匹配说明 queue 配置与 worker 实际 tag 失配
+        // 保留阻塞语义以确保任务不会跑到错误环境（安全优先，见 v3 A-3.2）。
+        String reason =
+                EmptyValues.isEmpty(candidates) ? "no_online_workers_in_group" : "no_worker_matches_resource_tag";
+        String throttleKey = request.getTenantId() + '|' + workerGroup + '|' + reason;
+        ThrottledLogger.Decision decision = noMatchLogThrottle.evaluate(throttleKey);
+        if (decision.shouldLog()) {
+            log.warn(
+                    "worker selection returned no match: tenantId={}, workerGroup={}, resourceProfile={},"
+                            + " candidates={}, reason={}, suppressedSincePrevious={} — task will block in"
+                            + " WAITING until operator intervenes",
+                    request.getTenantId(),
+                    workerGroup,
+                    resourceProfile,
+                    candidates.size(),
+                    reason,
+                    decision.suppressedSincePrevious());
         }
-        route.setWorkerCode(selected.routingCode());
-        route.setAvailable(true);
-        return route;
+        incrementNoMatchCounter(request, resourceProfile, reason);
     }
 
     private List<WorkerRegistryEntity> findCandidates(String tenantId, String workerGroup) {

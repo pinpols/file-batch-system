@@ -467,14 +467,7 @@ public class HttpTaskExecutionClient implements TaskExecutionClient, Orchestrato
         long reportStartNanos = System.nanoTime();
         String outcome = "success";
         try {
-            boolean reportCanBeBatched = reportBatcher != null && report != null && report.getTaskId() != null;
-            TaskReportBatcher.SubmissionResult batchResult = reportCanBeBatched
-                    ? reportBatcher.submit(report)
-                    : TaskReportBatcher.SubmissionResult.NOT_SUBMITTED;
-            if (batchResult != TaskReportBatcher.SubmissionResult.CONFIRMED) {
-                boolean batchAttempted = batchResult == TaskReportBatcher.SubmissionResult.UNCONFIRMED;
-                reportInternal(report, batchAttempted);
-            }
+            submitReport(report);
         } catch (RuntimeException rex) {
             WorkerReportOutboxCoordinator coordinator = reportOutboxCoordinator.getIfAvailable();
             boolean reportWasDeferredToOutbox = coordinator != null && coordinator.enqueue(report);
@@ -482,20 +475,35 @@ public class HttpTaskExecutionClient implements TaskExecutionClient, Orchestrato
                 outcome = "deferred_outbox";
             } else {
                 outcome = "dropped";
-                recordReportDropped(coordinator == null ? "outbox_disabled" : "outbox_enqueue_failed");
-                log.error(
-                        "REPORT dropped after HTTP + outbox failure — relying on orchestrator lease reclaim to"
-                                + " avoid Kafka-redelivery double-execution: tenantId={}, taskId={}, workerId={},"
-                                + " reason={}, httpError={}",
-                        report == null ? null : report.getTenantId(),
-                        report == null ? null : report.getTaskId(),
-                        report == null ? null : report.getWorkerId(),
-                        coordinator == null ? "outbox_disabled" : "outbox_enqueue_failed",
-                        SwallowedExceptionLogger.summary(rex));
+                recordUnrecoverableReport(report, coordinator, rex);
             }
         } finally {
             recordReportDuration(outcome, System.nanoTime() - reportStartNanos);
         }
+    }
+
+    private void submitReport(TaskExecutionReport report) {
+        boolean reportCanBeBatched = reportBatcher != null && report != null && report.getTaskId() != null;
+        TaskReportBatcher.SubmissionResult batchResult =
+                reportCanBeBatched ? reportBatcher.submit(report) : TaskReportBatcher.SubmissionResult.NOT_SUBMITTED;
+        if (batchResult != TaskReportBatcher.SubmissionResult.CONFIRMED) {
+            boolean batchAttempted = batchResult == TaskReportBatcher.SubmissionResult.UNCONFIRMED;
+            reportInternal(report, batchAttempted);
+        }
+    }
+
+    private void recordUnrecoverableReport(
+            TaskExecutionReport report, WorkerReportOutboxCoordinator coordinator, RuntimeException failure) {
+        recordReportDropped(coordinator == null ? "outbox_disabled" : "outbox_enqueue_failed");
+        log.error(
+                "REPORT dropped after HTTP + outbox failure — relying on orchestrator lease reclaim to"
+                        + " avoid Kafka-redelivery double-execution: tenantId={}, taskId={}, workerId={},"
+                        + " reason={}, httpError={}",
+                report == null ? null : report.getTenantId(),
+                report == null ? null : report.getTaskId(),
+                report == null ? null : report.getWorkerId(),
+                coordinator == null ? "outbox_disabled" : "outbox_enqueue_failed",
+                SwallowedExceptionLogger.summary(failure));
     }
 
     /** 关闭微批接纳，唤醒尚未提交的调用者，使其继续走单条交付而非丢弃内存结果。 */

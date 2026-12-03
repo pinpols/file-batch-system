@@ -40,6 +40,17 @@ public class DefaultSingleJobWorkflowProvisioner {
         if (existing != null) {
             return;
         }
+        WorkflowDefinitionEntity workflow = buildManagedWorkflow(job);
+        workflowDefinitionMapper.insert(workflow);
+
+        upsertNode(job, workflow.getId(), START, 0);
+        upsertNode(job, workflow.getId(), JOB, 1);
+        upsertNode(job, workflow.getId(), END, 2);
+        upsertEdge(job, workflow.getId(), START, JOB);
+        upsertEdge(job, workflow.getId(), JOB, END);
+    }
+
+    private WorkflowDefinitionEntity buildManagedWorkflow(JobDefinitionEntity job) {
         WorkflowDefinitionEntity workflow = new WorkflowDefinitionEntity();
         workflow.setTenantId(job.getTenantId());
         workflow.setWorkflowCode("JOB-WF-" + job.getId());
@@ -66,14 +77,7 @@ public class DefaultSingleJobWorkflowProvisioner {
         }
         workflow.setCalendarCode(calendarCode);
         workflow.setDependsOnJobCode(job.getDependsOnJobCode());
-        workflowDefinitionMapper.insert(workflow);
-
-        upsertNode(job, workflow.getId(), START, 0);
-        upsertNode(job, workflow.getId(), JOB, 1);
-        upsertNode(job, workflow.getId(), END, 2);
-        upsertEdge(job, workflow.getId(), START, JOB);
-        upsertEdge(job, workflow.getId(), JOB, END);
-        return;
+        return workflow;
     }
 
     private void upsertNode(JobDefinitionEntity job, Long workflowId, String nodeType, int nodeOrder) {

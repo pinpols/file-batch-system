@@ -151,6 +151,23 @@ public class DefaultConsoleTenantConfigCopyService implements ConsoleTenantConfi
         return copy(request, operator, batchOperationId, null);
     }
 
+    private void logCopyRequest(TenantConfigCopyRequest request, String batchOperationId) {
+        String sourceTenantIdForLog = LogSanitizer.value(request.getSourceTenantId());
+        String targetTenantIdsForLog = LogSanitizer.value(request.getTargetTenantIds());
+        String configTypesForLog = LogSanitizer.value(request.getConfigTypes());
+        String jobCodesForLog = LogSanitizer.value(request.getJobCodes());
+        boolean dryRunForLog = request.isDryRun();
+        String batchOperationIdForLog = LogSanitizer.value(batchOperationId);
+        log.info(
+                "[TenantConfigCopy] source={} targets={} types={} jobCodes={} dryRun={} batchOp={}",
+                sourceTenantIdForLog,
+                targetTenantIdsForLog,
+                configTypesForLog,
+                jobCodesForLog,
+                dryRunForLog,
+                batchOperationIdForLog);
+    }
+
     @Override
     public TenantConfigBatchInitResponse copy(
             TenantConfigCopyRequest request, String operator, String batchOperationId, String requestHash) {
@@ -169,20 +186,7 @@ public class DefaultConsoleTenantConfigCopyService implements ConsoleTenantConfi
         typeTransfers().forEach(t -> t.transferToRequest(bundle, initRequest));
         initRequest.setFileChannels(channelsWithoutEnvironmentCredentials(bundle.getFileChannels()));
 
-        String sourceTenantIdForLog = LogSanitizer.value(request.getSourceTenantId());
-        String targetTenantIdsForLog = LogSanitizer.value(request.getTargetTenantIds());
-        String configTypesForLog = LogSanitizer.value(request.getConfigTypes());
-        String jobCodesForLog = LogSanitizer.value(request.getJobCodes());
-        boolean dryRunForLog = request.isDryRun();
-        String batchOperationIdForLog = LogSanitizer.value(batchOperationId);
-        log.info(
-                "[TenantConfigCopy] source={} targets={} types={} jobCodes={} dryRun={} batchOp={}",
-                sourceTenantIdForLog,
-                targetTenantIdsForLog,
-                configTypesForLog,
-                jobCodesForLog,
-                dryRunForLog,
-                batchOperationIdForLog);
+        logCopyRequest(request, batchOperationId);
 
         if (requestHash == null || request.isDryRun()) {
             return initService.batchInit(initRequest, operator, batchOperationId);
@@ -258,6 +262,17 @@ public class DefaultConsoleTenantConfigCopyService implements ConsoleTenantConfi
         TenantConfigReferenceResolver.References refs = referenceResolver.resolve(job, relatedWorkflows);
 
         bundle.setWorkflowDefinitions(relatedWorkflows);
+        addJobResourceReferences(bundle, all, job, refs);
+        bundle.setQuotaPolicies(all.getQuotaPolicies());
+        bundle.setAlertRoutings(all.getAlertRoutings());
+        return bundle;
+    }
+
+    private void addJobResourceReferences(
+            ConfigSyncBundlePayload bundle,
+            ConfigSyncBundlePayload all,
+            JobDefinitionSpec job,
+            TenantConfigReferenceResolver.References refs) {
         bundle.setResourceQueues(
                 filter(all.getResourceQueues(), q -> equalsNullable(job.getQueueCode(), q.getQueueCode())));
         Predicate<BatchWindowSpec> isJobOrReferencedWindow =
@@ -276,9 +291,6 @@ public class DefaultConsoleTenantConfigCopyService implements ConsoleTenantConfi
                         || (EmptyValues.isEmpty(refs.channelCodes())
                                 && equalsNullable(job.getBizType(), channel.getChannelCode()));
         bundle.setFileChannels(filter(all.getFileChannels(), isReferencedChannelOrJobTypeFallback));
-        bundle.setQuotaPolicies(all.getQuotaPolicies());
-        bundle.setAlertRoutings(all.getAlertRoutings());
-        return bundle;
     }
 
     @Override

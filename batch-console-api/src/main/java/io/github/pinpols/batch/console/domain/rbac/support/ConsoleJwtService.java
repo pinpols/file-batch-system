@@ -284,29 +284,11 @@ public class ConsoleJwtService {
     @SuppressWarnings("java:S2259")
     public ConsolePrincipal authenticate(String token) {
         Jwt jwt = decoder().decode(token);
-        String issuer = jwt.getClaimAsString("iss");
-        if (!properties.getJwtIssuer().equals(issuer)) {
-            throw BizException.of(ResultCode.UNAUTHORIZED, "error.console_jwt.invalid");
-        }
-        String tokenType = jwt.getClaimAsString(CLAIM_TOKEN_TYPE);
-        if (!TOKEN_TYPE.equals(tokenType)) {
-            throw BizException.of(ResultCode.UNAUTHORIZED, "error.console_jwt.invalid");
-        }
+        validateAccessTokenClaims(jwt);
         String username = jwt.getSubject();
         String tenantId = jwt.getClaimAsString(CLAIM_TENANT_ID);
-        Long sessionVersion = jwt.getClaim(CLAIM_SESSION_VERSION);
-        boolean singleSessionIsNotCurrent = properties.isSingleSessionEnabled()
-                && (sessionVersion == null || !sessionRegistry.isCurrentSession(username, tenantId, sessionVersion));
-        if (singleSessionIsNotCurrent) {
-            throw BizException.of(ResultCode.UNAUTHORIZED, "error.console_jwt.invalid");
-        }
-        // P0-3:logout 后写入的 jti 黑名单,命中即拒绝(token TTL 内即时失效)。
-        String jti = jwt.getClaimAsString(CLAIM_JTI);
-        ConsoleTokenRevocationStore revocationStore = tokenRevocationStoreProvider.getIfAvailable();
-        boolean tokenIsRevoked = jti != null && revocationStore != null && revocationStore.isRevoked(jti);
-        if (tokenIsRevoked) {
-            throw BizException.of(ResultCode.UNAUTHORIZED, "error.console_jwt.invalid");
-        }
+        validateCurrentSession(jwt, username, tenantId);
+        rejectRevokedToken(jwt);
         // P2-2:IP/UA 软绑定。签发时绑定 hash,异地异机访问只打 WARN(不 deny)— 移动网 IP 抖动 / UA
         // 升级会误伤,真要 deny 需配合风控规则。空 claim = 旧 token 兼容,跳过比对。
         auditClientBindingDrift(jwt, username, tenantId);
@@ -315,6 +297,36 @@ public class ConsoleJwtService {
             throw BizException.of(ResultCode.UNAUTHORIZED, "error.console_jwt.invalid");
         }
         return new ConsolePrincipal(username, tenantId, new LinkedHashSet<>(authorities));
+    }
+
+    private void rejectRevokedToken(Jwt jwt) {
+        // P0-3:logout 后写入的 jti 黑名单,命中即拒绝(token TTL 内即时失效)。
+        String jti = jwt.getClaimAsString(CLAIM_JTI);
+        ConsoleTokenRevocationStore revocationStore = tokenRevocationStoreProvider.getIfAvailable();
+        boolean tokenIsRevoked = jti != null && revocationStore != null && revocationStore.isRevoked(jti);
+        if (tokenIsRevoked) {
+            throw BizException.of(ResultCode.UNAUTHORIZED, "error.console_jwt.invalid");
+        }
+    }
+
+    private void validateCurrentSession(Jwt jwt, String username, String tenantId) {
+        Long sessionVersion = jwt.getClaim(CLAIM_SESSION_VERSION);
+        boolean singleSessionIsNotCurrent = properties.isSingleSessionEnabled()
+                && (sessionVersion == null || !sessionRegistry.isCurrentSession(username, tenantId, sessionVersion));
+        if (singleSessionIsNotCurrent) {
+            throw BizException.of(ResultCode.UNAUTHORIZED, "error.console_jwt.invalid");
+        }
+    }
+
+    private void validateAccessTokenClaims(Jwt jwt) {
+        String issuer = jwt.getClaimAsString("iss");
+        if (!properties.getJwtIssuer().equals(issuer)) {
+            throw BizException.of(ResultCode.UNAUTHORIZED, "error.console_jwt.invalid");
+        }
+        String tokenType = jwt.getClaimAsString(CLAIM_TOKEN_TYPE);
+        if (!TOKEN_TYPE.equals(tokenType)) {
+            throw BizException.of(ResultCode.UNAUTHORIZED, "error.console_jwt.invalid");
+        }
     }
 
     /**

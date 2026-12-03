@@ -167,17 +167,7 @@ public class ConsoleIdempotencyInterceptor implements HandlerInterceptor {
 
         String idempotencyKey = request.getHeader(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER);
         if (!EmptyValues.hasText(idempotencyKey)) {
-            // 标了 @Idempotent 的方法 fail-close：没 header 直接 400
-            boolean handlerIsIdempotent = handler instanceof HandlerMethod hm
-                    && (hm.getMethodAnnotation(Idempotent.class) != null
-                            || hm.getBeanType().isAnnotationPresent(Idempotent.class));
-            if (handlerIsIdempotent) {
-                String requestUriForLog = LogSanitizer.value(request.getRequestURI());
-                log.warn("missing Idempotency-Key on @Idempotent endpoint: uri={}", requestUriForLog);
-                writeJson(response, HttpStatus.BAD_REQUEST, MISSING_KEY_BODY);
-                return false;
-            }
-            return true;
+            return allowRequestWithoutKey(request, response, handler);
         }
 
         String tenantHeader = request.getHeader(CommonConstants.DEFAULT_TENANT_ID_HEADER);
@@ -187,20 +177,7 @@ public class ConsoleIdempotencyInterceptor implements HandlerInterceptor {
         String durableKey =
                 ConsoleIdempotencyRequestIdentity.durableKey(tenantHeader, method, requestUri, idempotencyKey);
 
-        String existing = readRedisState(redisKey, idempotencyKey, response);
-        if (existing == null && response.getStatus() == HttpStatus.SERVICE_UNAVAILABLE.value()) {
-            return false;
-        }
-        if (DONE.equals(existing)) {
-            String idempotencyKeyForLog = LogSanitizer.value(idempotencyKey);
-            String requestUriForLog = LogSanitizer.value(request.getRequestURI());
-            String tenantIdForLog = LogSanitizer.value(tenantId);
-            log.warn(
-                    "duplicate idempotency key rejected (already done): key={}, uri={}, tenant={}",
-                    idempotencyKeyForLog,
-                    requestUriForLog,
-                    tenantIdForLog);
-            writeJson(response, HttpStatus.CONFLICT, CONFLICT_DONE_BODY);
+        if (rejectWhenRedisUnavailableOrCompleted(redisKey, tenantId, idempotencyKey, request, response)) {
             return false;
         }
         if (rejectWhenDurableCompleted(tenantId, durableKey, idempotencyKey, request.getRequestURI(), response)) {
@@ -224,6 +201,47 @@ public class ConsoleIdempotencyInterceptor implements HandlerInterceptor {
         request.setAttribute(ATTR_TENANT_ID, tenantId);
         request.setAttribute(ATTR_OWNER, owner);
         pendingLeases.put(owner, new PendingLease(redisKey, owner, pendingTtl));
+        return true;
+    }
+
+    private boolean rejectWhenRedisUnavailableOrCompleted(
+            String redisKey,
+            String tenantId,
+            String idempotencyKey,
+            HttpServletRequest request,
+            HttpServletResponse response)
+            throws IOException {
+        String existing = readRedisState(redisKey, idempotencyKey, response);
+        if (existing == null && response.getStatus() == HttpStatus.SERVICE_UNAVAILABLE.value()) {
+            return true;
+        }
+        if (DONE.equals(existing)) {
+            String idempotencyKeyForLog = LogSanitizer.value(idempotencyKey);
+            String requestUriForLog = LogSanitizer.value(request.getRequestURI());
+            String tenantIdForLog = LogSanitizer.value(tenantId);
+            log.warn(
+                    "duplicate idempotency key rejected (already done): key={}, uri={}, tenant={}",
+                    idempotencyKeyForLog,
+                    requestUriForLog,
+                    tenantIdForLog);
+            writeJson(response, HttpStatus.CONFLICT, CONFLICT_DONE_BODY);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean allowRequestWithoutKey(HttpServletRequest request, HttpServletResponse response, Object handler)
+            throws IOException {
+        // 标了 @Idempotent 的方法 fail-close：没 header 直接 400
+        boolean handlerIsIdempotent = handler instanceof HandlerMethod hm
+                && (hm.getMethodAnnotation(Idempotent.class) != null
+                        || hm.getBeanType().isAnnotationPresent(Idempotent.class));
+        if (handlerIsIdempotent) {
+            String requestUriForLog = LogSanitizer.value(request.getRequestURI());
+            log.warn("missing Idempotency-Key on @Idempotent endpoint: uri={}", requestUriForLog);
+            writeJson(response, HttpStatus.BAD_REQUEST, MISSING_KEY_BODY);
+            return false;
+        }
         return true;
     }
 

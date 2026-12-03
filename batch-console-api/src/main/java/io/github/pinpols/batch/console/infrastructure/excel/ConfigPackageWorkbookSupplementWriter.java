@@ -207,15 +207,7 @@ class ConfigPackageWorkbookSupplementWriter {
         for (int i = 0; i < sheetDefs.size(); i++) {
             ConfigPackageSheetSpecs.SheetDef def = sheetDefs.get(i);
             Row row = sheet.createRow(rowIdx++);
-            writeBodyCell(row, 0, String.valueOf(i + 1), bodyStyle);
-            writeBodyCell(row, 1, def.name(), bodyStyle);
-            addSheetLink(row.getCell(1), def.name(), creationHelper);
-            FillGuide fillGuide = FILL_GUIDES.getOrDefault(def.name(), DEFAULT_FILL_GUIDE);
-            writeBodyCell(row, 2, fillGuide.scenario(), bodyStyle);
-            writeBodyCell(row, 3, fillGuide.reason(), bodyStyle);
-            writeBodyCell(row, 4, requiredColumns(def), bodyStyle);
-            writeBodyCell(row, 5, ConfigPackageExcelWorkbookWriter.appliesToFor(def.name(), ""), bodyStyle);
-            writeBodyCell(row, 6, defaultHintFor(def), bodyStyle);
+            writeFillOrderRow(row, i + 1, def, creationHelper, bodyStyle);
         }
         sheet.createFreezePane(0, 2);
         int lastFilterRowIndex = Math.max(1, rowIdx - 1);
@@ -225,6 +217,23 @@ class ConfigPackageWorkbookSupplementWriter {
         for (int c = 0; c < widths.length; c++) {
             sheet.setColumnWidth(c, widths[c] * 256);
         }
+    }
+
+    private void writeFillOrderRow(
+            Row row,
+            int order,
+            ConfigPackageSheetSpecs.SheetDef def,
+            CreationHelper creationHelper,
+            CellStyle bodyStyle) {
+        writeBodyCell(row, 0, String.valueOf(order), bodyStyle);
+        writeBodyCell(row, 1, def.name(), bodyStyle);
+        addSheetLink(row.getCell(1), def.name(), creationHelper);
+        FillGuide fillGuide = FILL_GUIDES.getOrDefault(def.name(), DEFAULT_FILL_GUIDE);
+        writeBodyCell(row, 2, fillGuide.scenario(), bodyStyle);
+        writeBodyCell(row, 3, fillGuide.reason(), bodyStyle);
+        writeBodyCell(row, 4, requiredColumns(def), bodyStyle);
+        writeBodyCell(row, 5, ConfigPackageExcelWorkbookWriter.appliesToFor(def.name(), ""), bodyStyle);
+        writeBodyCell(row, 6, defaultHintFor(def), bodyStyle);
     }
 
     private static void addSheetLink(Cell cell, String targetSheetName, CreationHelper creationHelper) {

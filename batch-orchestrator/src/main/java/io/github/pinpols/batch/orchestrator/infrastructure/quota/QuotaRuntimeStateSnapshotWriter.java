@@ -47,21 +47,35 @@ class QuotaRuntimeStateSnapshotWriter {
         QuotaRuntimeStateEntity existing =
                 quotaRuntimeStateMapper.selectByTenantQuotaScopeOwner(tenantId, scope, ownerCode);
         if (existing == null) {
-            QuotaRuntimeStateEntity toInsert = QuotaRuntimeStateEntity.builder()
-                    .tenantId(tenantId)
-                    .quotaScope(scope)
-                    .ownerCode(ownerCode)
-                    .quotaResetPolicy(snap.quotaResetPolicy())
-                    .windowStartedAt(snap.windowStartedAt())
-                    .windowExpiresAt(snap.windowExpiresAt())
-                    .peakBorrowedCount(snap.peakBorrowedCount())
-                    .lastResetAt(snap.lastResetAt())
-                    .createdAt(now)
-                    .updatedAt(now)
-                    .build();
-            quotaRuntimeStateMapper.insert(toInsert);
+            insertActiveSnapshot(owner, snap, now);
             return 1;
         }
+        return updateActiveSnapshot(existing, snap, owner);
+    }
+
+    private void insertActiveSnapshot(
+            QuotaRuntimeStateService.QuotaReservationOwner owner,
+            QuotaRuntimeStateService.QuotaRuntimeSnapshot snap,
+            Instant now) {
+        QuotaRuntimeStateEntity toInsert = QuotaRuntimeStateEntity.builder()
+                .tenantId(owner.tenantId())
+                .quotaScope(owner.quotaScope())
+                .ownerCode(owner.ownerCode())
+                .quotaResetPolicy(snap.quotaResetPolicy())
+                .windowStartedAt(snap.windowStartedAt())
+                .windowExpiresAt(snap.windowExpiresAt())
+                .peakBorrowedCount(snap.peakBorrowedCount())
+                .lastResetAt(snap.lastResetAt())
+                .createdAt(now)
+                .updatedAt(now)
+                .build();
+        quotaRuntimeStateMapper.insert(toInsert);
+    }
+
+    private int updateActiveSnapshot(
+            QuotaRuntimeStateEntity existing,
+            QuotaRuntimeStateService.QuotaRuntimeSnapshot snap,
+            QuotaRuntimeStateService.QuotaReservationOwner owner) {
         QuotaRuntimeStateEntity toUpdate = existing.withRefresh(
                 snap.quotaResetPolicy(),
                 snap.windowStartedAt(),
@@ -72,9 +86,9 @@ class QuotaRuntimeStateSnapshotWriter {
         if (rows == 0) {
             log.debug(
                     "quota snapshot CAS conflict, skipping: tenantId={}, scope={}, owner={}",
-                    tenantId,
-                    scope,
-                    ownerCode);
+                    owner.tenantId(),
+                    owner.quotaScope(),
+                    owner.ownerCode());
             return 0;
         }
         return 1;

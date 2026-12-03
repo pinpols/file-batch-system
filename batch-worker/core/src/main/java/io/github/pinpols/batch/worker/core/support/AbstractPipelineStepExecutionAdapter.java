@@ -186,25 +186,8 @@ public abstract class AbstractPipelineStepExecutionAdapter<C extends ExecutionCo
             BizException exception = BizException.of(ResultCode.NOT_FOUND, "error.file.record_not_found");
             return StepExecutionResponse.failure(exception, ERROR_OBJECT_MAPPER);
         }
-        String tenantId = request.tenantId();
-        String systemPipelineCode = systemPipeline.code();
-        Integer systemPipelineVersion = systemPipeline.semanticVersion();
-        String createPipelineJobCode = jobCode;
-        String createPipelineType = pipelineType();
-        Long createFileId = fileId;
-        Long relatedJobInstanceId = PlatformRuntimeValues.toLong(attributes.get(PipelineRuntimeKeys.JOB_INSTANCE_ID));
-        String currentStage = resolveInitialStage(pipelineSteps);
-        String pipelineTraceId = traceId;
-        CreatePipelineInstanceParam createParam = new CreatePipelineInstanceParam(
-                tenantId,
-                systemPipelineCode,
-                systemPipelineVersion,
-                createPipelineJobCode,
-                createPipelineType,
-                createFileId,
-                relatedJobInstanceId,
-                currentStage,
-                pipelineTraceId);
+        CreatePipelineInstanceParam createParam = buildPipelineInstanceParam(
+                request, attributes, new ResolvedPipeline(systemPipeline, pipelineSteps), jobCode, fileId, traceId);
         PipelineRunFence pipelineRun = pipelineRuns.createPipelineInstance(createParam);
         publishPipelineExecutionAttributes(request, attributes, createParam, pipelineRun, fileRecord, pipelineSteps);
         try {
@@ -216,20 +199,55 @@ public abstract class AbstractPipelineStepExecutionAdapter<C extends ExecutionCo
             }
             return completeFailedPipelineStage(request, attributes, pipelineRun, failed);
         } catch (Exception exception) {
-            SwallowedExceptionLogger.warn(AbstractPipelineStepExecutionAdapter.class, "catch:Exception", exception);
-
-            // 安全增量补偿(opt-in):未捕获异常落地点。开关 off → 直接 markPipelineFailed(行为不变)。
-            runCompensationIfEnabled(request.tenantId(), pipelineRun, attributes);
-            pipelineRuns.markPipelineFailed(pipelineRun, initialStage(), lastSuccessfulStage(attributes));
-            if (exception instanceof BizException bizException) {
-                StepExecutionResponse failure = StepExecutionResponse.failure(bizException, ERROR_OBJECT_MAPPER);
-                handlePipelineFailure(
-                        attributes, failure.code(), failure.message(), failure.getErrorKey(), failure.getErrorArgs());
-                return failure;
-            }
-            handlePipelineFailureWithoutDetails(attributes, unexpectedErrorCode(), exception.getMessage());
-            return new StepExecutionResponse(false, unexpectedErrorCode(), exception.getMessage());
+            return closeFailedPipeline(request, attributes, pipelineRun, exception);
         }
+    }
+
+    private CreatePipelineInstanceParam buildPipelineInstanceParam(
+            StepExecutionRequest request,
+            Map<String, Object> attributes,
+            ResolvedPipeline pipeline,
+            String jobCode,
+            Long fileId,
+            String traceId) {
+        String tenantId = request.tenantId();
+        String systemPipelineCode = pipeline.definition().code();
+        Integer systemPipelineVersion = pipeline.definition().semanticVersion();
+        String createPipelineType = pipelineType();
+        Long relatedJobInstanceId = PlatformRuntimeValues.toLong(attributes.get(PipelineRuntimeKeys.JOB_INSTANCE_ID));
+        String currentStage = resolveInitialStage(pipeline.steps());
+        return new CreatePipelineInstanceParam(
+                tenantId,
+                systemPipelineCode,
+                systemPipelineVersion,
+                jobCode,
+                createPipelineType,
+                fileId,
+                relatedJobInstanceId,
+                currentStage,
+                traceId);
+    }
+
+    private record ResolvedPipeline(SystemPipelineDefinition definition, List<PipelineStepDefinition> steps) {}
+
+    private StepExecutionResponse closeFailedPipeline(
+            StepExecutionRequest request,
+            Map<String, Object> attributes,
+            PipelineRunFence pipelineRun,
+            Exception exception) {
+        SwallowedExceptionLogger.warn(AbstractPipelineStepExecutionAdapter.class, "catch:Exception", exception);
+
+        // 安全增量补偿(opt-in):未捕获异常落地点。开关 off → 直接 markPipelineFailed(行为不变)。
+        runCompensationIfEnabled(request.tenantId(), pipelineRun, attributes);
+        pipelineRuns.markPipelineFailed(pipelineRun, initialStage(), lastSuccessfulStage(attributes));
+        if (exception instanceof BizException bizException) {
+            StepExecutionResponse failure = StepExecutionResponse.failure(bizException, ERROR_OBJECT_MAPPER);
+            handlePipelineFailure(
+                    attributes, failure.code(), failure.message(), failure.getErrorKey(), failure.getErrorArgs());
+            return failure;
+        }
+        handlePipelineFailureWithoutDetails(attributes, unexpectedErrorCode(), exception.getMessage());
+        return new StepExecutionResponse(false, unexpectedErrorCode(), exception.getMessage());
     }
 
     /** 运行身份落库后再发布执行属性，保留 dry-run 与已有字段的缺省合并顺序。 */

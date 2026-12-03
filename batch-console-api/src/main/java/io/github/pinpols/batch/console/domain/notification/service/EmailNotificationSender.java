@@ -96,17 +96,7 @@ public class EmailNotificationSender implements NotificationSender {
             return WebhookDeliveryResult.failure(null, "mail not configured");
         }
 
-        SimpleMailMessage mailMessage = new SimpleMailMessage();
-        mailMessage.setTo(recipients);
-        String configuredSubject = str(config, CONFIG_KEY_SUBJECT);
-        String subject = resolveSubject(configuredSubject, message);
-        mailMessage.setSubject(subject);
-        String body = buildBody(message);
-        mailMessage.setText(body);
-        String from = str(config, CONFIG_KEY_FROM);
-        if (EmptyValues.isNotBlank(from)) {
-            mailMessage.setFrom(from);
-        }
+        SimpleMailMessage mailMessage = buildMailMessage(message, config, recipients);
 
         try {
             doSend(mailSender, mailMessage);
@@ -120,6 +110,22 @@ public class EmailNotificationSender implements NotificationSender {
                     ex.getClass().getSimpleName());
             return WebhookDeliveryResult.failure(null, ex.getClass().getSimpleName());
         }
+    }
+
+    private SimpleMailMessage buildMailMessage(
+            NotificationMessage message, Map<String, Object> config, String[] recipients) {
+        SimpleMailMessage mailMessage = new SimpleMailMessage();
+        mailMessage.setTo(recipients);
+        String configuredSubject = str(config, CONFIG_KEY_SUBJECT);
+        String subject = resolveSubject(configuredSubject, message);
+        mailMessage.setSubject(subject);
+        String body = buildBody(message);
+        mailMessage.setText(body);
+        String from = str(config, CONFIG_KEY_FROM);
+        if (EmptyValues.isNotBlank(from)) {
+            mailMessage.setFrom(from);
+        }
+        return mailMessage;
     }
 
     /** 抽出实际发送动作便于单测覆盖（子类可重写 / mock JavaMailSender）。 */

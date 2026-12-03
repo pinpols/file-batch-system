@@ -81,6 +81,31 @@ public class ChildJobLaunchSupport {
         // 仍需有独立数据库标识，即使并行节点共享该 trace。
         String childRequestId = IdGenerator.newBusinessNo("child");
         String childDedupKey = resolveChildDedupKey(workflowRun, idempotencyKey);
+        TriggerRequestEntity triggerRequest =
+                acceptedChildRequest(workflowRun, node, workflowNode, childRequestId, childDedupKey, traceId);
+        Map<String, Object> childParams =
+                childLaunchParams(workflowRun, nodeRun, node, workflowNode, sourcePayload, executionSnapshot);
+        LaunchRequest launchRequest =
+                childLaunchRequest(childRequestId, workflowRun, workflowNode, childParams, executionSnapshot, traceId);
+        triggerRequest.setLaunchPayload(JsonUtils.toJson(launchRequest));
+        if (jobMappers.triggerRequestMapper.insert(triggerRequest) != 1) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.child_job_launch_rejected");
+        }
+        LaunchResponse response = launchChildRequest(workflowRun, childRequestId, nodeRun, launchRequest);
+        if (isWaitingForBatchDay(response, workflowRun.getTenantId(), childRequestId)) {
+            return 0;
+        }
+        requireChildInstanceBinding(workflowRun, nodeRun, response);
+        return 1;
+    }
+
+    private TriggerRequestEntity acceptedChildRequest(
+            WorkflowRunEntity workflowRun,
+            WorkflowDagService.DagNodeResolution node,
+            WorkflowNodeEntity workflowNode,
+            String childRequestId,
+            String childDedupKey,
+            String traceId) {
         TriggerRequestEntity triggerRequest = new TriggerRequestEntity();
         triggerRequest.setTenantId(workflowRun.getTenantId());
         triggerRequest.setRequestId(childRequestId);
@@ -94,6 +119,16 @@ public class ChildJobLaunchSupport {
         triggerRequest.setParentWorkflowRunId(workflowRun.getId());
         triggerRequest.setParentNodeCode(node.nodeCode());
 
+        return triggerRequest;
+    }
+
+    private Map<String, Object> childLaunchParams(
+            WorkflowRunEntity workflowRun,
+            WorkflowNodeRunEntity nodeRun,
+            WorkflowDagService.DagNodeResolution node,
+            WorkflowNodeEntity workflowNode,
+            String sourcePayload,
+            WorkflowRunExecutionSnapshot executionSnapshot) {
         Map<String, Object> childParams = new LinkedHashMap<>();
         WorkflowNodePayloadBuilder.parsePayloadMap(sourcePayload).forEach((key, value) -> {
             if (!WORKFLOW_INTERNAL_PAYLOAD_KEYS.contains(key)) {
@@ -108,6 +143,16 @@ public class ChildJobLaunchSupport {
         childParams.put("_parentWorkflowRunId", workflowRun.getId());
         childParams.put("_parentNodeCode", node.nodeCode());
         childParams.put("_parentNodeRunId", nodeRun.getId());
+        return childParams;
+    }
+
+    private LaunchRequest childLaunchRequest(
+            String childRequestId,
+            WorkflowRunEntity workflowRun,
+            WorkflowNodeEntity workflowNode,
+            Map<String, Object> childParams,
+            WorkflowRunExecutionSnapshot executionSnapshot,
+            String traceId) {
         LaunchRequest launchRequest = LaunchRequest.builder()
                 .tenantId(workflowRun.getTenantId())
                 .jobCode(workflowNode.getRelatedJobCode())
@@ -121,13 +166,16 @@ public class ChildJobLaunchSupport {
                 .replaySessionId(replaySessionId(executionSnapshot))
                 .dryRun(Boolean.TRUE.equals(workflowRun.getDryRun()))
                 .build();
-        triggerRequest.setLaunchPayload(JsonUtils.toJson(launchRequest));
-        if (jobMappers.triggerRequestMapper.insert(triggerRequest) != 1) {
-            throw BizException.of(ResultCode.STATE_CONFLICT, "error.workflow.child_job_launch_rejected");
-        }
-        LaunchResponse response;
+        return launchRequest;
+    }
+
+    private LaunchResponse launchChildRequest(
+            WorkflowRunEntity workflowRun,
+            String childRequestId,
+            WorkflowNodeRunEntity nodeRun,
+            LaunchRequest launchRequest) {
         try {
-            response = launchServiceProvider.getObject().launch(launchRequest);
+            return launchServiceProvider.getObject().launch(launchRequest);
         } catch (BizException rejection) {
             TriggerRequestEntity rejectedRequest = jobMappers.triggerRequestMapper.selectByTenantAndRequestId(
                     workflowRun.getTenantId(), childRequestId);
@@ -137,9 +185,10 @@ public class ChildJobLaunchSupport {
             }
             throw rejection;
         }
-        if (isWaitingForBatchDay(response, workflowRun.getTenantId(), childRequestId)) {
-            return 0;
-        }
+    }
+
+    private void requireChildInstanceBinding(
+            WorkflowRunEntity workflowRun, WorkflowNodeRunEntity nodeRun, LaunchResponse response) {
         String childInstanceNo = response == null ? null : response.instanceNo();
         Preconditions.require(
                 EmptyValues.isNotBlank(childInstanceNo),
@@ -152,7 +201,6 @@ public class ChildJobLaunchSupport {
                 ResultCode.STATE_CONFLICT,
                 "error.workflow.child_job_instance_missing");
         verifyNodeRunBoundToInstance(workflowRun.getTenantId(), nodeRun, childInstance.getId());
-        return 1;
     }
 
     /**

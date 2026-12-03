@@ -283,9 +283,6 @@ public class ValidateStep implements ImportStageStep {
             ImportJobContext context, ValidationSession session, Path parsedRecordsPath, Path validatedRecordsPath)
             throws IOException {
         int chunkSize = resolveChunkSize(context);
-        long recordNo = 0L;
-        long validatedCount = 0L;
-        long loadedCandidateCount = 0L;
         try (BufferedReader reader = Files.newBufferedReader(parsedRecordsPath, StandardCharsets.UTF_8);
                 BufferedWriter writer = Files.newBufferedWriter(
                         validatedRecordsPath,
@@ -293,50 +290,63 @@ public class ValidateStep implements ImportStageStep {
                         StandardOpenOption.CREATE,
                         StandardOpenOption.TRUNCATE_EXISTING,
                         StandardOpenOption.WRITE)) {
-            List<Map<String, Object>> chunk = new ArrayList<>(chunkSize);
-            long chunkStartRecordNo = 1L;
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (!EmptyValues.hasText(line)) {
-                    continue;
-                }
-                recordNo++;
-                Map<String, Object> row;
-                try {
-                    row = objectMapper.readValue(line, MAP_TYPE);
-                } catch (Exception exception) {
-                    SwallowedExceptionLogger.warn(ValidateStep.class, "catch:Exception", exception);
+            return validateStreamingRecords(context, session, reader, writer, chunkSize);
+        }
+    }
 
-                    ImportStageResult failureResult = handleUnparsableLine(context, recordNo, line, exception);
-                    if (failureResult != null) {
-                        return new StreamingValidationResult(validatedCount, loadedCandidateCount, failureResult);
-                    }
-                    continue;
-                }
-                if (chunk.isEmpty()) {
-                    chunkStartRecordNo = recordNo;
-                }
-                chunk.add(row);
-                if (chunk.size() >= chunkSize) {
-                    ChunkProcessResult result = processChunk(context, session, chunk, chunkStartRecordNo, writer);
-                    validatedCount += result.validCount();
-                    loadedCandidateCount += result.validCount();
-                    StageProgress.report(context, validatedCount, null, null);
-                    if (!result.success()) {
-                        ImportStageResult failureResult = chunkFailure(result);
-                        return new StreamingValidationResult(validatedCount, loadedCandidateCount, failureResult);
-                    }
-                    chunk.clear();
-                }
+    private StreamingValidationResult validateStreamingRecords(
+            ImportJobContext context,
+            ValidationSession session,
+            BufferedReader reader,
+            BufferedWriter writer,
+            int chunkSize)
+            throws IOException {
+        long recordNo = 0L;
+        long validatedCount = 0L;
+        long loadedCandidateCount = 0L;
+        List<Map<String, Object>> chunk = new ArrayList<>(chunkSize);
+        long chunkStartRecordNo = 1L;
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (!EmptyValues.hasText(line)) {
+                continue;
             }
-            if (!chunk.isEmpty()) {
+            recordNo++;
+            Map<String, Object> row;
+            try {
+                row = objectMapper.readValue(line, MAP_TYPE);
+            } catch (Exception exception) {
+                SwallowedExceptionLogger.warn(ValidateStep.class, "catch:Exception", exception);
+
+                ImportStageResult failureResult = handleUnparsableLine(context, recordNo, line, exception);
+                if (failureResult != null) {
+                    return new StreamingValidationResult(validatedCount, loadedCandidateCount, failureResult);
+                }
+                continue;
+            }
+            if (chunk.isEmpty()) {
+                chunkStartRecordNo = recordNo;
+            }
+            chunk.add(row);
+            if (chunk.size() >= chunkSize) {
                 ChunkProcessResult result = processChunk(context, session, chunk, chunkStartRecordNo, writer);
                 validatedCount += result.validCount();
                 loadedCandidateCount += result.validCount();
+                StageProgress.report(context, validatedCount, null, null);
                 if (!result.success()) {
                     ImportStageResult failureResult = chunkFailure(result);
                     return new StreamingValidationResult(validatedCount, loadedCandidateCount, failureResult);
                 }
+                chunk.clear();
+            }
+        }
+        if (!chunk.isEmpty()) {
+            ChunkProcessResult result = processChunk(context, session, chunk, chunkStartRecordNo, writer);
+            validatedCount += result.validCount();
+            loadedCandidateCount += result.validCount();
+            if (!result.success()) {
+                ImportStageResult failureResult = chunkFailure(result);
+                return new StreamingValidationResult(validatedCount, loadedCandidateCount, failureResult);
             }
         }
         return new StreamingValidationResult(validatedCount, loadedCandidateCount, null);

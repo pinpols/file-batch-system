@@ -137,29 +137,38 @@ public final class AtomicConnectionManager {
                 return result;
             } catch (SQLException | RuntimeException ex) {
                 if (!o.autoCommit) {
-                    try {
-                        conn.rollback();
-                    } catch (SQLException rb) {
-                        String causeSummary = SwallowedExceptionLogger.summary(rb);
-                        log.warn("rollback failed: {}", causeSummary);
-                    }
+                    rollbackAfterFailure(conn);
                 }
                 throw ex;
             } finally {
-                try {
-                    conn.setAutoCommit(originalAutoCommit);
-                } catch (SQLException restore) {
-                    String causeSummary = SwallowedExceptionLogger.summary(restore);
-                    log.warn("restore autoCommit failed: {}", causeSummary);
-                }
-                if (o.readOnly) {
-                    try {
-                        conn.setReadOnly(originalReadOnly);
-                    } catch (SQLException restore) {
-                        String causeSummary = SwallowedExceptionLogger.summary(restore);
-                        log.warn("restore readOnly failed: {}", causeSummary);
-                    }
-                }
+                restoreConnectionSettings(conn, originalAutoCommit, originalReadOnly, o.readOnly);
+            }
+        }
+    }
+
+    private static void rollbackAfterFailure(Connection conn) {
+        try {
+            conn.rollback();
+        } catch (SQLException rb) {
+            String causeSummary = SwallowedExceptionLogger.summary(rb);
+            log.warn("rollback failed: {}", causeSummary);
+        }
+    }
+
+    private static void restoreConnectionSettings(
+            Connection conn, boolean originalAutoCommit, boolean originalReadOnly, boolean restoreReadOnly) {
+        try {
+            conn.setAutoCommit(originalAutoCommit);
+        } catch (SQLException restore) {
+            String causeSummary = SwallowedExceptionLogger.summary(restore);
+            log.warn("restore autoCommit failed: {}", causeSummary);
+        }
+        if (restoreReadOnly) {
+            try {
+                conn.setReadOnly(originalReadOnly);
+            } catch (SQLException restore) {
+                String causeSummary = SwallowedExceptionLogger.summary(restore);
+                log.warn("restore readOnly failed: {}", causeSummary);
             }
         }
     }

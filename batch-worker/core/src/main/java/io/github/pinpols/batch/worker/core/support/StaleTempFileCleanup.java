@@ -55,31 +55,8 @@ public class StaleTempFileCleanup {
         int cleaned = 0;
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(tempDir)) {
             for (Path p : stream) {
-                if (p == null) {
-                    continue;
-                }
-                try {
-                    if (!Files.isRegularFile(p)) {
-                        continue;
-                    }
-                    String name = p.getFileName() == null ? "" : p.getFileName().toString();
-                    if (!name.startsWith("batch-")) {
-                        continue;
-                    }
-                    // 只清理明确约定的 batch-* 前缀，避免误删系统/用户其他临时文件。
-                    // 若未来 prefix 规则更细（如 batch-import-/batch-export-），建议在这里进一步收紧匹配。
-                    Instant lastModified = Files.getLastModifiedTime(p).toInstant();
-                    if (!lastModified.isBefore(cutoff)) {
-                        continue;
-                    }
-                    if (Files.deleteIfExists(p)) {
-                        cleaned++;
-                    }
-                } catch (Exception ex) {
-                    log.warn(
-                            "failed to delete stale temp file: path={}, error={}",
-                            p,
-                            SwallowedExceptionLogger.summary(ex));
+                if (deleteStaleBatchTempFile(p, cutoff)) {
+                    cleaned++;
                 }
             }
         } catch (Exception ex) {
@@ -100,5 +77,30 @@ public class StaleTempFileCleanup {
             log.warn("failed to clean stale encrypted export files", ex);
         }
         log.info("Cleaned {} stale temp files older than {}h", cleaned, hours);
+    }
+
+    private boolean deleteStaleBatchTempFile(Path p, Instant cutoff) {
+        if (p == null) {
+            return false;
+        }
+        try {
+            if (!Files.isRegularFile(p)) {
+                return false;
+            }
+            String name = p.getFileName() == null ? "" : p.getFileName().toString();
+            if (!name.startsWith("batch-")) {
+                return false;
+            }
+            // 只清理明确约定的 batch-* 前缀，避免误删系统/用户其他临时文件。
+            // 若未来 prefix 规则更细（如 batch-import-/batch-export-），建议在这里进一步收紧匹配。
+            Instant lastModified = Files.getLastModifiedTime(p).toInstant();
+            if (!lastModified.isBefore(cutoff)) {
+                return false;
+            }
+            return Files.deleteIfExists(p);
+        } catch (Exception ex) {
+            log.warn("failed to delete stale temp file: path={}, error={}", p, SwallowedExceptionLogger.summary(ex));
+        }
+        return false;
     }
 }

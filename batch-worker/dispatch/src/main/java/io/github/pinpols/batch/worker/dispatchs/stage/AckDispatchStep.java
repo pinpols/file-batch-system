@@ -71,29 +71,7 @@ public class AckDispatchStep implements DispatchStageStep {
         boolean hasAcknowledgementEvidence = acknowledged
                 || (!pending && receiptCode != null && !EmptyValues.isBlank(Objects.requireNonNull(receiptCode)));
         if (hasAcknowledgementEvidence) {
-            int updated = fileDispatchRepository.markAcked(
-                    context.getTenantId(),
-                    fileId,
-                    dispatchPayload.channelCode(),
-                    receiptCode == null ? "ACK-" + fileId : receiptCode);
-            if (updated <= 0) {
-                String nextStage = Boolean.TRUE.equals(attrs.get(DispatchRuntimeKeys.RETRY_REQUESTED))
-                        ? DispatchStage.RETRY.name()
-                        : DispatchStage.COMPENSATE.name();
-                attrs.put(PipelineRuntimeKeys.PIPELINE_NEXT_STAGE_CODE, nextStage);
-                return DispatchStageResult.failure(
-                        stage(),
-                        "DISPATCH_ACK_FAILED",
-                        "error.dispatch.ack.failed",
-                        new Object[0],
-                        "failed to mark acked",
-                        ERROR_OBJECT_MAPPER);
-            }
-            String dispatchedStatus = FileStatus.DISPATCHED.code();
-            Map<String, Object> fileMetadata = buildFileMetadata(dispatchPayload, context, receiptCode);
-            fileRecords.updateFileStatus(fileId, dispatchedStatus, fileMetadata);
-            attrs.put(DispatchRuntimeKeys.RECEIPT_STATUS, FileReceiptStatus.SUCCESS.code());
-            return DispatchStageResult.success(stage());
+            return persistAcknowledgement(context, dispatchPayload, attrs, fileId, receiptCode);
         }
         boolean receiptRequiresPolling = pending || Boolean.TRUE.equals(dispatchPayload.ackRequired());
         if (receiptRequiresPolling) {
@@ -103,6 +81,37 @@ public class AckDispatchStep implements DispatchStageStep {
         String dispatchedStatus = FileStatus.DISPATCHED.code();
         Map<String, Object> fileMetadata = buildFileMetadata(dispatchPayload, context, receiptCode);
         fileRecords.updateFileStatus(fileId, dispatchedStatus, fileMetadata);
+        return DispatchStageResult.success(stage());
+    }
+
+    private DispatchStageResult persistAcknowledgement(
+            DispatchJobContext context,
+            DispatchPayload dispatchPayload,
+            Map<String, Object> attrs,
+            Long fileId,
+            String receiptCode) {
+        int updated = fileDispatchRepository.markAcked(
+                context.getTenantId(),
+                fileId,
+                dispatchPayload.channelCode(),
+                receiptCode == null ? "ACK-" + fileId : receiptCode);
+        if (updated <= 0) {
+            String nextStage = Boolean.TRUE.equals(attrs.get(DispatchRuntimeKeys.RETRY_REQUESTED))
+                    ? DispatchStage.RETRY.name()
+                    : DispatchStage.COMPENSATE.name();
+            attrs.put(PipelineRuntimeKeys.PIPELINE_NEXT_STAGE_CODE, nextStage);
+            return DispatchStageResult.failure(
+                    stage(),
+                    "DISPATCH_ACK_FAILED",
+                    "error.dispatch.ack.failed",
+                    new Object[0],
+                    "failed to mark acked",
+                    ERROR_OBJECT_MAPPER);
+        }
+        String dispatchedStatus = FileStatus.DISPATCHED.code();
+        Map<String, Object> fileMetadata = buildFileMetadata(dispatchPayload, context, receiptCode);
+        fileRecords.updateFileStatus(fileId, dispatchedStatus, fileMetadata);
+        attrs.put(DispatchRuntimeKeys.RECEIPT_STATUS, FileReceiptStatus.SUCCESS.code());
         return DispatchStageResult.success(stage());
     }
 
