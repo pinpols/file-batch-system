@@ -59,7 +59,8 @@ class PipelineProgressMapperIntegrationTest {
         final String createBatchPipelineInstanceSql = """
         CREATE TABLE batch.pipeline_instance (
           id BIGINT PRIMARY KEY,
-          tenant_id VARCHAR(64) NOT NULL
+          tenant_id VARCHAR(64) NOT NULL,
+          started_at TIMESTAMPTZ
         )
         """;
         jdbc.execute(createBatchPipelineInstanceSql);
