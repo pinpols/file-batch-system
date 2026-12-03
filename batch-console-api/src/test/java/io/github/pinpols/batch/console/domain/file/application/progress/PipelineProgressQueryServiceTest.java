@@ -19,7 +19,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.console.domain.file.infrastructure.query.ConsoleFileQueryService;
-import io.github.pinpols.batch.console.domain.file.mapper.FilePipelineStepRunMapper;
+import io.github.pinpols.batch.console.domain.file.infrastructure.query.ConsoleFileQueryService.PipelinePersistenceSnapshot;
+import io.github.pinpols.batch.console.domain.file.view.FilePipelineExecutionView;
 import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
 
 @DisplayName("Pipeline完整快照范围与租户授权")
@@ -27,9 +28,6 @@ import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
 class PipelineProgressQueryServiceTest {
     @Mock
     private TenantIdResolver guard;
-
-    @Mock
-    private FilePipelineStepRunMapper mapper;
 
     @Mock
     private ConsoleFileQueryService files;
@@ -58,22 +56,28 @@ class PipelineProgressQueryServiceTest {
     }
 
     @Test
-    @DisplayName("所有 Pipeline 均按解析后的租户隔离")
+    @DisplayName("所有 Pipeline 均按解析后的租户批量隔离加载并在事务外组装实时进度")
     void shouldScopeEveryPipelineUnderResolvedTenant() {
         when(guard.resolveTenant("requested")).thenReturn("owned");
+        var persistence =
+                List.of(new PipelinePersistenceSnapshot(3L, new FilePipelineExecutionView(), List.of(), null));
         var pipeline = new PipelineProgressResponse.Pipeline(
                 3L, null, null, "RUNNING", "LOAD", "IMPORT", 1, true, List.of("LOAD"), List.of());
-        when(files.pipelineSnapshotAuthorized("owned", 3L)).thenReturn(pipeline);
+        when(files.loadPipelinePersistenceSnapshotsAuthorized("owned", List.of(3L)))
+                .thenReturn(persistence);
+        when(files.assemblePipelineSnapshots("owned", persistence)).thenReturn(List.of(pipeline));
+
         var result = service.query("requested", List.of(3L, 3L));
         assertThat(result.tenantId()).isEqualTo("owned");
         assertThat(result.pipelines()).containsExactly(pipeline);
-        verify(mapper).setTenantContext("owned");
+        verify(files).loadPipelinePersistenceSnapshotsAuthorized("owned", List.of(3L));
+        verify(files).assemblePipelineSnapshots("owned", persistence);
     }
 
     @Test
     @DisplayName("任一对象读取失败时拒绝返回不完整快照")
     void shouldFailWholeSnapshotWhenAnyObjectCannotBeRead() {
-        when(files.pipelineSnapshotAuthorized("owned", 7L))
+        when(files.loadPipelinePersistenceSnapshotsAuthorized("owned", List.of(7L)))
                 .thenThrow(new IllegalStateException("missing owned pipeline"));
         assertThatThrownBy(() -> service.queryAuthorized("owned", List.of(7L)))
                 .isInstanceOf(IllegalStateException.class);

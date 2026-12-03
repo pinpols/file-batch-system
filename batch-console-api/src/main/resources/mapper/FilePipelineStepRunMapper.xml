@@ -51,9 +51,24 @@
       select id,run_status,current_stage,system_pipeline_code,system_pipeline_version
       from batch.pipeline_instance where tenant_id=#{tenantId} and id=#{pipelineInstanceId}
     </select>
+    <select id="selectExecutionsByIds" resultMap="execution">
+      select id,run_status,current_stage,system_pipeline_code,system_pipeline_version
+      from batch.pipeline_instance
+      where tenant_id=#{tenantId}
+        and id in
+        <foreach collection="pipelineInstanceIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
     <resultMap id="FilePipelineInfoViewResultMap"
                type="io.github.pinpols.batch.console.domain.file.view.FilePipelineInfoView">
         <constructor>
+            <arg column="file_id" javaType="java.lang.Long"/>
+            <arg column="file_name" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="FilePipelineInfoBatchViewResultMap"
+               type="io.github.pinpols.batch.console.domain.file.view.FilePipelineInfoBatchView">
+        <constructor>
+            <arg column="pipeline_instance_id" javaType="java.lang.Long"/>
             <arg column="file_id" javaType="java.lang.Long"/>
             <arg column="file_name" javaType="java.lang.String"/>
         </constructor>
@@ -113,6 +128,28 @@
           and s.pipeline_instance_id = #{pipelineInstanceId}
         order by s.stage_code, s.run_seq desc, s.id desc
     </select>
+    <select id="selectLatestProgressByPipelineInstances" resultMap="FilePipelineProgressStepViewResultMap">
+        select distinct on (s.pipeline_instance_id, s.stage_code)
+            s.id as step_id,
+            s.pipeline_instance_id,
+            s.step_code,
+            s.stage_code,
+            s.step_status,
+            <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.ProcessedRows"/>,
+            null::bigint as total_rows_hint,
+            pr.updated_at as checkpoint_updated_at, s.run_seq, s.error_code, pr.processed_count as checkpoint_rows
+        from batch.pipeline_step_run s
+        join batch.pipeline_instance p on p.id = s.pipeline_instance_id
+        <include refid="io.github.pinpols.batch.console.shared.progress.PipelineProgressFragments.StageOutputCountJoin"/>
+        left join batch.pipeline_progress pr
+          on pr.tenant_id = p.tenant_id
+         and pr.pipeline_instance_id = s.pipeline_instance_id
+         and pr.stage = s.stage_code
+        where p.tenant_id = #{tenantId}
+          and s.pipeline_instance_id in
+          <foreach collection="pipelineInstanceIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        order by s.pipeline_instance_id, s.stage_code, s.run_seq desc, s.id desc
+    </select>
 
     <!-- 缺口2:pipeline 级文件名透出。一个 pipeline_instance 对应一个 file_record(可空)。 -->
     <select id="selectFileInfoByPipelineInstance" resultMap="FilePipelineInfoViewResultMap">
@@ -123,6 +160,17 @@
         left join batch.file_record fr on fr.id = p.file_id
         where p.tenant_id = #{tenantId}
           and p.id = #{pipelineInstanceId}
+    </select>
+    <select id="selectFileInfosByPipelineInstances" resultMap="FilePipelineInfoBatchViewResultMap">
+        select
+            p.id as pipeline_instance_id,
+            p.file_id as file_id,
+            fr.file_name as file_name
+        from batch.pipeline_instance p
+        left join batch.file_record fr on fr.id = p.file_id
+        where p.tenant_id = #{tenantId}
+          and p.id in
+          <foreach collection="pipelineInstanceIds" item="id" open="(" separator="," close=")">#{id}</foreach>
     </select>
 
     <select id="selectByQuery" resultMap="FilePipelineStepRunQueryViewResultMap">

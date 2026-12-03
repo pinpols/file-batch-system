@@ -125,4 +125,81 @@ class PipelineProgressClaimMapperIntegrationTest extends AbstractIntegrationTest
         jdbc.update(finishPipelineSql, pipeline);
         assertThat(progress.snapshot(tenant, pipeline)).isEmpty();
     }
+
+    @Test
+    @DisplayName("同阶段并行分片共享 step_code 时两分片均可见；较新分片先完成后仍在跑的较旧分片不漏报")
+    void shouldKeepAllParallelShardsVisible_evenAfterNewerShardCompletes() {
+        String tenant = "parallel-shards-" + UUID.randomUUID();
+        Long definition = jdbc.queryForObject("""
+                insert into batch.job_definition(tenant_id,job_code,job_name,job_type,schedule_type,timezone)
+                values (?,'SHARD_JOB','ShardJob','GENERAL','MANUAL','Asia/Shanghai') returning id
+                """, Long.class, tenant);
+        Long job = jdbc.queryForObject("""
+                insert into batch.job_instance(tenant_id,job_definition_id,job_code,instance_no,biz_date,
+                  trigger_type,instance_status,priority,dedup_key)
+                values (?,?,'SHARD_JOB','SHARD_JOB',current_date,'MANUAL','RUNNING',5,'SHARD_JOB') returning id
+                """, Long.class, tenant, definition);
+        Long partition1 = jdbc.queryForObject("""
+                insert into batch.job_partition(tenant_id,job_instance_id,job_instance_biz_date,partition_no,
+                  partition_status,worker_code,lease_expire_at,current_invocation_id)
+                values (?,?,current_date,0,'RUNNING','worker-a',current_timestamp+interval '5 minutes','inv-1')
+                returning id
+                """, Long.class, tenant, job);
+        Long partition2 = jdbc.queryForObject("""
+                insert into batch.job_partition(tenant_id,job_instance_id,job_instance_biz_date,partition_no,
+                  partition_status,worker_code,lease_expire_at,current_invocation_id)
+                values (?,?,current_date,1,'RUNNING','worker-b',current_timestamp+interval '5 minutes','inv-2')
+                returning id
+                """, Long.class, tenant, job);
+        Long task1 = jdbc.queryForObject("""
+                insert into batch.job_task(tenant_id,job_instance_id,job_instance_biz_date,job_partition_id,
+                  task_type,task_seq,task_status,assigned_worker_code)
+                values (?,?,current_date,?,'EXECUTION',1,'RUNNING','worker-a') returning id
+                """, Long.class, tenant, job, partition1);
+        Long task2 = jdbc.queryForObject("""
+                insert into batch.job_task(tenant_id,job_instance_id,job_instance_biz_date,job_partition_id,
+                  task_type,task_seq,task_status,assigned_worker_code)
+                values (?,?,current_date,?,'EXECUTION',2,'RUNNING','worker-b') returning id
+                """, Long.class, tenant, job, partition2);
+        Long pipeline = jdbc.queryForObject("""
+                insert into batch.pipeline_instance(tenant_id,system_pipeline_code,system_pipeline_version,
+                  job_code,pipeline_type,related_job_instance_id,run_status)
+                values (?,'IMPORT',1,'SHARD_JOB','IMPORT',?,'RUNNING') returning id
+                """, Long.class, tenant, job);
+        Long stepRun1 = jdbc.queryForObject("""
+                insert into batch.pipeline_step_run(pipeline_instance_id,step_code,stage_code,run_seq,step_status)
+                values (?,'load','LOAD',1,'RUNNING') returning id
+                """, Long.class, pipeline);
+        Long stepRun2 = jdbc.queryForObject("""
+                insert into batch.pipeline_step_run(pipeline_instance_id,step_code,stage_code,run_seq,step_status)
+                values (?,'load','LOAD',2,'RUNNING') returning id
+                """, Long.class, pipeline);
+
+        cache.publish(
+                tenant,
+                "worker-a",
+                List.of(new WorkerPipelineProgressDto(task1, pipeline, "LOAD", 30L, 100L, "inv-1", stepRun1)));
+        cache.publish(
+                tenant,
+                "worker-b",
+                List.of(new WorkerPipelineProgressDto(task2, pipeline, "LOAD", 50L, 100L, "inv-2", stepRun2)));
+
+        assertThat(progress.snapshot(tenant, pipeline)).singleElement().satisfies(sample -> {
+            assertThat(sample.rowsProcessed()).isEqualTo(80L);
+            assertThat(sample.totalRowsHint()).isEqualTo(200L);
+            assertThat(sample.stepRunIds()).containsExactly(stepRun1, stepRun2);
+        });
+        assertThat(progress.snapshotBatch(tenant, List.of(pipeline)).get(pipeline))
+                .singleElement()
+                .satisfies(sample -> assertThat(sample.rowsProcessed()).isEqualTo(80L));
+
+        // 较新分片先完成后，仍在运行的较旧分片仍必须可见
+        jdbc.update("update batch.pipeline_step_run set step_status='SUCCESS' where id=?", stepRun2);
+        jdbc.update("update batch.job_task set task_status='SUCCESS' where id=?", task2);
+        assertThat(progress.snapshot(tenant, pipeline)).singleElement().satisfies(sample -> {
+            assertThat(sample.rowsProcessed()).isEqualTo(30L);
+            assertThat(sample.totalRowsHint()).isEqualTo(100L);
+            assertThat(sample.stepRunIds()).containsExactly(stepRun1);
+        });
+    }
 }

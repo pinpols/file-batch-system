@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -12,19 +13,23 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto;
 import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
+import io.github.pinpols.batch.common.redis.BatchRedisKeys;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.orchestrator.domain.view.PipelineProgressClaimView;
 import io.github.pinpols.batch.orchestrator.domain.view.PipelineProgressStageView;
+import io.github.pinpols.batch.orchestrator.infrastructure.redis.OrchestratorRedisSupport;
 
 /**
- * Pipeline stage 行级进度的 orchestrator 节点本地缓存。
+ * Pipeline stage 行级进度的共享缓存（Redis 优先，本地内存兜底）。
  *
- * <p>使用 task/pipeline/stage 精确键隔离并发任务；不再接收进程级标量进度。
- * 缓存仅用于实时展示，持久化续跑仍由 {@code pipeline_progress} 表承担。
+ * <p>使用 task/pipeline/stage 精确键隔离并发任务；多副本下心跳写入共享 Redis Hash，任意副本均可读到实时样本，
+ * Redis 不可用或单机测试未配置时自动回退进程内缓存。缓存仅用于实时展示，持久化续跑仍由 {@code pipeline_progress} 表承担。
  */
 @Component
 public class PipelineStageProgressCache {
@@ -32,17 +37,28 @@ public class PipelineStageProgressCache {
     private static final Duration TTL = Duration.ofMinutes(5);
 
     private final Clock clock;
+    private final OrchestratorRedisSupport redis;
     private Instant nextSweep = Instant.MIN;
     private final Map<TaskKey, Snapshot> taskStore = new ConcurrentHashMap<>();
     private final Map<TaskKey, WorkerKey> taskOwners = new ConcurrentHashMap<>();
     private final Map<WorkerKey, Set<TaskKey>> workerTasks = new ConcurrentHashMap<>();
 
+    @Autowired
+    public PipelineStageProgressCache(ObjectProvider<OrchestratorRedisSupport> redisProvider) {
+        this(Clock.systemUTC(), redisProvider.getIfAvailable());
+    }
+
     public PipelineStageProgressCache() {
-        this(Clock.systemUTC());
+        this(Clock.systemUTC(), null);
     }
 
     PipelineStageProgressCache(Clock clock) {
+        this(clock, null);
+    }
+
+    PipelineStageProgressCache(Clock clock, OrchestratorRedisSupport redis) {
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.redis = redis;
     }
 
     /** 兼容旧心跳清理；带认领身份的样本由数据库有效性和 TTL 淘汰，防止旧进程空心跳删除新认领。 */
@@ -65,6 +81,8 @@ public class PipelineStageProgressCache {
                     .forEach(entry -> removeExpiredTask(entry.getKey(), entry.getValue()));
             nextSweep = heartbeatAt.plus(Duration.ofMinutes(1));
         }
+
+        Map<Long, Map<String, String>> redisUpdates = redis == null ? Map.of() : new LinkedHashMap<>();
         Set<TaskKey> currentKeys = pipelineProgress.stream()
                 .filter(Objects::nonNull)
                 .filter(PipelineStageProgressCache::isValid)
@@ -77,19 +95,49 @@ public class PipelineStageProgressCache {
                             workerCode,
                             item.partitionInvocationId(),
                             item.pipelineStepRunId());
-                    taskStore.compute(
-                            key, (ignored, old) -> updateSample(old, item, heartbeatAt, key.stepRunId() != null));
+                    Snapshot existing = resolveExistingSnapshot(key);
+                    Snapshot updated = updateSample(existing, item, heartbeatAt, key.stepRunId() != null);
+                    taskStore.put(key, updated);
                     taskOwners.put(key, workerKey);
+                    if (redis != null) {
+                        redisUpdates
+                                .computeIfAbsent(key.pipelineInstanceId(), ignored -> new LinkedHashMap<>())
+                                .put(fieldKey(key), redis.serializeJson(new StoredSample(key, updated)));
+                    }
                     return key;
                 })
                 .collect(Collectors.toUnmodifiableSet());
+        if (redis != null) {
+            for (Map.Entry<Long, Map<String, String>> batch : redisUpdates.entrySet()) {
+                redis.putHashAll(BatchRedisKeys.pipelineStageProgress(tenantId, batch.getKey()), batch.getValue(), TTL);
+            }
+        }
         Set<TaskKey> previousKeys = workerTasks.put(workerKey, currentKeys);
         if (previousKeys != null) {
             previousKeys.stream()
                     .filter(previous -> !currentKeys.contains(previous))
                     .filter(previous -> previous.stepRunId() == null || !EmptyValues.hasText(previous.invocationId()))
-                    .forEach(previous -> removeIfOwnedBy(previous, workerKey));
+                    .forEach(previous -> {
+                        removeIfOwnedBy(previous, workerKey);
+                        if (redis != null) {
+                            redis.deleteHashField(
+                                    BatchRedisKeys.pipelineStageProgress(tenantId, previous.pipelineInstanceId()),
+                                    fieldKey(previous));
+                        }
+                    });
         }
+    }
+
+    private Snapshot resolveExistingSnapshot(TaskKey key) {
+        if (redis != null) {
+            String redisKey = BatchRedisKeys.pipelineStageProgress(key.tenantId(), key.pipelineInstanceId());
+            String raw = redis.getHashField(redisKey, fieldKey(key));
+            StoredSample stored = redis.deserializeJson(raw, StoredSample.class);
+            if (stored != null && stored.snapshot() != null) {
+                return stored.snapshot();
+            }
+        }
+        return taskStore.get(key);
     }
 
     /** 同一步骤尝试内行数单调不退；已上报行数的阶段不应在同一尝试内回退为纯里程碑空行数样本。 */
@@ -136,6 +184,77 @@ public class PipelineStageProgressCache {
             Long pipelineInstanceId,
             List<PipelineProgressClaimView> claims,
             List<PipelineProgressStageView> stages) {
+        Map<TaskKey, Snapshot> source = loadEntriesForPipeline(tenantId, pipelineInstanceId);
+        return buildPipelineSnapshots(tenantId, pipelineInstanceId, claims, stages, source);
+    }
+
+    /** 批量读取多个 Pipeline 的实时阶段进度（单次 Redis pipeline，Redis 不可用时降级本地缓存）。 */
+    public synchronized Map<Long, List<PipelineSnapshot>> snapshotByPipelines(
+            String tenantId,
+            List<Long> pipelineInstanceIds,
+            Map<Long, List<PipelineProgressClaimView>> claimsByPipeline,
+            Map<Long, List<PipelineProgressStageView>> stagesByPipeline) {
+        if (!EmptyValues.hasText(tenantId) || EmptyValues.isEmpty(pipelineInstanceIds)) {
+            return Map.of();
+        }
+        List<Map<Object, Object>> redisBatch = null;
+        if (redis != null) {
+            List<String> keys = pipelineInstanceIds.stream()
+                    .map(id -> BatchRedisKeys.pipelineStageProgress(tenantId, id))
+                    .toList();
+            redisBatch = redis.entriesBatchOrNull(keys);
+        }
+        Map<Long, List<PipelineSnapshot>> result = new LinkedHashMap<>();
+        for (int i = 0; i < pipelineInstanceIds.size(); i++) {
+            Long pipelineId = pipelineInstanceIds.get(i);
+            List<PipelineProgressClaimView> claims = claimsByPipeline.getOrDefault(pipelineId, List.of());
+            List<PipelineProgressStageView> stages = stagesByPipeline.getOrDefault(pipelineId, List.of());
+            if (EmptyValues.isEmpty(claims) || EmptyValues.isEmpty(stages)) {
+                result.put(pipelineId, List.of());
+                continue;
+            }
+            Map<TaskKey, Snapshot> source =
+                    redisBatch != null && i < redisBatch.size() ? decodeRedisHash(redisBatch.get(i)) : taskStore;
+            result.put(pipelineId, buildPipelineSnapshots(tenantId, pipelineId, claims, stages, source));
+        }
+        return result;
+    }
+
+    private Map<TaskKey, Snapshot> loadEntriesForPipeline(String tenantId, Long pipelineInstanceId) {
+        if (redis == null) {
+            return taskStore;
+        }
+        Map<Object, Object> raw =
+                redis.entriesOrNull(BatchRedisKeys.pipelineStageProgress(tenantId, pipelineInstanceId));
+        if (raw == null) {
+            return taskStore;
+        }
+        return decodeRedisHash(raw);
+    }
+
+    private Map<TaskKey, Snapshot> decodeRedisHash(Map<Object, Object> raw) {
+        if (EmptyValues.isEmpty(raw)) {
+            return Map.of();
+        }
+        Map<TaskKey, Snapshot> decoded = new HashMap<>(raw.size());
+        for (Object value : raw.values()) {
+            if (value == null) {
+                continue;
+            }
+            StoredSample sample = redis.deserializeJson(value.toString(), StoredSample.class);
+            if (sample != null && sample.key() != null && sample.snapshot() != null) {
+                decoded.put(sample.key(), sample.snapshot());
+            }
+        }
+        return decoded;
+    }
+
+    private List<PipelineSnapshot> buildPipelineSnapshots(
+            String tenantId,
+            Long pipelineInstanceId,
+            List<PipelineProgressClaimView> claims,
+            List<PipelineProgressStageView> stages,
+            Map<TaskKey, Snapshot> source) {
         Instant cutoff = clock.instant().minus(TTL);
         Comparator<TaskKey> attemptOrder = Comparator.comparing((TaskKey key) -> stages.stream()
                         .filter(stage -> Objects.equals(stage.stepRunId(), key.stepRunId()))
@@ -145,7 +264,7 @@ public class PipelineStageProgressCache {
                         .orElse(0))
                 .thenComparing(TaskKey::stepRunId);
         Map<String, TaskKey> latest = new HashMap<>();
-        for (Map.Entry<TaskKey, Snapshot> entry : taskStore.entrySet()) {
+        for (Map.Entry<TaskKey, Snapshot> entry : source.entrySet()) {
             TaskKey key = entry.getKey();
             if (!Objects.equals(tenantId, key.tenantId())
                     || !Objects.equals(pipelineInstanceId, key.pipelineInstanceId())
@@ -169,7 +288,7 @@ public class PipelineStageProgressCache {
         return latest.values().stream().collect(Collectors.groupingBy(TaskKey::stageCode)).entrySet().stream()
                 .map(entry -> {
                     List<Snapshot> samples =
-                            entry.getValue().stream().map(taskStore::get).toList();
+                            entry.getValue().stream().map(source::get).toList();
                     Snapshot aggregate = aggregateSnapshots(samples);
                     List<Long> ids = entry.getValue().stream()
                             .map(TaskKey::stepRunId)
@@ -193,6 +312,12 @@ public class PipelineStageProgressCache {
         taskStore.clear();
         taskOwners.clear();
         workerTasks.clear();
+    }
+
+    private static String fieldKey(TaskKey key) {
+        String invocation = key.invocationId() == null ? "" : key.invocationId();
+        String stepRun = key.stepRunId() == null ? "" : String.valueOf(key.stepRunId());
+        return key.taskId() + "|" + key.stageCode() + "|" + key.workerCode() + "|" + invocation + "|" + stepRun;
     }
 
     private void removeIfOwnedBy(TaskKey taskKey, WorkerKey workerKey) {
@@ -261,6 +386,8 @@ public class PipelineStageProgressCache {
     }
 
     private record WorkerKey(String tenantId, String workerCode) {}
+
+    private record StoredSample(TaskKey key, Snapshot snapshot) {}
 
     private record TaskKey(
             String tenantId,

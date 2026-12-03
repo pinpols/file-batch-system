@@ -1,12 +1,20 @@
 package io.github.pinpols.batch.orchestrator.infrastructure.progress;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -15,11 +23,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+
 import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto;
 import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
 import io.github.pinpols.batch.orchestrator.domain.view.PipelineProgressClaimView;
 import io.github.pinpols.batch.orchestrator.domain.view.PipelineProgressStageView;
 import io.github.pinpols.batch.orchestrator.infrastructure.progress.PipelineStageProgressCache.PipelineSnapshot;
+import io.github.pinpols.batch.orchestrator.infrastructure.redis.OrchestratorRedisSupport;
 
 @DisplayName("流水线阶段进度缓存,验证多租户与多流水线之间的进度隔离,同阶段并行任务的聚合口径以及心跳缺失与过期任务的清理行为")
 class PipelineStageProgressCacheTest {
@@ -209,6 +221,108 @@ class PipelineStageProgressCacheTest {
         var advanced = cache.snapshotByPipeline("ta", 99L, claims, stages).getFirst();
         assertThat(advanced.milestone()).isEqualTo(Milestone.CLEANING_STAGING);
         assertThat(advanced.lastAdvanceAt()).isEqualTo(clock.instant());
+    }
+
+    @Test
+    @DisplayName("双副本通过共享 Redis 读写实时进度，滚动重启后仍可读且跨副本保留 lastAdvanceAt")
+    void shouldShareSamplesAcrossReplicasAndSurviveRestart_whenRedisBacked() {
+        Map<String, Map<String, String>> backing = new HashMap<>();
+        OrchestratorRedisSupport sharedRedis = inMemoryRedis(backing);
+        PipelineStageProgressCache replicaA = new PipelineStageProgressCache(clock, sharedRedis);
+        PipelineStageProgressCache replicaB = new PipelineStageProgressCache(clock, sharedRedis);
+
+        var claims = List.of(new PipelineProgressClaimView(11L, "worker", "inv-1"));
+        var stages = List.of(new PipelineProgressStageView(700L, "LOAD", 1));
+        Instant firstAt = clock.instant();
+        replicaA.publish(
+                "ta", "worker", List.of(new WorkerPipelineProgressDto(11L, 99L, "LOAD", 120L, 500L, "inv-1", 700L)));
+
+        // 心跳写 A，Console 读 B
+        List<PipelineSnapshot> readFromB = replicaB.snapshotByPipeline("ta", 99L, claims, stages);
+        assertThat(readFromB).singleElement().satisfies(snap -> {
+            assertThat(snap.rowsProcessed()).isEqualTo(120L);
+            assertThat(snap.totalRowsHint()).isEqualTo(500L);
+            assertThat(snap.lastAdvanceAt()).isEqualTo(firstAt);
+        });
+
+        // 相同行数心跳落到 B，lastAdvanceAt 保留 A 的推进时刻
+        clock.advance(Duration.ofSeconds(20));
+        replicaB.publish(
+                "ta", "worker", List.of(new WorkerPipelineProgressDto(11L, 99L, "LOAD", 120L, 500L, "inv-1", 700L)));
+
+        // 模拟滚动重启：全新实例 C 本地内存为空，仍可从 Redis 读到并支持批量查询
+        PipelineStageProgressCache replicaC = new PipelineStageProgressCache(clock, sharedRedis);
+        Map<Long, List<PipelineSnapshot>> batch =
+                replicaC.snapshotByPipelines("ta", List.of(99L, 100L), Map.of(99L, claims), Map.of(99L, stages));
+        assertThat(batch.get(99L)).singleElement().satisfies(snap -> {
+            assertThat(snap.rowsProcessed()).isEqualTo(120L);
+            assertThat(snap.lastAdvanceAt()).isEqualTo(firstAt);
+            assertThat(snap.heartbeatAt()).isEqualTo(clock.instant());
+        });
+        assertThat(batch.get(100L)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Redis 不可用时自动降级本地缓存读写")
+    void shouldFallbackToLocalCache_whenRedisUnavailable() {
+        OrchestratorRedisSupport downRedis = mock(OrchestratorRedisSupport.class);
+        when(downRedis.entriesOrNull(anyString())).thenReturn(null);
+        when(downRedis.entriesBatchOrNull(anyList())).thenReturn(null);
+        when(downRedis.getHashField(anyString(), anyString())).thenReturn(null);
+        when(downRedis.serializeJson(any())).thenReturn("{}");
+
+        PipelineStageProgressCache fallbackCache = new PipelineStageProgressCache(clock, downRedis);
+        var claims = List.of(new PipelineProgressClaimView(11L, "worker", "inv-1"));
+        var stages = List.of(new PipelineProgressStageView(700L, "LOAD", 1));
+        fallbackCache.publish(
+                "ta", "worker", List.of(new WorkerPipelineProgressDto(11L, 99L, "LOAD", 55L, 200L, "inv-1", 700L)));
+
+        assertThat(fallbackCache.snapshotByPipeline("ta", 99L, claims, stages))
+                .singleElement()
+                .satisfies(snap -> assertThat(snap.rowsProcessed()).isEqualTo(55L));
+        assertThat(fallbackCache
+                        .snapshotByPipelines("ta", List.of(99L), Map.of(99L, claims), Map.of(99L, stages))
+                        .get(99L))
+                .singleElement()
+                .satisfies(snap -> assertThat(snap.rowsProcessed()).isEqualTo(55L));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static OrchestratorRedisSupport inMemoryRedis(Map<String, Map<String, String>> backing) {
+        ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        OrchestratorRedisSupport redis = mock(OrchestratorRedisSupport.class);
+        when(redis.serializeJson(any())).thenAnswer(inv -> mapper.writeValueAsString(inv.getArgument(0)));
+        when(redis.deserializeJson(any(), any())).thenAnswer(inv -> {
+            String raw = inv.getArgument(0);
+            Class<?> type = inv.getArgument(1);
+            return raw == null ? null : mapper.readValue(raw, type);
+        });
+        doAnswer(inv -> {
+                    String key = inv.getArgument(0);
+                    Map<String, String> fields = inv.getArgument(1);
+                    backing.computeIfAbsent(key, ignored -> new HashMap<>()).putAll(fields);
+                    return null;
+                })
+                .when(redis)
+                .putHashAll(anyString(), anyMap(), any(Duration.class));
+        when(redis.getHashField(anyString(), anyString())).thenAnswer(inv -> {
+            Map<String, String> map = backing.get(inv.getArgument(0));
+            return map == null ? null : map.get(inv.getArgument(1));
+        });
+        when(redis.entriesOrNull(anyString())).thenAnswer(inv -> {
+            Map<String, String> map = backing.get(inv.getArgument(0));
+            return map == null ? Map.of() : new HashMap<Object, Object>(map);
+        });
+        when(redis.entriesBatchOrNull(anyList())).thenAnswer(inv -> {
+            List<String> keys = inv.getArgument(0);
+            return keys.stream()
+                    .map(k -> {
+                        Map<String, String> map = backing.get(k);
+                        return map == null ? Map.<Object, Object>of() : new HashMap<Object, Object>(map);
+                    })
+                    .toList();
+        });
+        return redis;
     }
 
     private static final class MutableClock extends Clock {

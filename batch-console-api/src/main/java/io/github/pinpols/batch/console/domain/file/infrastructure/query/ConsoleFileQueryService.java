@@ -14,6 +14,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import lombok.RequiredArgsConstructor;
@@ -72,6 +74,7 @@ import io.github.pinpols.batch.console.domain.file.view.FileArrivalGroupView;
 import io.github.pinpols.batch.console.domain.file.view.FileChannelConfigQueryView;
 import io.github.pinpols.batch.console.domain.file.view.FileDispatchRecordQueryView;
 import io.github.pinpols.batch.console.domain.file.view.FilePipelineExecutionView;
+import io.github.pinpols.batch.console.domain.file.view.FilePipelineInfoBatchView;
 import io.github.pinpols.batch.console.domain.file.view.FilePipelineInfoView;
 import io.github.pinpols.batch.console.domain.file.view.FilePipelineProgressStepView;
 import io.github.pinpols.batch.console.domain.file.view.FilePipelineQueryView;
@@ -226,6 +229,131 @@ public class ConsoleFileQueryService implements FilePipelineProgressSnapshotServ
                 fileMappers.filePipelineStepRunMapper.selectProgressByPipelineInstance(tenantId, pipelineInstanceId);
         return assemblePipelineProgress(tenantId, pipelineInstanceId, rawSteps, true);
     }
+
+    /** 在单个 REPEATABLE_READ 只读事务内批量加载多条 Pipeline 的持久化快照，事务结束后再查编排器实时缓存。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<PipelinePersistenceSnapshot> loadPipelinePersistenceSnapshotsAuthorized(
+            String tenantId, List<Long> pipelineInstanceIds) {
+        TenantScope.requireTenant(tenantId);
+        if (EmptyValues.isEmpty(pipelineInstanceIds)) {
+            return List.of();
+        }
+        fileMappers.filePipelineStepRunMapper.setTenantContext(tenantId);
+        Map<Long, FilePipelineExecutionView> executionsById =
+                fileMappers.filePipelineStepRunMapper.selectExecutionsByIds(tenantId, pipelineInstanceIds).stream()
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toMap(
+                                FilePipelineExecutionView::getPipelineInstanceId,
+                                Function.identity(),
+                                (first, ignored) -> first));
+        for (Long id : pipelineInstanceIds) {
+            if (!executionsById.containsKey(id)) {
+                throw BizException.of(ResultCode.NOT_FOUND, "error.pipeline.instance_not_found", id);
+            }
+        }
+        Map<Long, List<FilePipelineProgressStepView>> stepsById = fileMappers
+                .filePipelineStepRunMapper
+                .selectLatestProgressByPipelineInstances(tenantId, pipelineInstanceIds)
+                .stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.groupingBy(FilePipelineProgressStepView::pipelineInstanceId));
+        Map<Long, FilePipelineInfoView> filesById =
+                fileMappers
+                        .filePipelineStepRunMapper
+                        .selectFileInfosByPipelineInstances(tenantId, pipelineInstanceIds)
+                        .stream()
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toMap(
+                                FilePipelineInfoBatchView::pipelineInstanceId,
+                                FilePipelineInfoBatchView::toInfoView,
+                                (first, ignored) -> first));
+        return pipelineInstanceIds.stream()
+                .map(id -> new PipelinePersistenceSnapshot(
+                        id, executionsById.get(id), stepsById.getOrDefault(id, List.of()), filesById.get(id)))
+                .toList();
+    }
+
+    /** 在数据库事务之外单次批量拉取 Orchestrator 实时进度并组装响应，避免长事务占用连接池。 */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public List<Pipeline> assemblePipelineSnapshots(
+            String tenantId, List<PipelinePersistenceSnapshot> persistenceSnapshots) {
+        if (EmptyValues.isEmpty(persistenceSnapshots)) {
+            return List.of();
+        }
+        List<Long> liveIds = persistenceSnapshots.stream()
+                .filter(item -> !isTerminalRunStatus(item.execution().getRunStatus()))
+                .filter(item -> hasRunningStep(item.rawSteps()))
+                .map(PipelinePersistenceSnapshot::pipelineInstanceId)
+                .toList();
+        Map<Long, List<ConsolePipelineProgressItemResponse>> liveByPipeline = EmptyValues.isEmpty(liveIds)
+                ? Map.of()
+                : orchestratorProxy.pipelineProgressByInstances(tenantId, liveIds);
+        return persistenceSnapshots.stream()
+                .map(item ->
+                        buildPipelineResponse(item, liveByPipeline.getOrDefault(item.pipelineInstanceId(), List.of())))
+                .toList();
+    }
+
+    private Pipeline buildPipelineResponse(
+            PipelinePersistenceSnapshot item, List<ConsolePipelineProgressItemResponse> liveItems) {
+        Map<String, ConsolePipelineProgressItemResponse> liveByStage = indexByStage(liveItems);
+        List<ConsoleFilePipelineStepProgressResponse> steps = item.rawSteps().stream()
+                .map(row -> toFilePipelineStepProgressResponse(row, liveByStage))
+                .toList();
+        Long fileId = item.fileInfo() == null ? null : item.fileInfo().fileId();
+        String fileName =
+                item.fileInfo() == null ? null : display(item.fileInfo().fileName());
+        FilePipelineExecutionView execution = item.execution();
+        Optional<SystemPipelineDefinition> catalog = SystemPipelineCatalog.definitions().stream()
+                .filter(d -> Objects.equals(d.code(), execution.getSystemPipelineCode())
+                        && Objects.equals(d.semanticVersion(), execution.getSystemPipelineVersion()))
+                .filter(d -> steps.stream().allMatch(step -> d.stages().contains(step.stageCode())))
+                .findFirst();
+        List<String> stageCodes = catalog.map(SystemPipelineDefinition::stages).orElse(List.of());
+        return new Pipeline(
+                item.pipelineInstanceId(),
+                fileId,
+                fileName,
+                execution.getRunStatus(),
+                execution.getCurrentStage(),
+                execution.getSystemPipelineCode(),
+                execution.getSystemPipelineVersion(),
+                catalog.isPresent(),
+                stageCodes,
+                steps);
+    }
+
+    private static boolean isTerminalRunStatus(String runStatus) {
+        return PipelineRunStatus.SUCCESS.code().equals(runStatus)
+                || PipelineRunStatus.FAILED.code().equals(runStatus)
+                || PipelineRunStatus.TERMINATED.code().equals(runStatus);
+    }
+
+    private static boolean hasRunningStep(List<FilePipelineProgressStepView> rawSteps) {
+        return !EmptyValues.isEmpty(rawSteps)
+                && rawSteps.stream()
+                        .anyMatch(row -> row != null && STEP_STATUS_RUNNING.equals(display(row.stepStatus())));
+    }
+
+    private static Map<String, ConsolePipelineProgressItemResponse> indexByStage(
+            List<ConsolePipelineProgressItemResponse> cache) {
+        if (EmptyValues.isEmpty(cache)) {
+            return Map.of();
+        }
+        Map<String, ConsolePipelineProgressItemResponse> indexed = new HashMap<>(cache.size());
+        for (ConsolePipelineProgressItemResponse item : cache) {
+            if (item != null && item.stageCode() != null) {
+                indexed.putIfAbsent(item.stageCode(), item);
+            }
+        }
+        return Map.copyOf(indexed);
+    }
+
+    public record PipelinePersistenceSnapshot(
+            Long pipelineInstanceId,
+            FilePipelineExecutionView execution,
+            List<FilePipelineProgressStepView> rawSteps,
+            FilePipelineInfoView fileInfo) {}
 
     /** 仅供已授权范围的只读事务调用；不依赖请求线程SecurityContext。 */
     public Pipeline pipelineSnapshotAuthorized(String tenantId, Long pipelineInstanceId) {

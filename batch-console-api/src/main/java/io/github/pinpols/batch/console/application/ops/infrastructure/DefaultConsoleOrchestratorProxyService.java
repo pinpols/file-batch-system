@@ -596,6 +596,51 @@ public class DefaultConsoleOrchestratorProxyService implements ConsoleOrchestrat
     }
 
     @Override
+    public Map<Long, List<ConsolePipelineProgressItemResponse>> pipelineProgressByInstances(
+            String tenantId, List<Long> pipelineInstanceIds) {
+        if (EmptyValues.isEmpty(pipelineInstanceIds)) {
+            return Map.of();
+        }
+        List<Long> validIds = pipelineInstanceIds.stream()
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
+        if (EmptyValues.isEmpty(validIds)) {
+            return Map.of();
+        }
+        String resolved = tenantGuard.resolveTenant(tenantId);
+        Map<String, Object> body = Map.of(PARAM_TENANT_ID, resolved, "pipelineInstanceIds", validIds);
+        return downstreamFallback.callOrFallback(
+                SVC,
+                "pipeline-progress-by-instances",
+                () -> {
+                    PipelineProgressBatchResponse response = orchestratorInternalRestClient
+                            .client()
+                            .post()
+                            .uri("/internal/pipeline-progress/by-pipelines")
+                            .body(body)
+                            .retrieve()
+                            .body(PipelineProgressBatchResponse.class);
+                    if (response == null || response.pipelines() == null) {
+                        return Map.of();
+                    }
+                    Map<Long, List<ConsolePipelineProgressItemResponse>> result = new LinkedHashMap<>();
+                    for (PipelineProgressBatchEntry entry : response.pipelines()) {
+                        if (entry != null && entry.pipelineInstanceId() != null && entry.items() != null) {
+                            result.put(entry.pipelineInstanceId(), entry.items());
+                        }
+                    }
+                    return result;
+                },
+                ex -> Map.of());
+    }
+
+    private record PipelineProgressBatchEntry(
+            Long pipelineInstanceId, List<ConsolePipelineProgressItemResponse> items) {}
+
+    private record PipelineProgressBatchResponse(List<PipelineProgressBatchEntry> pipelines) {}
+
+    @Override
     public CommonResponse<ConsoleDryRunPlanResponse> dryRunPlan(DryRunPlanRequest request) {
         String resolvedTenantId = tenantGuard.resolveTenant(request.getTenantId());
         request.setTenantId(resolvedTenantId);

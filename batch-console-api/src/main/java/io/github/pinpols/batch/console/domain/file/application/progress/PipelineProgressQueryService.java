@@ -3,8 +3,6 @@ package io.github.pinpols.batch.console.domain.file.application.progress;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 
 import lombok.RequiredArgsConstructor;
 
@@ -13,11 +11,11 @@ import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.domain.file.infrastructure.query.ConsoleFileQueryService;
-import io.github.pinpols.batch.console.domain.file.mapper.FilePipelineStepRunMapper;
+import io.github.pinpols.batch.console.domain.file.infrastructure.query.ConsoleFileQueryService.PipelinePersistenceSnapshot;
 import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
 import io.github.pinpols.batch.console.shared.query.TenantScope;
 
-/** 在租户快照内汇总 Pipeline 进度；任一对象读取失败时不返回部分结果。 */
+/** 在租户只读快照内批量加载 Pipeline 持久化状态，并在事务外单次批量合并编排器实时进度。 */
 @Service
 @RequiredArgsConstructor
 public class PipelineProgressQueryService {
@@ -26,7 +24,6 @@ public class PipelineProgressQueryService {
     private static final int MAX_IDS_PER_QUERY = 100;
 
     private final TenantIdResolver tenantGuard;
-    private final FilePipelineStepRunMapper mapper;
     private final ConsoleFileQueryService files;
 
     public static List<Long> normalize(List<Long> ids) {
@@ -38,22 +35,19 @@ public class PipelineProgressQueryService {
         return ids.stream().distinct().sorted().toList();
     }
 
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PipelineProgressResponse query(String requestedTenant, List<Long> ids) {
         String resolvedTenant = tenantGuard.resolveTenant(requestedTenant);
         String requiredTenant = TenantScope.requireTenant(resolvedTenant);
         List<Long> normalizedIds = normalize(ids);
         return queryAuthorized(requiredTenant, normalizedIds);
     }
-    /** 后台服务器采样显式设置RLS，不向客户端泄漏其他租户对象是否存在。 */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+
+    /** 后台服务器采样先在 REPEATABLE_READ 事务内批量读取 DB，再于事务外单次批量调用 Orchestrator。 */
     public PipelineProgressResponse queryAuthorized(String tenant, List<Long> ids) {
         TenantScope.requireTenant(tenant);
         List<Long> scope = normalize(ids);
-        mapper.setTenantContext(tenant);
-        List<PipelineProgressResponse.Pipeline> pipelines = scope.stream()
-                .map(id -> files.pipelineSnapshotAuthorized(tenant, id))
-                .toList();
+        List<PipelinePersistenceSnapshot> persistence = files.loadPipelinePersistenceSnapshotsAuthorized(tenant, scope);
+        List<PipelineProgressResponse.Pipeline> pipelines = files.assemblePipelineSnapshots(tenant, persistence);
         return new PipelineProgressResponse(tenant, BatchDateTimeSupport.utcNow(), pipelines);
     }
 }
