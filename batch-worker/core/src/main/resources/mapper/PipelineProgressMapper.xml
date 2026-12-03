@@ -105,4 +105,23 @@
           and pipeline_instance_id = #{pipelineInstanceId}
     </delete>
 
+    <!--
+       deleteByInstanceAndStage: 在认领代际围栏下作废单个 stage 的旧位点。
+       Export 重建文件或已完成指纹失配退化全量重写前调用，确保新游标、字节偏移、行数与 completed 标记来自同一次生成。
+    -->
+    <delete id="deleteByInstanceAndStage">
+        delete from batch.pipeline_progress
+        where tenant_id = #{tenantId}
+          and pipeline_instance_id = #{pipelineInstanceId}
+          and stage = #{stage}
+          and exists (
+              select 1 from batch.pipeline_instance pipeline_instance
+              where pipeline_instance.tenant_id = #{tenantId}
+                and pipeline_instance.id = #{pipelineInstanceId}
+                <if test="expectedStartedAt != null">
+                    and pipeline_instance.started_at = #{expectedStartedAt}
+                </if>
+          )
+    </delete>
+
 </mapper>

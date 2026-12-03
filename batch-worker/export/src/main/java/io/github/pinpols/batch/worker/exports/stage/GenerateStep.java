@@ -33,6 +33,7 @@ import io.github.pinpols.batch.common.utils.OwnerOnlyFiles;
 import io.github.pinpols.batch.common.utils.PostgresqlJsonbTexts;
 import io.github.pinpols.batch.common.utils.PrivateTempFiles;
 import io.github.pinpols.batch.worker.core.config.WorkerCheckpointProperties;
+import io.github.pinpols.batch.worker.core.infrastructure.PipelineRunFence;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineStageProgressRegistry;
 import io.github.pinpols.batch.worker.core.infrastructure.checkpoint.CheckpointPartitionGuard;
@@ -215,6 +216,16 @@ public class GenerateStep implements ExportStageStep {
                     checkpointInstanceId,
                     pos,
                     attempt.generatedFile);
+            boolean staleCheckpointPresent =
+                    pos.positionMarker() != null || pos.completed() || pos.processedCount() > 0;
+            if (!checkpoint.resuming() && staleCheckpointPresent) {
+                PipelineRunFence fence = PipelineRunFence.fromAttributes(context.getAttributes());
+                positionStore.deleteStage(
+                        context.getTenantId(),
+                        checkpointInstanceId,
+                        ProcessingStage.GENERATE,
+                        fence == null ? null : fence.startedAt());
+            }
             attempt.keepPartialFileOnFailure = true;
         }
 

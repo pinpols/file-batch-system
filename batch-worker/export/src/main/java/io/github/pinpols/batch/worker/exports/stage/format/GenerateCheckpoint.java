@@ -105,7 +105,7 @@ public final class GenerateCheckpoint {
                 store, codec, tenantId, pipelineInstanceId, resuming, offset, cursor, recordCount);
     }
 
-    boolean resuming() {
+    public boolean resuming() {
         return resuming;
     }
 

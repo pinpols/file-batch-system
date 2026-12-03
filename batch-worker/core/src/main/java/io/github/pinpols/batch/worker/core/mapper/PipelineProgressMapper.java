@@ -1,5 +1,7 @@
 package io.github.pinpols.batch.worker.core.mapper;
 
+import java.time.OffsetDateTime;
+
 import org.apache.ibatis.annotations.Param;
 
 import io.github.pinpols.batch.worker.core.domain.entity.PipelineProgressEntity;
@@ -41,4 +43,16 @@ public interface PipelineProgressMapper {
      * @return 删除行数
      */
     int deleteByInstance(@Param("tenantId") String tenantId, @Param("pipelineInstanceId") long pipelineInstanceId);
+
+    /**
+     * 在当前 Pipeline 运行代际围栏下作废单个 stage 的旧位点（用于 Export 重建文件或指纹失配重跑时清零旧行数与已完成标记）。
+     *
+     * @param expectedStartedAt 非空时校验 {@code batch.pipeline_instance.started_at} 与当前认领代际一致
+     * @return 删除行数
+     */
+    int deleteByInstanceAndStage(
+            @Param("tenantId") String tenantId,
+            @Param("pipelineInstanceId") long pipelineInstanceId,
+            @Param("stage") String stage,
+            @Param("expectedStartedAt") OffsetDateTime expectedStartedAt);
 }

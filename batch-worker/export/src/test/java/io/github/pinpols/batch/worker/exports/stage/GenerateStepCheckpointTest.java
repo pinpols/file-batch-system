@@ -5,11 +5,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +49,7 @@ import io.github.pinpols.batch.worker.exports.stage.format.DelimitedExportFormat
 import io.github.pinpols.batch.worker.exports.stage.format.ExcelExportFormat;
 import io.github.pinpols.batch.worker.exports.stage.format.ExportFormatStrategyRegistry;
 import io.github.pinpols.batch.worker.exports.stage.format.FixedWidthExportFormat;
+import io.github.pinpols.batch.worker.exports.stage.format.GenerateCheckpoint;
 import io.github.pinpols.batch.worker.exports.stage.format.GenerateCursorCodec;
 import io.github.pinpols.batch.worker.exports.stage.format.JsonExportFormat;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -85,8 +88,10 @@ class GenerateStepCheckpointTest {
 
         @Override
         public void advance(String t, long id, ProcessingStage s, String newMarker, long inc) {
-            this.marker = newMarker;
-            this.count += inc;
+            if (!this.completed) {
+                this.marker = newMarker;
+                this.count += inc;
+            }
             this.advanceCalls++;
         }
 
@@ -97,6 +102,13 @@ class GenerateStepCheckpointTest {
 
         @Override
         public void deleteAllStages(String t, long id) {
+            this.marker = null;
+            this.count = 0;
+            this.completed = false;
+        }
+
+        @Override
+        public void deleteStage(String t, long id, ProcessingStage s, OffsetDateTime expectedStartedAt) {
             this.marker = null;
             this.count = 0;
             this.completed = false;
@@ -558,6 +570,56 @@ class GenerateStepCheckpointTest {
         context.getAttributes().put(PipelineRuntimeKeys.TEMPLATE_CONFIG, templateConfig);
         context.getAttributes().put(PipelineRuntimeKeys.PIPELINE_INSTANCE_ID, INSTANCE_ID);
         return context;
+    }
+
+    @Test
+    @DisplayName("旧文件丢失退化重建时重置旧检查点，不把新写入行数叠加到旧 800 行上")
+    void rebuildWhenOldFileMissing_resetsStaleCheckpointCountInsteadOfAccumulating() throws Exception {
+        // 预置合法格式的旧位点（800 行未完成），但本地生成文件不存在
+        var codec = new GenerateCursorCodec();
+        String validOldMarker =
+                codec.encodeMarker(4096L, codec.encodeCursor(800L).orElseThrow());
+        positionStore.advance("tenant-gen-test", INSTANCE_ID, ProcessingStage.GENERATE, validOldMarker, 800L);
+        Files.deleteIfExists(deterministicFile);
+
+        // 重建：第 1 页写 2 行并落位点，第 2 页抛异常模拟中断
+        when(dataPlugin.loadDetailPage(any(), any(), anyInt(), isNull()))
+                .thenReturn(new ExportDataPlugin.DetailPage(
+                        List.of(Map.of("id", 1, "name", "a"), Map.of("id", 2, "name", "b")), 2L));
+        when(dataPlugin.loadDetailPage(any(), any(), anyInt(), eq(2L)))
+                .thenThrow(new IllegalStateException("crash after first page"));
+
+        var failedResult = generateStep.execute(buildContext());
+        assertThat(failedResult.success()).isFalse();
+
+        // 必须是新生成的 2 行，而不是 800 + 2 = 802 行
+        ProcessingPosition afterRebuild = positionStore.load("tenant-gen-test", INSTANCE_ID, ProcessingStage.GENERATE);
+        assertThat(afterRebuild.completed()).isFalse();
+        assertThat(afterRebuild.processedCount()).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("已完成位点文件指纹失配退化重写时先清除 completed 标记，使新指纹与行数可落库")
+    void fingerprintMismatchOnCompletedCheckpoint_resetsCompletedRowBeforeRegenerating() throws Exception {
+        // 预置 completed=true 旧位点，但残文件字节数与指纹不符
+        var codec = new GenerateCursorCodec();
+        String completedMarker = codec.encodeMarker(9999L, "C|__completed__");
+        positionStore.advance("tenant-gen-test", INSTANCE_ID, ProcessingStage.GENERATE, completedMarker, 800L);
+        positionStore.markCompleted("tenant-gen-test", INSTANCE_ID, ProcessingStage.GENERATE);
+        Files.createDirectories(deterministicFile.getParent());
+        Files.writeString(deterministicFile, "corrupted-short");
+
+        when(dataPlugin.loadDetailPage(any(), any(), anyInt(), isNull()))
+                .thenReturn(new ExportDataPlugin.DetailPage(List.of(Map.of("id", 1, "name", "fresh")), null));
+
+        var result = generateStep.execute(buildContext());
+        assertThat(result.success()).isTrue();
+
+        ProcessingPosition afterRegen = positionStore.load("tenant-gen-test", INSTANCE_ID, ProcessingStage.GENERATE);
+        assertThat(afterRegen.completed()).isTrue();
+        assertThat(afterRegen.processedCount()).isEqualTo(1L);
+        long recordedSize = GenerateCheckpoint.parseCompletedFileSize(codec, afterRegen.positionMarker());
+        assertThat(recordedSize).isEqualTo(Files.size(deterministicFile));
     }
 
     private Path deterministicFile(String fileFormatType) {
