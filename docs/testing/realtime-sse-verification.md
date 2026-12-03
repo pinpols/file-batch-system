@@ -18,13 +18,11 @@
 
 ## 订阅 `ops-summary` SSE
 
-先打开一个 SSE 订阅窗口：
+用登录时保存的 cookie jar 打开 SSE 订阅窗口。浏览器 EventSource 的换票流程见 [Console API 协议](../api/console-api-protocol.md#streaming)。
 
 ```bash
-# 先 POST /api/console/auth/login 拿 JWT,把下面 $JWT 换成实际 token
-# (X-Console-Token 共享密钥兼容路径已于 2026-04-30 物删,仅 JWT + SSE ticket 两条认证链)
 curl -N --http1.1 -sS \
-  -H "Authorization: Bearer $JWT" \
+  --cookie ./console.cookies \
   -H 'X-Tenant-Id: default-tenant' \
   'http://localhost:18080/api/console/ops/summary/events?tenantId=default-tenant&initialSnapshot=false&heartbeatMillis=10000'
 ```

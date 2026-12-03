@@ -2,8 +2,10 @@ openapi: 3.1.0
 info:
   title: Batch Platform Console API
   version: 0.1.0
-  x-last-updated: "2026-11-29"
+  x-last-updated: "2026-12-03"
   x-changelog:
+    - date: "2026-12-03"
+      summary: "修正 Console 认证文档，声明 HttpOnly JWT Cookie、写请求 CSRF 和 EventSource 一次性票据。"
     - date: "2026-11-29"
       summary: "ConsoleReportExcelController 4 个 @ModelAttribute 查询导出入口补齐 @Valid，ConsoleApiExceptionHandler 补齐 HandlerMethodValidationException → 400 VALIDATION_ERROR 映射；HTTP 路径与请求/响应 schema 不变。"
     - date: "2026-11-08"
@@ -68,6 +70,9 @@ info:
     Frontend-facing contract for the batch console.
     This file is the machine-readable source of truth for UI integration,
     code generation, and mock server stubs.
+    Console sessions use the HttpOnly `batch_console_token` cookie.
+    For protected writes, send the `XSRF-TOKEN` cookie and copy its value to the `X-XSRF-TOKEN` header.
+    Login, logout and token renewal are exempt from the CSRF check.
     Whenever the API surface changes, update this file and console-api-protocol.md together.
 servers:
   - url: http://localhost:18080
@@ -163,12 +168,12 @@ tags:
   - name: EventCatalog
     description: Event type catalog and Kafka topic directory.
 security:
-  - bearerAuth: []
+  - consoleCookieAuth: []
 paths:
   /api/console/auth/login:
     post:
       tags: [Auth]
-      summary: Login with a seeded console account and issue a JWT
+      summary: Login with a Console account and set the HttpOnly session cookie
       operationId: loginConsoleAccount
       security: []
       requestBody:
@@ -179,7 +184,7 @@ paths:
               $ref: '#/components/schemas/ConsoleLoginRequest'
       responses:
         '200':
-          description: JWT token payload
+          description: Session metadata with the HttpOnly batch_console_token set in Set-Cookie
           content:
             application/json:
               schema:
@@ -298,7 +303,6 @@ paths:
       summary: Deprecated self-hosted slider CAPTCHA challenge
       operationId: issueConsoleCaptchaChallenge
       deprecated: true
-      security: []
       description: |
         Deprecated compatibility route. Challenge issuance is disabled; supported providers return 404.
         The insecure self-hosted provider is rejected during application startup.
@@ -314,14 +318,13 @@ paths:
   /api/console/auth/token:
     post:
       tags: [Auth]
-      summary: Exchange current console session for a JWT token
+      summary: Renew the HttpOnly cookie for an authenticated Console session
       operationId: issueConsoleToken
       security:
-        - basicAuth: []
-        - bearerAuth: []
+        - consoleCookieAuth: []
       responses:
         '200':
-          description: JWT token payload
+          description: Session metadata with the HttpOnly batch_console_token set in Set-Cookie
           content:
             application/json:
               schema:
@@ -337,7 +340,7 @@ paths:
         旧密码错误 401;新旧密码相同 400。
       operationId: changeOwnPassword
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       requestBody:
         required: true
         content:
@@ -414,6 +417,7 @@ paths:
       tags: [System]
       summary: Maintenance mode status (always 200, no auth)
       operationId: getMaintenanceStatus
+      security: []
       description: |
         Returns the current maintenance/degradation state so the frontend can:
         1. Render a global banner with `message` + `etaAt` when `enabled=true`.
@@ -436,7 +440,7 @@ paths:
       summary: Get current maintenance state (admin)
       operationId: getAdminMaintenanceState
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       responses:
         '200':
           description: Current maintenance state
@@ -462,7 +466,7 @@ paths:
         The state is stored in a database singleton and updated with a version CAS, so all
         Console replicas converge on the same state. A concurrent update returns 409.
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       requestBody:
         required: true
         content:
@@ -494,7 +498,7 @@ paths:
       summary: Query backend-derived daily usage aggregates
       operationId: queryConsoleUsageSummary
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -532,6 +536,7 @@ paths:
       tags: [Auth]
       summary: Log out — clear HttpOnly token cookie
       operationId: logoutConsole
+      security: []
       description: |
         Sets `Set-Cookie: batch_console_token=; Max-Age=0` so the browser drops the auth cookie.
         Idempotent and does not require authentication (permitAll). Front-end should also clear
@@ -544,6 +549,9 @@ paths:
       tags: [Auth]
       summary: Issue one-time SSE ticket (5min TTL) for EventSource auth
       operationId: issueConsoleSseTicket
+      description: |
+        Use the Console session cookie and CSRF header to obtain a fresh ticket for each EventSource connection.
+        When sending an Idempotency-Key, generate a new key for each ticket and reuse it only for retries of the same request.
       responses:
         '200':
           description: One-time ticket used as `?ticket=` query param on SSE endpoints
@@ -556,6 +564,9 @@ paths:
       tags: [WorkflowDefinitions]
       summary: Subscribe to workflow definition realtime events
       operationId: streamWorkflowDefinitionEvents
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -590,6 +601,9 @@ paths:
       tags: [Workers]
       summary: Subscribe to worker realtime events
       operationId: streamWorkerEvents
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -624,6 +638,9 @@ paths:
       tags: [Alerts]
       summary: Subscribe to alert realtime events
       operationId: streamAlertEvents
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -663,7 +680,7 @@ paths:
         otherwise normal write endpoints already trigger afterCommit eviction.
       operationId: evictJobDefinitionCache
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -688,7 +705,7 @@ paths:
       summary: Evict orchestrator Redis cache for all job definitions of a tenant
       operationId: evictAllJobDefinitionsCache
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -708,7 +725,7 @@ paths:
       summary: Evict orchestrator Redis cache for a single workflow definition
       operationId: evictWorkflowDefinitionCache
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -733,7 +750,7 @@ paths:
       summary: Evict orchestrator Redis cache for a single business calendar
       operationId: evictBusinessCalendarCache
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -758,7 +775,7 @@ paths:
       summary: Evict orchestrator Redis cache for a single batch window
       operationId: evictBatchWindowCache
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -783,7 +800,7 @@ paths:
       summary: Evict orchestrator Redis cache for tenant quota policy resolution
       operationId: evictQuotaPoliciesCache
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -830,7 +847,7 @@ paths:
         or atomic worker is unreachable (UI shows degraded banner).
       operationId: getAtomicRuntimeStatus
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       responses:
         '200':
           description: Atomic runtime status snapshot
@@ -844,7 +861,7 @@ paths:
       summary: Query Kafka consumer group lag
       operationId: getKafkaConsumerLag
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: groupId
           in: query
@@ -864,7 +881,7 @@ paths:
       summary: Get outbox backlog statistics
       operationId: getOutboxStats
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -884,7 +901,7 @@ paths:
       summary: Clean up published or abandoned outbox events
       operationId: cleanupOutbox
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -911,7 +928,7 @@ paths:
       summary: Manually republish failed outbox events
       operationId: republishOutbox
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -943,6 +960,9 @@ paths:
         causes the console consumer to reload the latest summary snapshot from the database and emit `ops-summary-updated`
         to SSE clients.
       operationId: streamConsoleOpsSummary
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantIdQuery'
         - name: heartbeatMillis
@@ -969,6 +989,9 @@ paths:
       tags: [Streams]
       summary: Subscribe to job instance realtime events
       operationId: streamJobInstanceEvents
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantIdQuery'
         - name: eventType
@@ -1003,6 +1026,9 @@ paths:
         dirty pipeline instance; clients must fetch `/api/console/queries/pipeline-progress?pipelineInstanceId=...`
         for the current snapshot.
       operationId: streamPipelineProgressEvents
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantIdQuery'
         - name: eventType
@@ -1033,6 +1059,9 @@ paths:
       tags: [WorkflowRuns]
       summary: Subscribe to workflow run realtime events
       operationId: streamWorkflowRunEvents
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantIdQuery'
         - name: eventType
@@ -1064,6 +1093,9 @@ paths:
       summary: Subscribe to outbox retry realtime events
       description: 仅 ROLE_ADMIN、ROLE_TENANT_ADMIN 可调用，与菜单「Outbox」一致；ROLE_AUDITOR、ROLE_TENANT_USER 返回 403。
       operationId: streamOutboxRetryEvents
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantIdQuery'
         - name: eventType
@@ -1095,6 +1127,9 @@ paths:
       summary: Subscribe to outbox delivery realtime events
       description: 仅 ROLE_ADMIN、ROLE_TENANT_ADMIN 可调用，与菜单「Outbox」一致；ROLE_AUDITOR、ROLE_TENANT_USER 返回 403。
       operationId: streamOutboxDeliveryEvents
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantIdQuery'
         - name: eventType
@@ -1312,7 +1347,7 @@ paths:
       description: 仅管理员可用。只读取原批次状态；found=false 表示当前未观察到记录，不能推断未执行或换键重发。IN_FLIGHT 和 UNKNOWN 均为未确定结果。
       operationId: getBatchDayCatchUpRequestStatus
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: tenantId
@@ -1335,7 +1370,7 @@ paths:
       description: 仅管理员可用。若原键尚未冻结，持久记录 ABANDONED 并阻止该键后续建档；若已有批次则返回已有状态，不改变或取消该批次。
       operationId: abandonUnpreparedBatchDayCatchUp
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: X-Original-Idempotency-Key
@@ -1369,7 +1404,7 @@ paths:
       description: 仅管理员可用。按首次冻结的目标与载荷接续 PENDING 项；存在 UNKNOWN 或 IN_FLIGHT 时拒绝接续，不重发结果未确定的项目。
       operationId: continueBatchDayCatchUpRequest
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: X-Original-Idempotency-Key
@@ -1403,7 +1438,7 @@ paths:
       description: 仅管理员可用。按原请求键和作业编码回查并核验 UNKNOWN 或 IN_FLIGHT 项的原审批或触发回执，不重新提交或接续补跑；找不到或不匹配时保留原状态。
       operationId: reconcileBatchDayCatchUpRequest
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: X-Original-Idempotency-Key
@@ -3969,6 +4004,7 @@ paths:
         the application signs an HMAC token and serves bytes via this endpoint.
         Anonymous — the token IS the authorization. Loaded only when backend=filesystem.
       operationId: filesystemPresignDownload
+      security: []
       parameters:
         - in: query
           name: b
@@ -5886,7 +5922,7 @@ paths:
         作业运行路由由平台根据已批准的策略解析。
       operationId: createJobDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -5908,7 +5944,7 @@ paths:
       summary: Get job definition detail
       operationId: getJobDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -5936,7 +5972,7 @@ paths:
         若提交且改变现有路由，服务端将拒绝请求。
       operationId: updateJobDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -5963,7 +5999,7 @@ paths:
       summary: Enable or disable job definition
       operationId: patchJobDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -5993,7 +6029,7 @@ paths:
         物理资源定义由平台运维管理。
       operationId: copyJobDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6025,7 +6061,7 @@ paths:
       summary: Batch enable or disable job definitions
       operationId: batchPatchJobDefinitions
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       requestBody:
         required: true
         content:
@@ -6048,7 +6084,7 @@ paths:
         平台管理员可在授权范围内管理物理资源分配。
       operationId: cloneJobDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6080,7 +6116,7 @@ paths:
         非试运行且携带幂等键的请求可通过配置批操作回查接口核对原请求结果，回查不会重新执行。
       operationId: createJobBundle
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -6103,7 +6139,7 @@ paths:
       description: 仅ROLE_ADMIN可用；导出一个作业及其直接依赖的可移植配置包。
       operationId: exportJobBundle
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -6132,7 +6168,7 @@ paths:
         非试运行且携带幂等键的请求可通过配置批操作回查接口核对原请求结果，回查不会重新执行。
       operationId: importJobBundle
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -6157,7 +6193,7 @@ paths:
       description: 租户管理员不能为工作流节点指定物理 Worker 分组；平台管理员负责路由分配。
       operationId: createWorkflowDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -6179,7 +6215,7 @@ paths:
       summary: Get workflow definition detail with DAG
       operationId: getWorkflowDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6204,7 +6240,7 @@ paths:
       summary: Enable or disable workflow definition
       operationId: patchWorkflowDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6231,7 +6267,7 @@ paths:
       summary: Launch a Workflow as a top-level run
       operationId: triggerWorkflowDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6260,7 +6296,7 @@ paths:
       description: Read-only lookup scoped to the authenticated tenant and exact Workflow. A missing receipt does not prove that an in-flight request was never executed. A recorded request is not proof of successful business execution.
       operationId: workflowTriggerStatus
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6287,7 +6323,7 @@ paths:
       description: Requires a reason and follows the calendar catch-up policy. Trigger records the authenticated Console operator.
       operationId: catchUpRejectedScheduledOccurrence
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6316,7 +6352,7 @@ paths:
       description: Changes schedule_enabled only; manual and API launches remain available.
       operationId: patchWorkflowScheduleEnabled
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6344,7 +6380,7 @@ paths:
       description: Updates schedule fields only, preserves the workflow graph, and requires the current definition version.
       operationId: updateWorkflowSchedule
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6373,7 +6409,7 @@ paths:
       description: Updates max_active_runs_per_biz_date (1..64). Returns 409 when lowering the limit while any active run occupies a slot above the requested limit.
       operationId: patchWorkflowActiveRunLimit
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6403,7 +6439,7 @@ paths:
       summary: 查询 Workflow 根级时限告警策略
       operationId: getWorkflowMonitoringPolicy
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6426,7 +6462,7 @@ paths:
       description: 仅管理员或租户管理员可写；完整替换根级软策略，不影响图、调度和子 Job 策略。
       operationId: saveWorkflowMonitoringPolicy
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6453,7 +6489,7 @@ paths:
       summary: Validate workflow DAG
       operationId: validateWorkflowDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6484,7 +6520,7 @@ paths:
         string. Used by the read-only viewer and for embedding in PR/Wiki/docs.
       operationId: renderWorkflowMermaid
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6516,7 +6552,7 @@ paths:
         Caller must hold the design lock; CONFLICT on lock not held / version mismatch.
       operationId: fullUpdateWorkflowDefinition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6552,7 +6588,7 @@ paths:
         pre-history single-version PR #370 behavior).
       operationId: listWorkflowDefinitionVersions
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6584,7 +6620,7 @@ paths:
         / `edges_json`. Unknown versions return NOT_FOUND.
       operationId: getWorkflowDefinitionVersion
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6619,7 +6655,7 @@ paths:
       summary: Acquire workflow design lock (5min TTL)
       operationId: acquireWorkflowDesignLock
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6646,7 +6682,7 @@ paths:
       summary: Release workflow design lock (owner only)
       operationId: releaseWorkflowDesignLock
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6669,7 +6705,7 @@ paths:
       summary: Renew workflow design lock (extend TTL by 5min, owner only)
       operationId: renewWorkflowDesignLock
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -6699,7 +6735,7 @@ paths:
       summary: Cancel a job instance
       operationId: cancelJobInstance
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6726,7 +6762,7 @@ paths:
       summary: Terminate a job instance
       operationId: terminateJobInstance
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6753,7 +6789,7 @@ paths:
       summary: Pause a RUNNING job instance (ADR-044, reversible)
       operationId: pauseJobInstance
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6780,7 +6816,7 @@ paths:
       summary: Resume a PAUSED job instance (ADR-044)
       operationId: resumeJobInstance
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -6809,7 +6845,7 @@ paths:
       summary: List registered Quartz triggers
       operationId: listTriggers
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       responses:
         '200':
           description: Trigger list
@@ -6823,7 +6859,7 @@ paths:
       summary: Register a Quartz trigger for a Workflow
       operationId: registerTrigger
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: workflowCode
@@ -6849,7 +6885,7 @@ paths:
       summary: Unregister a Quartz trigger for a Workflow
       operationId: unregisterTrigger
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: workflowCode
@@ -6875,7 +6911,7 @@ paths:
       summary: Pause a Quartz trigger for a Workflow
       operationId: pauseTrigger
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: workflowCode
@@ -6901,7 +6937,7 @@ paths:
       summary: Resume a paused Quartz trigger for a Workflow
       operationId: resumeTrigger
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: workflowCode
@@ -6994,7 +7030,7 @@ paths:
         | `skipThresholdMode` | 跳过阈值模式（ABSOLUTE / PERCENTAGE）|
       operationId: getMetaEnums
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       responses:
         '200':
           description: Enum map
@@ -7008,7 +7044,7 @@ paths:
       summary: List resource queues for metadata selection
       operationId: getMetaQueues
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -7028,7 +7064,7 @@ paths:
       summary: List calendars for metadata selection
       operationId: getMetaCalendars
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -7048,7 +7084,7 @@ paths:
       summary: List batch windows for metadata selection
       operationId: getMetaWindows
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -7068,7 +7104,7 @@ paths:
       summary: List worker groups for metadata selection
       operationId: getMetaWorkerGroups
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -7091,7 +7127,7 @@ paths:
         Used as dropdown options for file list filtering. Values are free-text and tenant-specific.
       operationId: getMetaBizTypes
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -7116,7 +7152,7 @@ paths:
         step editor to render stageCode as dropdown.
       operationId: getMetaPipelineStages
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       responses:
         '200':
           description: Map<pipelineType, List<stageCode>>
@@ -7133,7 +7169,7 @@ paths:
         Pass `module` to filter by IMPORT / EXPORT / PROCESS / DISPATCH; omit to return all.
       operationId: getMetaStepImpls
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: module
           in: query
@@ -7156,7 +7192,7 @@ paths:
       summary: List resource queues
       operationId: listResourceQueues
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -7192,7 +7228,7 @@ paths:
       summary: Create resource queue
       operationId: createResourceQueue
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -7214,7 +7250,7 @@ paths:
       summary: Update resource queue
       operationId: updateResourceQueue
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -7242,7 +7278,7 @@ paths:
       summary: Set resource queue enabled state
       operationId: setResourceQueueEnabled
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -7272,7 +7308,7 @@ paths:
       summary: List batch windows
       operationId: listBatchWindows
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -7303,7 +7339,7 @@ paths:
       summary: Create batch window
       operationId: createBatchWindow
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -7331,7 +7367,7 @@ paths:
       summary: Update batch window
       operationId: updateBatchWindow
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -7365,7 +7401,7 @@ paths:
       summary: Set batch window enabled state
       operationId: setBatchWindowEnabled
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -7395,7 +7431,7 @@ paths:
       summary: List calendars
       operationId: listCalendars
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -7426,7 +7462,7 @@ paths:
       summary: Create calendar
       operationId: createCalendar
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -7454,7 +7490,7 @@ paths:
       summary: Update calendar
       operationId: updateCalendar
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -7488,7 +7524,7 @@ paths:
       summary: Set calendar enabled state
       operationId: setCalendarEnabled
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -7516,7 +7552,7 @@ paths:
       summary: Get holidays for a calendar
       operationId: listCalendarHolidays
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -7541,7 +7577,7 @@ paths:
       summary: Batch import holidays for a calendar
       operationId: importCalendarHolidays
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -7569,7 +7605,7 @@ paths:
       summary: Update a single holiday
       operationId: updateCalendarHoliday
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -7602,7 +7638,7 @@ paths:
       summary: Delete a single holiday
       operationId: deleteCalendarHoliday
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -7636,7 +7672,7 @@ paths:
       summary: Get scheduler status
       operationId: getSchedulerStatus
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       responses:
         '200':
           description: Scheduler status
@@ -7650,7 +7686,7 @@ paths:
       summary: Pause all Quartz triggers
       operationId: pauseAllTriggers
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       responses:
@@ -7666,7 +7702,7 @@ paths:
       summary: Resume all paused Quartz triggers
       operationId: resumeAllTriggers
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       responses:
@@ -7684,7 +7720,7 @@ paths:
       summary: Get file channel detail by code
       operationId: queryFileChannelDetail
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: channelCode
           in: path
@@ -7709,7 +7745,7 @@ paths:
       summary: Get file template detail by code
       operationId: queryFileTemplateDetail
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: templateCode
           in: path
@@ -7741,7 +7777,7 @@ paths:
       description: 文件存储路径和 JSON 元数据中的已识别凭据在只读响应中脱敏。
       operationId: queryFileDetail
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -7767,7 +7803,7 @@ paths:
       summary: Query config item dependencies
       operationId: getConfigDependencies
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -7797,7 +7833,7 @@ paths:
       summary: Diff two config release versions
       operationId: diffConfigReleases
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -7829,7 +7865,7 @@ paths:
       summary: Get config release approval detail
       operationId: getConfigReleaseApproval
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: releaseId
           in: path
@@ -7855,7 +7891,7 @@ paths:
       summary: Submit config release for approval
       operationId: submitConfigReleaseApproval
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: releaseId
@@ -7883,7 +7919,7 @@ paths:
       summary: Approve config approval
       operationId: approveConfigApproval
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: approvalId
@@ -7911,7 +7947,7 @@ paths:
       summary: Reject config approval
       operationId: rejectConfigApproval
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: approvalId
@@ -7939,7 +7975,7 @@ paths:
       summary: Export config bundle
       operationId: exportConfigSync
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -7961,7 +7997,7 @@ paths:
       summary: Preview config sync import
       operationId: previewConfigSync
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -7983,7 +8019,7 @@ paths:
       summary: Import config bundle
       operationId: importConfigSync
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -8006,7 +8042,7 @@ paths:
       description: 仅管理员可用。使用原导入请求的幂等键查找审计，不重新执行导入；found=false 仅表示尚未观察到审计，不能推断未执行或允许换键重做。
       operationId: getConfigSyncRequestStatus
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: tenantId
@@ -8028,7 +8064,7 @@ paths:
       summary: Query config sync logs
       operationId: listConfigSyncLogs
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8063,7 +8099,7 @@ paths:
       description: Admin only. Reads the original target receipts without importing configuration again. Missing receipts keep the outcome RUNNING; repeated reconciliation is idempotent.
       operationId: reconcileConfigSyncLog
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: tenantId
@@ -8091,7 +8127,7 @@ paths:
       summary: Get config release detail
       operationId: getConfigRelease
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: releaseId
           in: path
@@ -8117,7 +8153,7 @@ paths:
       summary: Get secret version detail
       operationId: getSecretVersion
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: secretVersionId
           in: path
@@ -8145,7 +8181,7 @@ paths:
       summary: List quota policies
       operationId: listQuotaPolicies
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8176,7 +8212,7 @@ paths:
       summary: Create quota policy
       operationId: createQuotaPolicy
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -8198,7 +8234,7 @@ paths:
       summary: Update quota policy
       operationId: updateQuotaPolicy
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8226,7 +8262,7 @@ paths:
       summary: Set quota policy enabled state
       operationId: setQuotaPolicyEnabled
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8257,7 +8293,7 @@ paths:
       summary: List alert routings
       operationId: listAlertRoutings
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8304,7 +8340,7 @@ paths:
       summary: Create alert routing
       operationId: createAlertRouting
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -8326,7 +8362,7 @@ paths:
       summary: Update alert routing
       operationId: updateAlertRouting
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8354,7 +8390,7 @@ paths:
       summary: Set alert routing enabled state
       operationId: setAlertRoutingEnabled
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8384,7 +8420,7 @@ paths:
       summary: Retry all failed partitions under one job instance
       operationId: retryFailedJobInstancePartitions
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8411,7 +8447,7 @@ paths:
       summary: Cancel a job instance partition
       operationId: cancelJobInstancePartition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8438,7 +8474,7 @@ paths:
       summary: Retry a failed job instance partition
       operationId: retryJobInstancePartition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8495,6 +8531,9 @@ paths:
   /api/console/pipeline-progress/events:
     get:
       operationId: streamPipelineProgressSnapshots
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       summary: Subscribe to complete tenant-scoped Pipeline execution snapshots
       tags: [Queries]
       parameters:
@@ -8546,6 +8585,9 @@ paths:
   /api/console/job-instances/{id}/execution-progress/events:
     get:
       operationId: streamJobExecutionProgress
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       summary: Subscribe to complete job execution snapshots
       tags: [ConsoleQueries]
       parameters:
@@ -8583,6 +8625,9 @@ paths:
       summary: Push full execution snapshots when the subscribed run changes
       description: Initial snapshot and changed snapshots via workflow-execution-progress; reconnect obtains a new stream ticket and a fresh complete snapshot. Shared server sampling is subscription-bound (2 seconds), not one frontend query timer per view. workflow-execution-error indicates stale/unavailable state.
       operationId: workflowExecutionProgressEvents
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
         - { name: tenantId, in: query, required: true, schema: { type: string } }
@@ -8600,7 +8645,7 @@ paths:
       summary: Cancel a workflow run
       operationId: cancelWorkflowRun
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8627,7 +8672,7 @@ paths:
       summary: Terminate a workflow run
       operationId: terminateWorkflowRun
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8654,7 +8699,7 @@ paths:
       summary: Pause a RUNNING workflow run (ADR-044, halts DAG advance)
       operationId: pauseWorkflowRun
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8681,7 +8726,7 @@ paths:
       summary: Resume a PAUSED workflow run (ADR-044)
       operationId: resumeWorkflowRun
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8708,7 +8753,7 @@ paths:
       summary: Skip a node in a workflow run
       operationId: skipWorkflowRunNode
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -8765,6 +8810,9 @@ paths:
       summary: Push full business-day progress snapshots
       description: Separates scheduled occurrences, root workflow trigger requests, workflow runs, job instances and already created tasks. Excludes dry runs and superseded plans. Plan completeness requires current schedule-version coverage through batch-day cutoff and current configuration revision. A missing cutoff or coverage is incomplete. Counts are not additive across scopes. Uses hot runtime tables, excluding archived history. Scheduled occurrences without a resolved business date are outside a business-date query.
       operationId: dailyProgressEvents
+      security:
+        - consoleCookieAuth: []
+        - sseTicketAuth: []
       parameters:
         - { name: tenantId, in: query, required: true, schema: { type: string } }
         - { name: bizDate, in: query, required: true, schema: { type: string, format: date } }
@@ -8782,7 +8830,7 @@ paths:
       summary: Get job execution statistics
       operationId: getDashboardJobStats
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8809,7 +8857,7 @@ paths:
       summary: Get trigger statistics
       operationId: getDashboardTriggerStats
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8836,7 +8884,7 @@ paths:
       summary: Get worker load statistics
       operationId: getDashboardWorkerLoad
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8856,7 +8904,7 @@ paths:
       summary: Get alert trend statistics
       operationId: getDashboardAlertTrend
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8883,7 +8931,7 @@ paths:
       summary: Get SLA compliance statistics
       operationId: getDashboardSlaCompliance
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8910,7 +8958,7 @@ paths:
       summary: Get SLA report by job dimension
       operationId: getDashboardSlaReport
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8937,7 +8985,7 @@ paths:
       summary: Get execution progress by job code and biz date
       operationId: getDashboardExecutionProgress
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8967,7 +9015,7 @@ paths:
       summary: Get tenant usage statistics
       operationId: getDashboardTenantUsage
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -8996,7 +9044,7 @@ paths:
       summary: List file channels
       operationId: listFileChannels
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -9034,7 +9082,7 @@ paths:
       summary: Create file channel
       operationId: createFileChannel
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -9056,7 +9104,7 @@ paths:
       summary: Get file channel detail
       operationId: getFileChannel
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -9081,7 +9129,7 @@ paths:
       summary: Update file channel
       operationId: updateFileChannel
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -9108,7 +9156,7 @@ paths:
       summary: Enable or disable file channel
       operationId: patchFileChannel
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -9137,7 +9185,7 @@ paths:
       summary: List file templates
       operationId: listFileTemplates
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -9195,7 +9243,7 @@ paths:
       summary: Create file template
       operationId: createFileTemplate
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -9217,7 +9265,7 @@ paths:
       summary: Generate file template mapping draft
       operationId: draftFileTemplateMapping
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -9239,7 +9287,7 @@ paths:
       summary: Preview an export file name with the worker runtime resolver
       operationId: previewFileTemplateName
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -9261,7 +9309,7 @@ paths:
       summary: Get file template detail
       operationId: getFileTemplate
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -9286,7 +9334,7 @@ paths:
       summary: Update file template
       operationId: updateFileTemplate
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: id
@@ -9313,7 +9361,7 @@ paths:
       summary: Enable or disable file template
       operationId: patchFileTemplate
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -9341,7 +9389,7 @@ paths:
       summary: Task-level replay
       operationId: replayTask
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -9363,7 +9411,7 @@ paths:
       summary: Partition-level replay
       operationId: replayPartition
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -9392,7 +9440,7 @@ paths:
         dryRun=true validates without writing.
       operationId: batchInitTenantConfig
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -9421,7 +9469,7 @@ paths:
         不能根据响应丢失或回查未找到直接重新提交整批。
       operationId: copyTenantConfig
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -9452,7 +9500,7 @@ paths:
         UNKNOWN 或 404 不证明未执行，不得据此自动重跑。
       operationId: getConfigBatchOperation
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: auditTenantId
           in: query
@@ -9490,7 +9538,7 @@ paths:
         items, environment-specific review hints, and a target-specific overlay bundle.
       operationId: previewTenantConfigCopy
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       requestBody:
         required: true
         content:
@@ -9514,7 +9562,7 @@ paths:
         target tenant overlay bundle containing only add/update differences.
       operationId: previewTenantConfigOverlay
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       requestBody:
         required: true
         content:
@@ -9537,7 +9585,7 @@ paths:
         Returns a tenant/job matrix for schedule, queue, window, calendar, template and channel drift.
       operationId: compareTenantJobConfigMatrix
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       requestBody:
         required: true
         content:
@@ -9900,7 +9948,7 @@ paths:
       summary: List tenants
       operationId: listTenants
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: keyword
           in: query
@@ -9940,7 +9988,7 @@ paths:
         响应从单纯 tenant 改为 `{tenant, configInit?, readiness}`(superset,向后兼容)。
       operationId: createTenant
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       requestBody:
         required: true
         content:
@@ -10005,7 +10053,7 @@ paths:
         配置复制失败不影响租户记录，失败详情见响应 `configInit` 字段。
       operationId: batchCreateTenants
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       requestBody:
         required: true
         content:
@@ -10089,7 +10137,7 @@ paths:
       summary: Get tenant detail
       operationId: getTenant
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: path
@@ -10108,7 +10156,7 @@ paths:
       summary: Update tenant name / description
       operationId: updateTenant
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: path
@@ -10150,7 +10198,7 @@ paths:
         每条 blocking 项附 hint(怎么补:在哪个 sheet 填哪个字段)+ docRef(指向 quickstart / 字段说明),向后兼容新增字段。
       operationId: tenantReadiness
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: path
@@ -10175,7 +10223,7 @@ paths:
       summary: Suspend tenant
       operationId: suspendTenant
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: path
@@ -10196,7 +10244,7 @@ paths:
       summary: Activate tenant
       operationId: activateTenant
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: path
@@ -10217,7 +10265,7 @@ paths:
       summary: List user accounts
       operationId: listUsers
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -10256,7 +10304,7 @@ paths:
       summary: Create a console user account (ROLE_ADMIN only)
       operationId: createUser
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       requestBody:
         required: true
         content:
@@ -10298,7 +10346,7 @@ paths:
       operationId: downloadUserBatchTemplate
       summary: Download XLSX account batch template
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       responses:
         '200':
           description: Accounts workbook with tenantId, username, displayName, role columns
@@ -10313,7 +10361,7 @@ paths:
       operationId: previewUserBatch
       summary: Validate up to 500 accounts without writing them
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -10338,7 +10386,7 @@ paths:
       operationId: patchUserBatchPreview
       summary: Correct one row and revalidate the preview
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: token
@@ -10369,7 +10417,7 @@ paths:
       summary: Atomically create all previewed accounts
       description: Initial passwords appear only in this success response. Lost responses require password reset.
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
         - name: token
@@ -10399,7 +10447,7 @@ paths:
       operationId: findUserBatchOperation
       summary: Recover non-sensitive operation status by requestId
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: requestId
           in: query
@@ -10423,7 +10471,7 @@ paths:
       operationId: getUserBatchOperation
       summary: Get own non-sensitive batch result
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: operationId
           in: path
@@ -10447,7 +10495,7 @@ paths:
       summary: Get user account detail
       operationId: getUser
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -10467,7 +10515,7 @@ paths:
       summary: Update displayName and authoritiesCsv
       operationId: updateUser
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -10502,7 +10550,7 @@ paths:
       summary: Reset user password
       operationId: resetUserPassword
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -10536,7 +10584,7 @@ paths:
       summary: Enable user account
       operationId: enableUser
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -10558,7 +10606,7 @@ paths:
       summary: Disable user account
       operationId: disableUser
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: id
           in: path
@@ -10908,7 +10956,7 @@ paths:
       summary: Receive frontend telemetry log entries
       operationId: receiveTelemetryEvents
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       requestBody:
         required: true
         content:
@@ -10964,7 +11012,7 @@ paths:
       description: 按当前租户的已启用规则、渠道及 Webhook 订阅模拟匹配；Job 终态必须提供 jobCode，升级告警必须提供真实 severity，其他不属于实际事件载荷的字段被忽略。不判断事件是否产生，也不执行限流、去重或投递。
       operationId: previewNotificationRoute
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11003,7 +11051,7 @@ paths:
       summary: List notification channels
       operationId: listNotificationChannels
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11023,7 +11071,7 @@ paths:
       operationId: createNotificationChannel
       description: 编码经NFKC规范化、去除控制字符及首尾空白后用于查重和写入；活动渠道（包括并发创建）冲突返回409，软删除渠道可按原主键恢复。
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11061,7 +11109,7 @@ paths:
       summary: Get notification channel detail
       operationId: getNotificationChannel
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11085,7 +11133,7 @@ paths:
       summary: Update notification channel
       operationId: updateNotificationChannel
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11115,7 +11163,7 @@ paths:
       summary: Delete notification channel
       operationId: deleteNotificationChannel
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11145,7 +11193,7 @@ paths:
         message, httpStatus(nullable), errorSummary(nullable)};失败时 errorSummary 返回经凭据遮蔽的发送器错误摘要。
       operationId: testNotificationChannel
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11170,7 +11218,7 @@ paths:
       summary: List notification rules
       operationId: listNotificationRules
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11189,7 +11237,7 @@ paths:
       summary: Create notification rule
       operationId: createNotificationRule
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11221,7 +11269,7 @@ paths:
       summary: Get notification rule detail
       operationId: getNotificationRule
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11246,7 +11294,7 @@ paths:
       summary: Update notification rule
       operationId: updateNotificationRule
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11283,7 +11331,7 @@ paths:
       summary: Delete notification rule
       operationId: deleteNotificationRule
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11309,7 +11357,7 @@ paths:
       summary: Query notification delivery logs
       operationId: listNotificationDeliveryLogs
       security:
-        - bearerAuth: []
+        - consoleCookieAuth: []
       parameters:
         - name: tenantId
           in: query
@@ -11598,6 +11646,7 @@ paths:
       tags: [push]
       summary: Return VAPID public key for browser PushManager.subscribe()
       operationId: getConsolePushVapidPublicKey
+      security: []
       responses:
         '200':
           description: VAPID public key (base64-url)
@@ -11654,13 +11703,16 @@ paths:
 
 components:
   securitySchemes:
-    basicAuth:
-      type: http
-      scheme: basic
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
+    consoleCookieAuth:
+      type: apiKey
+      in: cookie
+      name: batch_console_token
+      description: HttpOnly JWT cookie issued by Console login, OIDC login or token renewal.
+    sseTicketAuth:
+      type: apiKey
+      in: query
+      name: ticket
+      description: One-time EventSource ticket issued by POST /api/console/auth/stream/ticket and valid for five minutes.
   parameters:
     TenantIdHeader:
       name: X-Tenant-Id

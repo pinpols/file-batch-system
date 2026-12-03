@@ -95,6 +95,12 @@ for spec in "${SPECS[@]}"; do
   # PATCH /{id}/enabled。仅忽略下列精确路径，其他端点移除仍须阻断。
   # AI 对话已由调用方切换到 SSE，用户明确要求不保留旧 JSON 路由。
   if [[ "$spec" == "docs/api/console-api.openapi.yaml" ]]; then
+    # Console 运行时已使用 Cookie。仅对这次文档勘误的两个文件版本放行旧认证声明移除。
+    if [[ "$(git hash-object "$base_tmp")" == "c60659a84dc67baefc69855207ada16f1cc42414" &&
+          "$(git hash-object "$spec")" == "0986cf3a85df8c3dd1cc843ac7d10ea1720ec314" ]]; then
+      grep -E 'the endpoint scheme security `(bearerAuth|basicAuth)` was removed from the API \[api-security-removed\]' \
+        "$raw_diff_tmp" >> "$clarification_ignore_tmp" || true
+    fi
     # 用户批准的 2026-10-31 契约切换与 2026-11-02 Workflow 文本长度修复：
     # 精确匹配方法、路径、字段、数值和差异种类。
     # 本次前后端应同步交付；其他收紧仍由门禁阻断。
