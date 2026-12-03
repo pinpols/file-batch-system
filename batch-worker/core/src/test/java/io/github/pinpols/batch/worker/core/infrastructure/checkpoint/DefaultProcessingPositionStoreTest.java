@@ -248,6 +248,33 @@ class DefaultProcessingPositionStoreTest {
         assertThatThrownBy(() -> store.deleteStage(TENANT, INSTANCE, ProcessingStage.GENERATE, null))
                 .isInstanceOf(IllegalStateException.class);
         assertMetric("GENERATE", "delete", "failure", 1.0);
+
+        // 验证接口默认方法 deleteStage 回退到 deleteAllStages
+        var deletedAll = new boolean[1];
+        ProcessingPositionStore defaultStore = new ProcessingPositionStore() {
+            @Override
+            public ProcessingPosition load(String tenantId, long pipelineInstanceId, ProcessingStage stage) {
+                return ProcessingPosition.empty();
+            }
+
+            @Override
+            public void advance(
+                    String tenantId,
+                    long pipelineInstanceId,
+                    ProcessingStage stage,
+                    String newMarker,
+                    long processedCountIncrement) {}
+
+            @Override
+            public void markCompleted(String tenantId, long pipelineInstanceId, ProcessingStage stage) {}
+
+            @Override
+            public void deleteAllStages(String tenantId, long pipelineInstanceId) {
+                deletedAll[0] = true;
+            }
+        };
+        defaultStore.deleteStage(TENANT, INSTANCE, ProcessingStage.GENERATE, null);
+        assertThat(deletedAll[0]).isTrue();
     }
 
     private void assertResumeSkipped(String stage, double expected) {
