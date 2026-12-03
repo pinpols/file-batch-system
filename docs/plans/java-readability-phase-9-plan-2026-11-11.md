@@ -506,6 +506,8 @@ L2–L5 是主链路，测试要求最高：每层除了单测，还要跑覆盖
 
 当前工作树共通过 3,646 项定向测试。真实依赖集成用例使用本机 Testcontainers。全量 CI、合并前模块全量测试和部署环境验收尚未运行。
 
+交付检查补充：同步了[资产分区 Readiness](../design/asset-partition-readiness.md#等待探测与恢复)的内部执行路径，并拆开四处嵌套调用。`./mvnw -o -ntp -pl batch-orchestrator,batch-console-api -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=PositionalArgsConventionTest,DispatchChannelSnapshotServiceTest,DefaultConsoleJobApprovalServiceWorkflowTest,AlertmanagerAlertRendererTest,RedisQuotaRuntimeStateServiceTest test` 回归通过 68 项，含架构守护与受影响路径。
+
 ### Task 24：未使用参数、注释掩盖代码、魔法数字（R23、R25、R26）
 
 **Files:**

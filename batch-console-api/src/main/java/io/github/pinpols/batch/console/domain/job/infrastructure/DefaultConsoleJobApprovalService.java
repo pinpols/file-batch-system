@@ -236,12 +236,13 @@ public class DefaultConsoleJobApprovalService implements ConsoleJobApprovalServi
         }
         FrozenBatch snapshot = new FrozenBatch(
                 input.identity().bizDate(), input.identity().calendarCode(), input.policyCode(), targets);
-        return operationStore.prepare(new BatchDayCatchUpOperationStore.Prepare(
+        BatchDayCatchUpOperationStore.Prepare operation = new BatchDayCatchUpOperationStore.Prepare(
                 input.tenantId(),
                 input.idempotencyKey(),
                 requestJson,
                 JsonUtils.toJson(snapshot),
-                JsonUtils.toJson(pending)));
+                JsonUtils.toJson(pending));
+        return operationStore.prepare(operation);
     }
 
     private FrozenTarget freezeCatchUpTarget(

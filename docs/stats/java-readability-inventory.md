@@ -9,7 +9,7 @@
 |---|---:|
 | 生产 Java 源文件 | 3136 |
 | CGLIB 自注入类 | 0 |
-| `Map<String, Object>` 出现次数 | 2236 |
+| `Map<String, Object>` 出现次数 | 2237 |
 | 含 Map 的源文件 | 419 |
 | public Map 契约候选 | 60 |
 | public Map 契约候选文件 | 44 |
@@ -109,7 +109,7 @@
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/view/FileGovernanceViews.java` | `L98: public Map<String, Object> toCacheValues`<br>`L118: public Map<String, Object> toCacheValues` |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/domain/view/SensorFileArrivalView.java` | `L29: public Map<String, Object> toProbeOutput` |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/infrastructure/mybatis/MapJsonbTypeHandler.java` | `L39: public Map<String, Object> getNullableResult`<br>`L44: public Map<String, Object> getNullableResult`<br>`L49: public Map<String, Object> getNullableResult` |
-| `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/service/DispatchChannelSnapshotService.java` | `L40: public Map<String, Object> pin`<br>`L193: public Map<String, Object> pinWorkflowReplay` |
+| `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/service/DispatchChannelSnapshotService.java` | `L40: public Map<String, Object> pin`<br>`L192: public Map<String, Object> pinWorkflowReplay` |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/service/DispatchSecretSnapshotResolver.java` | `L32: public Map<String, Object> pin` |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/service/FileTemplateSnapshotService.java` | `L45: public Map<String, Object> pin`<br>`L104: public Map<String, Object> pinWorkflowReplay` |
 | `batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/PlatformFileRecordRepository.java` | `L36: public Map<String, Object> loadFileRecord`<br>`L52: public Map<String, Object> loadFileRecordByStoragePath` |

@@ -83,7 +83,8 @@ public class AlertmanagerAlertRenderer {
         structured.put("truncatedAlerts", payload.truncatedAlerts());
         structured.put(LABEL_SEVERITY, severity);
         structured.put("alertnames", summary.names());
-        structured.put("alerts", List.copyOf(alerts.subList(0, summary.shown())));
+        List<AlertmanagerAlert> displayedAlerts = alerts.subList(0, summary.shown());
+        structured.put("alerts", List.copyOf(displayedAlerts));
         String renderedBody = summary.body().toString();
         structured.put("text", renderedBody);
 

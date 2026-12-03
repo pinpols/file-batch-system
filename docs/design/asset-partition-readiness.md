@@ -51,6 +51,10 @@ BFS 的下游 readiness 不能只看 `job_instance` 最新 attempt 是否成功�
 | `versionNo / payloadJson` | 通过 `asset_partition.result_version_id` 关联 `result_version` |
 | `jobInstanceId / payloadStorage / payloadRef` | `asset_partition` 快照字段 |
 
+## 等待探测与恢复
+
+`ReadinessWaitService.sweep` 在等待记录所属租户下先登记探测，再检查依赖集合。全部依赖就绪时，只有 Trigger 返回 `LAUNCHED` 才尝试把等待标记为 `RELEASED`。返回 `NOT_READY` 或 `FAILED` 时保留 `PENDING`，返回 `ALREADY_TERMINATED` 时终结等待并解除批日结算阻塞。依赖未齐时按原截止时间等待，到期后尝试标记 `TIMED_OUT`。只有条件更新实际命中一行时，才计入释放或超时指标。
+
 ## 写入时机
 
 `ResultVersionWriter.writeOnTerminal` 在以下条件满足时物化:
@@ -136,6 +140,7 @@ Prometheus / Alertmanager 模板已同步:
 
 - 2026-11-11 Java 可读性阶段 9 重构只调整了 `AssetPartitionService`(私有方法 `loadDataAssetId` 改名为 `ensureDataAssetId`)与 `DefaultTriggerService`(`verifyCatchUpSubmission` 守卫提取为具名布尔)的内部写法,readiness 判定、接口与数据契约不变,详见 [Java 可读性阶段 9 计划](../plans/java-readability-phase-9-plan-2026-11-11.md)。
 - 2026-11-12 Java 可读性阶段 9 R26 把 `DefaultTriggerService` 外部事件字段的长度字面量 128 / 128 / 256 改为引用 `TriggerExternalEventService.EXTERNAL_EVENT_CODE_MAX_LENGTH`、`EXTERNAL_EVENT_SOURCE_MAX_LENGTH`、`EXTERNAL_EVENT_ID_MAX_LENGTH`;取值、校验语义与 readiness 判定均不变。
+- 2026-12-03 [Java 可读性 Task 23](../plans/java-readability-phase-9-plan-2026-11-11.md#2026-12-03-实施记录) 把单条探测与恢复从 sweep 循环下沉，把版本生效决策与实体装配从结果写入主流程分开，并在 Trigger 工作流目标守卫后移除重复条件。写入顺序、恢复状态与接口错误码沿用原有规则。`ReadinessWaitServiceTest`、`ReadinessWaitFairnessIntegrationTest` 和 `DefaultTriggerServiceTest` 覆盖了本轮回归。
 - 2026-11-14 R26 后续轮把 `ReadinessWaitReconciler` 每轮 sweep 的批大小字面量 100 改为私有常量 `SWEEP_BATCH_SIZE`;取值与 readiness 判定不变,详见 [Java 可读性复评](../audit/java-readability-reassessment-2026-11-11.md)。
 
 ## 变更记录

@@ -206,11 +206,13 @@ public class RedisQuotaRuntimeStateService implements QuotaRuntimeStateService {
             ReservationWindow window,
             String key,
             int slidingHours) {
-        return redis.evalList(
+        String requestTimeMillis = Long.toString(window.nowMillis());
+        int baseCap = request.policy().baseCap();
+        List<Object> reservationResult = redis.evalList(
                 EVAL_RESERVE_SCRIPT,
                 key,
-                Long.toString(window.nowMillis()),
-                Integer.toString(request.policy().baseCap()),
+                requestTimeMillis,
+                Integer.toString(baseCap),
                 Integer.toString(precheck.normalizedBurst()),
                 Integer.toString(precheck.normalizedRequested()),
                 Long.toString(request.currentActiveCount()),
@@ -218,6 +220,7 @@ public class RedisQuotaRuntimeStateService implements QuotaRuntimeStateService {
                 Long.toString(window.calendarStartMillis()),
                 Long.toString(window.calendarEndMillis()),
                 Integer.toString(slidingHours));
+        return reservationResult;
     }
 
     private ResourceCheck handleReservationBackendFailure(QuotaReservationRequest request, DataAccessException ex) {

@@ -116,10 +116,9 @@ public class DispatchChannelSnapshotService {
             captureReplayChannel(request, capture, channelCode, selectedChannel);
         }
         validateSecretBindings(capture.decodedSnapshots(), capture.secretBindings());
-        return new ReplayDispatchSelection(
-                Map.copyOf(capture.protectedSnapshots()),
-                Collections.unmodifiableMap(capture.secretBindings()),
-                JobType.DISPATCH.code());
+        Map<String, String> protectedSnapshots = Map.copyOf(capture.protectedSnapshots());
+        Map<String, Object> secretBindings = Collections.unmodifiableMap(capture.secretBindings());
+        return new ReplayDispatchSelection(protectedSnapshots, secretBindings, JobType.DISPATCH.code());
     }
 
     private Set<?> replayOriginalChannels(
