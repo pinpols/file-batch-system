@@ -1,5 +1,7 @@
 package io.github.pinpols.batch.worker.core.infrastructure.checkpoint;
 
+import java.time.OffsetDateTime;
+
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -110,6 +112,18 @@ public class DefaultProcessingPositionStore implements ProcessingPositionStore {
             recordAllStages("delete", "success");
         } catch (RuntimeException exception) {
             recordAllStages("delete", "failure");
+            throw exception;
+        }
+    }
+
+    @Override
+    public void deleteStage(
+            String tenantId, long pipelineInstanceId, ProcessingStage stage, OffsetDateTime expectedStartedAt) {
+        try {
+            mapper.deleteByInstanceAndStage(tenantId, pipelineInstanceId, stage.code(), expectedStartedAt);
+            recordCheckpointMetric(stage, "delete", "success");
+        } catch (RuntimeException exception) {
+            recordCheckpointMetric(stage, "delete", "failure");
             throw exception;
         }
     }

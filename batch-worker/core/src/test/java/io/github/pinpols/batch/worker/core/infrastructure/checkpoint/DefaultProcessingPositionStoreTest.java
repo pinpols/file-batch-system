@@ -235,6 +235,21 @@ class DefaultProcessingPositionStoreTest {
         verify(mapper).findByInstanceAndStage(TENANT, INSTANCE, "LOAD");
     }
 
+    @Test
+    @DisplayName("deleteStage 透传运行代际围栏并记录 stage 级删除指标，异常时记录失败")
+    void shouldDelegateDeleteStageWithFenceAndRecordMetrics() {
+        var startedAt = OffsetDateTime.parse("2026-12-03T04:00:00Z");
+        store.deleteStage(TENANT, INSTANCE, ProcessingStage.GENERATE, startedAt);
+        verify(mapper).deleteByInstanceAndStage(TENANT, INSTANCE, "GENERATE", startedAt);
+        assertMetric("GENERATE", "delete", "success", 1.0);
+
+        when(mapper.deleteByInstanceAndStage(TENANT, INSTANCE, "GENERATE", null))
+                .thenThrow(new IllegalStateException("db down"));
+        assertThatThrownBy(() -> store.deleteStage(TENANT, INSTANCE, ProcessingStage.GENERATE, null))
+                .isInstanceOf(IllegalStateException.class);
+        assertMetric("GENERATE", "delete", "failure", 1.0);
+    }
+
     private void assertResumeSkipped(String stage, double expected) {
         assertThat(meterRegistry
                         .get(DefaultProcessingPositionStore.METRIC_RESUME_SKIPPED)

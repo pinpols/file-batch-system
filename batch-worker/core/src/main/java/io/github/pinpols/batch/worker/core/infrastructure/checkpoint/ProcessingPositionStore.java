@@ -1,5 +1,7 @@
 package io.github.pinpols.batch.worker.core.infrastructure.checkpoint;
 
+import java.time.OffsetDateTime;
+
 /**
  * ADR-038 续跑位点抽象 — Import LOAD / Export GENERATE 阶段共用。
  *
@@ -41,4 +43,12 @@ public interface ProcessingPositionStore {
      * pipelineInstanceId} 续跑会跳过已删 chunk 造成数据永久缺失。
      */
     void deleteAllStages(String tenantId, long pipelineInstanceId);
+
+    /**
+     * 在当前运行代际围栏下作废单个 stage 的旧位点（如 Export 拒用旧文件重建时），避免新生成在旧行数上累加或被旧 completed 标记拦截。
+     */
+    default void deleteStage(
+            String tenantId, long pipelineInstanceId, ProcessingStage stage, OffsetDateTime expectedStartedAt) {
+        deleteAllStages(tenantId, pipelineInstanceId);
+    }
 }

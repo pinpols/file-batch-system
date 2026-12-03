@@ -23,8 +23,8 @@
 
 | 指标 | 数量 |
 |---|---:|
-| `try` 语句 | 1492 |
-| `catch` 子句 | 1394 |
+| `try` 语句 | 1493 |
+| `catch` 子句 | 1395 |
 | `catch (Exception/Throwable)` | 328 |
 | `else` 分支 | 414 |
 | `else if` 分支 | 125 |

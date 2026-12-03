@@ -3,6 +3,7 @@ package io.github.pinpols.batch.worker.core.mapper;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.InputStream;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
@@ -225,9 +226,40 @@ class PipelineProgressMapperIntegrationTest {
     }
 
     @Test
+    @DisplayName("deleteByInstanceAndStage: 仅删除目标 stage，且运行代际 started_at 失配时拒绝删除")
+    void deleteByInstanceAndStage_respectsStageAndRunFence() {
+        var currentRun = OffsetDateTime.parse("2026-12-03T04:00:00Z");
+        var staleRun = OffsetDateTime.parse("2026-12-03T03:00:00Z");
+        jdbc.update(
+                "INSERT INTO batch.pipeline_instance(id, tenant_id, started_at) VALUES (?, ?, ?)",
+                305L,
+                "ta",
+                currentRun);
+        try (SqlSession session = sqlSessionFactory.openSession(true)) {
+            PipelineProgressMapper mapper = session.getMapper(PipelineProgressMapper.class);
+            mapper.advance(new PipelineProgressAdvanceParam("ta", 305L, "GENERATE", "1024|L|800", 800L));
+            mapper.advance(new PipelineProgressAdvanceParam("ta", 305L, "LOAD", "50", 50L));
+
+            // 过期代际围栏不得清除新代际位点
+            assertThat(mapper.deleteByInstanceAndStage("ta", 305L, "GENERATE", staleRun))
+                    .isZero();
+            assertThat(mapper.findByInstanceAndStage("ta", 305L, "GENERATE").processedCount())
+                    .isEqualTo(800L);
+
+            // 匹配代际围栏仅删除 GENERATE，保留同实例其他 stage
+            assertThat(mapper.deleteByInstanceAndStage("ta", 305L, "GENERATE", currentRun))
+                    .isEqualTo(1);
+            assertThat(mapper.findByInstanceAndStage("ta", 305L, "GENERATE")).isNull();
+            assertThat(mapper.findByInstanceAndStage("ta", 305L, "LOAD").processedCount())
+                    .isEqualTo(50L);
+        }
+    }
+
+    @Test
     @DisplayName("mapper XML 与列定义可解析装配(select/insert/delete 全绑定)")
     void shouldResolveAllMapperStatements_whenXmlIsParsed() {
-        List<String> ids = List.of("findByInstanceAndStage", "advance", "markCompleted", "deleteByInstance");
+        List<String> ids = List.of(
+                "findByInstanceAndStage", "advance", "markCompleted", "deleteByInstance", "deleteByInstanceAndStage");
         for (String id : ids) {
             assertThat(sqlSessionFactory
                             .getConfiguration()
