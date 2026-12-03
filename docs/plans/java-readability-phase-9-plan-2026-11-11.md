@@ -476,7 +476,7 @@ L2–L5 是主链路，测试要求最高：每层除了单测，还要跑覆盖
 - [x] **Step 3：按序列抽取。** 每个步骤抽成以业务意图命名的私有方法，入口方法只剩步骤调用和守卫返回。只有存在独立变化原因或需要事务代理边界时，才抽到协作类，并在 PR 描述中写明原因。锁、事务、查询和写入的次数与顺序都不变。
 - [x] **Step 4：跑 Step 1 列出的单测和本层集成测试**，定向测试结果见本地验证记录。
 - [x] **Step 5：对照 4 条验收标准自查**，结论填进 CSV 的 `decision` 列。
-- [ ] **Step 6：提交**（每个方法一个提交）`refactor(<模块>): read <方法名> as a sequence of steps`。
+- [x] **Step 6：提交。** 本轮统一提交 Task 23，经核心流程、支撑功能和 Controller 三组组织审查。
 
 #### 2026-12-03 实施记录
 
@@ -491,7 +491,7 @@ L2–L5 是主链路，测试要求最高：每层除了单测，还要跑覆盖
 
 每条候选的变更或保留理由已写入[原候选清单](../audit/java-readability-reassessment-2026-11-11-candidates.csv)。另处理逐层表点名的批量认领与回报、日历依赖复核、Worker 消费及部分短路命名，不计入初始候选数字。保留逐项事务、结果计数、异常隔离等同一职责的连续流程，避免为了行数把它拆成薄壳。
 
-[#1527](https://github.com/pinpols/file-batch-system/pull/1527) 已合入 `cd6ceb34a`。本轮工作树同步到包含它和 #1528 的 `8253e5295`，同步无冲突。`ConsoleFileQueryService` 的重叠编辑通过三方合并检查。进度缓存候选由 #1527 的实现承接，`PipelineStageProgressCache.java` 相对该基线无差异。原步骤 6 的交付动作独立于本轮本地实施。
+[#1527](https://github.com/pinpols/file-batch-system/pull/1527) 已合入 `cd6ceb34a`。本轮工作树同步到包含它和 #1528 的 `8253e5295`，同步无冲突。`ConsoleFileQueryService` 的重叠编辑通过三方合并检查。进度缓存候选由 #1527 的实现承接，`PipelineStageProgressCache.java` 相对该基线无差异。本轮为 Task 23 整体交付，PR 说明按原阶段列出审查范围。
 
 #### 本地验证
 
