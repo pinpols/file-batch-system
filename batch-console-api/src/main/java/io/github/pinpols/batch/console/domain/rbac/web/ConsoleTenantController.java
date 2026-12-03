@@ -98,7 +98,8 @@ public class ConsoleTenantController {
                 request.getDescription(),
                 request.getUsername(),
                 request.getPassword(),
-                resolveOperator(authentication));
+                resolveOperator(authentication),
+                request.getAllowSharedWorkerFallback());
         ConfigInitOption initOption = new ConfigInitOption(request.getInitConfigFrom(), request.getInitMode());
         return responseFactory.success(tenantService.provisionTenant(createCommand, initOption));
     }
@@ -127,8 +128,8 @@ public class ConsoleTenantController {
             targetTenantParam = "#tenantId")
     public CommonResponse<ConsoleTenantResponse> update(
             @PathVariable String tenantId, @Validated @RequestBody UpdateTenantRequest request) {
-        ConsoleTenantResponse updatedTenant =
-                tenantService.updateTenant(tenantId, request.getTenantName(), request.getDescription());
+        ConsoleTenantResponse updatedTenant = tenantService.updateTenant(
+                tenantId, request.getTenantName(), request.getDescription(), request.getAllowSharedWorkerFallback());
         return responseFactory.success(updatedTenant);
     }
 

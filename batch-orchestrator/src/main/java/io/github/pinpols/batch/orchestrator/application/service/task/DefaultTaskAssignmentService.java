@@ -33,7 +33,6 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.IdGenerator;
 import io.github.pinpols.batch.common.utils.JsonUtils;
 import io.github.pinpols.batch.orchestrator.config.PartitionLeaseProperties;
-import io.github.pinpols.batch.orchestrator.config.ResourceSchedulerProperties;
 import io.github.pinpols.batch.orchestrator.domain.entity.JobExecutionLogEntity;
 import io.github.pinpols.batch.orchestrator.domain.entity.JobInstanceEntity;
 import io.github.pinpols.batch.orchestrator.domain.entity.JobPartitionEntity;
@@ -51,6 +50,7 @@ import io.github.pinpols.batch.orchestrator.domain.param.UpdateTaskStatusParam;
 import io.github.pinpols.batch.orchestrator.domain.query.JobExecutionLogQuery;
 import io.github.pinpols.batch.orchestrator.domain.query.JobTaskQuery;
 import io.github.pinpols.batch.orchestrator.domain.view.JobDefinitionView;
+import io.github.pinpols.batch.orchestrator.infrastructure.scheduler.SharedWorkerFallbackPolicy;
 import io.github.pinpols.batch.orchestrator.mapper.JobDefinitionMapper;
 import io.github.pinpols.batch.orchestrator.mapper.JobExecutionLogMapper;
 import io.github.pinpols.batch.orchestrator.mapper.JobInstanceMapper;
@@ -96,7 +96,7 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
     private final WorkerRegistryMapper workerRegistryMapper;
     private final JobDefinitionMapper jobDefinitionMapper;
     private final PartitionLeaseProperties partitionLeaseProperties;
-    private final ResourceSchedulerProperties resourceSchedulerProperties;
+    private final SharedWorkerFallbackPolicy sharedWorkerFallbackPolicy;
     private final MeterRegistry meterRegistry;
 
     @Override
@@ -937,8 +937,8 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
         if (isOnlineWorker(primary)) {
             return primary;
         }
-        String fallbackTenant = resourceSchedulerProperties.getSharedTenantFallback();
-        if (EmptyValues.isBlank(fallbackTenant) || fallbackTenant.equals(tenantId)) {
+        String fallbackTenant = sharedWorkerFallbackPolicy.resolveFallbackTenant(tenantId);
+        if (EmptyValues.isBlank(fallbackTenant)) {
             return null;
         }
         WorkerRegistryEntity fallback = workerRegistryMapper.selectByTenantAndWorkerCode(fallbackTenant, workerCode);

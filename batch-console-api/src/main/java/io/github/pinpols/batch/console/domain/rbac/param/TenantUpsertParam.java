@@ -9,4 +9,5 @@ public class TenantUpsertParam {
     private String status;
     private String description;
     private String createdBy;
+    private Boolean allowSharedWorkerFallback = Boolean.TRUE;
 }

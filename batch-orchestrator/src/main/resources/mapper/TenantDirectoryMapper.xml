@@ -12,4 +12,10 @@
         from batch.tenant
         order by tenant_id
     </select>
+    <select id="selectAllowSharedWorkerFallback" resultType="java.lang.Boolean">
+        select allow_shared_worker_fallback
+        from batch.tenant
+        where tenant_id = #{tenantId}
+        limit 1
+    </select>
 </mapper>

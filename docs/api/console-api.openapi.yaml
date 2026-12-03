@@ -10030,6 +10030,10 @@ paths:
                   enum: [SKIP_EXISTING, UPSERT]
                   nullable: true
                   description: 配置复制模式,默认 SKIP_EXISTING;仅 initConfigFrom 非空时生效。
+                allowSharedWorkerFallback:
+                  type: boolean
+                  nullable: true
+                  description: 是否允许在无专属 ONLINE Worker 时回退到平台共享 Worker 池；默认 true。
       responses:
         '200':
           description: Provision result (tenant + optional configInit + readiness)
@@ -10177,6 +10181,10 @@ paths:
                 description:
                   type: string
                   maxLength: 512
+                allowSharedWorkerFallback:
+                  type: boolean
+                  nullable: true
+                  description: 是否允许在无专属 ONLINE Worker 时回退到平台共享 Worker 池；null 表示保持原值。
       responses:
         '200':
           description: Updated tenant
@@ -17864,6 +17872,10 @@ components:
           description: Runtime executor capabilities reported at worker registration; informational only.
           items:
             $ref: '#/components/schemas/WorkerTaskCapability'
+        sharedFallback:
+          type: boolean
+          nullable: true
+          description: 是否来自平台共享 Worker 池回退（true 时租户管理员仅只读可见）。
       required: [id, tenantId, workerCode, workerGroup, status, heartbeatAt]
     WorkerTaskCapability:
       type: object
@@ -19741,6 +19753,9 @@ components:
         updatedAt:
           type: string
           format: date-time
+        allowSharedWorkerFallback:
+          type: boolean
+          description: 是否允许在无专属 ONLINE Worker 时回退到平台共享 Worker 池。
       required: [tenantId, tenantName, status]
 
     TenantConfigBatchInitRequest:

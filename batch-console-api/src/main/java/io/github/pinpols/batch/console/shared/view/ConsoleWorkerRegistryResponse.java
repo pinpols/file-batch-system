@@ -25,7 +25,40 @@ public record ConsoleWorkerRegistryResponse(
         Instant drainDeadlineAt,
         /** Worker 实际监听 HTTP 端口；NULL=未上报（老 worker / 老 SDK / 非 web 上下文）。 */
         Integer port,
-        List<WorkerTaskCapabilityDto> taskCapabilities) {
+        List<WorkerTaskCapabilityDto> taskCapabilities,
+        /** 是否来自平台共享 Worker 池回退（true 时租户管理员仅只读可见，不可执行排空/下线等管控操作）。 */
+        Boolean sharedFallback) {
+
+    public ConsoleWorkerRegistryResponse(
+            Long id,
+            String tenantId,
+            String workerCode,
+            String workerGroup,
+            Object capabilityTags,
+            String resourceTag,
+            String status,
+            Instant heartbeatAt,
+            Integer currentLoad,
+            Instant drainStartedAt,
+            Instant drainDeadlineAt,
+            Integer port,
+            List<WorkerTaskCapabilityDto> taskCapabilities) {
+        this(
+                id,
+                tenantId,
+                workerCode,
+                workerGroup,
+                capabilityTags,
+                resourceTag,
+                status,
+                heartbeatAt,
+                currentLoad,
+                drainStartedAt,
+                drainDeadlineAt,
+                port,
+                taskCapabilities,
+                Boolean.FALSE);
+    }
 
     public ConsoleWorkerRegistryResponse(
             Long id,
@@ -53,6 +86,7 @@ public record ConsoleWorkerRegistryResponse(
                 drainStartedAt,
                 drainDeadlineAt,
                 port,
-                List.of());
+                List.of(),
+                Boolean.FALSE);
     }
 }

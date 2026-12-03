@@ -38,6 +38,7 @@ import io.github.pinpols.batch.orchestrator.domain.param.AssignWorkerParam;
 import io.github.pinpols.batch.orchestrator.domain.param.RenewLeaseBatchRow;
 import io.github.pinpols.batch.orchestrator.domain.param.RenewLeaseParam;
 import io.github.pinpols.batch.orchestrator.domain.view.JobDefinitionView;
+import io.github.pinpols.batch.orchestrator.infrastructure.scheduler.SharedWorkerFallbackPolicy;
 import io.github.pinpols.batch.orchestrator.mapper.JobDefinitionMapper;
 import io.github.pinpols.batch.orchestrator.mapper.JobExecutionLogMapper;
 import io.github.pinpols.batch.orchestrator.mapper.JobInstanceMapper;
@@ -102,7 +103,7 @@ class DefaultTaskAssignmentServiceTest {
                 workerRegistryMapper,
                 jobDefinitionMapper,
                 leaseProps,
-                resourceProps,
+                SharedWorkerFallbackPolicy.of(resourceProps),
                 new SimpleMeterRegistry());
     }
 
