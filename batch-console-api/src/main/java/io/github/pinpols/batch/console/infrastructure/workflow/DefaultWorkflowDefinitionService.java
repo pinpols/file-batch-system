@@ -203,7 +203,10 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
 
         String dependsOnJobCode = validateCanvasUpdate(resolvedTenant, id, def, body);
 
-        updateDefinitionVersion(resolvedTenant, id, request, body, def, dependsOnJobCode);
+        WorkflowDefinitionVersionUpdateParam versionedUpdate =
+                buildVersionedUpdateParam(resolvedTenant, id, request, body, def, dependsOnJobCode);
+        int rows = definitionMapper.updateAndBumpVersion(versionedUpdate);
+        requireVersionUpdated(rows, request.getExpectedVersion(), def.getVersion());
 
         Map<String, String> existingNodeParams = writeSupport.readNodeParams(resolvedTenant, id);
         nodeMapper.deleteByWorkflowDefinitionId(id);
@@ -229,14 +232,14 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
         }
     }
 
-    private void updateDefinitionVersion(
+    private WorkflowDefinitionVersionUpdateParam buildVersionedUpdateParam(
             String resolvedTenant,
             Long id,
             WorkflowDefinitionFullUpdateRequest request,
             WorkflowDefinitionSaveRequest body,
             WorkflowDefinitionEntity def,
             String dependsOnJobCode) {
-        WorkflowDefinitionVersionUpdateParam versionedUpdate = WorkflowDefinitionVersionUpdateParam.builder()
+        return WorkflowDefinitionVersionUpdateParam.builder()
                 .tenantId(resolvedTenant)
                 .id(id)
                 .expectedVersion(request.getExpectedVersion())
@@ -251,13 +254,15 @@ public class DefaultWorkflowDefinitionService implements WorkflowDefinitionServi
                 .dependsOnJobCode(dependsOnJobCode)
                 .description(def.getDescription())
                 .build();
-        int rows = definitionMapper.updateAndBumpVersion(versionedUpdate);
+    }
+
+    private void requireVersionUpdated(int rows, Integer expectedVersion, Integer currentVersion) {
         if (rows == 0) {
             throw BizException.of(
                     ResultCode.CONFLICT,
                     "error.workflow_full_update.version_conflict",
-                    request.getExpectedVersion(),
-                    def.getVersion());
+                    expectedVersion,
+                    currentVersion);
         }
     }
 

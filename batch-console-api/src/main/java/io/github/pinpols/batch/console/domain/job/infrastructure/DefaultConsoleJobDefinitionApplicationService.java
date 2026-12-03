@@ -517,21 +517,25 @@ public class DefaultConsoleJobDefinitionApplicationService implements ConsoleJob
         cacheInvalidationService.evictJobDefinition(resolved, request.getNewJobCode());
         singleJobWorkflowProvisioner.provision(copied);
         jobDefinitionMapper.copyJobMonitoringPolicy(resolved, id, copied.getId(), operator);
-        applyCopyOverrides(request, copied, resolved, operator);
+        CopyOverride override = prepareCopyOverride(request, copied.getId(), resolved, operator);
+        jobDefinitionMapper.updateJobDefinitionMaintenance(override.param());
+        JobDefinitionView refreshedCopy = override.refreshedCopy();
+        Integer copiedSoftRuntimeSeconds = valueOrZero(refreshedCopy.getSoftRuntimeSeconds());
+        upsertMonitoringPolicy(resolved, refreshedCopy.getId(), refreshedCopy, copiedSoftRuntimeSeconds, operator);
         JobDefinitionView copiedDefinition = jobDefinitionMapper.selectByUniqueKey(resolved, request.getNewJobCode());
         return toResponse(copiedDefinition);
     }
 
-    private void applyCopyOverrides(
-            JobDefinitionCopyRequest request, JobDefinitionView copied, String resolved, String operator) {
-        JobDefinitionView refreshedCopy = jobDefinitionMapper.selectById(resolved, copied.getId());
-        copied = Preconditions.requireFound(refreshedCopy, "copied job definition not found");
+    private CopyOverride prepareCopyOverride(
+            JobDefinitionCopyRequest request, Long copiedId, String resolved, String operator) {
+        JobDefinitionView selected = jobDefinitionMapper.selectById(resolved, copiedId);
+        JobDefinitionView refreshedCopy = Preconditions.requireFound(selected, "copied job definition not found");
         JobDefinitionMaintenanceUpdateParam param =
-                JobDefinitionCopyOverrideMapper.create(request, copied, resolved, operator);
-        jobDefinitionMapper.updateJobDefinitionMaintenance(param);
-        Integer copiedSoftRuntimeSeconds = valueOrZero(copied.getSoftRuntimeSeconds());
-        upsertMonitoringPolicy(resolved, copied.getId(), copied, copiedSoftRuntimeSeconds, operator);
+                JobDefinitionCopyOverrideMapper.create(request, refreshedCopy, resolved, operator);
+        return new CopyOverride(refreshedCopy, param);
     }
+
+    private record CopyOverride(JobDefinitionView refreshedCopy, JobDefinitionMaintenanceUpdateParam param) {}
 
     private ConsoleJobDefinitionResponse toResponse(JobDefinitionView e) {
         List<String> existingDependencies = resolveExistingDependencies(e);
