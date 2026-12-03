@@ -7,7 +7,7 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3137 |
+| 生产 Java 源文件 | 3138 |
 | CGLIB 自注入类 | 0 |
 | `Map<String, Object>` 出现次数 | 2237 |
 | 含 Map 的源文件 | 419 |
@@ -34,7 +34,7 @@
 | 模块 | 生产 Java 文件 |
 |---|---:|
 | `batch-common` | 368 |
-| `batch-console-api` | 1267 |
+| `batch-console-api` | 1268 |
 | `batch-orchestrator` | 801 |
 | `batch-trigger` | 135 |
 | `batch-worker` | 461 |
@@ -61,7 +61,7 @@
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/config/DefaultConsoleTenantConfigCopyService.java` | 1049 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/workflow/DefaultWorkflowNodeDispatchService.java` | 1039 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/replay/WorkflowRunReplayPreviewService.java` | 992 |
-| `batch-console-api/src/main/java/io/github/pinpols/batch/console/application/ops/ConsoleOpsQueryService.java` | 962 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/application/ops/ConsoleOpsQueryService.java` | 971 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultFileGovernanceService.java` | 959 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/task/DefaultTaskAssignmentService.java` | 959 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/config/DefaultTenantConfigPackageExcelService.java` | 956 |
