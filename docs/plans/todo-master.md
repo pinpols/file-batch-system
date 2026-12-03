@@ -1,18 +1,22 @@
 # 当前待办唯一索引
 
+本仓待办统一登记在本页。源码与专题文档通过事项编号或链接引用本页，并在各自位置维护必要的背景、操作步骤或验收证据。
+
 ## 后端执行顺序
 
-2026-11-21 复核基线为后端 `main` 的 `51c82f49b`，[Full CI 已通过](https://github.com/pinpols/file-batch-system/actions/runs/44897666339)。以下为后端排期建议。全量事项仍见[统一索引](#2026-11-03全部开放事项统一索引)，各专题原文维护验收条件。
+2026-12-04 复核后端 `main` 的 `63de3a982`，[Full CI 已通过](https://github.com/pinpols/file-batch-system/actions/runs/47149064429)。以下为现有事项的执行顺序建议。完整导航见[统一索引](#2026-11-03全部开放事项统一索引)，各专项维护各自的关闭条件。
 
 | 顺序 | 现有事项与状态 | 下一步与依赖 |
 |---|---|---|
-| 1 · 正式上线前 | 联合发布与晋级 · 等待 staging 接入。GitHub Environment 仅见 `release-publish`，Compose staging 工作流没有运行记录。 | 由运维确认目标主机、环境配置和部署权限，固定同一候选的前后端 SHA 与镜像 digest，建立已验收的稳定回滚基线，再接生产审批和晋级。[Compose CD 待办](../runbook/compose-cd-roadmap.md#8-待办) |
-| 2 · 正式上线前 | 目标环境联验 · 等待候选部署。2026-11-22 复核：前后端的 GitHub Deployments 仍无记录，尚未取得实际 staging 地址或同一候选的 release manifest。Workflow 联合矩阵为 24/36 已验证、12 项部分验证。 | 先核对实际环境前后端镜像 digest 与同一 manifest，一次联验留存主链路、运行角色与租户隔离、目标负载 SLO、Kafka/Outbox 排空和告警送达证据。Console 场景使用同一候选中的配对前端和实际角色。[staging 执行手册](../runbook/go-live-staging-execution.md) · [Workflow 验收矩阵](workflow-daily-integration-acceptance-matrix-2026-10-14.md) |
-| 3 · 正式上线前 | 割接与恢复 · 等待运维、DBA 和生产同构环境。 | 按发布候选和实际部署数据核对迁移耗时与锁影响，演练回滚、整组 Worker 故障恢复及 PITR，保留业务对账和 RTO/RPO 证据。[上线前演练要求](../runbook/go-live-readiness.md) |
-| 4 · 下一项后端验证 | **BF-20261122-01 → BF-20261120-01 / BF-20261119-01** · 统计修复已完成，下一步做多槽位收益 A/B。 | 端到端汇总已改按根 Workflow 关联，绑定与图读取优化已实施并有定向测试与隔离库证据。下一步在隔离环境按 12/6、基数 100 对 1,500 请求做同构建 A/B，记录根请求 p95、任务完成速率与排空时间。[统计口径](#workflow-统计与-launch-写路径2026-11-22) · [容量台账](#结构瓶颈需业务或容量决策) |
-| 5 · 随发布范围验收 | 文件入口、配置失效、分账号与身份联验 · 各自有本地或 CI 证据。 | 对候选实际启用的能力验收真实存储和多实例扫描、独立进程配置失效及混版、运行角色切换。OIDC 在试点有真实 IdP 时推进。[文件等待与入口扫描](#文件等待与入口扫描2026-11-09) · [当前差异审查清单](#当前差异审查清单) · [OIDC 试点方案](console-oidc-sso-integration-plan-2026-10-09.md) |
-| 6 · 工程维护 | 数据库持续治理、Java 可读性阶段 9。 | 数据库按专项证据和实际发布风险排期。可读性 Task 23 已完成本地逐项裁定、实施与定向验证，待交付。[数据库总方案](database-integrity-index-partition-remediation-2026-10-18.md) · [Java 可读性阶段 9](java-readability-phase-9-plan-2026-11-11.md) |
-| 按条件重评 | Worker 扩容、租户分片、积压自适应和业务触发项。 | 容量调整按同条件数据和既定触发条件重新评估。PGP 等能力按实际上线业务范围排期。[容量台账](#结构瓶颈需业务或容量决策) · [条件暂缓](#条件暂缓与范围护栏) |
+| 1 · 发布前，运维 | **staging 接入与联合发布**。本次核对两仓 GitHub Deployments 未见记录，后端 GitHub Environment 仅有 `release-publish`，Compose staging 工作流未见运行记录。 | 确认目标主机、配置和权限，固定配对前后端 SHA、镜像 digest 与 release manifest，验收首个稳定回滚基线，再推进审批和晋级。[Compose CD 待办](../runbook/compose-cd-roadmap.md#8-待办) |
+| 2 · 发布前，平台与应用 | **目标环境业务验收**。Workflow 矩阵 24/36 已验证，12 项已有本地证据，仍需目标拓扑、容量签收或部署后观察。 | 在同一候选验证主链路、角色与租户隔离、配置失效与滚动混版、Kafka/Outbox 排空。Workflow 活跃上限按 W3 顺序验证。候选启用共享 Worker 回退时，核对专属优先、共享回退与租户关闭回退三种结果。[staging 手册](../runbook/go-live-staging-execution.md) · [Workflow 矩阵](workflow-daily-integration-acceptance-matrix-2026-10-14.md) · [活跃上限 W3](workflow-active-run-limit-console-plan-2026-11-28.md#3-交付与验收) |
+| 3 · 发布前，Worker 与运维 | **Worker 恢复和观测联验**。进度、检查点、Import 待登记积压指标及本地 Prometheus 规则已有交付。 | 复用同一候选核对真实存储、多实例扫描、失租与断点恢复、外部回执和幂等。按 OBS-ENV-04/05 验证扩容、缩零、恢复，以及 Prometheus、OTLP、告警触发和解除、最终收件。[Worker 恢复矩阵](worker-design-remediation-plan-2026-11-22.md#第-3-批恢复合同) · [监控验收](#事件与可用性监控目标环境验收2026-10-26) |
+| 4 · 发布前，DBA 与运维 | **迁移、割接和恢复**。D0/D1/D3 有隔离 PostgreSQL 证据，D2 C01/C02/C03 已合入。 | 在目标数据上做 V394 孤儿预检及写入切换协调，核对迁移锁与耗时，演练回滚、整组 Worker 恢复和 PITR，留存数据对账、RTO/RPO。其余引用和索引沿专项证据排期。[引用专项](database-reference-integrity-remediation-2026-10-18.md) · [上线前演练](../runbook/go-live-readiness.md) |
+| 5 · 可在隔离环境推进，Orchestrator 与容量验证 | **Workflow launch 容量 A/B**。BF-20261122-01–03 的统计、绑定与图读取优化已实施。 | 复用 BF-20261120-01 的 12 分区、每副本 6 consumer、业务键基数 100、1,500 请求 @25 rps。核对根请求与子 Job 分别收敛，记录 p95、完成速率、绑定写次数和排空时间。[统计口径](#workflow-统计与-launch-写路径2026-11-22) · [容量台账](#结构瓶颈需业务或容量决策) |
+| 6 · 随实际启用范围，外部平台与业务方 | **外部接入验收**。OIDC、真实 AI provider、供应商通知和外部 Worker 接收端依赖实际凭据或对方可查询证据。 | OIDC 核对真实 IdP 回跳和账号映射。启用 Anthropic 时核对真实网关的流式工具回合与缓存用量计费。外部接收端按恢复矩阵核对原请求身份、回执和重复投递。[OIDC 方案](console-oidc-sso-integration-plan-2026-10-09.md) · [AI 升级评估](../audit/spring-ai-2-1-boot-4-2-upgrade-assessment-2026-11-23.md) |
+| 按触发条件重评 | 租户分片、Worker 扩容、积压自适应、PGP 等业务能力。 | 按既定容量阈值或业务需求重新评估。[容量台账](#结构瓶颈需业务或容量决策) · [条件暂缓](#条件暂缓与范围护栏) |
+
+本轮移出实施待办的事项包括 Java 可读性阶段 9 Task 23（[#1529](https://github.com/pinpols/file-batch-system/pull/1529)）、Console 认证契约与前端类型对齐（[后端 #1530](https://github.com/pinpols/file-batch-system/pull/1530)、[前端 #430](https://github.com/pinpols/batch-console/pull/430)）。Export 生成进度、共享进度和续跑计数已合入，剩余验收见第 3 项。
 
 ## 2026-11-28：三项后端整改
 
@@ -21,7 +25,7 @@
 | 顺序 | 工作项 | 首批交付及继续条件 |
 |---|---|---|
 | 1 | Export 配置入口 P1 | ✅ 已随后端 `#1481`、`#1491` 合入 `main`。统一模板保存、启用和配置包导入的分页校验，补齐错误定位、复合游标重复键边界与兼容回归。[Worker 方案](worker-design-remediation-plan-2026-11-22.md#console-配置入口补齐2026-11-28) |
-| 并行 | 数据库完整性与分区 | D0/D1（叶子 RLS 与归档 75/75）及 D3（Process staging 双库恢复 22/22，`deletion-enabled` 默认关闭）本地真实 PG 17 已验收并合入 `#1481`。D2 C01（V391 配置审批→发布）已合入 `#1483`；C03（V392 同租户复合外键 + V393 清理 V45 单列外键）已合入 `#1486`、`#1489`、`#1490`。C02 已实施 V394 同租户渠道外键与停用策略。其余关系按引用专项跟踪，目标环境试启按独立变更推进。[数据库总方案](database-integrity-index-partition-remediation-2026-10-18.md#2026-11-28-执行切分) |
+| 并行 | 数据库完整性与分区 | D0/D1（叶子 RLS 与归档 75/75）及 D3（Process staging 双库恢复 22/22，`deletion-enabled` 默认关闭）本地真实 PG 17 已验收并合入 `#1481`。D2 C01（V391 配置审批→发布）已合入 `#1483`；C03（V392 同租户复合外键 + V393 清理 V45 单列外键）已合入 `#1486`、`#1489`、`#1490`。C02（V394 同租户渠道外键与停用策略）已随 [#1524](https://github.com/pinpols/file-batch-system/pull/1524) 合入，目标环境仍待预检。其余关系按引用专项跟踪，目标环境试启按独立变更推进。[数据库总方案](database-integrity-index-partition-remediation-2026-10-18.md#2026-11-28-执行切分) |
 | 2 | Workflow 活跃运行上限 | ✅ W1 并发保护（V390 `FOR SHARE` 函数 + 全占槽路径）与 W2 后端 Console API / OpenAPI 及配对前端分别已随后端 `#1481` 与前端 `#412` 合入 `main`；剩余 W3 滚动发布。[Workflow 配置方案](workflow-active-run-limit-console-plan-2026-11-28.md) |
 
 ## 2026-11-03：全部开放事项统一索引
@@ -43,14 +47,13 @@ Worker P1 Export 分页及续跑、P2 Process 增量水位和 Console Export 配
 | 测试时间与业务日 | 共享 E2E 夹具、多次 launch/重试、系统时钟、时区、有效期及新 CI 分片实测，见[2026-11-01 复核](#2026-11-01-测试时间与业务日稳定性复核进行中)。 |
 | Workflow 每日连续性 | R01–R36 的 EX-01–04、R25/R35、I1/I5/I6、最终新库与目标部署，见[共同整合门槛](#workflow-与每日连续性共同整合门槛2026-10-14-修订)、[唯一验收矩阵](workflow-daily-integration-acceptance-matrix-2026-10-14.md)和[整合执行日志](workflow-daily-integration-execution-log-2026-10-14.md)；前端目标 CI/预发布/生产及组合/容量边界见[前端 Workflow 实施方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/workflow-job-pipeline-unification-plan-2026-10-14.md)和[能力承接矩阵](https://github.com/pinpols/batch-console/blob/main/docs/engineering/backend-capability-alignment-plan-2026-10-25.md#关闭矩阵)；G07 结构化参数与凭据校验已于 2026-11-29 完成本地真实认证浏览器 + PostgreSQL 闭环，仅剩目标环境发布验收，见[G07 复验](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-11-29-atomic-config-validation.md)。 |
 | 数据库完整性、索引与分区 | REF/RT/DBSAFE、IDX 候选实施、PART 多库/恢复/持续扩展，见[数据库总方案](database-integrity-index-partition-remediation-2026-10-18.md)、[引用完整性方案](database-reference-integrity-remediation-2026-10-18.md)、[索引方案](database-index-review-remediation-2026-10-18.md)和[分区方案](database-partition-lifecycle-remediation-2026-10-18.md)。 IDX-01（JobInstance 业务日列侧字符串转换）已于 2026-11-04 修复；IDX-02（Webhook 旧式重投 PENDING 无可用索引）已由 V376 修复。 |
-| 前端界面与菜单 | 已交付功能继续按[前端界面与菜单调整台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/frontend-ui-acceptance-2026-11-02.md)做用户验收。手机端 MUI-01–08（5 项 P2、3 项 P3）已随前端 #422 登记，均待整改，见[逐项验收条件](https://github.com/pinpols/batch-console/blob/main/docs/backlog/frontend-ui-acceptance-2026-11-02.md#待整改2026-11-29-手机端-ui)。 |
+| 前端界面与菜单 | 已交付功能继续按[界面与菜单验收台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/frontend-ui-acceptance-2026-11-02.md)做用户验收。手机端实施、交付与复验进度见[前端事项](#前端-todo)。 |
 | 前端列表空态 | 2026-11-07 源码已按[列表空态](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ui-interaction-conventions.md#列表空态)改完，待用户验收。逐页状态见[台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/frontend-ui-acceptance-2026-11-02.md#列表空态对齐2026-11-07)，审查证据见[审查](https://github.com/pinpols/batch-console/blob/main/docs/audits/ui-ux/list-empty-state-review-2026-11-07.md)。 |
 | 前端产品信息架构整改 | 批次 1–4 已随前端 #394、#411 合入，后端菜单清理由 #1482 交付。前端 #414 已留档本地真实后端四角色联调与 E2E 回归；剩余目标环境发布验收，P9-4 还需含真实补跑审批数据的过滤回归。见[前端整改方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/product-ia-remediation-plan-2026-11-06.md#进度)。 |
 | 产品旅程与租户配置 | 四角色/无障碍/完整旅程验收、TCFG 阶段 4、敏感信息分类、容量与多副本组合恢复，见[产品旅程审计](#产品用户旅程对抗审计2026-10-10)和[租户配置主线及旁支](#租户作业配置简化与旁支2026-10-11)。 |
 | 告警与可观测性 | 六类时限告警的部署/供应商验收、OBS-ENV-01–06、生产容量与持续观察，见[时限告警](#作业与-workflow-六类时限告警2026-10-252026-10-26复核)、[监控目标环境验收](#事件与可用性监控目标环境验收2026-10-26)和[容量治理](../runbook/production-capacity-governance.md)。 |
 | AI、使用率与维护降级 | AI 原文留存/权限/成本与真实 provider、使用率业务对账（版本维度、业务租户切换、生产数据证据）、维护降级阈值与全量写按钮验收，以及前端移动软键盘、真实模型并发、provider 限流/超时、受控试生产、后置 HITL 和真实移动设备/其它下游恢复，见[AI 治理方案](ai-assistant-contextual-experience-and-cost-governance-2026-09-29.md)、[使用率方案](console-usage-statistics-plan-2026-09-29.md)、[维护降级方案](maintenance-degradation-hardening-plan-2026-09-29.md)、[前端配套台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md)（2026-11-29 前端 76 项、后端 22 项本地复验通过，剩余仅真机软键盘、真实 provider 并发/限流超时、受控试生产、生产用量对账与真实移动设备恢复，见[本地收尾复验](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md#2026-11-29-本地收尾复验)）、[前端 AI 实施方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ai-assistant-frontend.md)和[前端维护与降级方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/maintenance-degradation.md#2-当前实现与缺口)。 |
 | SDK 制品来源证明 | npm 发布已启用 provenance。统一 GitHub SLSA 证明随真实发布接入，见[接入条件](../runbook/sdk-release.md#sdk-制品来源证明)。 |
-| Export 生成中进度 | 当前未排实施，按展示需求评估。见[Worker 方案](worker-design-remediation-plan-2026-11-22.md#export-生成中进度)。 |
 | CI、发布与 GitOps | GDRIFT 的真实 PR/CI/staging、Actions 镜像证据、Compose CD 故障/回滚和 GitOps 接入，以及前端 staging release set、四角色/跨浏览器、故障阻断、回滚兼容和制品留存，见[漂移治理](#前后端约定与-ci-漂移治理2026-10-12)、[部署与持续交付](#部署与持续交付)、[Compose CD 路线](../runbook/compose-cd-roadmap.md#8-待办)、[前端 Compose CD 目标环境验收](https://github.com/pinpols/batch-console/blob/main/docs/runbook/compose-cd-roadmap.md#目标环境待验收)和[前端上线准入清单](https://github.com/pinpols/batch-console/blob/main/docs/runbook/go-live-readiness-checklist.md)；main Full CI E2E 8 的 `WorkflowOccurrenceCatchUpApprovalE2eIT.triggerApiAdmissionRacingBatchDaySettlementShouldConverge[2]` 在 968e4adfd 偶发超时（同代码 e5d2d140e 通过，本地整类 36/36 未复现），超时诊断改进见 [#1315](https://github.com/pinpols/file-batch-system/pull/1315)；截至 2026-11-06，#1315 合入后 `main` Full CI 连续 8 次成功、未再复现，根因仍待下次失败的子进程证据。 |
 | 集群、合规与 IPv6 | Worker drain/接管/force-offline 集群验证、SBOM 条件项、IPv6 staging，见[外部环境阻塞](#九-本地不能做需-ops--staging--dba--业务方-配合)和[IPv6 渐进路线](ipv6-happy-eyeballs-rollout-2026-09-24.md)。 |
 | 批量账号开户 | staging/前台的冲突、预览过期、多副本、丢包恢复与凭据交付，以及真实后端 PG/Redis 并发、审计检索和安全验收，见[批量账号开户](#批量账号开户bulk-user-provisioning)、[后端设计](../design/bulk-user-provisioning.md)和[前端环境验收](https://github.com/pinpols/batch-console/blob/main/docs/backlog/bulk-user-provisioning.md#已交付能力与剩余验收)。 |
@@ -61,7 +64,6 @@ Worker P1 Export 分页及续跑、P2 Process 增量水位和 Console Export 配
 | 全面审查（安全、数据库、故障、部署、测试） | 2026-11-13 静态审查。`ARCH-20261113-09`（2026-11-14 收紧权限关闭）、`-10`（2026-11-29 拍板维持应用层租户守卫 + 受限 DB 角色 + 既有 RLS）、`-11`（2026-11-14 按空库部署复核关闭）、`-12`（2026-11-29 完成本地 Redis/ShedLock JDBC 实容器演练，[演练记录](../verifications/redis-fault-drill-2026-11-29.md)，目标环境多副本切换归运维）、`-13`（2026-11-29 确认 `values-prod.yaml` 强制开启入/出站 NetworkPolicy，并在 `check-production-overlay-safety.py` 补齐 `worker-atomic` 入站策略与禁暴露 `loggers` 守卫关闭）、`-14`（2026-11-29 将 7 处固定时序 `Thread.sleep` 替换为 `Awaitility` 条件等待关闭）。至此 09–14 本地编码项全部清零；对象存储不可用本地实容器演练亦已于 2026-11-29 补齐（[演练记录](../verifications/object-store-fault-drill-2026-11-29.md)）；Kafka、数据库主库不可用及多节点对象存储/PG/Kafka/Redis HA 与 PITR 见外部阻塞与专项演练。见[审查记录](../audit/full-system-review-2026-11-13.md)。 |
 | Console、前端与接口契约架构 | 2026-11-13 静态审查。`ARCH-20261113-01`（`#1485`）、`-02`（后端 `#1484` + 前端 `#419`）、`-06/-07/-08`（前端 `#419`）均已实施关闭；`-03`（Console 只读查询 Orchestrator 运行表，按 CQRS 只读模型 + 受限角色维持现状）与 `-05`（Console 包结构现状共存，不单开大规模搬包重构）已于 2026-11-29 拍板关闭；`-04` 已随 `#1487` 补齐 `OrchestratorSchedulerLockContractTest` 调度锁全量守护，仅保留目标容量观察。至此 01–08 无待编码项。见[审查记录](../audit/architecture-review-console-frontend-contract-2026-11-13.md)。 |
 | 持续硬化 | 索引治理观察窗口、ShedLock JDBC 切换演练及外部 AI provider。此前标注的两项未覆盖复核已于 2026-11-29 收口：五语言 SDK 实现与[对齐矩阵](../sdk/sdk-parity-matrix.md)逐文件核对（修复 Java/Python 周期续租漏判 HTTP 409 缺陷并刷新全量行号与非阻断差异）、对象存储不可用本地 MinIO + Toxiproxy 故障演练（[演练记录](../verifications/object-store-fault-drill-2026-11-29.md)）。见[hardening-backlog](hardening-backlog.md#待办v7-活清单)。 |
-| Java 可读性阶段 9 | Task 1–22、24 已合入。Task 23 已本地逐项裁定 328 个候选，完成本轮 277 个结构调整，定向验证通过，待交付。[阶段 9 实施记录](java-readability-phase-9-plan-2026-11-11.md#2026-12-03-实施记录)。R11 保持暂缓。 |
 | OIDC | 真实 IdP 试点、账号映射与生产启用；本地账号绑定通过不等于外部身份联测完成，见[OIDC SSO 方案](console-oidc-sso-integration-plan-2026-10-09.md)和[前端能力矩阵 G08](https://github.com/pinpols/batch-console/blob/main/docs/engineering/backend-capability-alignment-plan-2026-10-25.md#关闭矩阵)。 |
 | 状态所有权与模块边界 | ARCH-20261103-01 Worker 角色与 Helm 分账号已在仓库实现，本地受限角色演练四类 Worker 0 拒绝，Atomic SQL/存储过程任务回落平台库已改为生产类 profile 启动拒绝（见[演练记录](../verifications/platform-worker-restricted-role-drill-2026-11-04.md#发现atomic-sql存储过程任务默认落到平台库)），尚待目标环境切换；Console/Trigger/Orchestrator 运行时角色、Flyway owner 账号与 Helm 分账号已在仓库实现，本地演练发现的 Console 作业依赖 RLS 问题已改为租户守卫集中绑定 `app.tenant_id` 修复，Orchestrator 测试数据清理接口仅在非生产 profile 以 owner 运行、不阻塞切换（见[控制面演练记录](../verifications/platform-control-plane-restricted-role-drill-2026-11-05.md)）；-04（热路径与后台治理共池，待容量证据）仍开放；-02、-03 及 CONV-20261103-01..04 已随 #1307 合并，见[架构设计审查](../audit/architecture-design-review-2026-11-03.md#优先级与实施顺序建议未授权实施)。 2026-11-22 新增 Workflow 定时开关与画布保存、文件归档与 Worker 回写两个 P2，以及 Trigger 定义列授权一个 P3；同日完成代码整改（画布保存不写开关、配置包显式才改，Worker 文件状态按前置态比较，Trigger 收窄为列级授权），本机单元与真实 PostgreSQL 用例通过，完整 E2E、拆分账号和目标环境验证仍待执行。见[模块职责边界审查](../audit/backend-module-boundary-review-2026-11-22.md#整改2026-11-22)。 |
 | 后端开源组件复用 | 2026-11-22 收口：1A Cron 缓存换 Caffeine 容量淘汰并完成回归；1B 判定不采纳、2A 决定不做、2B 暂缓，均记录理由与触发条件。AM 本地联验完成（契约 smoke、真实 AM 全链 E2E、租户分流与投递日志），目标环境实际送达仍待验收。见[方案](backend-borrowings-and-improvements-2026-07-10.md#backend-oss-reuse-plan)、[改造量评估](backend-borrowings-and-improvements-2026-07-10.md#76-改造量评估2026-11-22)和[联验记录](../verifications/backend-oss-reuse-acceptance-2026-11-22.md)。2026-11-27 复核确定的 3 批可独立项已全部合入 `main`：SHA-256 收敛到 `Hashes`（`#1471`）、Console 限流熔断换 Resilience4j（`#1472`）、Webhook 重试抽取 `BurstRetryExecutor`（`#1473`）；`EmptyChecks` 整体替换判为不采纳，限流算法统一、Pipeline 进度缓存、时间源注入暂缓，见[复核方案](backend-borrowings-and-improvements-2026-07-10.md#remaining-self-built-components-2026-11-27)。 |
@@ -69,6 +71,17 @@ Worker P1 Export 分页及续跑、P2 Process 增量水位和 Console Export 配
 | 三租户覆盖验收 | 本机已通过（2026-11-03）：三包经真实 HTTP 导入回读，`coverage-harness.sh all --include-trigger-matrix` 基础 36 + 触发矩阵 8 个场景 SUCCESS、前后清理证据完整、`test_coverage_harness.py` 8/8。仍开放：浏览器向导路径、Quartz 自身写入拒绝 occurrence 的端到端、staging/目标环境执行，见[覆盖包计划](tenant-coverage-packages-2026-11-03.md#harness-固化)。 |
 | 条件暂缓与业务触发项 | 只有满足所引业务/容量/合规条件才推进的事项，见[待做与暂缓](#三-待做)、[条件暂缓](#条件暂缓与范围护栏)和[延期复核入口](#文档收敛后保留的延期与历史复核入口2026-10-24)；不得当作当前编码 blocker 重复立项。 |
 | Worker 生命周期与压测门禁（2026-11-18） | 三项可执行缺陷已修复/处理（drain 撤销接口、注册 CAS 可观测性、压测宿主监听门禁），一项复核关闭；同日单活跃运行已由 ADR-050 解决（#1428/#1429），批次日结算栅栏已由 #1434 拆分共享读者/独占写者并完成 1w 验证（BF-20261118-02 关闭），派发 outbox 延迟已按业务接受值关闭（2026-11-21）；端到端统计（BF-20261122-01）已修复，下一步复测 Workflow launch 容量（BF-20261120-01），再评估积压时单请求延迟和扩容条件，见[Worker 生命周期与压测门禁](#worker-生命周期与压测门禁2026-11-18)。 |
+
+### 前端 TODO
+
+前端开放事项集中登记在本索引，详细条件和证据维护在对应原文。2026-12-04 以 `batch-console` 的 `eb888ce33` 和本轮本地变更复核移动端问题。
+
+| 事项 | 当前状态和下一步 |
+| --- | --- |
+| 移动端 MUI-02、MUI-04、MUI-05、MUI-06、MUI-07 | 已完成本地实现及 Chromium 移动视口验收，共 6 项浏览器用例通过。待代码交付、真机复验与目标环境联调。 |
+| 移动端 MUI-01、MUI-03、MUI-08 | 前端 #432 已调整筛选横滑、移动 Trace 入口和文件加载态。仍需按原条件复验并登记结果。 |
+
+逐项条件和测试证据见[界面验收台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/frontend-ui-acceptance-2026-11-02.md#手机端-ui-验收条件)。Workflow、补跑审批、AI、发布和其他环境验收沿用上表的专项入口。
 
 ## Worker 生命周期与压测门禁（2026-11-18）
 
@@ -370,7 +383,7 @@ Go 三包及实际 Kafka 模块 race 回归通过, Helm 双 Release 2 项通过�
 
 ## 事件与可用性监控目标环境验收（2026-10-26）
 
-代码及配置静态覆盖见[SLO/SLI 目录](../runbook/slo-sli-catalog.md#批量调度告警覆盖矩阵)。本轮可观测性契约守卫通过，Docker 与 Helm 告警规则文件一致；本机没有 promtool，Prometheus 规则 fixture 未执行，未启动监控栈或做真实 firing/收件验证。
+代码及配置静态覆盖见[SLO/SLI 目录](../runbook/slo-sli-catalog.md#批量调度告警覆盖矩阵)。2026-10-26 复核了观测契约及 Docker、Helm 规则一致性。2026-12-02 使用 Compose 同版本镜像完成本地 Prometheus 规则 fixture；实际部署的告警触发、解除与收件验证仍按下表执行。
 
 | ID / 责任边界 | 当前缺口 | 关闭条件 |
 |---|---|---|
@@ -379,7 +392,7 @@ Go 三包及实际 Kafka 模块 race 回归通过, Helm 双 Release 2 项通过�
 | OBS-ENV-03 / Kafka 平台 | Kafka 规则检测零 Broker；部分 Broker 故障阈值依赖站点拓扑，不能设通用数值 | 明确各环境 Broker 期望数及容忍阈值，并验证部分故障触发/恢复 |
 | OBS-ENV-04 / 应用与运维 | Worker 四类文件 Pipeline 已补统一低基数 stage 执行数/耗时、受限失败类别指标与 P95 规则；Prometheus firing/resolved fixture 已在 Compose 同版本镜像通过。仍未在 Docker、Helm 目标环境完成 target、OTLP、规则 firing/resolved 到最终收件人的联合验收 | 在目标环境核对 Prometheus targets、Collector 接收/拒收、Alertmanager firing/resolved、Console 鉴权、渠道 delivery log 和最终收件回执；扩缩容覆盖有副本、缩零、恢复三态。流程见[观测栈验收](../runbook/observability-stack.md#worker-可观测链路验收) |
 | Worker 进度 / P2 / Worker 与 Console | 2026-12-02 已落实实时处理量、检查点与推进时间的分离，补齐各类 Worker 的可用计数或里程碑、回执和未知结果展示。采用既有心跳、SSE、日志与业务记录 | 按[阶段进度验收](../design/pipeline-stage-progress-display.md#2026-12-02-五类-worker-进度细化)验证实际运行、阶段中断恢复及采集开销。 |
-| OBS-ENV-05 / Import 与运维 | 2026-12-02 已实施扫描结果、最近成功、通知合并、登记结果、对象修改到登记延迟及对应告警，Docker 与 Helm 共用规则。 | 剩余目标环境抓取及收件联验；按实际扫描窗口核对阈值，并验证对象迟于在途列表快照进入后续扫描的恢复时间。见[指标说明](../runbook/event-driven-arrival.md#指标)。 |
+| OBS-ENV-05 / Import 与运维 | [#1523](https://github.com/pinpols/file-batch-system/pull/1523) 已合入扫描结果、最近成功、通知合并、登记结果及登记延迟告警。[#1526](https://github.com/pinpols/file-batch-system/pull/1526) 补齐待登记积压数量和最老等待时长。 | 剩余目标环境抓取及收件联验；按实际扫描窗口核对阈值，并验证对象迟于在途列表快照进入后续扫描的恢复时间。见[指标说明](../runbook/event-driven-arrival.md#指标)。 |
 | OBS-ENV-06 / 平台 SRE 与产品 | 服务级 5xx 告警不是用户可用性 SLO；未发现 DNS/Ingress/TLS/API 黑盒探测、通用 HTTP 延迟告警或量化目标/error-budget burn | 定义关键用户路径及可用性/延迟目标，部署端到端合成探测和延迟告警，验证依赖故障、路由/TLS 故障、恢复及独立通知 |
 
 ## 现行文档图整理（2026-10-25）
@@ -968,6 +981,8 @@ QF-1/QF-2/QF-3 全部完成，包含守护测试 `QueryRecordConstructionConvent
 |---|---|---|---|
 | ~~**API-TOGGLE-1**~~ | 6 个 `POST .../toggle?enabled=` 接口命名与显式状态契约收敛 | [docs/api/console-api-protocol.md](../api/console-api-protocol.md) | ✅ 2026-09-27 统一改为 `PATCH .../enabled`，前端及测试已切换，旧接口已删除 |
 
+<a id="platform-evolution"></a>
+
 ### G3. 批量平台能力演进 · P0/P1/P2 · 🟡 部分完成，证据待收口
 
 | ID | 主题 | 来源 | 状态 |
@@ -976,7 +991,7 @@ QF-1/QF-2/QF-3 全部完成，包含守护测试 `QueryRecordConstructionConvent
 | **PLAT-BP-1** | 背压与容量大盘收口：admission、claim/report、Outbox、Kafka lag、Hikari、PG 锁等待、Worker lease | 同上 | 🟡 容量仪表盘、Prometheus 告警和证据脚本已补；真实压测阈值和容量结论仍需 staging |
 | **PLAT-WR-1** | 五类 Worker Runtime / SPI 行为一致性复核 | 同上 | ✅ 核心实现和本地 Sim 已完成；🔒 staging/生产级证据仍需补齐 |
 | **PLAT-KEDA-1** | KEDA staging 验证：dynamic sharding + backlog / lag 扩缩 + drain | 同上 | P1；需要真实 K8s + KEDA operator |
-| **PLAT-GITOPS-1** | GitOps staging 接入：镜像、ops repo、Argo CD、Helm values、smoke | 同上 | P1；当前只有骨架 |
+| **PLAT-GITOPS-1** | GitOps staging 接入 | P1；外部阻塞，平台运维负责接入 | 确认 staging 与生产集群、运维仓及权限、Argo CD、Helm values 和镜像仓凭据。按环境配置 Flagger、Prometheus/ServiceMonitor、流量路由及可选通知。用配对发布清单验证 promotion PR、Argo CD 同步和 staging smoke。[接入手册](../runbook/gitops-onboarding.md#1-前置依赖清单) |
 | **PLAT-CDC-1** | CDC / Streaming 方案设计 | 同上 | P2；业务触发后再立项 |
 
 ### G4. Console AI 助手与成本治理 · P1/P2 · 🟡 本地开发已收口，治理证据待外部验收
@@ -1033,7 +1048,7 @@ Spring AI 2.1.0 + Spring Boot 4.2.0 已在本次依赖升级中实施并完成�
 |---|---|---|
 | **CI-ACTION-1** | checkout、setup-python/java/node/go、upload-artifact 与 Hadolint Action 升级 | ✅ 已统一升级，相关 PR 门禁及最新 `main` Full Gate/CodeQL 已通过；self-hosted runner 和 GHES 兼容性仍按部署环境单独确认 |
 | **CI-ACTION-2** | Docker Buildx setup action v3→v4、Docker Bake v6→v7 | 🟡 引用和静态门禁已完成；仓库尚无升级后的真实镜像 workflow 运行记录，需在下一次镜像构建时确认缓存、driver 和元数据 |
-| **CI-ACTION-3** | 其余第三方 Action、扫描器和浮动版本引用复核 | 🟡 已完成盘点并保留兼容引用；GitHub Actions Dependabot 已开启每周版本队列，`trivy-action`、Checkov、发布 Action 等仍按上游安全公告和契约单独复核 |
+| **CI-ACTION-3** | 其余第三方 Action、扫描器和浮动版本引用复核 | 🟡 已完成盘点并保留兼容引用；自动版本更新 PR 已随 [#1516](https://github.com/pinpols/file-batch-system/pull/1516) 关闭，保留季度人工升级。扫描器及发布 Action 按上游安全公告和契约单独复核 |
 | **CI-SEC-1** | Gitleaks 8.30.1 CI Linux artifact 正向/负向检测验证 | ✅ Docker linux/amd64 基础正负样例及 PR/Full Gate 安全扫描已通过；该证据不替代后续规则更新与新增密钥类型回归 |
 | **CI-SEC-2** | 更新 Squawk CLI 与 oasdiff 固定版本 | ✅ 已升级到 Squawk `2.65.0` / oasdiff `1.32.1`，OpenAPI 变更门禁已实跑；无迁移变更时 Squawk 按规则跳过，下一次迁移继续验证兼容/破坏样例 |
 

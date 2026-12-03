@@ -60,7 +60,7 @@ Fixture 迁移明细：[test-fixture-path-migration-2026-10-24.json](test-fixtur
 - plans/workflow-daily-integration-execution-log-2026-10-14：页面JS raw 2,156,740 bytes / gzip 629,359 bytes。
 - 既有通用预算为 raw 850KB / gzip 220KB，没有扩大预算、排除页面或隐藏内容绕过。两份是仍被追加的现有记录；本轮没有为通过预算而拆改其持续写入入口或丢弃历史。
 
-问题已登记到 [TODO Master](../plans/todo-master.md) 的 DOCS-SIZE-2026-10-24；后续分段需核实追加入口、历史锚点和全部证据保留。站点构建器对历史/仓库外引用的既有 neutralized 输出也不等同于所有历史正文链接已重新验收；本轮强制验证的是当前文档和所有 README 导航。
+问题已登记到 [待办总表](../plans/todo-master.md) 的 DOCS-SIZE-2026-10-24；后续分段需核实追加入口、历史锚点和全部证据保留。站点构建器对历史/仓库外引用的既有 neutralized 输出也不等同于所有历史正文链接已重新验收；本轮强制验证的是当前文档和所有 README 导航。
 
 ## 5. 旧路径与现归属
 
@@ -338,7 +338,7 @@ ADR 目录之外的执行和证据文件统一采用业务用途名称；此前�
 
 有效内容更新到既有治理规范、文档路由、漂移守卫总账、代码规约、API协议、ADR-046、Worker与大文件设计、日志设计、数据库/分区/容量/脚本Runbook、测试方案和E2E矩阵。十二份旧代码量快照的原数字与不同口径汇入当前统计说明；旧单机调优手册的trace/测量表汇入原日期的大文件验证报告。
 
-源码核对纠正三点：Worker当前只批量CLAIM、执行与REPORT仍逐任务；服务端report-batch使用逐项独立事务，没有采用旧savepoint建议；服务端`enabled/jobOverrides`未被热路径调用，不能作为端点关闭手段。最后一项以`DOC-BATCH-FLAG-1`进入当前TODO，本轮仅修正文档/源码说明，不改变行为。
+源码核对纠正三点：Worker当前只批量CLAIM、执行与REPORT仍逐任务；服务端report-batch使用逐项独立事务，没有采用旧savepoint建议；服务端`enabled/jobOverrides`未被热路径调用，不能作为端点关闭手段。最后一项以`DOC-BATCH-FLAG-1`进入当前待办总表，本轮仅修正文档/源码说明，不改变行为。
 
 保留的原始Sonar CSV包含2840条历史记录，字节内容保持；迁移SQL及其校验和保持。历史问题没有在本轮逐条复现或重新跑测试，删除旧清单不代表原缺陷全部关闭。仅执行以下静态检查，不编译、不运行应用测试。归档从149个文件缩减为35个（31份原始证据、4份导航索引），本轮没有将文件移入其他归档目录。
 

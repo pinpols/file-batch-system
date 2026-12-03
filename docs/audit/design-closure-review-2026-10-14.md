@@ -1,6 +1,6 @@
 # 本次设计与跨模块正确性复核（2026-10-14）
 
-范围：回应“workflow/day 之外还有无类似设计缺陷，以及此前审查为何遗漏”。只读检查本地 main b1b24def1、已获取的 origin/main 17c245b93 差异，以及 workflow-daily-integration 工作区相关文件。没有获取远端最新状态，审查未修改业务代码。主工作区原有两处修改保留。记录现归档至 `feature/workflow-daily-integration` 工作树；当前处置状态见 [TODO Master](../plans/todo-master.md)。下列行号对应审查时的 main 基线，整合代码行号可能不同。
+范围：回应“workflow/day 之外还有无类似设计缺陷，以及此前审查为何遗漏”。只读检查本地 main b1b24def1、已获取的 origin/main 17c245b93 差异，以及 workflow-daily-integration 工作区相关文件。没有获取远端最新状态，审查未修改业务代码。主工作区原有两处修改保留。记录现归档至 `feature/workflow-daily-integration` 工作树；当前处置状态见 [待办总表](../plans/todo-master.md)。下列行号对应审查时的 main 基线，整合代码行号可能不同。
 
 证据口径：下面六项均有当前代码调用链证据；第 1 项的 SQL 误删机制完成真实 PostgreSQL 临时表复现，其余尚未执行端到端复现。未检查完整前端、所有 SDK、生产拓扑或真实外部交付环境。这是定向检查结果，不是全仓无遗漏证明。
 

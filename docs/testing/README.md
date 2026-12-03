@@ -6,7 +6,7 @@
 
 | # | 文件 | 作用 | 何时看 |
 |---|---|---|---|
-| 01 | [full-project-test-plan.md](./full-project-test-plan.md) | 测试分层与历史阶段计划；当前待办以 todo-master 为准 | 了解测试策略 |
+| 01 | [full-project-test-plan.md](./full-project-test-plan.md) | 测试分层与历史阶段计划；当前待办以 待办总表 为准 | 了解测试策略 |
 | 04 | [e2e-coverage.md](./e2e-coverage.md) | 旧 E2E 矩阵迁移提示；历史矩阵已归档 | 查看归档入口 |
 | 05 | [release-gate.md](./release-gate.md) | PR 合入门禁、main/每周回归、手动 E2E 复验与本地发布验收边界 | 上线 / 评 PR |
 | 06 | [realtime-sse-verification.md](./realtime-sse-verification.md) | 实时 SSE 推送链路验证 SOP | console 实时栏目验收 |

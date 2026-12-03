@@ -91,7 +91,7 @@ Java 格式化只针对本任务涉及的文件, 不进行全仓格式改写。
 未执行全工程业务测试、完整 SDK 外部网络矩阵、真实 Kubernetes 采集/通知、真实渠道收件、生产规模查询计划
 或发布部署。上述均不影响本轮 9 项本地修复结论, 也不被本轮通过结果替代。
 
-当前状态回写 [TODO Master](../plans/todo-master.md); 审查快照保留旧实现证据, 不用修复后结果改写历史。
+当前状态回写 [待办总表](../plans/todo-master.md); 审查快照保留旧实现证据, 不用修复后结果改写历史。
 
 
 ## 收尾核对
@@ -238,7 +238,7 @@ BUG-20261026-16 的 `/private/tmp/wdi-bug-completion-workflow-null-red.log` 保�
 全模块编译后同期调整了 `ConsoleSlaReportResponse`，补验 Console 时测试编译一度报告 AI、审批、RBAC 等大量现有包缺失（`/private/tmp/wdi-bug-completion-console-compile-final4.log`）。源码、package 和 import 均存在，失败后同一输出目录又恢复 1,791 个 class，包含原报错的 AI 配置与 Mapper；本任务没有在此间改这些源码或生成这些 class。记录为共享构建产物并发更新，不按报错改写正常业务引用。恢复后重跑结果另记，旧全模块通过不覆盖此首红。
 
 
-恢复后执行 `./mvnw -ntp -pl batch-console-api -am -DskipTests test` **通过**，7 个受影响及依赖模块生产/测试源码编译成功、跳过测试（`/private/tmp/wdi-bug-completion-console-compile-final5.log`，21:14:28）。未改写报错引用，保留并发产物缺失首红。最后一次前端来源 mtime 复核没有晚于 `front-unit-final9.log` 的代码变化；已审/部分审查文件 SHA-256 与覆盖清单一致。全工程未审项继续见 TODO Master，不在此销项。
+恢复后执行 `./mvnw -ntp -pl batch-console-api -am -DskipTests test` **通过**，7 个受影响及依赖模块生产/测试源码编译成功、跳过测试（`/private/tmp/wdi-bug-completion-console-compile-final5.log`，21:14:28）。未改写报错引用，保留并发产物缺失首红。最后一次前端来源 mtime 复核没有晚于 `front-unit-final9.log` 的代码变化；已审/部分审查文件 SHA-256 与覆盖清单一致。全工程未审项继续见 待办总表，不在此销项。
 
 
 ## 全工程续审：日切唯一所有权验证
@@ -354,7 +354,7 @@ BUG-20261026-18 的首轮测试构造中，补跑场景请求遗漏当前必填�
 
 补齐漏盘格式后，本地现存后端6,367份来源为132已审/37部分/6,198待审；前端1,254份为94已审/27部分/1,133待审。只将实际通读和追过必要调用的来源固定为已审；大DTO、API集合、语言包及局部触及的SQL/服务保留部分审查。新脚本/环境/HTML/CSS/模板与工具配置只补入待审，不能将盘点或编译计入语义审查。非代码缩略图仅从代码分母排除，文件保留。
 
-本批更新前后端当前运维/用户文档、Changelog、TODO和原日期记录。两边仍是原 `fix/wdi-current`，后端HEAD `f3d5e400d`、前端 `662d254`；共享暂存/未暂存状态持续变化，本任务不做暂存、提交、回退或清理。全工程逐文件审核尚未完成。
+本批更新前后端当前运维/用户文档、Changelog、待办总表和原日期记录。两边仍是原 `fix/wdi-current`，后端HEAD `f3d5e400d`、前端 `662d254`；共享暂存/未暂存状态持续变化，本任务不做暂存、提交、回退或清理。全工程逐文件审核尚未完成。
 
 ### 2026-10-27 初始化面板作用域续审
 

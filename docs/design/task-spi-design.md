@@ -425,7 +425,7 @@ batch.worker.enabled-task-types:
 ## 10. 关联文档
 
 - 路线全景:[engineering-maturity-roadmap.md](../architecture/engineering-maturity-roadmap.md)
-- 当前治理事项：[TODO Master](../plans/todo-master.md)
+- 当前治理事项：[待办总表](../plans/todo-master.md)
 - 现有 Pipeline 设计:[file-pipeline-design.md](file-pipeline-design.md)
 - Pipeline vs Workflow 边界:[pipeline-vs-workflow-definition.md](pipeline-vs-workflow-definition.md)
 - 后续 builtin 用法手册(随 PR-2 落地):`docs/design/builtin-task-executors.md`

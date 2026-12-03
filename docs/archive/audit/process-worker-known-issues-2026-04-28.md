@@ -1,4 +1,4 @@
-> 历史证据（2026-10-25 存量核对）：保留 PROCESS 跨库暂存、watermark 与发布围栏原始缺陷证据。正文仅表示原日期/基线；当前规则与状态见[现行入口](../../design/file-pipeline-design.md)及 TODO，本轮没有重新执行原测试或扫描。
+> 历史证据（2026-10-25 存量核对）：保留 PROCESS 跨库暂存、watermark 与发布围栏原始缺陷证据。正文仅表示原日期/基线；当前规则与状态见[现行入口](../../design/file-pipeline-design.md)及待办总表，本轮没有重新执行原测试或扫描。
 
 # PROCESS Worker 已知问题与下一步计划
 

@@ -1516,7 +1516,7 @@ Pipeline类型转换的语言候选已排除：DictEnum.fromCode按equalsIgnoreC
 
 ### 配对作业包/向导继续验证
 
-后续FE-BUG-43..47仅改前端行为与后端接口说明，本批未重新执行Java测试；前一140项/真实PG61项保留原作用范围。前端最终227文件/1,417项、构建、定向lint及重新生成API类型漂移通过，独立首红和命令见[当日前端报告](#frontend-review-record)。全工程内容摘要清单以最新CSV和TODO为准，不沿用前段1,255项前端分母。
+后续FE-BUG-43..47仅改前端行为与后端接口说明，本批未重新执行Java测试；前一140项/真实PG61项保留原作用范围。前端最终227文件/1,417项、构建、定向lint及重新生成API类型漂移通过，独立首红和命令见[当日前端报告](#frontend-review-record)。全工程内容摘要清单以最新CSV和待办总表为准，不沿用前段1,255项前端分母。
 
 <a id="backend-validation-worker生命周期续审验证"></a>
 
@@ -1609,7 +1609,7 @@ V360非空旧队列负例、SQLite旧结构拒绝及原载荷保留、同版本�
 
 再次执行`./mvnw -ntp -pl batch-worker/core -am test`，日志`/private/tmp/wdi-report-outbox-core-locale-verified.log`，退出0：**Worker Core397项全部通过**，上游仍755通过/5环境跳过，总1,157项中**1,152通过、5跳过**，零失败/错误。此为当前完整模块证据，覆盖前一393项，不累计相加；此前全新迁移4项仍对应相同V360与schema摘要。当前`./mvnw -ntp -pl batch-worker/core -am spotless:check`退出0，日志`wdi-report-outbox-last-spotless.log`。
 
-补齐漏盘文本来源后分母后端6,429、前端1,264，不将新的待审资产算完成。当前状态及源码摘要以两仓CSV和TODO为准；当前PG/SQLite测试不替代全工程逐文件审查。
+补齐漏盘文本来源后分母后端6,429、前端1,264，不将新的待审资产算完成。当前状态及源码摘要以两仓CSV和待办总表为准；当前PG/SQLite测试不替代全工程逐文件审查。
 
 <a id="backend-validation-回报批次收尾门禁"></a>
 

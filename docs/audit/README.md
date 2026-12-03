@@ -1,6 +1,6 @@
 # 审计文档索引
 
-本目录保存日期化专项审计记录，报告结论只适用于成稿时点。当前事项见 [TODO Master](../plans/todo-master.md)，持续守护总账见 [规范目录](../standards/convention-drift-guard-index.md)，当前机器清单见 [统计目录](../stats/java-readability-inventory.md)。
+本目录保存日期化专项审计记录，报告结论只适用于成稿时点。当前事项见 [待办总表](../plans/todo-master.md)，持续守护总账见 [规范目录](../standards/convention-drift-guard-index.md)，当前机器清单见 [统计目录](../stats/java-readability-inventory.md)。
 
 | 文档 | 范围 |
 |---|---|
@@ -46,12 +46,12 @@
 | [design-pattern-review-2026-10-21.md](design-pattern-review-2026-10-21.md) | 开发分支新增抽象与职责边界抽查；登记配置初始化处理器及Trigger核心服务两项P3设计改进，其他抽查模式未发现误用 |
 | [nested-callsite-closure-2026-10-24.md](nested-callsite-closure-2026-10-24.md) / [逐文件覆盖清单](nested-callsite-coverage-2026-10-24.csv) | 配对仓库 3,441 个生产源码文件全量候选分类；本轮 65 个源码文件集中提取；静态语义核对完成，未编译或运行测试 |
 | [nested-callsite-inventory-2026-10-21.md](nested-callsite-inventory-2026-10-21.md) | 嵌套调用治理历史过程、保留决定及逐批语义证据；当前全量结论以 2026-10-24 集中整改报告为准 |
-| [development-branch-code-review-2026-10-21.md](development-branch-code-review-2026-10-21.md) | 2026-10-21 恢复、SDK、归档性能与安全扫描快照；当前进度见 TODO 与2026-10-24增量复核 |
+| [development-branch-code-review-2026-10-21.md](development-branch-code-review-2026-10-21.md) | 2026-10-21 恢复、SDK、归档性能与安全扫描快照；当前进度见 待办总表 与2026-10-24增量复核 |
 | [database-reference-catalog-2026-10-18.csv](database-reference-catalog-2026-10-18.csv) | PostgreSQL 17.11/V291只读目录快照，283物理关系的列/约束/索引/触发器/RLS/分区；解读与整改见[逐表方案](../plans/database-reference-integrity-remediation-2026-10-18.md) |
 | [database-index-catalog-2026-10-18.csv](database-index-catalog-2026-10-18.csv) | 1,634索引目录对象，定义/谓词/约束依赖/挂接与短窗口统计；[索引专项](../plans/database-index-review-remediation-2026-10-18.md) |
 | [database-partition-catalog-2026-10-18.csv](database-partition-catalog-2026-10-18.csv) | 10父/107子，共117行；边界、RLS/ACL、参数与索引；[分区专项](../plans/database-partition-lifecycle-remediation-2026-10-18.md) |
 | [database-job-date-pruning-explain-2026-10-18.json](database-job-date-pruning-explain-2026-10-18.json) | PG17.11/V291只读EXPLAIN，日期列转换与DATE条件37→1规划分区；未执行ANALYZE或性能验收 |
-| [design-closure-review-2026-10-14.md](./design-closure-review-2026-10-14.md) | 后端六项及前端/跨端九项设计闭环缺陷；区分真实 SQL 复现、前端源码逻辑复现、静态调用链和未完成的联调验收；当前状态见 TODO Master |
+| [design-closure-review-2026-10-14.md](./design-closure-review-2026-10-14.md) | 后端六项及前端/跨端九项设计闭环缺陷；区分真实 SQL 复现、前端源码逻辑复现、静态调用链和未完成的联调验收；当前状态见 待办总表 |
 | [code-readability-governance-2026-10-13.md](./code-readability-governance-2026-10-13.md) | 前后端方法调用、多个 `null`、合法状态、字符串、设计模式与数据结构治理闭环及验证边界 |
 | [cross-repo-governance-drift-review-2026-10-12.md](./cross-repo-governance-drift-review-2026-10-12.md) | 前后端 CI 守卫范围、基线与人工/AI 周期复核的证据快照；当前缺陷状态须重新核对 |
 | [tenant-job-configuration-phase0-baseline-2026-10-10.md](./tenant-job-configuration-phase0-baseline-2026-10-10.md) | **历史基线快照**：记录 2026-10-10 改造前的前后端事实与未决决策；阶段 0–4 当前状态统一见[租户作业配置改造计划](../plans/tenant-job-configuration-simplification-plan-2026-10-09.md)的阶段状态矩阵 |

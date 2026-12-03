@@ -10,13 +10,13 @@
 
 **Spec:** [Java 可读性复评（2026-11-11）](../audit/java-readability-reassessment-2026-11-11.md)。规则来自 [`coding-conventions.md` §1.3–§1.7](../coding-conventions.md#13-长方法与参数密度) 和[可读性路线图](java-readability-refactoring-roadmap-2026-08-12.md)的“不变红线”。
 
-**状态：** 2026-11-29 更新。执行方式为子代理驱动，已授权提交、推送、开草稿 PR 和合并 PR 链。文档 PR #1353（9b9f2d8c1）、PR-1 #1354（Task 1–3，51673b1e1）、PR-2 #1355（Task 4–8、13，a2b08f094）、PR-3 #1356（Task 9，c5cd538c2）、PR-4 #1357（Task 10–12、14，9346767fe）和 PR-5 #1358（Task 15–17，3ff888db3）、PR-6 #1362（Task 19、21、22、24，78fc033b2）和状态枚举与无引用常量复核 #1360（da24538cd）已合入 main；Task 20（PR-7）#1370（80614b669）已合入 main；R26 非长度与长度类余项分别由 #1385、#1386 完成；Task 18（R4 空值判断按 §1.8 统一）已随 #1474（acc3f46a4）、#1475（046ea3126）与 #1479（93df79527）合入 main；剩余 Task 23，#1495 已完成两个候选入口的重构；R13（Task 12）已撤销。
+**2026-11-29 状态快照。**执行方式为子代理驱动，已授权提交、推送、开草稿 PR 和合并 PR 链。文档 PR #1353（9b9f2d8c1）、PR-1 #1354（Task 1–3，51673b1e1）、PR-2 #1355（Task 4–8、13，a2b08f094）、PR-3 #1356（Task 9，c5cd538c2）、PR-4 #1357（Task 10–12、14，9346767fe）和 PR-5 #1358（Task 15–17，3ff888db3）、PR-6 #1362（Task 19、21、22、24，78fc033b2）和状态枚举与无引用常量复核 #1360（da24538cd）已合入 main；Task 20（PR-7）#1370（80614b669）已合入 main；R26 非长度与长度类余项分别由 #1385、#1386 完成；Task 18（R4 空值判断按 §1.8 统一）已随 #1474（acc3f46a4）、#1475（046ea3126）与 #1479（93df79527）合入 main；剩余 Task 23，#1495 已完成两个候选入口的重构；R13（Task 12）已撤销。
 
-**2026-12-03 进展。** Task 23 已完成本地逐项裁定、实施与定向验证，待交付。见[实施记录](#2026-12-03-实施记录)。
+**当前状态（2026-12-04）。** Task 23 已随 [#1529](https://github.com/pinpols/file-batch-system/pull/1529) 合入 `main`（`3da085445`），阶段 9 计划内事项已处理完毕。328 个候选逐项裁定，实施 277 项，其余 51 项见[实施记录](#2026-12-03-实施记录)。R11 继续暂缓。
 
 **裁定（见[复评决策记录](../audit/java-readability-reassessment-2026-11-11.md#决策记录2026-11-11)）：** R4 按语义区分写法，放在最后的 Task 18；次要候选纳入本轮，作为 Task 15–17。
 
-**不在本计划范围：** R11（编排器代理和查询 Controller 按领域拆分），已决定暂缓，登记在 todo-master；复评中发现的 SQL 拆分器反斜杠转义疑似问题，需另案复现。
+**不在本计划范围：** R11（编排器代理和查询 Controller 按领域拆分），已决定暂缓，登记在 待办总表；复评中发现的 SQL 拆分器反斜杠转义疑似问题，需另案复现。
 
 ## Global Constraints
 
@@ -72,7 +72,7 @@ PR 划分：Task 1–3 合成 PR-1（低风险）；PR-1 合入后，Task 4–8 
   `./mvnw -o -ntp -pl batch-console-api -am -Dtest='DefaultConsoleApprovalApplicationService*Test,DefaultConsoleJobApprovalService*Test,BatchDayCatchUp*Test,JobExecutionQueryService*Test' -Dsurefire.failIfNoSpecifiedTests=false test`
   `./mvnw -o -ntp -pl batch-orchestrator -am -Dtest='DefaultWorkflowDagService*Test,WorkflowRunStuckReconciler*Test,FileGroupExpectation*Test,ExternalEventExpectation*Test,LaunchBatchDay*Test,BatchDayReplayService*Test,BundleArrivalLauncher*Test' -Dsurefire.failIfNoSpecifiedTests=false test`
   预期：`Failures: 0, Errors: 0`。
-- [ ] **Step 4：更新文档。** 路线图新增“§7 2026-11-11 阶段 9”，写一段说明并链接本计划；todo-master 的“Java 可读性阶段 9”一行（2026-11-11 已登记）把状态改为“PR-1 进行中”。
+- [ ] **Step 4：更新文档。** 路线图新增“§7 2026-11-11 阶段 9”，写一段说明并链接本计划；待办总表 的“Java 可读性阶段 9”一行（2026-11-11 已登记）把状态改为“PR-1 进行中”。
 - [ ] **Step 5：提交** `refactor: compare persisted statuses through enum codes`（docs 文件一起提交）。
 
 ### Task 2：吞掉的异常写明原因（R6）
@@ -504,7 +504,7 @@ L2–L5 是主链路，测试要求最高：每层除了单测，还要跑覆盖
 - 对照 Surefire 结果核验 #1527 的 8 个测试类和 #1528 的 1 个测试类，共 44 项通过，覆盖 Redis 键与共享快照、并行分片进度、批量读和 Console 进度桥接。44 项中有 43 项已计入上面的 reactor 定向结果。
 - `./mvnw -o -ntp -f security-scan/pom.xml '-DspotlessFiles=.*SecurityScanOrchestrator\.java' -Dtest=SecurityScanOrchestratorTest test spotless:check pmd:check` 通过 7 项测试、变更生产文件的 Spotless 和模块 PMD。独立模块的全量 Spotless 仍命中基线已有的 `SecurityScanOrchestratorTest.java` 格式问题，已在未改动的副本中复现。
 
-当前工作树共通过 3,646 项定向测试。真实依赖集成用例使用本机 Testcontainers。全量 CI、合并前模块全量测试和部署环境验收尚未运行。
+该工作树共通过 3,646 项定向测试，真实依赖集成用例使用本机 Testcontainers。交付时 [#1529](https://github.com/pinpols/file-batch-system/pull/1529) 的必需检查通过。合并后的主干 `63de3a982` 已通过 [Full CI](https://github.com/pinpols/file-batch-system/actions/runs/47149064429)。部署环境验收见[当前后端待办](todo-master.md#后端执行顺序)。
 
 交付检查补充：同步了[资产分区 Readiness](../design/asset-partition-readiness.md#等待探测与恢复)的内部执行路径，并拆开四处嵌套调用。`./mvnw -o -ntp -pl batch-orchestrator,batch-console-api -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=PositionalArgsConventionTest,DispatchChannelSnapshotServiceTest,DefaultConsoleJobApprovalServiceWorkflowTest,AlertmanagerAlertRendererTest,RedisQuotaRuntimeStateServiceTest test` 回归通过 68 项，含架构守护与受影响路径。
 

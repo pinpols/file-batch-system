@@ -2,7 +2,7 @@
 
 ## 结论与基线
 
-已修正或补注 **32 个内容文件：13 个 Java（12 个生产类、1 个测试类）、17 个 Markdown、2 个 Shell**。另更新本审查、索引、Changelog 和 TODO。重点问题是共享模板漏列 PROCESS、旧定义表来源残留、IMPORT 阶段顺序错误以及扫描器/部署职责误述。
+已修正或补注 **32 个内容文件：13 个 Java（12 个生产类、1 个测试类）、17 个 Markdown、2 个 Shell**。另更新本审查、索引、Changelog 和 待办总表。重点问题是共享模板漏列 PROCESS、旧定义表来源残留、IMPORT 阶段顺序错误以及扫描器/部署职责误述。
 
 工作树为 `~/.codex/worktrees/workflow-daily-integration/file-batch-system`，分支 `feature/workflow-daily-integration`，HEAD `ee01e97515b04fd167ed17977535ec5cab8572f8`；范围包含当前暂存、未暂存和未跟踪内容，未使用冻结主分支替代。沿用 `documentation-governance` 和代码审查流程，不丢弃既有改动。
 
@@ -53,7 +53,7 @@
 
 精确命令、文件清单、退出码和本地日志入口见 `logs/verification/workflow/worker-pipeline-description-20261024-summary.json`；同目录的 `worker-pipeline-description-20261024-worker.log`、`worker-pipeline-description-20261024-guards.json`、`worker-pipeline-description-20261024-spotless.log` 分别保存测试、守护结果与格式首因。这些日志为本地忽略资产，不作为可随仓库分发的文档链接。首轮格式调用曾误用glob参数，已改为插件支持的正则后得到上述有效失败；不把工具调用错误当作代码缺陷。
 
-运行数据库与服务未变更；未提交、推送、建立PR或执行完整CI/SIM/staging验收。新增发现登记到[当前TODO](../plans/todo-master.md#workerpipeline描述漂移核查2026-10-24)，原数据库专项与正式验收状态不因本次说明修正改变。
+运行数据库与服务未变更；未提交、推送、建立PR或执行完整CI/SIM/staging验收。新增发现登记到[当前待办总表](../plans/todo-master.md#workerpipeline描述漂移核查2026-10-24)，原数据库专项与正式验收状态不因本次说明修正改变。
 
 
 ## 后续摘要键与格式修复（2026-10-24）

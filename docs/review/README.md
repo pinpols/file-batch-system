@@ -7,7 +7,7 @@
 | 目录 | 视角 | 例子 |
 |---|---|---|
 | `review/`(本目录) | **代码级 PR / 模块级深度审查**:bug、坏味道、规约违反、改进点列表 | 单次对 SDK 全模块的 deep-review |
-| [`../analysis/`](../plans/README.md) | **演进向治理**:当前问题与硬化事项的持续台账 | TODO Master / hardening backlog |
+| [`../analysis/`](../plans/README.md) | **演进向治理**:当前问题与硬化事项的持续台账 | 待办总表 / hardening backlog |
 | [`../audit/`](../audit) | **架构级 audit**:特定时点对单个 bounded context 的结构审视 | console-api-arch-audit-2026-05-23 |
 
 简单判定:
@@ -60,6 +60,6 @@
 | [random-crypto-id-review-2026-10-01.md](random-crypto-id-review-2026-10-01.md) | 随机数、加密算法与 ID 生成审查（2026-10-01） |
 | [runtime-parameter-tuning-review-2026-09-14.md](runtime-parameter-tuning-review-2026-09-14.md) | 运行参数调优审查与压测计划（2026-09-14） |
 
-全工程 Bug 续审的文件状态与摘要见[2026-10-26 后端逐文件清单](backend-bug-file-coverage-2026-10-26.csv)；当前仍有待审/待验证项，进度以 TODO Master 和文件证据为准。
+全工程 Bug 续审的文件状态与摘要见[2026-10-26 后端逐文件清单](backend-bug-file-coverage-2026-10-26.csv)；当前仍有待审/待验证项，进度以 待办总表 和文件证据为准。
 
 - [2026-10-26 Console 写路径权限候选处置](backend-console-write-auth-review-2026-10-26.csv)：95 文件初筛、12 候选按实际用途排除，不代表完整 Controller 语义审查。
