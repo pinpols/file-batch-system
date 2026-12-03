@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -301,5 +302,45 @@ class ConsoleFilePipelineProgressBridgeTest {
             assertThat(snapshot.lastAdvanceAt()).isEqualTo(lastAdvance.toEpochMilli());
             assertThat(snapshot.milestone()).isEqualTo(Milestone.WRITING_STAGING);
         });
+    }
+
+    @Test
+    @DisplayName("批量进度快照只对非终态且含运行中步骤的 Pipeline 发起单次编排器批量调用")
+    void shouldBatchLoadPersistenceAndCallOrchestratorOnceForLivePipelinesOnly() {
+        var running = new FilePipelineExecutionView();
+        running.setPipelineInstanceId(10L);
+        running.setRunStatus("RUNNING");
+        running.setSystemPipelineCode("IMPORT");
+        running.setSystemPipelineVersion(1);
+        var finished = new FilePipelineExecutionView();
+        finished.setPipelineInstanceId(20L);
+        finished.setRunStatus("SUCCESS");
+        finished.setSystemPipelineCode("IMPORT");
+        finished.setSystemPipelineVersion(1);
+
+        var runningStep =
+                new FilePipelineProgressStepView(101L, 10L, "LOAD", "LOAD", "RUNNING", null, null, null, 1, null, null);
+        var doneStep =
+                new FilePipelineProgressStepView(201L, 20L, "LOAD", "LOAD", "SUCCESS", 88L, null, null, 1, null, null);
+        when(stepRunMapper.selectExecutionsByIds(TENANT, List.of(10L, 20L))).thenReturn(List.of(running, finished));
+        when(stepRunMapper.selectLatestProgressByPipelineInstances(TENANT, List.of(10L, 20L)))
+                .thenReturn(List.of(runningStep, doneStep));
+        when(stepRunMapper.selectFileInfosByPipelineInstances(TENANT, List.of(10L, 20L)))
+                .thenReturn(List.of());
+        Instant heartbeat = Instant.parse("2026-12-03T04:00:00Z");
+        when(orchestratorProxy.pipelineProgressByInstances(TENANT, List.of(10L)))
+                .thenReturn(Map.of(
+                        10L,
+                        List.of(new ConsolePipelineProgressItemResponse(
+                                "LOAD", 45L, 100L, heartbeat, List.of(101L), heartbeat, Milestone.WRITING_STAGING))));
+
+        var persistence = service.loadPipelinePersistenceSnapshotsAuthorized(TENANT, List.of(10L, 20L));
+        var result = service.assemblePipelineSnapshots(TENANT, persistence);
+
+        assertThat(result).hasSize(2);
+        assertThat(result.getFirst().steps().getFirst().rowsProcessed()).isEqualTo(45L);
+        assertThat(result.get(1).steps().getFirst().rowsProcessed()).isEqualTo(88L);
+        verify(orchestratorProxy).pipelineProgressByInstances(TENANT, List.of(10L));
+        verify(orchestratorProxy, never()).pipelineProgressByInstance(anyString(), any());
     }
 }

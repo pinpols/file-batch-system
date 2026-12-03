@@ -1,7 +1,9 @@
 package io.github.pinpols.batch.orchestrator.infrastructure.redis;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -9,6 +11,7 @@ import java.util.function.Supplier;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.RedisSystemException;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -186,9 +189,70 @@ public class OrchestratorRedisSupport {
     // R3-P2-8：entries 也走 best-effort 包装；Redis 不可达时返回空 map 让上游 fallback DB，
     // 不再让 governance 接口因 Redis 故障整条异常退出。
     public Map<Object, Object> entries(String key) {
-        Map<Object, Object> result =
-                cacheRead(key, () -> redisTemplate.opsForHash().entries(key));
+        Map<Object, Object> result = entriesOrNull(key);
         return result == null ? Map.of() : result;
+    }
+
+    /** 尽力读取 Hash 全部字段；Redis 不可达时返回 null 以区分“无数据”与“Redis 故障”。 */
+    public Map<Object, Object> entriesOrNull(String key) {
+        return cacheRead(key, () -> redisTemplate.opsForHash().entries(key));
+    }
+
+    /** 批量读取多个 Hash（单次 Redis pipeline）；Redis 不可达时返回 null 以便调用方降级本地缓存。 */
+    public List<Map<Object, Object>> entriesBatchOrNull(List<String> keys) {
+        if (EmptyValues.isEmpty(keys)) {
+            return List.of();
+        }
+        return cacheRead(keys.getFirst(), () -> {
+            List<Object> raw = redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+                for (String key : keys) {
+                    connection.hashCommands().hGetAll(key.getBytes(StandardCharsets.UTF_8));
+                }
+                return null;
+            });
+            List<Map<Object, Object>> result = new ArrayList<>(keys.size());
+            for (Object item : raw) {
+                if (item instanceof Map<?, ?> map) {
+                    Map<Object, Object> copy = new LinkedHashMap<>(map.size());
+                    map.forEach(copy::put);
+                    result.add(copy);
+                } else {
+                    result.add(Map.of());
+                }
+            }
+            return result;
+        });
+    }
+
+    /** 尽力读取单个 Hash 字段；Redis 不可达时返回 null。 */
+    public String getHashField(String key, String field) {
+        Object value = cacheRead(key, () -> redisTemplate.opsForHash().get(key, field));
+        return value == null ? null : value.toString();
+    }
+
+    /** 尽力删除单个 Hash 字段。 */
+    public void deleteHashField(String key, String field) {
+        cacheWrite(key, () -> redisTemplate.opsForHash().delete(key, field));
+    }
+
+    public String serializeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Failed to serialize redis payload", exception);
+        }
+    }
+
+    public <T> T deserializeJson(String raw, Class<T> type) {
+        if (EmptyValues.isBlank(raw)) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(raw, type);
+        } catch (JsonProcessingException exception) {
+            log.debug("Redis payload deserialize failure: type={}", type.getSimpleName(), exception);
+            return null;
+        }
     }
 
     public Long evalLong(String script, String key, String... args) {

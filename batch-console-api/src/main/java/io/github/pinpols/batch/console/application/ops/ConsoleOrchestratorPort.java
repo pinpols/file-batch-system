@@ -3,10 +3,12 @@ package io.github.pinpols.batch.console.application.ops;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import io.github.pinpols.batch.common.dto.CommonResponse;
+import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.contract.response.ConsoleReplayOperationResponse;
 import io.github.pinpols.batch.console.application.contract.response.ops.AssetPartitionReadinessResponse;
 import io.github.pinpols.batch.console.application.contract.response.ops.CapacityProfileResponse;
@@ -149,6 +151,22 @@ public interface ConsoleOrchestratorPort {
 
     /** 按 pipelineInstanceId 查询并聚合同一 stage 的并发分片进度。 */
     List<ConsolePipelineProgressItemResponse> pipelineProgressByInstance(String tenantId, Long pipelineInstanceId);
+
+    /** 批量按 pipelineInstanceIds 查询并聚合同一 stage 的并发分片进度，避免多实例订阅 N+1 内部请求。 */
+    default Map<Long, List<ConsolePipelineProgressItemResponse>> pipelineProgressByInstances(
+            String tenantId, List<Long> pipelineInstanceIds) {
+        if (EmptyValues.isEmpty(pipelineInstanceIds)) {
+            return Map.of();
+        }
+        Map<Long, List<ConsolePipelineProgressItemResponse>> result = new LinkedHashMap<>();
+        for (Long id : pipelineInstanceIds) {
+            List<ConsolePipelineProgressItemResponse> items = pipelineProgressByInstance(tenantId, id);
+            if (!EmptyValues.isEmpty(items)) {
+                result.put(id, items);
+            }
+        }
+        return result;
+    }
 
     /** 转发 dry-run 计划；租户解析和内部 HTTP 细节由实现层负责。 */
     CommonResponse<ConsoleDryRunPlanResponse> dryRunPlan(DryRunPlanRequest request);

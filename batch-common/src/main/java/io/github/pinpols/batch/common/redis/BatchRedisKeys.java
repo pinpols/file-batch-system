@@ -66,6 +66,13 @@ public final class BatchRedisKeys {
         return "quota:index:%s".formatted(safe(tenantId));
     }
 
+    /** Pipeline 实时阶段进度样本 Hash key：按 (tenantId, pipelineInstanceId) 跨副本共享，由 TTL 控制过期。 */
+    public static String pipelineStageProgress(String tenantId, Long pipelineInstanceId) {
+        String safeTenantId = safe(tenantId);
+        String safePipelineId = pipelineInstanceId == null ? "_" : String.valueOf(pipelineInstanceId);
+        return "progress:pipeline:%s:%s".formatted(safeTenantId, safePipelineId);
+    }
+
     private static String safe(String value) {
         if (EmptyValues.isBlank(value)) {
             return "_";
