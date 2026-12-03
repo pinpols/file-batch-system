@@ -23,6 +23,7 @@ import io.github.pinpols.batch.orchestrator.application.service.task.TaskAssignm
 import io.github.pinpols.batch.orchestrator.config.PartitionLeaseProperties;
 import io.github.pinpols.batch.orchestrator.config.ResourceSchedulerProperties;
 import io.github.pinpols.batch.orchestrator.domain.entity.JobTaskEntity;
+import io.github.pinpols.batch.orchestrator.infrastructure.scheduler.SharedWorkerFallbackPolicy;
 import io.github.pinpols.batch.orchestrator.mapper.JobDefinitionMapper;
 import io.github.pinpols.batch.orchestrator.mapper.JobExecutionLogMapper;
 import io.github.pinpols.batch.orchestrator.mapper.JobInstanceMapper;
@@ -72,7 +73,7 @@ class DefaultTaskAssignmentExecutionStartTest {
                 workerMapper,
                 definitionMapper,
                 leaseProperties,
-                resourceProperties,
+                SharedWorkerFallbackPolicy.of(resourceProperties),
                 registry);
     }
 

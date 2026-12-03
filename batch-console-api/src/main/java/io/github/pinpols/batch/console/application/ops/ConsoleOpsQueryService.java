@@ -12,16 +12,17 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 
-import lombok.RequiredArgsConstructor;
-
 import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
 import io.github.pinpols.batch.common.dto.WorkerTaskCapabilityDto;
+import io.github.pinpols.batch.common.enums.WorkerRegistryStatus;
 import io.github.pinpols.batch.common.i18n.LocalizedErrorRenderer;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.model.PageRequest;
@@ -81,6 +82,8 @@ import io.github.pinpols.batch.console.domain.ops.query.WorkerRegistryQuery;
 import io.github.pinpols.batch.console.domain.ops.view.OutboxDeliveryLogRow;
 import io.github.pinpols.batch.console.domain.ops.view.OutboxRetryLogRow;
 import io.github.pinpols.batch.console.domain.ops.view.WorkerRegistryView;
+import io.github.pinpols.batch.console.domain.rbac.mapper.TenantMapper;
+import io.github.pinpols.batch.console.domain.rbac.view.TenantRow;
 import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
 import io.github.pinpols.batch.console.shared.view.ConsoleApprovalCommandResponse;
 import io.github.pinpols.batch.console.shared.view.ConsoleAuditLogResponse;
@@ -88,10 +91,10 @@ import io.github.pinpols.batch.console.shared.view.ConsoleOutboxDeliveryLogRespo
 import io.github.pinpols.batch.console.shared.view.ConsoleOutboxRetryLogResponse;
 import io.github.pinpols.batch.console.shared.view.ConsolePendingCatchUpResponse;
 import io.github.pinpols.batch.console.shared.view.ConsoleWorkerRegistryResponse;
+import io.github.pinpols.batch.console.support.persistence.TenantDatabaseContext;
 
 /** 控制台运维查询应用服务，聚合各领域的只读投影。 */
 @Service
-@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
 
@@ -101,10 +104,41 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
      */
     private static final int AI_AUDIT_PREVIEW_DISPLAY_MAX_LENGTH = 512;
 
+    private static final int MAX_SHARED_FALLBACK_WORKERS = 200;
+
     private final TenantIdResolver tenantGuard;
     private final ConsoleOpsQueryMappers opsMappers;
     private final LocalizedErrorRenderer localizedErrorRenderer;
     private final BatchTimezoneProvider timezoneProvider;
+    private final TenantMapper tenantMapper;
+    private final TenantDatabaseContext tenantDatabaseContext;
+    private final String sharedTenantFallback;
+
+    public ConsoleOpsQueryService(
+            TenantIdResolver tenantGuard,
+            ConsoleOpsQueryMappers opsMappers,
+            LocalizedErrorRenderer localizedErrorRenderer,
+            BatchTimezoneProvider timezoneProvider) {
+        this(tenantGuard, opsMappers, localizedErrorRenderer, timezoneProvider, null, null, "");
+    }
+
+    @Autowired
+    public ConsoleOpsQueryService(
+            TenantIdResolver tenantGuard,
+            ConsoleOpsQueryMappers opsMappers,
+            LocalizedErrorRenderer localizedErrorRenderer,
+            BatchTimezoneProvider timezoneProvider,
+            TenantMapper tenantMapper,
+            TenantDatabaseContext tenantDatabaseContext,
+            @Value("${batch.resource-scheduler.shared-tenant-fallback:}") String sharedTenantFallback) {
+        this.tenantGuard = tenantGuard;
+        this.opsMappers = opsMappers;
+        this.localizedErrorRenderer = localizedErrorRenderer;
+        this.timezoneProvider = timezoneProvider;
+        this.tenantMapper = tenantMapper;
+        this.tenantDatabaseContext = tenantDatabaseContext;
+        this.sharedTenantFallback = sharedTenantFallback == null ? "" : sharedTenantFallback.trim();
+    }
 
     @Override
     public PageResponse<ConsoleAuditLogResponse> auditLogs(AuditLogQueryRequest request) {
@@ -343,9 +377,83 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
         String workerGroup = request.getWorkerGroup();
         String status = request.getStatus();
         WorkerRegistryQuery query = new WorkerRegistryQuery(tenantId, workerGroup, status, pageRequest);
-        List<WorkerRegistryView> rows = opsMappers.workerRegistryMapper.selectByQuery(query);
-        long total = opsMappers.workerRegistryMapper.countByQuery(query);
-        return page(pageRequest, total, rows, this::toWorkerRegistryResponse);
+        List<WorkerRegistryView> dedicatedRows = opsMappers.workerRegistryMapper.selectByQuery(query);
+        long dedicatedTotal = opsMappers.workerRegistryMapper.countByQuery(query);
+
+        String fallbackTenant = resolveActiveSharedFallbackTenant(tenantId, status);
+        if (EmptyValues.isBlank(fallbackTenant)) {
+            return page(pageRequest, dedicatedTotal, dedicatedRows, row -> toWorkerRegistryResponse(row, false));
+        }
+
+        return workersWithSharedFallback(
+                pageRequest, tenantId, fallbackTenant, workerGroup, dedicatedRows, dedicatedTotal);
+    }
+
+    private String resolveActiveSharedFallbackTenant(String tenantId, String statusFilter) {
+        if (EmptyValues.isBlank(sharedTenantFallback) || sharedTenantFallback.equals(tenantId)) {
+            return null;
+        }
+        // 共享池只承接 ONLINE Worker 回退；当显式筛选 OFFLINE / DRAINING 等非 ONLINE 状态时不混入共享池。
+        if (EmptyValues.hasText(statusFilter)
+                && !WorkerRegistryStatus.ONLINE.code().equalsIgnoreCase(statusFilter.trim())) {
+            return null;
+        }
+        if (tenantMapper != null) {
+            TenantRow tenant = tenantMapper.selectByTenantId(tenantId);
+            if (tenant != null && Boolean.FALSE.equals(tenant.allowSharedWorkerFallback())) {
+                return null;
+            }
+        }
+        return sharedTenantFallback;
+    }
+
+    private PageResponse<ConsoleWorkerRegistryResponse> workersWithSharedFallback(
+            PageRequest pageRequest,
+            String tenantId,
+            String fallbackTenant,
+            String workerGroup,
+            List<WorkerRegistryView> dedicatedRows,
+            long dedicatedTotal) {
+        WorkerRegistryQuery sharedCountQuery = new WorkerRegistryQuery(
+                fallbackTenant, workerGroup, WorkerRegistryStatus.ONLINE.code(), new PageRequest(1, 1));
+        long sharedTotal;
+        List<WorkerRegistryView> sharedSlice = List.of();
+        if (tenantDatabaseContext != null) {
+            tenantDatabaseContext.bind(fallbackTenant);
+        }
+        try {
+            sharedTotal = opsMappers.workerRegistryMapper.countByQuery(sharedCountQuery);
+            int remaining = pageRequest.pageSize() - dedicatedRows.size();
+            if (sharedTotal > 0 && remaining > 0) {
+                long offset = (long) (pageRequest.pageNo() - 1) * pageRequest.pageSize();
+                int sharedOffset = (int) Math.max(0L, offset - dedicatedTotal);
+                int fetchSize = (int) Math.min(MAX_SHARED_FALLBACK_WORKERS, sharedTotal);
+                if (sharedOffset < fetchSize) {
+                    WorkerRegistryQuery sharedQuery = new WorkerRegistryQuery(
+                            fallbackTenant,
+                            workerGroup,
+                            WorkerRegistryStatus.ONLINE.code(),
+                            new PageRequest(1, fetchSize));
+                    List<WorkerRegistryView> allShared = opsMappers.workerRegistryMapper.selectByQuery(sharedQuery);
+                    int end = Math.min(allShared.size(), sharedOffset + remaining);
+                    if (sharedOffset < end) {
+                        sharedSlice = allShared.subList(sharedOffset, end);
+                    }
+                }
+            }
+        } finally {
+            if (tenantDatabaseContext != null) {
+                tenantDatabaseContext.bind(tenantId);
+            }
+        }
+        List<ConsoleWorkerRegistryResponse> merged = new ArrayList<>(dedicatedRows.size() + sharedSlice.size());
+        for (WorkerRegistryView row : dedicatedRows) {
+            merged.add(toWorkerRegistryResponse(row, false));
+        }
+        for (WorkerRegistryView row : sharedSlice) {
+            merged.add(toWorkerRegistryResponse(row, true));
+        }
+        return new PageResponse<>(dedicatedTotal + sharedTotal, pageRequest.pageNo(), pageRequest.pageSize(), merged);
     }
 
     @Override
@@ -825,7 +933,7 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
                 .build();
     }
 
-    private ConsoleWorkerRegistryResponse toWorkerRegistryResponse(WorkerRegistryView entity) {
+    private ConsoleWorkerRegistryResponse toWorkerRegistryResponse(WorkerRegistryView entity, boolean sharedFallback) {
         String tenantId = display(entity.getTenantId());
         String workerCode = display(entity.getWorkerCode());
         String workerGroup = display(entity.getWorkerGroup());
@@ -848,6 +956,7 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
                 .drainDeadlineAt(entity.getDrainDeadlineAt())
                 .port(entity.getPort())
                 .taskCapabilities(taskCapabilities)
+                .sharedFallback(sharedFallback)
                 .build();
     }
 }

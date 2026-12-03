@@ -48,4 +48,8 @@ public class CreateTenantRequest {
     /** 配置初始化模式,默认 SKIP_EXISTING。仅 initConfigFrom 非空时生效。 */
     @Nullable
     private InitMode initMode;
+
+    /** 是否允许本租户在无专属 ONLINE Worker 时回退到平台共享 Worker 池；默认 true。 */
+    @Nullable
+    private Boolean allowSharedWorkerFallback;
 }

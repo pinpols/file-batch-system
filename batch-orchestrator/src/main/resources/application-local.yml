@@ -76,10 +76,8 @@ batch:
     waiting-dispatch-kick-enabled: true
     waiting-dispatch-kick-delay-millis: 250
     global-max-running-jobs: ${BATCH_RESOURCE_SCHEDULER_GLOBAL_MAX_RUNNING_JOBS:0}
-    # 本地联调：worker 默认都落在 default-tenant，ta/tb/tc 租户的种子任务没有对应的租户 worker；
-    # 放开 fallback 让 selector 在主租户空集时退到 default-tenant 再查一次。
-    # 生产 profile 绝不配置此项，严格保留 §多租户隔离 原语义。
-    shared-tenant-fallback: default-tenant
+    # 本地联调：worker 默认都落在 default-tenant，允许开启 allow_shared_worker_fallback 的租户复用共享池。
+    shared-tenant-fallback: ${BATCH_RESOURCE_SCHEDULER_SHARED_TENANT_FALLBACK:default-tenant}
   rate-limit:
     # 本地联调**有意**关闭限流(生产 application.yml 默认开):本地跑 sim / 压测 / 手动重放会打出远超
     # 高水位的突发速率,开着会误拦本地用例。仅 local profile 关,不影响生产默认(enabled=true)。

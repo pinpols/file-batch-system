@@ -82,7 +82,19 @@ public class ConsoleTenantApplicationService {
             String description,
             String username,
             String plainPassword,
-            String operator) {}
+            String operator,
+            Boolean allowSharedWorkerFallback) {
+
+        public CreateTenantCommand(
+                String tenantId,
+                String tenantName,
+                String description,
+                String username,
+                String plainPassword,
+                String operator) {
+            this(tenantId, tenantName, description, username, plainPassword, operator, Boolean.TRUE);
+        }
+    }
 
     public record TenantSpec(String tenantId, String tenantName, String description) {}
 
@@ -166,7 +178,9 @@ public class ConsoleTenantApplicationService {
         String username = cmd.username();
         String encodedPassword = passwordHasher.encode(cmd.plainPassword());
         String operator = cmd.operator();
-        insertTenantWithAccount(tenantId, tenantName, description, username, encodedPassword, operator);
+        Boolean allowSharedWorkerFallback = cmd.allowSharedWorkerFallback();
+        insertTenantWithAccount(
+                tenantId, tenantName, description, username, encodedPassword, operator, allowSharedWorkerFallback);
         TenantRow createdTenant = tenantMapper.selectByTenantId(cmd.tenantId());
         return toResponse(createdTenant);
     }
@@ -263,8 +277,13 @@ public class ConsoleTenantApplicationService {
     }
 
     public ConsoleTenantResponse updateTenant(String tenantId, String tenantName, String description) {
+        return updateTenant(tenantId, tenantName, description, null);
+    }
+
+    public ConsoleTenantResponse updateTenant(
+            String tenantId, String tenantName, String description, Boolean allowSharedWorkerFallback) {
         assertExists(tenantId);
-        tenantMapper.update(tenantId, tenantName, description);
+        tenantMapper.update(tenantId, tenantName, description, allowSharedWorkerFallback);
         TenantRow updatedTenant = tenantMapper.selectByTenantId(tenantId);
         return toResponse(updatedTenant);
     }
@@ -319,12 +338,25 @@ public class ConsoleTenantApplicationService {
             String username,
             String passwordHash,
             String operator) {
+        insertTenantWithAccount(tenantId, tenantName, description, username, passwordHash, operator, Boolean.TRUE);
+    }
+
+    private void insertTenantWithAccount(
+            String tenantId,
+            String tenantName,
+            String description,
+            String username,
+            String passwordHash,
+            String operator,
+            Boolean allowSharedWorkerFallback) {
         TenantUpsertParam param = new TenantUpsertParam();
         param.setTenantId(tenantId);
         param.setTenantName(tenantName);
         param.setStatus(TenantStatus.ACTIVE.code());
         param.setDescription(description);
         param.setCreatedBy(operator);
+        param.setAllowSharedWorkerFallback(
+                allowSharedWorkerFallback == null ? Boolean.TRUE : allowSharedWorkerFallback);
         tenantMapper.insert(param);
         // 2026-05 角色重设计:租户首账号必须是 TENANT_ADMIN,后续由它派生 TENANT_USER。
         // 若给 TENANT_USER,新租户没人能加员工,还需平台 ADMIN 额外介入,500 租户场景下不可持续。
@@ -355,6 +387,7 @@ public class ConsoleTenantApplicationService {
                 row.description(),
                 row.createdBy(),
                 createdAtText,
-                updatedAtText);
+                updatedAtText,
+                row.allowSharedWorkerFallback() == null ? Boolean.TRUE : row.allowSharedWorkerFallback());
     }
 }

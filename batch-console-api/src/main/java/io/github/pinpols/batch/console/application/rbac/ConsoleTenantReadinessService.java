@@ -4,10 +4,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import lombok.RequiredArgsConstructor;
-
+import io.github.pinpols.batch.common.enums.WorkerRegistryStatus;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.Preconditions;
 import io.github.pinpols.batch.console.domain.file.mapper.FileChannelConfigMapper;
@@ -17,11 +18,13 @@ import io.github.pinpols.batch.console.domain.file.view.FileTemplateConfigReadin
 import io.github.pinpols.batch.console.domain.job.mapper.JobDefinitionMapper;
 import io.github.pinpols.batch.console.domain.job.view.JobDefinitionQueueRefView;
 import io.github.pinpols.batch.console.domain.ops.mapper.ResourceQueueMapper;
+import io.github.pinpols.batch.console.domain.ops.mapper.WorkerRegistryMapper;
 import io.github.pinpols.batch.console.domain.rbac.application.contract.response.TenantReadinessResponse;
 import io.github.pinpols.batch.console.domain.rbac.application.contract.response.TenantReadinessResponse.ReadinessItem;
 import io.github.pinpols.batch.console.domain.rbac.mapper.TenantMapper;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleTenantGuard;
 import io.github.pinpols.batch.console.domain.rbac.view.TenantRow;
+import io.github.pinpols.batch.console.support.persistence.TenantDatabaseContext;
 
 /**
  * 租户就绪自检(ADR-026 dry-run 边界内:只看「配置完整性 / 会不会跑」,不看「业务结果对不对」)。
@@ -37,7 +40,6 @@ import io.github.pinpols.batch.console.domain.rbac.view.TenantRow;
  * </ul>
  */
 @Service
-@RequiredArgsConstructor
 public class ConsoleTenantReadinessService {
 
     /** config_json 视为「未配置」的占位形态。 */
@@ -55,6 +57,50 @@ public class ConsoleTenantReadinessService {
     private final ResourceQueueMapper resourceQueueMapper;
     private final JobDefinitionMapper jobDefinitionMapper;
     private final ConsoleTenantGuard tenantGuard;
+    private final WorkerRegistryMapper workerRegistryMapper;
+    private final TenantDatabaseContext tenantDatabaseContext;
+    private final String sharedTenantFallback;
+
+    public ConsoleTenantReadinessService(
+            TenantMapper tenantMapper,
+            FileTemplateConfigMapper templateMapper,
+            FileChannelConfigMapper channelMapper,
+            ResourceQueueMapper resourceQueueMapper,
+            JobDefinitionMapper jobDefinitionMapper,
+            ConsoleTenantGuard tenantGuard) {
+        this(
+                tenantMapper,
+                templateMapper,
+                channelMapper,
+                resourceQueueMapper,
+                jobDefinitionMapper,
+                tenantGuard,
+                null,
+                null,
+                "");
+    }
+
+    @Autowired
+    public ConsoleTenantReadinessService(
+            TenantMapper tenantMapper,
+            FileTemplateConfigMapper templateMapper,
+            FileChannelConfigMapper channelMapper,
+            ResourceQueueMapper resourceQueueMapper,
+            JobDefinitionMapper jobDefinitionMapper,
+            ConsoleTenantGuard tenantGuard,
+            WorkerRegistryMapper workerRegistryMapper,
+            TenantDatabaseContext tenantDatabaseContext,
+            @Value("${batch.resource-scheduler.shared-tenant-fallback:}") String sharedTenantFallback) {
+        this.tenantMapper = tenantMapper;
+        this.templateMapper = templateMapper;
+        this.channelMapper = channelMapper;
+        this.resourceQueueMapper = resourceQueueMapper;
+        this.jobDefinitionMapper = jobDefinitionMapper;
+        this.tenantGuard = tenantGuard;
+        this.workerRegistryMapper = workerRegistryMapper;
+        this.tenantDatabaseContext = tenantDatabaseContext;
+        this.sharedTenantFallback = sharedTenantFallback == null ? "" : sharedTenantFallback.trim();
+    }
 
     public TenantReadinessResponse check(String tenantId) {
         Preconditions.requireText(tenantId, "tenantId is required");
@@ -70,6 +116,7 @@ public class ConsoleTenantReadinessService {
         checkTemplates(tenantId, blocking, warnings);
         checkChannels(tenantId, blocking, warnings);
         checkJobQueues(tenantId, blocking);
+        checkWorkers(tenant, warnings);
 
         return new TenantReadinessResponse(tenantId, blocking.isEmpty(), List.copyOf(blocking), List.copyOf(warnings));
     }
@@ -144,6 +191,41 @@ public class ConsoleTenantReadinessService {
                         hint,
                         DOC_QUICKSTART));
             }
+        }
+    }
+
+    private void checkWorkers(TenantRow tenant, List<ReadinessItem> warnings) {
+        if (workerRegistryMapper == null) {
+            return;
+        }
+        String tenantId = tenant.tenantId();
+        long dedicatedOnline = workerRegistryMapper.countByStatus(tenantId, WorkerRegistryStatus.ONLINE.code());
+        if (dedicatedOnline > 0) {
+            return;
+        }
+        boolean tenantAllowsFallback = !Boolean.FALSE.equals(tenant.allowSharedWorkerFallback());
+        boolean platformFallbackActive = !isBlank(sharedTenantFallback) && !sharedTenantFallback.equals(tenantId);
+        if (!tenantAllowsFallback || !platformFallbackActive) {
+            String reason = !tenantAllowsFallback
+                    ? "no online dedicated worker and tenant disabled shared worker fallback"
+                    : "no online dedicated worker and platform shared worker fallback is disabled";
+            warnings.add(new ReadinessItem("worker", reason, tenantId));
+            return;
+        }
+        long sharedOnline;
+        if (tenantDatabaseContext != null) {
+            tenantDatabaseContext.bind(sharedTenantFallback);
+        }
+        try {
+            sharedOnline = workerRegistryMapper.countByStatus(sharedTenantFallback, WorkerRegistryStatus.ONLINE.code());
+        } finally {
+            if (tenantDatabaseContext != null) {
+                tenantDatabaseContext.bind(tenantId);
+            }
+        }
+        if (sharedOnline == 0) {
+            warnings.add(new ReadinessItem(
+                    "worker", "no online worker in tenant or shared pool '" + sharedTenantFallback + "'", tenantId));
         }
     }
 

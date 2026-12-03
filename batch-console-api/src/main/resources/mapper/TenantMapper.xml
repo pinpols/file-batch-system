@@ -13,11 +13,13 @@
             <arg column="created_by" javaType="java.lang.String"/>
             <arg column="created_at" javaType="java.lang.Object"/>
             <arg column="updated_at" javaType="java.lang.Object"/>
+            <arg column="allow_shared_worker_fallback" javaType="java.lang.Boolean"/>
         </constructor>
     </resultMap>
 
     <select id="selectByQuery" resultMap="TenantRowMap">
-        select id, tenant_id, tenant_name, status, description, created_at, updated_at, created_by
+        select id, tenant_id, tenant_name, status, description, created_at, updated_at, created_by,
+               allow_shared_worker_fallback
         from batch.tenant
         <where>
             <if test="keyword != null and keyword != ''">
@@ -47,7 +49,8 @@
     </select>
 
     <select id="selectByTenantId" resultMap="TenantRowMap">
-        select id, tenant_id, tenant_name, status, description, created_at, updated_at, created_by
+        select id, tenant_id, tenant_name, status, description, created_at, updated_at, created_by,
+               allow_shared_worker_fallback
         from batch.tenant
         where tenant_id = #{tenantId}
         limit 1
@@ -55,7 +58,8 @@
 
     <!-- R7-A3-P1: 批量按 tenant_id 取，替代 batch create N+1。 -->
     <select id="selectByTenantIds" resultMap="TenantRowMap">
-        select id, tenant_id, tenant_name, status, description, created_at, updated_at, created_by
+        select id, tenant_id, tenant_name, status, description, created_at, updated_at, created_by,
+               allow_shared_worker_fallback
         from batch.tenant
         where tenant_id in
             <foreach collection="tenantIds" item="t" open="(" separator="," close=")">
@@ -64,14 +68,22 @@
     </select>
 
     <insert id="insert" parameterType="io.github.pinpols.batch.console.domain.rbac.param.TenantUpsertParam">
-        insert into batch.tenant (tenant_id, tenant_name, status, description, created_by)
-        values (#{tenantId}, #{tenantName}, #{status}, #{description}, #{createdBy})
+        insert into batch.tenant (
+            tenant_id, tenant_name, status, description, created_by, allow_shared_worker_fallback
+        )
+        values (
+            #{tenantId}, #{tenantName}, #{status}, #{description}, #{createdBy},
+            coalesce(#{allowSharedWorkerFallback}, true)
+        )
     </insert>
 
     <update id="update">
         update batch.tenant
         set tenant_name = #{tenantName},
             description = #{description},
+            <if test="allowSharedWorkerFallback != null">
+                allow_shared_worker_fallback = #{allowSharedWorkerFallback},
+            </if>
             updated_at  = current_timestamp
         where tenant_id = #{tenantId}
     </update>

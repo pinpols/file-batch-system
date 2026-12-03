@@ -266,6 +266,8 @@ batch:
       # PRIORITY：base.{priorityBand}，高优 topic 独立 consumer group 防低优阻塞
       mode: ${BATCH_MQ_ROUTING_MODE:TENANT}
   resource-scheduler:
+    # 无专属 ONLINE Worker 时回退的平台共享租户；为空表示不回退（需租户 allow_shared_worker_fallback=true）。
+    shared-tenant-fallback: ${BATCH_RESOURCE_SCHEDULER_SHARED_TENANT_FALLBACK:}
     # 等待派发任务的批大小
     waiting-dispatch-batch-size: ${BATCH_RESOURCE_SCHEDULER_WAITING_DISPATCH_BATCH_SIZE:100}
     # 等待派发扫描间隔（毫秒）

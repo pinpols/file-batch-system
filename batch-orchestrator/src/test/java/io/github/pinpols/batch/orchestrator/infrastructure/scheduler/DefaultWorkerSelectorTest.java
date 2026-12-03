@@ -53,7 +53,10 @@ class DefaultWorkerSelectorTest {
     @BeforeEach
     void setUp() {
         selector = new DefaultWorkerSelector(
-                workerRegistryMapper, meterRegistryProvider, props, workerRegistryCacheProvider);
+                workerRegistryMapper,
+                meterRegistryProvider,
+                SharedWorkerFallbackPolicy.of(props),
+                workerRegistryCacheProvider);
         lenient().when(meterRegistryProvider.getIfAvailable()).thenReturn(null);
         lenient().when(workerRegistryCacheProvider.getIfAvailable()).thenReturn(null);
     }

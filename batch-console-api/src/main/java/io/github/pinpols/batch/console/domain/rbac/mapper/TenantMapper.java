@@ -28,7 +28,8 @@ public interface TenantMapper {
     int update(
             @Param("tenantId") String tenantId,
             @Param("tenantName") String tenantName,
-            @Param("description") String description);
+            @Param("description") String description,
+            @Param("allowSharedWorkerFallback") Boolean allowSharedWorkerFallback);
 
     int updateStatus(@Param("tenantId") String tenantId, @Param("status") String status);
 }

@@ -18,7 +18,6 @@ import io.github.pinpols.batch.common.utils.CodeNormalizer;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.JsonUtils;
 import io.github.pinpols.batch.orchestrator.application.scheduler.WorkerSelector;
-import io.github.pinpols.batch.orchestrator.config.ResourceSchedulerProperties;
 import io.github.pinpols.batch.orchestrator.domain.entity.ResourceQueueEntity;
 import io.github.pinpols.batch.orchestrator.domain.entity.WorkerRegistryEntity;
 import io.github.pinpols.batch.orchestrator.domain.scheduling.ResourceSchedulingRequest;
@@ -60,17 +59,17 @@ public class DefaultWorkerSelector implements WorkerSelector {
 
     private final WorkerRegistryMapper workerRegistryMapper;
     private final ObjectProvider<MeterRegistry> meterRegistryProvider;
-    private final ResourceSchedulerProperties resourceSchedulerProperties;
+    private final SharedWorkerFallbackPolicy sharedWorkerFallbackPolicy;
     private final ObjectProvider<WorkerRegistryCache> workerRegistryCacheProvider;
 
     public DefaultWorkerSelector(
             WorkerRegistryMapper workerRegistryMapper,
             ObjectProvider<MeterRegistry> meterRegistryProvider,
-            ResourceSchedulerProperties resourceSchedulerProperties,
+            SharedWorkerFallbackPolicy sharedWorkerFallbackPolicy,
             ObjectProvider<WorkerRegistryCache> workerRegistryCacheProvider) {
         this.workerRegistryMapper = workerRegistryMapper;
         this.meterRegistryProvider = meterRegistryProvider;
-        this.resourceSchedulerProperties = resourceSchedulerProperties;
+        this.sharedWorkerFallbackPolicy = sharedWorkerFallbackPolicy;
         this.workerRegistryCacheProvider = workerRegistryCacheProvider;
     }
 
@@ -115,14 +114,13 @@ public class DefaultWorkerSelector implements WorkerSelector {
             WorkerRegistryEntity selected,
             String workerGroup,
             String resourceProfile) {
-        // 共享 worker 池 fallback（仅本地联调 / 共享 dev 环境）：主租户查不到 ONLINE worker 时，
-        // 按 batch.resource-scheduler.shared-tenant-fallback 配置的租户再查一次。
-        // 生产 profile 不应设置此配置，以保留 docs/agent-baseline.md §多租户隔离 的原严格语义。
-        String fallbackTenant = resourceSchedulerProperties.getSharedTenantFallback();
-        boolean fallbackTenantSelectionIsNeeded = selected == null
-                && EmptyValues.hasText(fallbackTenant)
-                && !fallbackTenant.equals(request.getTenantId());
-        if (fallbackTenantSelectionIsNeeded) {
+        // 平台 + 租户两层共享 worker 池 fallback：主租户查不到 ONLINE worker 时，
+        // 若平台配置了 shared-tenant-fallback 且该租户允许共享池回退，则再查共享租户的 ONLINE worker。
+        if (selected != null) {
+            return null;
+        }
+        String fallbackTenant = sharedWorkerFallbackPolicy.resolveFallbackTenant(request.getTenantId());
+        if (EmptyValues.hasText(fallbackTenant)) {
             List<WorkerRegistryEntity> fallbackCandidates = findCandidates(fallbackTenant, workerGroup);
             WorkerRegistryEntity fallbackSelected =
                     pickBest(fallbackCandidates, request.getRequiredCapability(), resourceProfile);

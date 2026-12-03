@@ -32,8 +32,9 @@ public class ResourceSchedulerProperties {
     private QuotaExceededStrategy defaultExceededStrategy = QuotaExceededStrategy.QUEUE_DEFER;
 
     /**
-     * 共享 worker 池的 fallback 租户。当某租户的目标 workerGroup 下没有 ONLINE worker 时， selector 会退到此租户再查一次——仅用于本地联调
-     * / 共享 dev 环境，生产不设置。 空值（默认）禁用 fallback，严格保留 docs/agent-baseline.md §多租户隔离 的原语义。
+     * 平台共享 worker 池的归属租户。当某租户的目标 workerGroup 下没有 ONLINE worker、且该租户在 {@code batch.tenant} 中开启
+     * {@code allow_shared_worker_fallback=true} 时，调度选机与认领会回退到此租户的 ONLINE worker。
+     * 空值（默认）关闭平台共享池，所有租户严格保留独立 worker 隔离语义。
      */
     private String sharedTenantFallback = "";
 

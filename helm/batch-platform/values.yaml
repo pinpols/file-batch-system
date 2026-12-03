@@ -530,6 +530,8 @@ orchestrator:
     waitingDispatchIntervalMillis: 10000
     waitingDispatchKickEnabled: true
     waitingDispatchKickDelayMillis: 250
+    # 平台共享 Worker 池归属租户（留空=关闭共享池，严格按租户隔离；如填 "default-tenant" 则对开启 allow_shared_worker_fallback 的租户生效）。
+    sharedTenantFallback: ""
   importScanner:
     doneFileFormat: "MARKER"
     doneFileSuffix: ".done"
