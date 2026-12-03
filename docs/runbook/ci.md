@@ -221,6 +221,9 @@ SDK 五语言契约矩阵。
 | 编译 + 单元测试 | Maven `test` | 全部 |
 
 `orchestrator-internal-openapi-drift.yml` 另对精选的 Orchestrator 内部 API 做 spec → Controller 路径存在性检查，当前仍为 log-only，不是 required check；解析支持方法级 mapping 显式路径及无参根路径。字段级 request/response schema 仍由 OpenAPI、序列化契约测试和人工复核共同维护。
+
+Console 认证契约勘误把 OpenAPI 中的旧 Bearer／Basic 声明改为现有运行时使用的 HttpOnly Cookie 和 SSE 票据。`check-openapi-breaking.sh` 仅在勘误前后的 OpenAPI 文件内容都精确匹配时，放行旧认证方案名称对应的 `api-security-removed` 结果。其他差异继续按默认规则检查。
+
 | 集成测试 (`*IntegrationTest` / 非 E2E `*IT`) | Maven `verify -DskipITs=false` | full-ci-gate 的 Surefire 选测包含这两类；PR unit 分片也可能运行类名为 `*IT` 的测试。归档诊断成本探针 `ArchiveDiagnosticCadenceProbeIT` 按用户要求延后性能评估，需显式选择运行；归档功能集成测试仍保留。`check-integration-test-coverage.py` 只守护含集成测试的主 reactor 模块进入 full-ci verify shard，不核验每个测试实际执行 |
 | E2E 套件 (`*E2eIT`) | Maven `test` `-pl batch-e2e-tests` | full-ci-gate |
 | Sim 配置包 Excel schema | `python3 scripts/sim/fix-fixture-xlsx.py --check` | 本地：权威 Java schema、四份工作簿或生成/修复脚本变更；PR：Java/test/script/CI 域；Full Gate：全量 |

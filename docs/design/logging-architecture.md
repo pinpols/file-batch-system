@@ -225,7 +225,8 @@ flowchart TB
 ```
 POST /api/console/telemetry/events
 Content-Type: application/json
-Authorization: Bearer <jwt>
+Cookie: batch_console_token=<session-jwt>; XSRF-TOKEN=<csrf-token>
+X-XSRF-TOKEN: <csrf-token>
 
 {
   "app": "batch-console",

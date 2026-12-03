@@ -32,16 +32,22 @@ flowchart TB
 
 ## 1. 建租户(顺手复制默认配置骨架)
 
-`POST /api/console/tenants`,带 `initConfigFrom=default` 让系统**建租户 + 复制 default 模板租户的配置骨架 + 立刻做就绪自检**,一次返回:
+`POST /api/console/tenants`,带 `initConfigFrom=default` 让系统**建租户 + 复制 default 模板租户的配置骨架 + 立刻做就绪自检**。示例使用已登录的平台管理员 cookie jar，并从 `/auth/me` 刷新 CSRF Cookie。认证流程见 [Console API 协议](../api/console-api-protocol.md#authentication-and-authorization)。
 
 ```bash
-curl -X POST /api/console/tenants \
-  -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
+console_url=http://localhost:18080
+cookie_jar=./console.cookies
+curl --fail --silent --show-error --cookie "$cookie_jar" --cookie-jar "$cookie_jar" \
+  "$console_url/api/console/auth/me" > /dev/null
+csrf_token=$(awk '$6 == "XSRF-TOKEN" { print $7; exit }' "$cookie_jar")
+curl --fail --show-error -X POST "$console_url/api/console/tenants" \
+  --cookie "$cookie_jar" -H "X-XSRF-TOKEN: $csrf_token" \
+  -H 'Idempotency-Key: tenant-create-acme-001' -H 'Content-Type: application/json' \
   -d '{
     "tenantId": "acme",
     "tenantName": "ACME Corp",
-    "adminUsername": "acme-admin",
-    "adminPassword": "<首登后会提示改密>",
+    "username": "acme-admin",
+    "password": "<新租户管理员密码>",
     "initConfigFrom": "default",
     "initMode": "SKIP_EXISTING"
   }'

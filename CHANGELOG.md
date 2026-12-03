@@ -85,6 +85,7 @@
 - 集中更新 Maven 依赖和 GitHub Actions，并同步依赖物料清单；OpenTelemetry appender 暂保留与 Spring Boot 管理版本兼容的版本。
 
 ### Fixed
+- 修正 Console API 的认证契约说明，记录 HttpOnly JWT Cookie、写请求 CSRF 和 EventSource 一次性票据。
 - 公共 API 异常处理补齐普通请求绑定失败的 HTTP 400 `VALIDATION_ERROR` 响应，保留跨参数校验提示。代理层的约束校验返回约束提示，省去方法和参数路径。
 - 统一后端 Bean Validation 异常映射并补齐死约束守卫：将 `MethodArgumentNotValidException`、`ConstraintViolationException` 与 `HandlerMethodValidationException` 上提至 `AbstractApiExceptionHandler`（400 + `VALIDATION_ERROR`），修复 Orchestrator 内部 API（如 `WaitRelationshipInternalController`）校验失败退化为 500 的缺陷并去重 `TriggerApiExceptionHandler`、`ConsoleApiExceptionHandler` 同步补齐 `HandlerMethodValidationException`；为 `ConsoleReportExcelController` 4 处带校验注解的 `@ModelAttribute` 补齐 `@Valid`；新增 `BeanValidationContractVerifier` 跨模块死约束守卫（覆盖 `batch-common`、`batch-orchestrator`、`batch-console-api`、`batch-trigger`），并为 10 个高风险超时/连接池/限流/重试 `@ConfigurationProperties` 补齐 `@Validated` 与范围约束。
 - 修复 Java 与 Python Worker SDK 周期续租漏判 HTTP `409 Conflict` 的对齐缺陷：`LeaseRenewalScheduler`（Java）与 `scheduler/_lease.py`（Python）此前仅在 `404/410` 时触发 `lease-revoked` 取消，现补齐 `409` 分支与单测回归，与 Go/Rust/TypeScript 保持一致避免分区任务双跑；同步补齐 Python `pausedTaskTypes` 检查的 `taskType` 回退，并按五语言源码逐文件刷新 `docs/sdk/sdk-parity-matrix.md`。
