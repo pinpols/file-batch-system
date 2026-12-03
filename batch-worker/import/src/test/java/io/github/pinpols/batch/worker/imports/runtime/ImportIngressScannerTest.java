@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -209,6 +210,35 @@ class ImportIngressScannerTest {
                         .gauge()
                         .value())
                 .isPositive();
+    }
+
+    @Test
+    @DisplayName("等待 .done 标记的积压文件在有界扫描内上报待登记数量与最老等待时长，就绪后清零")
+    void shouldExposePendingBacklogMetrics_whenWaitingForDoneMarker() {
+        scannerProperties.setEnabled(true);
+        scannerProperties.setRequireDoneFile(true);
+        Instant arrivedAt = Instant.now().minusSeconds(180);
+        ObjectSummary pendingFile = new ObjectSummary("ingress/t1/orders.csv", 128L, arrivedAt, "etag-1");
+        when(objectStore.list(any(), any(), any(), anyInt())).thenReturn(new ObjectListing(List.of(pendingFile), null));
+        when(objectStore.exists(any(), eq("ingress/t1/orders.csv.done"))).thenReturn(false);
+
+        assertThat(scanner.scan()).isEqualTo(ImportIngressScanner.ScanResult.STARTED);
+        assertThat(registry.get("batch.import.ingress.pending.count").gauge().value())
+                .isEqualTo(1.0);
+        assertThat(registry.get("batch.import.ingress.pending.oldest.age.seconds")
+                        .gauge()
+                        .value())
+                .isGreaterThanOrEqualTo(170.0);
+
+        // .done 到达后下一轮扫描登记完成，积压指标清零
+        when(objectStore.exists(any(), eq("ingress/t1/orders.csv.done"))).thenReturn(true);
+        assertThat(scanner.scan()).isEqualTo(ImportIngressScanner.ScanResult.STARTED);
+        assertThat(registry.get("batch.import.ingress.pending.count").gauge().value())
+                .isZero();
+        assertThat(registry.get("batch.import.ingress.pending.oldest.age.seconds")
+                        .gauge()
+                        .value())
+                .isZero();
     }
 
     @Test

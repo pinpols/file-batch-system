@@ -152,6 +152,7 @@ orchestrator:
 - `batch.import.ingress.scan` 同时覆盖轮询与事件入口，按 `success`、`failure`、`lease_unavailable`、`lease_lost`、`ownership_inactive` 计数。成功表示一次有界扫描完成，分页余量由后续扫描继续处理。已关闭扫描不计失败。
 - `batch.import.ingress.scan.enabled` 和 `batch.import.ingress.scan.last.success.timestamp.seconds` 记录启用状态和最近成功时间。尚无成功时为 0。
 - `batch.import.ingress.registration` 按 `registered`、`adopted`、`failure` 计数，提交后才计成功。登记成功表示持久化路径返回文件记录 ID，包含并发去重后复用同一记录。 `batch.import.ingress.registration.delay` 取对象存储的最后修改时间至成功提交的差，缺失或晚于提交时不采样。延迟包含完成标记或清单等待，与通知送达时间口径不同。指标不携带租户、桶或对象键。
+- `batch.import.ingress.pending.count` 和 `batch.import.ingress.pending.oldest.age.seconds` 在现有有界 APPLY 扫完一轮后记录仍在等待 `.done` 或权威清单的积压对象数与最老等待时长（秒），不增加额外对象存储遍历，清空后自动归零。
 - Prometheus 按抓取 job 聚合。扫描失败在 10 分钟窗口内持续命中 5 分钟时告警。已启用扫描器全组无成功，或最近成功超过 10 分钟且条件持续 5 分钟时告警。近 10 分钟内登记延迟超过 15 分钟且条件持续 5 分钟时告警。无抓取目标由服务可用性规则负责。
 
 通知与在途扫描合并时仍返回 `triggered=false`。晚于当前对象列表快照到达的对象由后续扫描发现。目标环境需结合现场轮询和扫描窗口配置核对阈值及收件回执，见 [OBS-ENV-05](../plans/todo-master.md#事件与可用性监控目标环境验收2026-10-26)。

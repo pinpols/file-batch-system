@@ -3,6 +3,7 @@ package io.github.pinpols.batch.worker.imports.runtime;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import org.springframework.stereotype.Component;
@@ -22,9 +23,12 @@ class ImportIngressScanMetrics {
     private static final String OUTCOME = "outcome";
     private static final String SCAN = "batch.import.ingress.scan";
     private static final String REGISTRATION = "batch.import.ingress.registration";
+    private static final String PENDING = "batch.import.ingress.pending";
 
     private final MeterRegistry registry;
     private final AtomicLong lastSuccess = new AtomicLong();
+    private final AtomicLong pendingCount = new AtomicLong();
+    private final AtomicReference<Instant> oldestPendingLastModified = new AtomicReference<>();
     private final Counter scanSucceeded;
     private final Counter scanFailed;
     private final Counter leaseUnavailable;
@@ -46,6 +50,32 @@ class ImportIngressScanMetrics {
                 .register(registry);
         Gauge.builder(SCAN + ".last.success.timestamp.seconds", lastSuccess, AtomicLong::get)
                 .register(registry);
+        Gauge.builder(PENDING + ".count", pendingCount, AtomicLong::get).register(registry);
+        Gauge.builder(
+                        PENDING + ".oldest.age.seconds",
+                        oldestPendingLastModified,
+                        ImportIngressScanMetrics::pendingAgeSeconds)
+                .register(registry);
+    }
+
+    /** 记录本轮有界 APPLY 扫完后的待登记积压数与最老等待对象的修改时间，零额外对象存储遍历。 */
+    void recordPendingBacklog(long count, Instant oldestLastModified) {
+        if (count <= 0L) {
+            pendingCount.set(0L);
+            oldestPendingLastModified.set(null);
+            return;
+        }
+        pendingCount.set(count);
+        oldestPendingLastModified.set(oldestLastModified);
+    }
+
+    private static double pendingAgeSeconds(AtomicReference<Instant> oldestRef) {
+        Instant oldest = oldestRef.get();
+        if (oldest == null) {
+            return 0.0;
+        }
+        Instant now = BatchDateTimeSupport.utcNow();
+        return oldest.isAfter(now) ? 0.0 : Duration.between(oldest, now).toSeconds();
     }
 
     void scanCompleted(ImportIngressScanner.ScanResult result) {
