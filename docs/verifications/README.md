@@ -7,6 +7,7 @@
 
 | 文档 | 范围 |
 |---|---|
+| [load-test-10w-benchmark-2026-12-04.md](load-test-10w-benchmark-2026-12-04.md) | 本地 benchmark 10 万请求：200 rps 仅 6,585/100,000 受理且 Trigger 重启 4 次；25 rps 100,000 全部 HTTP 成功，但 launch 仅 5.03/s，注入结束约 7.7 万未完成，Kafka 不稳定使该轮不可比 |
 | [object-store-fault-drill-2026-11-29.md](object-store-fault-drill-2026-11-29.md) | 对象存储不可用故障模式表、MinIO + Toxiproxy 停机/超时上传下载探针与 Export 产物登记恢复重跑演练 |
 | [local-recovery-acceptance-2026-11-29.md](local-recovery-acceptance-2026-11-29.md) | Import、Dispatch、Atomic 恢复，Workflow 复验，G07 与 Console AI、用量及维护过滤器的本地证据 |
 | [redis-fault-drill-2026-11-29.md](redis-fault-drill-2026-11-29.md) | `ARCH-20261113-12` Redis 故障模式表、Outbox 停摆 / Quota 混沌 / ShedLock JDBC 切换实容器演练与 `ARCH-20261113-04` 调度锁全量守护 |
