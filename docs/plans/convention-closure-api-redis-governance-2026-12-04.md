@@ -146,3 +146,10 @@ python3 -m unittest scripts/ci/tests/test_check_api_field_naming.py scripts/ci/t
 ### 剩余债务
 
 `java-suppression` 仍有 248 条有效抑制，其中 `unchecked` 83、`PMD.ExcessiveParameterList` 29、`java:S2583` 28、`java:S2259` 26、`java:S112` 19、`java:S2077` 14。它们不是失效基线，不能通过改基线清零；下一阶段需按规则分批改代码并重跑对应静态检查，框架/工具类抑制（Spring autowiring、`ConfigurationProperties`、`SpringBootApplicationYaml`）逐条判断后再决定是否移除。
+
+## 交付状态（2026-12-04）
+
+- 后端 PR：[#1537](https://github.com/pinpols/file-batch-system/pull/1537)
+- 配对前端 PR：[#437](https://github.com/pinpols/batch-console/pull/437)
+- 合并顺序：先后端 #1537，再前端 #437；后端字段为 breaking，前端未保留 snake_case 兼容读取。
+- CI/合并状态以 PR 页面实时 required checks 为准；本轮创建 PR 后不自动合并。
