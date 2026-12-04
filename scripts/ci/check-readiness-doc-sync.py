@@ -119,7 +119,8 @@ def is_logging_only_change(path: str, base: str | None) -> bool:
 
 
 def is_readiness_touchpoint(path: str, base: str | None) -> bool:
-    if path.startswith(("docs/", ".github/")):
+    # 本地开发/演示辅助 SQL（如清理脚本）不承载 readiness 契约定义；迁移与运行契约位于 db/migration/ 及应用源码。
+    if path.startswith(("docs/", ".github/", "scripts/local/sql/")):
         return False
     if not path.endswith(CODE_OR_CONTRACT_PATHS):
         return False
