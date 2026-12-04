@@ -3,7 +3,6 @@ package io.github.pinpols.batch.console.domain.notification.application.contract
 import java.time.Instant;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
 
 import lombok.Builder;
 
@@ -12,8 +11,8 @@ import io.github.pinpols.batch.console.domain.notification.view.SubscriptionRule
 /**
  * 订阅规则行响应（{@code SubscriptionRuleMapper.selectByTenant/selectById} 投影）。
  *
- * <p><b>wire 红线</b>：mapper 显式列出 snake_case 列且不带别名，历史响应键为 snake_case（{@code rule_name} / {@code
- * event_types} 等）。每个多词字段显式 {@code @JsonProperty} 回 snake_case，JSON 键一字不差。 {@code event_types /
+ * <p><b>wire 红线</b>：mapper 显式列出 snake_case 列且不带别名，响应键为 camelCase（2026-12-04 收口）（{@code rule_name} / {@code
+ * event_types} 等）。多词字段按 Java 组件名输出 camelCase，JSON 键一字不差。 {@code event_types /
  * severity_filter / job_code_filter} 均为文本列（逗号分隔白名单），原样透传为 {@code String}。
  *
  * <p>MyBatis {@code resultType="map"} 省略 null 列 → {@code NON_NULL} 保键集对等。
@@ -22,17 +21,17 @@ import io.github.pinpols.batch.console.domain.notification.view.SubscriptionRule
 @Builder
 public record ConsoleSubscriptionRuleResponse(
         Long id,
-        @JsonProperty("tenant_id") String tenantId,
-        @JsonProperty("rule_name") String ruleName,
-        @JsonProperty("channel_code") String channelCode,
-        @JsonProperty("event_types") String eventTypes,
-        @JsonProperty("severity_filter") String severityFilter,
-        @JsonProperty("job_code_filter") String jobCodeFilter,
+        String tenantId,
+        String ruleName,
+        String channelCode,
+        String eventTypes,
+        String severityFilter,
+        String jobCodeFilter,
         Boolean enabled,
-        @JsonProperty("created_by") String createdBy,
-        @JsonProperty("updated_by") String updatedBy,
-        @JsonProperty("created_at") Instant createdAt,
-        @JsonProperty("updated_at") Instant updatedAt) {
+        String createdBy,
+        String updatedBy,
+        Instant createdAt,
+        Instant updatedAt) {
 
     public static ConsoleSubscriptionRuleResponse from(SubscriptionRuleRow row) {
         if (row == null) {

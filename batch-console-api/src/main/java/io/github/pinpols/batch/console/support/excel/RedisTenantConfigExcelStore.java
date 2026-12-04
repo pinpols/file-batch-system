@@ -15,6 +15,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 
+import io.github.pinpols.batch.common.redis.BatchRedisKeys;
 import io.github.pinpols.batch.common.service.BatchObjectCryptoService;
 import io.github.pinpols.batch.console.support.excel.TenantConfigPackageExcelImportStore.PackageExcelSession;
 import io.github.pinpols.batch.console.support.excel.TenantConfigPackageExcelImportStore.PreviewSnapshot;
@@ -24,7 +25,7 @@ import io.github.pinpols.batch.console.support.excel.TenantConfigPackageExcelImp
 @RequiredArgsConstructor
 public class RedisTenantConfigExcelStore implements TenantConfigPackageExcelImportStore {
 
-    private static final String KEY_PREFIX = "batch:console:tenant-config-upload:";
+    private static final String KEY_PREFIX = BatchRedisKeys.CONSOLE_TENANT_CONFIG_UPLOAD_PREFIX;
     private static final Duration SESSION_TTL = Duration.ofMinutes(30);
     private static final Duration APPLY_TTL = Duration.ofHours(1);
     private static final TypeReference<PackageExcelSession> SESSION_TYPE = new TypeReference<>() {};

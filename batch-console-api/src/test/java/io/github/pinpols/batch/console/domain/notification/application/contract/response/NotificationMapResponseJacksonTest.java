@@ -21,11 +21,11 @@ import io.github.pinpols.batch.console.domain.notification.view.NotificationDeli
 import io.github.pinpols.batch.console.domain.notification.view.SubscriptionRuleRow;
 
 /**
- * wire 红线守护：批次4 notification 域类型化 response record 的 JSON key 必须与历史 Map 响应逐字一致。 覆盖 snake_case
+ * wire 红线守护：批次4 notification 域类型化 response record 的 JSON key 必须与历史 Map 响应逐字一致。 覆盖 camelCase
  * 键保留、jsonb 结构与敏感值脱敏、NON_NULL 省略、test 结果显式 null 键保留、alert-routing 单 record 同服务 list(列子集)与
  * create(select * 全列)两种键集。
  */
-@DisplayName("通知域响应记录序列化契约: 蛇形键保留, 凭据脱敏与空列省略")
+@DisplayName("通知域响应记录序列化契约: camelCase 键保留, 凭据脱敏与空列省略")
 class NotificationMapResponseJacksonTest {
 
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
@@ -35,9 +35,9 @@ class NotificationMapResponseJacksonTest {
     }
 
     @Test
-    @DisplayName("渠道行保留蛇形键和配置结构, 凭据及 Webhook 地址脱敏")
-    void shouldKeepSnakeCaseKeysAndRedactConfig_whenChannelRowMapped() throws Exception {
-        // 行投影 typed 后 jsonb 以文本承载；不放入 updated_by 等价于历史 null 列省略。
+    @DisplayName("渠道行保留 camelCase 键和配置结构, 凭据及 Webhook 地址脱敏")
+    void shouldKeepCamelCaseKeysAndRedactConfig_whenChannelRowMapped() throws Exception {
+        // 行投影 typed 后 jsonb 以文本承载；不放入 updatedBy 等价于历史 null 列省略。
         Map<String, Object> config = new LinkedHashMap<>();
         config.put("url", "https://hooks.example/x?key=secret-key");
         config.put("auth", Map.of("apiToken", "secret-token"));
@@ -59,26 +59,26 @@ class NotificationMapResponseJacksonTest {
         assertThat(back)
                 .containsOnlyKeys(
                         "id",
-                        "tenant_id",
-                        "channel_code",
-                        "channel_name",
-                        "channel_type",
-                        "config_json",
+                        "tenantId",
+                        "channelCode",
+                        "channelName",
+                        "channelType",
+                        "configJson",
                         "enabled",
-                        "created_by",
-                        "created_at",
-                        "updated_at");
-        assertThat(back).containsEntry("channel_code", "WH1").containsEntry("enabled", true);
+                        "createdBy",
+                        "createdAt",
+                        "updatedAt");
+        assertThat(back).containsEntry("channelCode", "WH1").containsEntry("enabled", true);
         assertThat(back).doesNotContainKey("updated_by");
-        Map<String, Object> maskedConfig = mapper.convertValue(back.get("config_json"), new TypeReference<>() {});
+        Map<String, Object> maskedConfig = mapper.convertValue(back.get("configJson"), new TypeReference<>() {});
         assertThat(maskedConfig).containsEntry("url", "****");
         assertThat(mapper.convertValue(maskedConfig.get("auth"), new TypeReference<Map<String, Object>>() {}))
                 .containsEntry("apiToken", "****");
     }
 
     @Test
-    @DisplayName("订阅规则行保留蛇形键, 未提供的审计列不出现")
-    void shouldKeepSnakeCaseKeys_whenSubscriptionRuleRowMapped() throws Exception {
+    @DisplayName("订阅规则行保留 camelCase 键, 未提供的审计列不出现")
+    void shouldKeepCamelCaseKeys_whenSubscriptionRuleRowMapped() throws Exception {
         SubscriptionRuleRow row = new SubscriptionRuleRow(
                 9L, "acme", "r1", "WH1", "JOB_FAILED,JOB_TIMEOUT", "ERROR", "JOB_A", true, null, null, null, null);
 
@@ -87,21 +87,21 @@ class NotificationMapResponseJacksonTest {
         assertThat(back)
                 .containsKeys(
                         "id",
-                        "tenant_id",
-                        "rule_name",
-                        "channel_code",
-                        "event_types",
-                        "severity_filter",
-                        "job_code_filter",
+                        "tenantId",
+                        "ruleName",
+                        "channelCode",
+                        "eventTypes",
+                        "severityFilter",
+                        "jobCodeFilter",
                         "enabled");
-        assertThat(back).containsEntry("event_types", "JOB_FAILED,JOB_TIMEOUT");
-        // 未 put 的 created_by/updated_by/created_at/updated_at 由 NON_NULL 省略。
+        assertThat(back).containsEntry("eventTypes", "JOB_FAILED,JOB_TIMEOUT");
+        // 未 put 的 createdBy/updatedBy/createdAt/updatedAt 由 NON_NULL 省略。
         assertThat(back).doesNotContainKeys("created_by", "updated_by", "created_at", "updated_at");
     }
 
     @Test
-    @DisplayName("投递日志保留蛇形键与消息载荷, 未提供的错误列被省略")
-    void shouldKeepPayloadAndSnakeCaseKeys_whenDeliveryLogRowMapped() throws Exception {
+    @DisplayName("投递日志保留 camelCase 键与消息载荷, 未提供的错误列被省略")
+    void shouldKeepPayloadAndCamelCaseKeys_whenDeliveryLogRowMapped() throws Exception {
         NotificationDeliveryLogRow row = new NotificationDeliveryLogRow(
                 3L,
                 "acme",
@@ -122,21 +122,21 @@ class NotificationMapResponseJacksonTest {
         assertThat(back)
                 .containsKeys(
                         "id",
-                        "tenant_id",
-                        "rule_id",
-                        "channel_code",
-                        "event_type",
-                        "payload_json",
-                        "error_args",
-                        "delivery_status",
+                        "tenantId",
+                        "ruleId",
+                        "channelCode",
+                        "eventType",
+                        "payloadJson",
+                        "errorArgs",
+                        "deliveryStatus",
                         "attempt",
-                        "created_at");
-        // alert_event_id / error_message / error_key 未 put → NON_NULL 省略。
+                        "createdAt");
+        // alertEventId / errorMessage / errorKey 未 put → NON_NULL 省略。
         assertThat(back).doesNotContainKeys("alert_event_id", "error_message", "error_key");
-        assertThat(mapper.convertValue(back.get("payload_json"), new TypeReference<Map<String, Object>>() {}))
+        assertThat(mapper.convertValue(back.get("payloadJson"), new TypeReference<Map<String, Object>>() {}))
                 .containsEntry("message", "hi")
                 .containsEntry("accessToken", "****");
-        Map<String, Object> maskedArgs = mapper.convertValue(back.get("error_args"), new TypeReference<>() {});
+        Map<String, Object> maskedArgs = mapper.convertValue(back.get("errorArgs"), new TypeReference<>() {});
         assertThat(mapper.convertValue(maskedArgs.get("connection"), new TypeReference<Map<String, Object>>() {}))
                 .containsEntry("password", "****");
     }
@@ -160,7 +160,7 @@ class NotificationMapResponseJacksonTest {
                 Instant.parse("2026-07-11T00:00:00Z"));
         Map<String, Object> back = roundTrip(ConsoleNotificationDeliveryLogResponse.from(row));
         assertThat(back).doesNotContainKey("error_args");
-        assertThat(back.get("payload_json")).isInstanceOf(List.class);
+        assertThat(back.get("payloadJson")).isInstanceOf(List.class);
         String responseJson = mapper.writeValueAsString(back);
         assertThat(responseJson).contains("first", "password", "****").doesNotContain("array-secret");
     }
@@ -186,7 +186,7 @@ class NotificationMapResponseJacksonTest {
                 Instant.parse("2026-07-11T00:00:00Z"));
 
         String error = roundTrip(ConsoleNotificationDeliveryLogResponse.from(typedRow))
-                .get("error_message")
+                .get("errorMessage")
                 .toString();
         assertThat(error)
                 .contains("password", "token=****", "retry later", "&lt;script&gt;")
@@ -281,16 +281,16 @@ class NotificationMapResponseJacksonTest {
     @Test
     @DisplayName("告警路由列表行省略审计列, 全列行保留审计列与分组字段")
     void shouldKeepDifferentKeySets_whenAlertRoutingListRowVersusFullRow() throws Exception {
-        // list（selectByQuery 显式列，created_by/updated_by/is_deleted 以 null 补齐 → NON_NULL 省略）。
+        // list（selectByQuery 显式列，createdBy/updatedBy/isDeleted 以 null 补齐 → NON_NULL 省略）。
         AlertRoutingConfigRow listRow = new AlertRoutingConfigRow(
                 1L, "acme", "R1", "route-1", "sre", "grp", "ERROR", "oncall", null, 30, 300, 3600, true, null, null,
                 null, null, null, null);
 
         Map<String, Object> listBack = roundTrip(ConsoleAlertRoutingResponse.from(listRow));
-        assertThat(listBack).containsEntry("route_code", "R1").containsEntry("group_wait_seconds", 30);
+        assertThat(listBack).containsEntry("routeCode", "R1").containsEntry("groupWaitSeconds", 30);
         assertThat(listBack).doesNotContainKeys("created_by", "updated_by", "is_deleted", "group_by");
 
-        // create/update（selectByUniqueKey/selectById 全列，含 is_deleted=false）。
+        // create/update（selectByUniqueKey/selectById 全列，含 isDeleted=false）。
         AlertRoutingConfigRow fullRow = new AlertRoutingConfigRow(
                 1L,
                 "acme",
@@ -313,9 +313,8 @@ class NotificationMapResponseJacksonTest {
                 false);
 
         Map<String, Object> fullBack = roundTrip(ConsoleAlertRoutingResponse.from(fullRow));
-        assertThat(fullBack)
-                .containsKeys("created_by", "updated_by", "is_deleted", "group_by", "created_at", "updated_at");
-        assertThat(fullBack).containsEntry("is_deleted", false).containsEntry("group_by", "team");
+        assertThat(fullBack).containsKeys("createdBy", "updatedBy", "isDeleted", "groupBy", "createdAt", "updatedAt");
+        assertThat(fullBack).containsEntry("isDeleted", false).containsEntry("groupBy", "team");
     }
 
     @Test

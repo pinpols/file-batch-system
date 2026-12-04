@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import io.github.pinpols.batch.common.redis.BatchRedisKeys;
 import io.github.pinpols.batch.common.redis.BatchRedisNamespace;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.JsonUtils;
@@ -25,7 +26,7 @@ import io.github.pinpols.batch.console.domain.observability.realtime.RealtimeRep
 @Slf4j
 public class ConsoleRealtimeReplayStore implements RealtimeReplayStore {
 
-    private static final String KEY_PREFIX = "batch:console:realtime:buffer:";
+    private static final String KEY_PREFIX = BatchRedisKeys.CONSOLE_REALTIME_BUFFER_PREFIX;
 
     private final StringRedisTemplate redisTemplate;
     private final BatchRedisNamespace redisNamespace;

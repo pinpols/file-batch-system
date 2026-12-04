@@ -95,6 +95,14 @@ for spec in "${SPECS[@]}"; do
   # PATCH /{id}/enabled。仅忽略下列精确路径，其他端点移除仍须阻断。
   # AI 对话已由调用方切换到 SSE，用户明确要求不保留旧 JSON 路由。
   if [[ "$spec" == "docs/api/console-api.openapi.yaml" ]]; then
+    # 2026-12-04 API camelCase 收口：batch-windows 的 tenant_id/window_code 是必填 wire 字段，
+    # 重命名为 tenantId/windowCode 属于用户明确批准的前后端同步破坏性变更。
+    # 仅对本次 base/new blob 精确放行 6 条 required-property-removed；其他 breaking 仍阻断。
+    if [[ "$(git hash-object "$base_tmp")" == "2f497ee9e0a9f277fa1f3234abc3dec1118ee108" &&
+          "$(git hash-object "$spec")" == "a193af1bbf8cc64fe37afa38f5ad99205272aab1" ]]; then
+      grep -E 'in API (GET|POST|PUT) /api/console/batch-windows(/\{id\})? removed the required property `allOf\[subschema #2\]/(data|data/items/items)/(tenant_id|window_code)` from the response with the `200` status \[response-required-property-removed\]\.' \
+        "$raw_diff_tmp" >> "$clarification_ignore_tmp" || true
+    fi
     # Console 运行时已使用 Cookie。仅对这次文档勘误的两个文件版本放行旧认证声明移除。
     if [[ "$(git hash-object "$base_tmp")" == "c60659a84dc67baefc69855207ada16f1cc42414" &&
           "$(git hash-object "$spec")" == "0986cf3a85df8c3dd1cc843ac7d10ea1720ec314" ]]; then

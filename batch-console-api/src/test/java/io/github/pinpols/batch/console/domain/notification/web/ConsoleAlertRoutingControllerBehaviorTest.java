@@ -102,10 +102,10 @@ class ConsoleAlertRoutingControllerBehaviorTest {
     }
 
     @Test
-    @DisplayName("新增路由返回该行, 响应字段保持下划线命名")
+    @DisplayName("新增路由返回该行, 响应字段使用 camelCase 命名")
     void shouldReturnRow_whenCreatingRouting() throws Exception {
         // 生产 AlertRoutingConfigMapper 以具名构造器投影返回行，
-        // 类型化响应经 @JsonProperty 保持 snake_case wire 一字不差。
+        // 类型化响应使用 camelCase wire 键名。
         when(service.create(any(AlertRoutingSaveRequest.class)))
                 .thenReturn(ConsoleAlertRoutingResponse.from(new AlertRoutingConfigRow(
                         1L, "ta", "RT_NEW", null, null, null, null, null, null, null, null, null, null, null, null,
@@ -114,7 +114,7 @@ class ConsoleAlertRoutingControllerBehaviorTest {
                         .contentType(APPLICATION_JSON)
                         .content(saveBody("RT_NEW")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.route_code").value("RT_NEW"));
+                .andExpect(jsonPath("$.data.routeCode").value("RT_NEW"));
     }
 
     @Test

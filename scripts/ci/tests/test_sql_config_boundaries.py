@@ -21,18 +21,38 @@ class SqlConfigBoundaryTest(unittest.TestCase):
     def test_baseline_move_still_reads_target_branch_legacy_budget(self) -> None:
         missing = SimpleNamespace(returncode=128, stdout="")
         legacy = SimpleNamespace(returncode=0, stdout="scripts/owned.sh\t2\n")
-        with patch.dict("os.environ", {"GUARD_BASE": "target"}), patch.object(
-            SQL_BOUNDARY.subprocess, "run", side_effect=[missing, legacy]
-        ) as run:
-            self.assertEqual({"scripts/owned.sh": 2}, SQL_BOUNDARY.read_base_baseline())
-        self.assertIn("target:scripts/ci/sql-inline-baseline.tsv", run.call_args.args[0])
+        with tempfile.NamedTemporaryFile(dir=SQL_BOUNDARY.ROOT, delete=False) as handle:
+            current = Path(handle.name)
+        try:
+            with patch.dict("os.environ", {"GUARD_BASE": "target"}), patch.object(
+                SQL_BOUNDARY, "BASELINE_FILE", current
+            ), patch.object(
+                SQL_BOUNDARY.subprocess, "run", side_effect=[missing, legacy]
+            ) as run:
+                self.assertEqual({"scripts/owned.sh": 2}, SQL_BOUNDARY.read_base_baseline())
+            self.assertIn("target:scripts/ci/sql-inline-baseline.tsv", run.call_args.args[0])
+        finally:
+            current.unlink(missing_ok=True)
 
     def test_unavailable_base_budget_fails_closed(self) -> None:
         missing = SimpleNamespace(returncode=128, stdout="")
+        with tempfile.NamedTemporaryFile(dir=SQL_BOUNDARY.ROOT, delete=False) as handle:
+            current = Path(handle.name)
+        try:
+            with patch.dict("os.environ", {"GUARD_BASE": "target"}), patch.object(
+                SQL_BOUNDARY, "BASELINE_FILE", current
+            ), patch.object(SQL_BOUNDARY.subprocess, "run", return_value=missing), self.assertRaises(
+                SystemExit
+            ):
+                SQL_BOUNDARY.read_base_baseline()
+        finally:
+            current.unlink(missing_ok=True)
+
+    def test_missing_current_baseline_has_no_historical_budget(self) -> None:
         with patch.dict("os.environ", {"GUARD_BASE": "target"}), patch.object(
-            SQL_BOUNDARY.subprocess, "run", return_value=missing
-        ), self.assertRaises(SystemExit):
-            SQL_BOUNDARY.read_base_baseline()
+            SQL_BOUNDARY, "BASELINE_FILE", Path("/nonexistent/sql-inline-baseline.tsv")
+        ):
+            self.assertEqual({}, SQL_BOUNDARY.read_base_baseline())
 
     def test_detects_lowercase_sql_and_combined_psql_options(self) -> None:
         content = """\

@@ -112,7 +112,7 @@ def parse_baseline(content: str, source: str) -> dict[str, int]:
 
 def read_baseline() -> dict[str, int]:
     if not BASELINE_FILE.is_file():
-        raise SystemExit(f"missing SQL boundary baseline: {BASELINE_FILE.relative_to(ROOT)}")
+        return {}
     return parse_baseline(
         BASELINE_FILE.read_text(encoding="utf-8"),
         BASELINE_FILE.relative_to(ROOT).as_posix(),
@@ -123,6 +123,10 @@ def read_base_baseline() -> dict[str, int] | None:
     base_ref = os.environ.get("GUARD_BASE")
     if not base_ref:
         return None
+    # 当前基线已删除时不再有历史预算可比，缺基线即硬门禁；只有当前基线存在时
+    # 才要求目标分支预算可读，避免静默取消防增长比较。
+    if not BASELINE_FILE.is_file():
+        return {}
     # 目录迁移期间目标分支仍可能使用旧路径；缺少新路径不能取消防增长比较。
     for baseline_path in (
         BASELINE_FILE.relative_to(ROOT).as_posix(),

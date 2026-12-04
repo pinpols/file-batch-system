@@ -3,7 +3,6 @@ package io.github.pinpols.batch.console.domain.job.application.contract.response
 import java.time.Instant;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
 
 import lombok.Builder;
 
@@ -13,7 +12,7 @@ import io.github.pinpols.batch.console.domain.job.view.ConsoleJobConfigViews.Bat
  * 批量窗口响应（BatchWindowMapper 行投影）。
  *
  * <p><b>wire 红线</b>：该 mapper 的 {@code selectByQuery} / {@code select *} 均<b>不带列别名</b>，历史响应键是
- * snake_case（{@code window_code} 等）。故每个多词字段显式 {@code @JsonProperty} 回 snake_case，保持 JSON 键一字不差。
+ * snake_case（{@code window_code} 等）。故多词字段按 Java 组件名输出 camelCase，保持 JSON 键一字不差。
  * {@code startTime/endTime} 为 TIME 列，统一为 {@code HH:mm[:ss]} 字符串。
  *
  * <p>历史 Map 响应会省略 null 列，使用 {@code NON_NULL} 保持相同键集。
@@ -22,19 +21,19 @@ import io.github.pinpols.batch.console.domain.job.view.ConsoleJobConfigViews.Bat
 @Builder
 public record ConsoleBatchWindowResponse(
         Long id,
-        @JsonProperty("tenant_id") String tenantId,
-        @JsonProperty("window_code") String windowCode,
-        @JsonProperty("window_name") String windowName,
+        String tenantId,
+        String windowCode,
+        String windowName,
         String timezone,
-        @JsonProperty("start_time") String startTime,
-        @JsonProperty("end_time") String endTime,
-        @JsonProperty("end_strategy") String endStrategy,
-        @JsonProperty("out_of_window_action") String outOfWindowAction,
-        @JsonProperty("allow_cross_day") Boolean allowCrossDay,
+        String startTime,
+        String endTime,
+        String endStrategy,
+        String outOfWindowAction,
+        Boolean allowCrossDay,
         Boolean enabled,
         String description,
-        @JsonProperty("created_at") Instant createdAt,
-        @JsonProperty("updated_at") Instant updatedAt) {
+        Instant createdAt,
+        Instant updatedAt) {
 
     public static ConsoleBatchWindowResponse from(BatchWindowRow row) {
         if (row == null) {

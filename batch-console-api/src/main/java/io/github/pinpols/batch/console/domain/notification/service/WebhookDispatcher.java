@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 
 import lombok.extern.slf4j.Slf4j;
 
+import io.github.pinpols.batch.common.constants.CommonConstants;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.security.CryptoAlgorithms;
 import io.github.pinpols.batch.common.security.DnsResolveGuard;
@@ -292,7 +293,7 @@ public class WebhookDispatcher {
         }
         Request.Builder builder = new Request.Builder()
                 .url(subscription.getCallbackUrl())
-                .header("X-Batch-Tenant-Id", payload.tenantId())
+                .header(CommonConstants.BATCH_TENANT_ID_HEADER, payload.tenantId())
                 .header("X-Batch-Event-Type", payload.eventType())
                 .header("X-Batch-Event-Stream", payload.stream() == null ? "" : payload.stream())
                 .post(RequestBody.create(payloadJson, JSON));
@@ -308,7 +309,7 @@ public class WebhookDispatcher {
             Base64.Encoder idempotencyKeyEncoder = Base64.getUrlEncoder().withoutPadding();
             byte[] cursorBytes = payload.cursor().getBytes(StandardCharsets.UTF_8);
             String idempotencyKey = idempotencyKeyEncoder.encodeToString(cursorBytes);
-            builder = builder.header("Idempotency-Key", idempotencyKey);
+            builder = builder.header(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, idempotencyKey);
         }
         if (subscription.getSecret() != null && !subscription.getSecret().isBlank()) {
             String signature = sign(payloadJson, subscription.getSecret());

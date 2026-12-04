@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# 用途：治理基线扩张审批。
+# 用途：治理基线扩张审批与空基线卫生。
 # 用法：在仓库根目录执行 python3 scripts/ci/check-governance-baseline-expansion.py；参数与前置环境见下方说明及所属 README。
-"""治理基线增长必须有明确且有期限的审批记录。"""
+"""治理基线增长必须有明确且有期限的审批记录；已清零基线必须删除，不能保留空文件。"""
 
 from __future__ import annotations
 
@@ -15,11 +15,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-BASELINE_FILES = (
-    "docs/governance/direct-config-key-access-baseline.txt",
-    "docs/governance/test-conventions-baseline.txt",
-    "docs/governance/java-contract-governance-baseline.json",
-)
+BASELINE_FILES = ()
 APPROVALS_FILE = "docs/governance/baseline-expansion-approvals.json"
 GATE_CODE = "GOVERNANCE_BASELINE_EXPANSION"
 
@@ -79,7 +75,11 @@ def check(root: Path, base_ref: str, today: date | None = None) -> list[str]:
                 changed[(path, item)] = value
 
     manifest_path = root / APPROVALS_FILE
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = (
+        json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest_path.is_file()
+        else {"schemaVersion": 1, "approvals": []}
+    )
     if manifest.get("schemaVersion") != 1 or not isinstance(manifest.get("approvals"), list):
         return [f"{APPROVALS_FILE}: expected schemaVersion=1 and approvals array"]
 
@@ -123,6 +123,29 @@ def check(root: Path, base_ref: str, today: date | None = None) -> list[str]:
     return errors
 
 
+def empty_baseline_errors(root: Path) -> list[str]:
+    errors: list[str] = []
+    for pattern in ("docs/governance/*baseline*", "scripts/ci/baselines/*"):
+        for path in sorted(root.glob(pattern)):
+            if not path.is_file() or path.name == "README.md":
+                continue
+            content = path.read_text(encoding="utf-8")
+            if path.suffix == ".json":
+                document = json.loads(content)
+                empty = not document or (
+                    isinstance(document, dict)
+                    and "counts" in document
+                    and not document.get("counts")
+                )
+            else:
+                empty = not text_entries(content)
+            if empty:
+                errors.append(
+                    f"{path.relative_to(root).as_posix()}: empty baseline must be removed; the check is a hard gate"
+                )
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -132,7 +155,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
-        errors = check(ROOT, args.base_ref)
+        errors = check(ROOT, args.base_ref) + empty_baseline_errors(ROOT)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         errors = [str(error)]
     if errors:
@@ -144,7 +167,7 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    print(f"✅ 通过 | code={GATE_CODE} | base={args.base_ref} | 未发现未审批的基线扩张")
+    print(f"✅ 通过 | code={GATE_CODE} | base={args.base_ref} | 未发现未审批的基线扩张 | 无空基线")
     return 0
 
 

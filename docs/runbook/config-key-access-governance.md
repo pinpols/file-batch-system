@@ -142,7 +142,7 @@ batch-trigger 集中一份，`local.server.port` 只在 batch-console-api 集中
 ### 4.1 存量清零（2026-10-06）
 
 第一批收敛后，`docs/governance/direct-config-key-access-baseline.txt` 仍留有 11 条高风险
-`batch.*` 读取。本轮按明确授权把它们全部收敛，基线归零。
+`batch.*` 读取。本轮按明确授权把它们全部收敛，基线归零；该文件随后删除，当前缺少基线即按 0 增量硬门禁。
 
 这是一次有意识的**范围决定**，不是对 §4 路线的改写：§5.4 允许“极窄范围、没有复用需求的历史
 单字段内部开关”暂缓，但既然决定清零，就不再区分宽窄，一律提取为类型安全配置。上面
@@ -373,13 +373,11 @@ python3 scripts/ci/check-direct-config-key-access.py --report
 
 ### 阶段 1：新增增量拦截
 
-> 已落地：`docs/governance/direct-config-key-access-baseline.txt` 已生成；
-> `--check-baseline` 已接入 PR Gate（`PR_DIRECT_CONFIG_KEY_BASELINE`，java/ci 变更触发）和
-> Full Gate（`FULL_DIRECT_CONFIG_KEY_BASELINE`，main push 回退）。只对相对基线新增的高风险
-> 命中失败，历史存量不阻断。
+> 已落地：基线清零后已删除；`--check-baseline` 在缺少基线时按空基线执行，并已接入 PR Gate
+> （`PR_DIRECT_CONFIG_KEY_BASELINE`，java/ci 变更触发）和 Full Gate
+> （`FULL_DIRECT_CONFIG_KEY_BASELINE`，main push 回退）。只对新增的高风险命中失败。
 >
-> 基线规模变化：建立时 12 项 → 第一批收敛后 11 项 → §4.1 存量清零后 **0 项**。基线为空意味着
-> 此后任何新增高风险 `batch.*` 读取都会被 PR Gate 直接拦下。
+> 基线规模变化：建立时 12 项 → 第一批收敛后 11 项 → §4.1 存量清零后 **0 项**；随后删除文件。缺少基线意味着此后任何新增高风险 `batch.*` 读取都会被 PR Gate 直接拦下。
 
 PR Gate 只拦截新增违规，不要求一次清完历史：
 
@@ -388,13 +386,7 @@ PR Gate 只拦截新增违规，不要求一次清完历史：
 - 新增敏感 key 直接读取，失败；
 - 新增 `spring.*` 读取只告警，除非命中密码、secret、token。
 
-历史存量放入基线文件，例如：
-
-```text
-docs/governance/direct-config-key-access-baseline.txt
-```
-
-CI 比对当前扫描结果与基线，只对新增项失败。
+历史存量曾放入可选基线；当前已清零并删除。CI 比对当前扫描结果与基线，只对新增项失败；缺少基线按空基线处理。
 
 本阶段的失败条件应保持克制：只拦新增高风险项，不阻断合理例外，也不因历史存量让无关 PR 失败。
 
@@ -419,7 +411,7 @@ CI 比对当前扫描结果与基线，只对新增项失败。
 > - 脚本同时补上了“注释不是代码”的口径：匹配前先剥离 `//` 与 `/* */` 注释
 >   （`strip_comments`）。迁移说明里写的 `@Value("${batch.xxx}")` 只是文档，若计入命中，检查就会
 >   逼作者删掉解释文字，属于口径压过事实。剥离保持等长与换行，行号不受影响。
-> - 存量已于 §4.1 全部收敛，`docs/governance/direct-config-key-access-baseline.txt` 为空；白名单
+> - 存量已于 §4.1 全部收敛，基线文件已删除；白名单
 >   是“明确允许的例外”，不把存量包装成例外（见 §9）。
 
 ### 阶段 3：文档治理联动

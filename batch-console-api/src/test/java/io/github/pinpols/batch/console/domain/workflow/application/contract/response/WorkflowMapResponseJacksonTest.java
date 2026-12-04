@@ -16,9 +16,9 @@ import io.github.pinpols.batch.console.application.ops.response.ConsoleWorkflowR
 
 /**
  * wire 红线守护：批次4 workflow 域类型化 response record 的 JSON key 必须与历史 Map 响应逐字一致。
- * 覆盖编排代理动作固定键、跳过节点固定键、pipeline 列表 snake_case 键与 NON_NULL 省略。
+ * 覆盖编排代理动作固定键、跳过节点固定键与 NON_NULL 省略。
  */
-@DisplayName("工作流类型化响应序列化: 键名历史兼容与空值省略契约")
+@DisplayName("工作流类型化响应序列化: camelCase 键名与空值省略契约")
 class WorkflowMapResponseJacksonTest {
 
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();

@@ -75,6 +75,7 @@ Worker P1 Export 分页及续跑、P2 Process 增量水位和 Console Export 配
 | 三租户覆盖验收 | 本机已通过（2026-11-03）：三包经真实 HTTP 导入回读，`coverage-harness.sh all --include-trigger-matrix` 基础 36 + 触发矩阵 8 个场景 SUCCESS、前后清理证据完整、`test_coverage_harness.py` 8/8。仍开放：浏览器向导路径、Quartz 自身写入拒绝 occurrence 的端到端、staging/目标环境执行，见[覆盖包计划](tenant-coverage-packages-2026-11-03.md#harness-固化)。 |
 | 条件暂缓与业务触发项 | 只有满足所引业务/容量/合规条件才推进的事项，见[待做与暂缓](#三-待做)、[条件暂缓](#条件暂缓与范围护栏)和[延期复核入口](#文档收敛后保留的延期与历史复核入口2026-10-24)；不得当作当前编码 blocker 重复立项。 |
 | Worker 生命周期与压测门禁（2026-11-18） | 三项可执行缺陷已修复/处理（drain 撤销接口、注册 CAS 可观测性、压测宿主监听门禁），一项复核关闭；同日单活跃运行已由 ADR-050 解决（#1428/#1429），批次日结算栅栏已由 #1434 拆分共享读者/独占写者并完成 1w 验证（BF-20261118-02 关闭），派发 outbox 延迟已按业务接受值关闭（2026-11-21）；端到端统计（BF-20261122-01）已修复，下一步复测 Workflow launch 容量（BF-20261120-01），再评估积压时单请求延迟和扩容条件，见[Worker 生命周期与压测门禁](#worker-生命周期与压测门禁2026-11-18)。 |
+| API/Key 收口与门禁（2026-12-04） | 后端 PR [#1537](https://github.com/pinpols/file-batch-system/pull/1537)、前端 PR [#437](https://github.com/pinpols/batch-console/pull/437) 已提交；前端 required checks 全绿，后端 CI 修复提交 `f2aebb2f9`、`e8faefc91` 已推送；合并前以 PR required checks 为准。后端 10 个 Console schema 为 breaking，前端必须后合并。范围、验证和保留边界见[收口计划](convention-closure-api-redis-governance-2026-12-04.md)。 |
 
 ### 前端 TODO
 
@@ -826,7 +827,7 @@ Compose CD、生产拓扑、硬件起步规格和 Kubernetes/GitOps 最终目标
 |---|---|---|---|
 | **CFGKEY-1** | P1 存量收敛：`batch.*` 直接读取与高风险 / 多字段同前缀 `@Value` 提取到 `@ConfigurationProperties` | ✅ 已闭环 | §4 清单 P1 7 条 + P2 3 条全部收敛；登记项及扫描数量会随代码变化，不在此复制易过期计数；以 `scripts/ci/check-config-governance.py` 和 `scripts/ci/check-direct-config-key-access.py --report` 的当前输出为准。|
 | **CFGKEY-2** | CI 报告模式：生成直接 key / `@Value` inventory，区分 `PROJECT_CONFIG`、`SECRET_CONFIG`、`SPRING_INFRA`、`JVM_SYSTEM`、`TEST_ONLY` | ✅ 已闭环 | `scripts/ci/check-direct-config-key-access.py`（`--report`/`--json`/`--write-baseline`/`--check-baseline`）已登记 `scripts/ci/README.md`，接入 Full Gate `static-checks` 报告模式并上传 `build/config-key-access.json` 产物（30 天），不阻断历史存量 |
-| **CFGKEY-3** | CI 增量拦截：只阻断新增高风险 `batch.*` 直接读取和敏感 `@Value`，历史存量走 baseline | ✅ 已闭环 | `--check-baseline` 接入 PR Gate `PR_DIRECT_CONFIG_KEY_BASELINE`（java/ci 触发）和 Full Gate `FULL_DIRECT_CONFIG_KEY_BASELINE`（main push 回退），只对相对基线新增的高风险命中失败。当前基线文件仅含生成说明注释、没有存量条目；该文件已在 Git 跟踪，基线格式见 `docs/governance/direct-config-key-access-baseline.txt`。|
+| **CFGKEY-3** | CI 增量拦截：只阻断新增高风险 `batch.*` 直接读取和敏感 `@Value`，历史存量走 baseline | ✅ 已闭环 | `--check-baseline` 接入 PR Gate `PR_DIRECT_CONFIG_KEY_BASELINE`（java/ci 触发）和 Full Gate `FULL_DIRECT_CONFIG_KEY_BASELINE`（main push 回退），只对相对基线新增的高风险命中失败。基线已清零并删除；缺少基线时按 0 增量硬门禁执行，现有白名单 1 项保留。|
 
 本项不要求把 `local.server.port`、`java.io.tmpdir`、`user.home`、`spring.application.name` 等合理例外强行改造；否则会制造噪声和第二事实来源。
 

@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-# 用途：Shell Linux 兼容性。
-# 用法：在仓库根目录执行 python3 scripts/ci/check-shell-linux-portability.py；参数与前置环境见下方说明及所属 README。
-"""检查 Shell 脚本是否使用缺少 Linux 替代方案的 macOS/BSD 专属命令。"""
+# 用途：检查 Shell 脚本的 Bash 3.2 与 Linux 可移植性。
+# 用法：在仓库根目录执行 python3 scripts/ci/check-shell-portability.py [<shell 文件>...]；参数与前置环境见下方说明及所属 README。
+# 扫描域：shell
+# 合并组：原 check-shell-bash32-compat.py 与 check-shell-linux-portability.py。
+"""合并原 Bash 3.2 兼容与 Linux 可移植性两项静态检查，一次遍历同一批 Shell 文件。
 
+- 默认覆盖 Git 已跟踪及未跟踪的现存 Shell 文件，并补充 .githooks 钩子。
+- Bash 4+ 语法可用 `# shell-min-version: 4` 显式豁免；Linux 规则不受该豁免影响。
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -11,10 +16,12 @@ import re
 import subprocess
 import sys
 
-
 ROOT = Path(__file__).resolve().parents[2]
-GATE_CODE = "SHELL_LINUX_PORTABILITY"
-GATE_NAME = "Shell Linux 兼容性"
+GATE_CODE = "SHELL_PORTABILITY"
+GATE_NAME = "Shell 可移植性（Bash 3.2 + Linux）"
+EXEMPTION = re.compile(r"^#\s*shell-min-version:\s*4\b", re.MULTILINE)
+EXEMPTION_SCAN_LINES = 15
+EXTRA_SHELL_FILES = (".githooks/pre-commit", ".githooks/pre-push")
 
 
 @dataclass(frozen=True)
@@ -25,7 +32,40 @@ class Rule:
     allow_if_line_matches: tuple[re.Pattern[str], ...] = ()
 
 
-RULES = (
+BASH32_RULES = (
+    Rule(
+        "lowercase-expansion",
+        re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*,,}"),
+        "Bash 4 ${var,,} is unavailable in Bash 3.2; use tr '[:upper:]' '[:lower:]'.",
+    ),
+    Rule(
+        "uppercase-expansion",
+        re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\^\^}"),
+        "Bash 4 ${var^^} is unavailable in Bash 3.2; use tr '[:lower:]' '[:upper:]'.",
+    ),
+    Rule(
+        "mapfile",
+        re.compile(r"\bmapfile\b"),
+        "mapfile is Bash 4+; collect with a while read loop instead.",
+    ),
+    Rule(
+        "readarray",
+        re.compile(r"\breadarray\b"),
+        "readarray is Bash 4+; collect with a while read loop instead.",
+    ),
+    Rule(
+        "associative-array",
+        re.compile(r"\b(declare|local|typeset)\s+-[A-Za-z]*A(\s|$)"),
+        "Associative arrays are Bash 4+; use indexed arrays or another lookup.",
+    ),
+    Rule(
+        "variable-test",
+        re.compile(r"\[\[\s+-v\s"),
+        "[[ -v var ]] is Bash 4.2+; use [[ -n \"${var+x}\" ]] instead.",
+    ),
+)
+
+LINUX_RULES = (
     Rule(
         "bsd-sed-in-place",
         re.compile(r"\bsed\s+-i\s+(['\"]{2}|''|\"\")"),
@@ -64,7 +104,6 @@ RULES = (
     ),
 )
 
-# 有 Linux 等价物的 macOS 工具：允许保留 macOS 分支，但同一文件必须给出 Linux 回退。
 TOOL_FALLBACK_RULES = (
     (
         "shasum-sha256-without-fallback",
@@ -92,16 +131,14 @@ TOOL_FALLBACK_RULES = (
     ),
 )
 
-EXTRA_SHELL_FILES = (".githooks/pre-commit", ".githooks/pre-push")
-
 
 def tracked_shell_files(candidates: list[str] | None = None) -> list[Path]:
-    paths: list[Path]
     if candidates is not None:
         paths = [
             ROOT / relative
             for relative in candidates
-            if relative.endswith(".sh") and (ROOT / relative).is_file()
+            if (relative.endswith(".sh") or relative in EXTRA_SHELL_FILES)
+            and (ROOT / relative).is_file()
         ]
     else:
         result = subprocess.run(
@@ -111,13 +148,11 @@ def tracked_shell_files(candidates: list[str] | None = None) -> list[Path]:
             text=True,
             stdout=subprocess.PIPE,
         )
-        # Git 索引仍可能包含工作树中已删除的脚本，检查对象以现存文件为准。
         paths = [
             ROOT / line
             for line in result.stdout.splitlines()
             if line.strip() and (ROOT / line).is_file()
         ]
-    # Git 钩子没有 .sh 扩展名，但同样按 Shell 执行。
     for relative in EXTRA_SHELL_FILES:
         path = ROOT / relative
         if path.is_file() and path not in paths:
@@ -128,6 +163,10 @@ def tracked_shell_files(candidates: list[str] | None = None) -> list[Path]:
 def is_comment_or_blank(line: str) -> bool:
     stripped = line.strip()
     return not stripped or stripped.startswith("#")
+
+
+def is_exempt(lines: list[str]) -> bool:
+    return bool(EXEMPTION.search("\n".join(lines[:EXEMPTION_SCAN_LINES])))
 
 
 def first_matching_line(lines: list[str], pattern: re.Pattern[str]) -> int:
@@ -142,10 +181,17 @@ def scan_file(path: Path) -> list[str]:
     lines = text.splitlines()
     errors: list[str] = []
     relative = path.relative_to(ROOT)
+    if not is_exempt(lines):
+        for line_number, line in enumerate(lines, start=1):
+            if is_comment_or_blank(line):
+                continue
+            for rule in BASH32_RULES:
+                if rule.pattern.search(line):
+                    errors.append(f"{relative}:{line_number}: {rule.name}: {rule.message}")
     for line_number, line in enumerate(lines, start=1):
         if is_comment_or_blank(line):
             continue
-        for rule in RULES:
+        for rule in LINUX_RULES:
             if not rule.pattern.search(line):
                 continue
             if any(allow.search(line) for allow in rule.allow_if_line_matches):
@@ -160,15 +206,16 @@ def scan_file(path: Path) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     candidates = argv if argv else None
+    paths = tracked_shell_files(candidates)
     errors: list[str] = []
-    for path in tracked_shell_files(candidates):
+    for path in paths:
         errors.extend(scan_file(path))
     if errors:
-        print(f"❌ 不通过 | code={GATE_CODE} | gate={GATE_NAME} | exit_code=1")
+        print(f"[shell-portability] {len(errors)} violation(s)")
         for error in errors:
             print(f"  - {error}")
         return 1
-    print(f"✅ 通过 | code={GATE_CODE} | gate={GATE_NAME}")
+    print(f"[shell-portability] OK files={len(paths)}")
     return 0
 
 

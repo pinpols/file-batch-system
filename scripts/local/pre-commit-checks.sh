@@ -233,10 +233,8 @@ if ((${#shell_files[@]} > 0)); then
   }
   gate_run PRE_COMMIT_SHELLCHECK "Shell 语法与 ShellCheck（${#shell_files[@]} 个文件）" \
     check_shell_files
-  gate_run PRE_COMMIT_SHELL_LINUX_PORTABILITY "Shell Linux 可移植性" \
-    "$PYTHON_BIN" scripts/ci/check-shell-linux-portability.py "${shell_files[@]}"
-  gate_run PRE_COMMIT_SHELL_BASH32_COMPAT "Shell Bash 3.2 兼容性" \
-    "$PYTHON_BIN" scripts/ci/check-shell-bash32-compat.py "${shell_files[@]}"
+  gate_run PRE_COMMIT_SHELL_PORTABILITY "Shell 可移植性（Bash 3.2 + Linux）" \
+    "$PYTHON_BIN" scripts/ci/check-shell-portability.py "${shell_files[@]}"
 fi
 
 if ((workflow_changed == 1 || scripts_changed == 1)); then
@@ -300,8 +298,7 @@ if ((scripts_changed == 1)); then
     scripts/ci/tests/test_detect_change_scope.py \
     scripts/ci/tests/test_check_flaky_test_governance.py \
     scripts/ci/tests/test_check_soft_gate_governance.py \
-    scripts/ci/tests/test_check_shell_linux_portability.py \
-    scripts/ci/tests/test_check_shell_bash32_compat.py \
+    scripts/ci/tests/test_check_shell_portability.py \
     scripts/ci/tests/test_check_diff_coverage.py \
     scripts/ci/tests/test_check_java_governance_test_coverage.py \
     scripts/ci/tests/test_check_java_control_flow.py \

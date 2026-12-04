@@ -27,6 +27,18 @@ class ScriptAndWorkflowIndexTest(unittest.TestCase):
                 target.write_text(content, encoding="utf-8")
             return MODULE.check_indexes(root, {Path(name) for name in files})
 
+    def test_new_check_script_requires_scan_domain_and_rule(self) -> None:
+        incomplete = MODULE.new_script_policy_errors(
+            ["# 用途：示例", "# 扫描域：java"], Path("scripts/ci/check-example.py")
+        )
+        self.assertTrue(any("独立规则" in error for error in incomplete))
+        self.assertEqual(
+            [],
+            MODULE.new_script_policy_errors(
+                ["# 扫描域：java", "# 独立规则：规则域不同"], Path("scripts/ci/check-example.py")
+            ),
+        )
+
     def test_plain_script_name_is_not_registration(self) -> None:
         errors = self.check_tree({"scripts/README.md": "tool.py：检查入口", "scripts/tool.py": ""})
         self.assertTrue(any("tool.py" in error for error in errors))

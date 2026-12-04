@@ -31,6 +31,8 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 cd "$ROOT" || exit 2
 # shellcheck source=../lib/python-runtime.sh
 source "$ROOT/scripts/lib/python-runtime.sh"
+# shellcheck source=../lib/gate-result.sh
+source "$ROOT/scripts/lib/gate-result.sh"
 batch_require_python
 
 # ── 参数解析 ─────────────────────────────────────────────
@@ -211,25 +213,25 @@ if [[ -n "$CHANGED_CONFIG_GOVERNANCE" ]]; then
 fi
 
 if [[ -n "$CHANGED_ENV_GOVERNANCE" ]]; then
-  if ! "$PYTHON_BIN" scripts/ci/check-env-variable-governance.py; then
+  if ! gate_run PRE_PUSH_ENV_VARIABLE_GOVERNANCE "环境变量治理" "$PYTHON_BIN" scripts/ci/check-env-variable-governance.py; then
     fail "环境变量治理检查失败"
   fi
 fi
 
 if [[ -n "$CHANGED_RUNTIME_CONFIG" ]]; then
-  if ! bash scripts/ci/check-hardcoded-runtime-config.sh; then
+  if ! gate_run PRE_PUSH_RUNTIME_CONFIG_BOUNDARIES "运行时配置集中管理" bash scripts/ci/check-hardcoded-runtime-config.sh; then
     fail "硬编码运行时配置检查失败"
   fi
 fi
 
 if [[ -n "$CHANGED_TEST_CONFIG_SOURCE" ]]; then
-  if ! "$PYTHON_BIN" scripts/ci/check-test-config-sources.py; then
+  if ! gate_run PRE_PUSH_TEST_CONFIG_SOURCES "测试配置事实来源" "$PYTHON_BIN" scripts/ci/check-test-config-sources.py; then
     fail "测试配置事实来源检查失败"
   fi
 fi
 
 if [[ -n "$CHANGED_RELEASE_SENSITIVE" ]]; then
-  if ! "$PYTHON_BIN" scripts/ci/check-changelog-sync.py --base "$BASE_REF"; then
+  if ! gate_run PRE_PUSH_CHANGELOG_SYNC "Changelog 同步" "$PYTHON_BIN" scripts/ci/check-changelog-sync.py --base "$BASE_REF"; then
     fail "Changelog 同步检查失败"
   fi
 fi
@@ -251,7 +253,7 @@ fi
 
 if [[ -n "$CHANGED_SHELL" ]]; then
   if [[ -x "scripts/ci/check-shell-scripts.sh" ]]; then
-    if ! bash scripts/ci/check-shell-scripts.sh; then
+    if ! gate_run PRE_PUSH_SHELL_SCRIPTS "Shell 语法与 ShellCheck" bash scripts/ci/check-shell-scripts.sh; then
       fail "完整 Shell 脚本检查失败"
     fi
   fi
