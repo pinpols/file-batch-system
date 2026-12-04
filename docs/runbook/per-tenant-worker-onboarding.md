@@ -14,6 +14,12 @@
 | Kafka 订阅 mode（PATTERN / FIXED / TENANT_SCOPED / DIRECT_ONLY）+ `tenantAllowlist` | `WorkerKafkaSubscribeProperties` |
 | Producer SINGLE / TENANT / PRIORITY → topic 后缀 | `batch-orchestrator/.../mq/BatchTopicResolver.java` |
 
+### 平台共享池在 Worker 页面中的展示
+
+启用共享池时，Compose 在部署环境中设置 `BATCH_RESOURCE_SCHEDULER_SHARED_TENANT_FALLBACK`，Helm 设置 `orchestrator.resourceScheduler.sharedTenantFallback`。两种方式均将同一共享池租户 ID 传给 Console API 和 Orchestrator，配置变更后重建容器或滚动更新 Pod。
+
+允许回退的业务租户可在桌面和移动端 Worker 列表查看在线共享 Worker，节点标有「共享池 · 租户 ID」。已有专属 Worker 时也会同时展示。租户管理员可查看，共享节点的排空和下线由平台管理员操作。调度先选择符合任务条件且有余量的专属 Worker，需要兜底时再查询共享池。
+
 ## 1. Topic 命名规约（权威）
 
 orchestrator `BatchTopicResolver` 在 TENANT 模式下，在 base topic 后**追加 `.{tenantId}`**：

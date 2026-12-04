@@ -1,47 +1,58 @@
-# 后端交付上线 · 完整性就绪检查表(Go-Live Readiness)
+# 前后端联合上线验收清单
 
-> 目标:把"已有的强测试覆盖"跑给上线看 + 补"上线特有、CI/sim 覆盖不到"的演练,逐维度签字。
-> 适用参数:**目标量级 5–20 jobs/s**(逼近单机控制面瓶颈)、**RTO ≤ 30min / RPO ≤ 5min**。灾备阈值统一以 [`backup-and-pitr.md` §1.4](backup-and-pitr.md#14-rto--rpo-slo量化目标) 为准；这是目标值，只有目标环境完成严格恢复演练后才能判定达标。
-> 维护:每次上线复用本表;改动验收门同步本文件。
+本表用于首发和后续联合发布的放行签收。每次发布先固定同一套前后端制品，在生产同构 staging 完成 G01–G08，再用 G09 决定是否扩大生产流量。具体操作见[发布流程](releasing.md)和[staging 执行手册](go-live-staging-execution.md)，前端细项见[前端上线准入](https://github.com/pinpols/batch-console/blob/main/docs/runbook/go-live-readiness-checklist.md)。
 
-## 0. 已验证的测试覆盖(2026-06 深审实查,**不需重做,需在 staging 跑给上线看**)
+## 联合放行签收
 
-| 维度 | 已有资产(实查存在) | 状态 |
+从本表复制本轮签收记录，填写 releaseId、两仓完整 SHA、全部镜像 digest、manifest 文件及校验和、目标环境、配置版本、初始租户与能力开关、上线窗口和上一稳定 manifest。每行记录 `PASS`、`FAIL`、`未验证` 或 `不适用`，并附同一候选、环境、时间、预期与实际、证据链接和签收人。启用的能力必须通过；明确排除的场景才可签为不适用，记录排除依据和配置证据。原始日志、截图与数据样本先脱敏，结论按日期留存在 [verifications](../verifications/README.md)。
+
+| 门 | 签收责任 | 放行所需的实测证据 |
 |---|---|---|
-| 功能完整 | 648 单测 + 114 IT + 27 e2e(`*E2eIT`)+ sim 25 阶段(import/export/process/dispatch/trigger/atomic)+ sim-4day | ✅ full-ci-gate 门禁 |
-| **数据一致(关键约束)** | `ConcurrentTaskClaimIntegrationTest`(防双 claim)/ `ConcurrentTaskFinishIntegrationTest`(CAS 防双 finish)/ `OutboxEventToKafkaDispatch`·`OutboxPublish`(outbox 精确一次)/ `SqlConsistencyIntegrationTest` / `JobRetryFlowIntegrationTest` | ✅ IT 覆盖 |
-| 多租隔离 | batch.*:`MultiTenantIsolationIntegrationTest` + `MapperXmlTenantGuardArchTest`(静态扫 mapper);biz.* RLS:`RlsTenantIsolationIntegrationTest`·`RlsStrictModePreflight`·`RlsTenantSession`·`RlsPhaseAMigrationCoverage`;路由:`BusinessMultiShardRouting*` | ✅ IT 覆盖(batch 列 + biz RLS + 分片路由) |
-| 韧性 | `WorkerHeartbeatTimeoutScheduler`·`PartitionLeaseReclaim`·`StaleCompensationCommandReconciler`(lease/超时回收)、sim **stage25 checkpoint-crash 续跑**、3×`*ToxicIT`(混沌注入)、Console 审批 DLQ 重放 | ✅ 逻辑层覆盖(端到端全 worker 组崩溃见 §2-C) |
-| 容量 | load-tests 10 Gatling 场景(JobLaunch / CapacityBaseline / ControlPlaneMixedPressure / WorkerTaskLifecycle / SchedulingBacklog…)+ SLO 旋钮 `slo.write.p95ms` / `slo.read.p99ms` / `slo.maxErrorPct` / `users.peak` | ✅ 工具就绪(需跑到靶点,见 §2-B) |
-| 迁移 | Flyway(platform)+ `ArchiveSchemaDriftCheck`(热表↔archive 镜像 fail-fast)+ 月分区 V172/V173 | ✅ 启动期门禁 |
+| G01 候选与 CI | 发布负责人、前后端 | 两仓候选 SHA 的 Full CI、适用的安全扫描和 API/OpenAPI 契约检查。解决候选代码和镜像的阻断级发现，冻结 release manifest、全部服务 digest 及上一稳定版本。候选源码、镜像或影响验收的配置变更后，重做受影响项。 |
+| G02 部署与基础设施 | 运维 | staging 部署、代理/TLS、PG/Kafka/Redis/对象存储就绪。核对前端 `/healthz`、`/version.json`、后端健康与运行中逐服务 digest，覆盖实际入口和网络路径。明确生产部署、审批、验人与回滚入口，核对 [Compose CD 当前能力](compose-cd-roadmap.md)。 |
+| G03 真实业务闭环 | 业务、前后端 | 真实浏览器登录后执行配置校验或导入、触发 Workflow、观察 Worker 运行并核对报告、文件或外部回执。每条主链包含一次正常完成和一次失败恢复。按请求 ID、业务日、Workflow/Job ID 和 Trace ID 对账最终状态、产物和业务副作用。覆盖实际启用的五类 Worker、补跑审批和重复投递；[Workflow 未关闭场景](../plans/workflow-daily-integration-acceptance-matrix-2026-10-14.md)及[Worker 恢复合同](../plans/worker-design-remediation-plan-2026-11-22.md#第-3-批恢复合同)按行签收。 |
+| G04 权限与前端体验 | 前端、QA、安全 | 在至少两个验收租户覆盖四个正式角色。用真实浏览器和 API 核对菜单、查询、导出、审批和写入边界，确认越权读取无数据泄露，越权写入被拒且无副作用。测会话过期、维护写冻结、旧页面跨版本刷新。移动端对 iOS Safari 和 Android Chrome 验收关键值班任务，覆盖弹层焦点、完整 Trace ID 复制、断连状态与刷新、筛选选中态，按[前端矩阵](https://github.com/pinpols/batch-console/blob/main/docs/testing/release-acceptance-matrix.md)留证。 |
+| G05 迁移与混版 | DBA、后端 | 以目标规模数据和实际迁移方式记录 Flyway 校验、迁移窗口、锁等待、关键约束与热冷数据对账。按本轮迁移与开关范围核对存量数据预查、写入切换、版本部署顺序及配置生效。若旧版本无法在新 schema 安全运行，演练停写、排空和恢复路径。[数据库迁移清单](db-migration-checklist.md) · [当前发布待办](../plans/todo-master.md) |
+| G06 容量与业务窗口 | 业务、运维、后端 | 用本批租户、峰值流量与数据体量签收入口 p95/错误率、唯一终态完成速率、积压峰值及排空时间。峰值后须在约定窗口清空积压，Kafka 和依赖保持健康。先批准并记录阈值、测试拓扑、并发上限和可接受的首批负载，再运行容量验收。 |
+| G07 恢复与回滚 | DBA、运维、后端 | 在隔离环境实测整组 Worker 中断、失租重领和滚动停机，核对单一终态、提交与外部副作用。完成 PostgreSQL PITR、业务对账和上一稳定 manifest 的恢复演练，记录 RTO/RPO、在途任务、Outbox 与外部回执如何恢复。 |
+| G08 监控与值班 | 运维、值班负责人 | 证明 Trace 可跨 Console/Trigger、Orchestrator、Worker 查到实际结果。核对真实 Prometheus/OTLP、Worker/Import 积压、Kafka lag、Outbox/DLQ、错误率及备份新鲜度。受控触发和解除一次关键告警，确认值班人员实际收到、能定位并使用处置入口。 |
+| G09 生产灰度 | 发布负责人、运维、业务 | G01–G08 签收后，使用同一套已验收 digest 部署，按批准租户、Workflow 或作业类型开流量。对账首批请求、终态、产物和积压，按 §6 的观察与停线条件决定继续、暂停或回滚。 |
 
-> **结论**:测试代码覆盖**已很完整**;上线缺的主要是**操作演练 + staging 签字**,不是补单测。下面只列"真缺口"。
+**决策记录**
+
+- releaseId / 两仓 SHA / manifest / 环境：________
+- 本轮窗口 / 初始范围 / 流量上限 / 上一稳定版本：________
+- 业务 / 前端 / 后端 / DBA / 运维签收：________
+- 决策人 / 时间 / 放行范围 / 证据链接：________
+
+| 门或场景 | 结论 | 实测值或业务结果 | 证据链接 | 签收人及时间 |
+|---|---|---|---|---|
+| G__ / ________ | ________ | ________ | ________ | ________ |
 
 ## 1. Phase 0 — 代码冻结门(CI)
-- [ ] `full-ci-gate` 全部通过(PMD/Spotless/依赖边界 + 单测 + IT 分片 + **jacoco 覆盖率棘轮**)
-- [ ] `codeql` + Trivy + 依赖 CVE 扫描:**无新引入高危**(依赖 CVE vs 真引入要分清)
-- [ ] `strict-verify`(本地)+ `verify-biz-shard` 真数据路由通过
+- [ ] 按[发布门禁](../testing/release-gate.md)确认候选的实际运行范围、必验结果和制品扫描。
+- [ ] 按实际启用的[租户路由拓扑](biz-tenant-routing.md)验收路由及隔离，保留对应候选与目标环境证据。
 
 ## 2. Phase 1 — staging 同构验收(**生产同构,非 testcontainers**)
 每项需「跑通 + 记录 + 签字」。
 
 ### A 全链路功能
-- [ ] 整套 sim **连跑**(非单跑——单跑绿≠连跑绿)+ sim-4day;收尾 `98-quiesce-schedules.sh` 静默
-- [ ] e2e(`*E2eIT`)对 staging URL 跑通
+- [ ] 在隔离仿真环境运行整套 sim 与 sim-4day，保留断点续跑、清理和严格数据校验证据。
+- [ ] 在已部署候选上用真实前端与后端验收 G03、G04。后端 `staging-gate` 的 runner 隔离 E2E 作为补充证据。
 
-### B 容量 / SLO 验收(目标 5–20 jobs/s)
-- [ ] load-tests 跑到 `-Dusers.peak=20`,**SLO 门**:`slo.write.p95ms=500` / `slo.read.p99ms=300` / `slo.maxErrorPct=1.0`(按需校准)
-- [ ] **控制面瓶颈核对**(已知:单机~20 jobs/s,PG 写有 10–15× 余量,瓶颈是 launch 单线程消费 + report/claim 争用):峰值时记录 launch 消费 lag、claim/report 锁等待、PG 连接/写 TPS、Kafka consumer lag、outbox 积压
-- [ ] 判定:目标量级下 SLO 达标且无积压发散 → 通过;若逼近 20 jobs/s 上限,记录余量并定容量上限/扩展预案
+### B 容量 / SLO 验收
+- [ ] 按 G06 核准目标吞吐、持续时间和首批上限。现有脚本的 `slo.write.p95ms`、`slo.read.p99ms`、`slo.maxErrorPct` 与 `users.peak` 用于执行签收参数。
+- [ ] 同时记录 HTTP 受理、根 Workflow 和子 Job 的唯一终态速率、完成 p95、峰值积压及排空时间。对照 launch 消费、claim/report 锁等待、PG 连接和写入、Kafka lag 与 Outbox。
+- [ ] 按目标环境实测的稳定容量和业务窗口余量签收首批上限。历史容量记录见[验证证据](../verifications/README.md)。
 
-### C DR / 韧性演练(**真缺口,见`scripts/sim/dr-drill-fleet-crash.sh`**)
-- [ ] **全 worker 组崩溃"精确一次"演练**:跑载荷 → kill 整组 worker → 等 lease/task 超时回收 + 重投 → 重启 worker → 断言**终态精确一次**(无重复 outbox/side-effect、单一 SUCCESS、无 job_instance 复活)。脚本 + 验收 SQL 见下。
-- [ ] **PITR 恢复演练**(RTO≤30min / RPO≤5min):备份恢复到某时间点 → 断言已提交数据不丢(RPO)+ 恢复总耗时(RTO);流程见 §4。
-- [ ] PG failover(主备切换)+ Kafka 短时不可用降级 + DLQ 重放
+### C 灾备与韧性演练
+- [ ] 在隔离环境验收整组 Worker 中断和任务恢复，回读唯一终态、Outbox 及外部副作用。
+- [ ] 按[备份与 PITR](backup-and-pitr.md)实测恢复时间与可恢复点，完成业务对账。
+- [ ] 验收 Kafka 短时不可用和 DLQ 重放。配置 PostgreSQL 主备的环境追加切换演练。
 
 ### D 安全签收
-- [ ] 越权矩阵:batch 列级 + biz RLS(`SET LOCAL app.tenant_id` 跨租返 0 行)+ 路由分片——以 §0 的 IT 为证据,**并在 staging 真数据补一次跨租查询验证**
-- [ ] **prod profile 强制 `batch.security.bypass-mode=off`**(认证/加解密/审批不放行)
+- [ ] 越权矩阵覆盖 batch 租户列、biz RLS 与分片路由。在 staging 通过实际账号和 API 验证跨租读取及写入被拒，关键表对账确认无副作用。
+- [ ] staging 和生产的生效配置中，`batch.security.bypass-mode=false`。以实际账号验证认证、权限与审批边界。
 - [ ] atomic worker RCE 隔离(ADR-029,shell/sql/http/storedproc 特权隔离)、SSRF/sensitive-data 拦截、Kafka topic/consumer-group ACL 防跨租漂移、密钥注入(非明文写入数据库)
 
 ### E 可观测验收
@@ -52,27 +63,28 @@
 - [ ] health / liveness 探针 + 优雅停机预算实测(drain 期间 lease 保活、不丢在飞)
 
 ## 3. Phase 2 — 割接演练
-- [ ] Flyway 在 **prod-sized 数据**上 dry-run:记录耗时 + 锁影响;关键约束复核 `grep -r 'on conflict'` 全量(56 处 UNIQUE 幂等语义迁移后不变)
-- [ ] **回滚脚本演练**(迁移可逆 / 数据可回退)
-- [ ] 配置开关核对:bypass-mode、Citus(默认关)、读写分离仅 console-api
+- [ ] Flyway 在生产规模的隔离数据副本上预演，记录耗时与锁影响，复核变更涉及的唯一性、幂等和同租户约束。
+- [ ] 验证上一稳定镜像能否兼容已迁移 schema。对于无法兼容或无法逆转的变更，单独演练前向修复或数据库恢复，核对外部副作用和重放条件。
+- [ ] 对照目标环境配置核验租户落库与实际读写路由。启用 [Console API 读副本](read-replica.md)时，验收写后读取、复制延迟和副本不可用时回退主库。
 
-## 4. PITR 恢复演练程序(RTO≤30min / RPO≤5min)
-1. 记录基线:`SELECT max(updated_at), count(*) FROM batch.job_instance;` + 当前 LSN / 备份时间戳。
-2. 持续写入一批已知 job(记录其 dedup_key 集合)。
-3. 选一个恢复目标时间点 T(在最后一次备份后、某批写入之间)。
-4. 从备份 + WAL 恢复到 T(记录开始/结束时间 → **RTO**)。
-5. 断言:T 之前已提交的 job **全部存在**(无丢失)。另记录故障时刻与目标环境实际可恢复点的时间差，确认 ≤5min；当前 `dr-drill-pitr.sh` 验证目标点前数据指纹和 RTO，不单独测量 WAL 归档滞后或最大 RPO。
-6. 断言一致性:`ArchiveSchemaDriftCheck` 启动通过、outbox 无悬挂、无 job_instance 处于不可达中间态。
-> 落地脚本:`scripts/sim/dr-drill-pitr.sh`(**备份工具无关**——演练逻辑/断言通用,实际恢复动作做成 `RESTORE_CMD` 钩子,你接 pgBackRest / WAL-G / 云托管 PIT(RDS/Aurora)均可)。它自动选 T0、快照 T0 前已提交集合(count + 指纹)、触发 `RESTORE_CMD` 计 RTO、断言目标点前数据不丢、RTO ≤ 预算及恢复后无重复；脚本不校验归档滞后，因此 ≤5min 的 RPO 还需结合 WAL/archive 监控与故障时刻记录单独验收。仅在 DR/staging 跑。
+## 4. PITR 恢复验收
 
-## 5. Go / No-Go 门
-| 门 | 判据 |
-|---|---|
-| Phase 0 | CI 全部通过 + 安全扫描清零 |
-| Phase 1 | A–E 全部签字 + B 的 SLO 达标 + C 的全 worker 组崩溃精确一次通过 |
-| Phase 2 | 迁移耗时可接受 + 回滚验证通过 + RTO/RPO 达标 |
-| 上线 | 金丝雀/灰度无异常 + 监控基线 + 回滚预案 + 值班就位 |
+按[备份与 PITR 手册](backup-and-pitr.md)设置恢复点和验收预算，并在隔离环境验证平台库、业务库及适用的业务分片。
+
+1. 保存恢复点之前已提交的样本、指纹与最后一段可恢复 WAL，验证目标点前后样本符合预期。
+2. 记录从开始恢复到应用可服务的 RTO，以及故障时刻到实际可恢复点的 RPO。
+3. 恢复后核对租户路由、关键约束、在途作业、Outbox 和外部回执，明确可重放范围。
+
+`scripts/sim/dr-drill-pitr.sh` 提供单个 PostgreSQL 容器内平台库的目标点前指纹、数据库可查询耗时和重复实例检查。业务库、应用恢复、目标点之后的数据及实际 RPO 另行实测。
+
+## 上线放行判据
+
+- **允许首批灰度**：G01–G08 所有适用项通过，目标环境证据、应急负责人、切换窗口及回滚版本齐备。
+- **停止放行**：出现跨租户访问、未授权写入、丢失或重复业务副作用、迁移或恢复不可验证、关键告警无法送达，或者任一适用必验项失败或未验证。非关键风险须记录影响、负责人、到期日、补救时限及批准人。
+- **允许扩大范围**：G09 通过，观察覆盖本批典型峰值和一次相关调度/业务窗口。每一批复用相同标识对账并签收，业务日场景按实际生效窗口验收。
 
 ## 6. 灰度 / 回滚
-- 灰度:按租户或按 job 类型分批放量;每批观察 SLO 大盘 + DLQ + outbox 积压基线。
-- 回滚预案:配置开关即时降级(bypass、暂停消费)、镜像回退、迁移回滚脚本;触发条件写明(错误率/延迟/积压阈值)。
+
+1. 上线前填写各批租户、开关、流量上限、观察窗口、错误率/延迟/队列阈值及值班人。保留变更前的同时间尺度基线，确认预留回滚时间。
+2. 若出现隔离或数据一致性问题立即停止进流。若超过签收的错误率、延迟或积压阈值，或积压无法按约排空，暂停扩大范围并按预案处置。保持认证和租户隔离生效，暂停入口或消费前记录在途状态并核对 lease 与重放风险。
+3. 恢复上一稳定 manifest 之前核对 schema 和配置兼容性。外部已交付结果、Flyway 和业务数据单独对账与处置，避免盲目重投。恢复后以真实登录、单链路业务、终态和告警送达重新验证，再决定恢复进流。

@@ -247,6 +247,7 @@ services:
     mem_limit: ${BATCH_CONSOLE_API_MEMORY_LIMIT:-512m}
     environment:
       <<: *app-runtime-env
+      BATCH_RESOURCE_SCHEDULER_SHARED_TENANT_FALLBACK:
       # P1-9 容器感知 JVM 内存:Xmx/Xms 由容器 mem_limit + MaxRAMPercentage/InitialRAMPercentage 驱动
       JAVA_OPTS: ${BATCH_APP_JAVA_OPTS:---enable-native-access=ALL-UNNAMED -XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError -XX:MaxMetaspaceSize=192m}
       SPRING_FLYWAY_ENABLED: "false"
@@ -397,6 +398,7 @@ services:
     mem_limit: ${BATCH_ORCHESTRATOR_MEMORY_LIMIT:-1024m}
     environment:
       <<: *app-runtime-env
+      BATCH_RESOURCE_SCHEDULER_SHARED_TENANT_FALLBACK:
       # P1-9 容器感知 JVM 内存(orchestrator 同 app,Metaspace 256m)
       JAVA_OPTS: ${BATCH_ORCHESTRATOR_JAVA_OPTS:---enable-native-access=ALL-UNNAMED -XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError -XX:MaxMetaspaceSize=256m}
       BATCH_PLATFORM_DB_URL: ${BATCH_PLATFORM_DB_URL:-jdbc:postgresql://postgres-primary:5432/batch_platform?reWriteBatchedInserts=true}

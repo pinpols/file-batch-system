@@ -64,6 +64,9 @@ mybatis:
   type-handlers-package: io.github.pinpols.batch.console.config
 
 batch:
+  resource-scheduler:
+    # Console 与 Orchestrator 使用同一平台共享租户，展示当前租户有权使用的共享池节点。
+    shared-tenant-fallback: ${BATCH_RESOURCE_SCHEDULER_SHARED_TENANT_FALLBACK:}
   job-monitoring:
     defaults:
       # 不统一推断运行时长阈值；未配置时关闭，由作业显式设置。

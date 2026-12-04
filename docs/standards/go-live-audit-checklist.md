@@ -64,7 +64,7 @@
 ## §4 容量确定性 —— 固定窗口跑得完吗 【核心门槛】
 
 **审核点**
-- 批处理死线(凌晨账期窗口必须跑完);真实账期数据量下吞吐(已知单机 ~20–60 jobs/s,**瓶颈在控制面**:launch 单线程消费 + report/claim 争用,PG 写有 10–15× 余量)。
+- 按目标拓扑和真实账期数据量记录受理速率、唯一终态完成速率、完成延迟与排空时间，核对能否在签收窗口内跑完。
 - 逼近上限的余量 + 扩展预案;**补数/重跑不拖垮在线批**;峰值流量下 `outbox` 积压不发散、Kafka consumer lag 收敛。
 
 **形式化落地红旗**:标称吞吐是空跑 helloworld 测的,真实大文件/复杂 DAG 掉一个数量级;没人测过"月底全量重算"峰值。
@@ -77,13 +77,13 @@
 
 ## §5 故障恢复 —— 出事不丢、不重 【核心门槛】
 
-**审核点**:整队 worker 崩→lease/task 超时回收→重投→精确一次;PG 主备切换;Kafka 短时不可用降级;**PITR 真达标 RTO<2h / RPO<15min**;进程跑到一半异常退出续跑(checkpoint);pre-claim backpressure(历史:无界池只看 claim 后 inFlight,已 Semaphore permit 根治)。
+**审核点**覆盖整组 Worker 中断、失租回收、重投后唯一终态和副作用、Kafka 降级、断点续跑与背压。PITR 阈值以[备份与 PITR 手册](../runbook/backup-and-pitr.md)为准，已配置 PostgreSQL 主备的环境还需验证切换。
 
 **形式化落地红旗**:有 DR 脚本但从没在 staging 实跑;RTO/RPO 是纸面值;"高可用"只是部署了副本没演练切换。
 
-**验证方法**:`dr-drill-fleet-crash.sh` / `dr-drill-pitr.sh` 在**生产同构 staging 实跑** + 混沌注入(`*ToxicIT`);PITR 断言 S0 指纹不丢 + RTO 计时。
+**验证方法**见[灾备演练入口](../runbook/go-live-staging-execution.md)。核对外部副作用、恢复点前后数据、实际可恢复点与应用恢复耗时。
 
-**判据**:全 worker 组崩溃 + PITR + failover 三演练实跑通过并签字。
+**判据**为隔离环境中整组 Worker 中断、PITR 和适用的主备切换全部实测通过并签收。
 
 ---
 
@@ -91,9 +91,9 @@
 
 **审核点**:跨租查询真返 0 行(batch 列级 + biz RLS `SET LOCAL app.tenant_id` + 分片路由);角色权限够细撑企业审批链;租户凭据注入非明文;Kafka topic/consumer-group 无跨租漂移。
 
-**形式化落地红旗**:隔离只在单节点测过(**Citus 多节点 RLS 实测坏过**:GUC 不跨节点传播);权限只有"管理员/普通"两档。
+**形式化落地红旗**包括上线启用多个业务分片却只验收了单库，以及验收角色无法区分审批和操作权限。
 
-**验证方法**:真实数据跨租查询验 0 行 + 威胁模型逐信任边界;biz 分布表必多节点验。
+**验证方法**为通过真实账号及数据库角色核验应用层[租户路由](../runbook/biz-tenant-routing.md)和每个启用分片的隔离，回读跨租访问与写入的业务状态。
 
 **判据**:三层隔离真实数据验证通过;权限模型覆盖企业审批/操作分离。
 
@@ -115,7 +115,7 @@
 
 **审核点**:端到端 trace 贯通(trigger→orchestrator→worker→report 一个 traceId);SLO 大盘;**关键告警真配了**(outbox 积压 / Kafka lag / DLQ / `readiness.timeout` / PG 锁等待),不是只有 metric 没告警;health/liveness 探针 + 优雅停机预算实测。
 
-**形式化落地红旗**:大盘很炫但无告警规则;出事靠用户打电话才知道;异常被直接抛出未映射异常当 500(应 4xx,历史 F1/F2/F3 缺口,只有真实场景+DB 验证挖得出)。
+**形式化落地红旗**包括大盘缺少告警、告警无人收件、错误响应无法关联实际失败及业务结果。
 
 **验证方法**:真实异常场景注入 + trace 串联核对;核每个新 metric 有无对应告警。
 
@@ -137,13 +137,13 @@
 
 ## §10 上线就绪 —— go-live 真能签字
 
-**审核点**:staging 同构(**非 testcontainers**)全链路验收 + `sim` 连跑 + sim-4day;割接演练(Flyway prod-sized dry-run + 锁影响 + 回滚);灰度预案 + 值班;**prod 强制 `batch.security.bypass-mode=off`**(本地 sim 曾临时开 true,prod 必须 false)。安全机制纵深见 §18。
+**审核点**覆盖同一候选的 staging 业务闭环、生产规模副本的迁移锁影响和恢复路径、生产安全配置、灰度预案与值班。隔离仿真和目标环境分别记录。
 
 **形式化落地红旗**:就绪检查表全是"测试覆盖"没有"操作演练 + 签字";从没在生产同构环境压过真实数据;prod 配置没人实查过。
 
-**验证方法**:[`go-live-staging-execution.md`](../runbook/go-live-staging-execution.md) 的 Phase 1–3 逐条跑 + 签字;prod profile 配置实查;CodeQL/trivy 清零。
+**验证方法**按[联合上线验收清单](../runbook/go-live-readiness.md)及[staging 执行手册](../runbook/go-live-staging-execution.md)留证，检查生产生效配置和候选制品扫描结果。
 
-**判据**:Phase 1–3 全签字;prod 安全配置实查通过;割接 + 回滚演练通过。
+**判据**以[联合上线放行判据](../runbook/go-live-readiness.md#上线放行判据)为准。
 
 ---
 
@@ -173,25 +173,25 @@
 
 ## §13 数据生命周期 —— 归档 / 保留 / 存储膨胀治理
 
-**审核点**:热表 `batch.*` ↔ `archive.*_archive` **1:1 镜像**(改 `ALTER TABLE batch.*` 必须同 PR 补归档表,`ArchiveSchemaDriftCheck` 启动 fail-fast);数据保留期 + 月分区(V172/V173)滚动;**存储膨胀治理**(历史:146G 靠 time-partition + ShedLock 清理释放);PITR 恢复点覆盖保留窗。
+**审核点**覆盖启用归档的热冷表 schema 对齐、保留期、分区滚动、清理结果与存储增长。按[分区运维手册](../runbook/pg-table-partitioning.md)及[备份与 PITR 手册](../runbook/backup-and-pitr.md)核查本轮拓扑。
 
 **形式化落地红旗**:跑几个月后表无限膨胀没人清;归档表与热表 schema 漂移启动才失败;分区/保留没真实滚动验证。
 
-**验证方法**:`ArchiveSchemaDriftCheck` 启动通过;分区滚动 + 清理任务真实跑;`grep 'on conflict'` 核分区不破幂等。
+**验证方法**为实际运行分区滚动和清理，核对冷热数据与关键约束，并用重复请求验证幂等。
 
 **判据**:冷热镜像无漂移;保留/分区/清理闭环;长期运行存储可控。
 
 ---
 
-## §14 配置与变更管理 —— 开关、灰度、迁移可逆
+## §14 配置与变更管理 —— 开关、灰度、迁移与恢复
 
-**审核点**:feature switch 治理(`bypass-mode` 等总开关 prod 强拒;Citus 默认关;读写分离仅 console-api);配置改动即时生效(缓存失效广播);**Flyway 迁移可逆 + 回滚脚本**;business 库不走 Flyway 的手工脚本安全(`check-db-scripts-safety`);灰度按租户/作业类型分批放量。
+**审核点**为目标环境的[功能开关](../runbook/feature-switches.md)、生效方式和版本一致性。确认认证与租户隔离生效，启用读副本时验证读写路由和回退，并按[迁移清单](../runbook/db-migration-checklist.md)验收平台库和业务库的变更与恢复。
 
-**形式化落地红旗**:开关多但没人知道 prod 该开哪些;迁移只能前滚不能回退;改配置要重启;business 库 DDL 无 lint 裸跑。
+**形式化落地红旗**包括缺少生产生效配置记录、旧版本与新 schema 的兼容性未验证，以及不可逆迁移未演练前向修复或数据恢复。
 
-**验证方法**:配置开关矩阵核对;迁移 dry-run + 回滚演练;开关改动实时生效验证。
+**验证方法**为核对生效配置、在隔离副本执行迁移预演，并验证配置传播和选定的恢复路径。
 
-**判据**:开关矩阵清晰且 prod 安全;迁移可逆;灰度预案可执行。
+**判据**为生产安全配置符合本轮批准范围，迁移后的恢复路径可执行且有实测记录。
 
 ---
 
@@ -221,11 +221,11 @@
 
 ## §17 成本与资源效率 —— 不过度工程、利用率可控
 
-**审核点**:worker 利用率(空转/过配);资源占用可预测(连接池、线程池、内存,大文件流式不 OOM);**不为指标刷测试/过度工程**(覆盖率聚焦有用方法,DTO/glue 跳过);Citus 是按需而非默认(瓶颈在控制面非 PG,Citus 非当前杠杆)。
+**审核点**为目标负载下 Worker 利用率、连接池、线程池与内存余量。用代表性大文件和业务流程采样，容量调整以实测瓶颈为依据。
 
-**形式化落地红旗**:为"高级感"上 Citus/复杂架构但真实负载用不到,徒增运维成本;大文件一次性进内存 OOM;测试为覆盖率凑数。
+**形式化落地红旗**包括资源投入缺少实测依据、大文件全量载入导致 OOM，以及测试为覆盖率凑数。
 
-**验证方法**:真实负载下资源 profile;架构选型对标真实瓶颈(`docs/analysis` 吞吐分析);覆盖率原则核对。
+**验证方法**为在真实负载下采集资源画像，并按[验证证据](../verifications/README.md)回看可比的容量记录。
 
 **判据**:资源占用可预测无 OOM;架构复杂度匹配真实需求,无为复杂而复杂。
 
@@ -233,9 +233,9 @@
 
 ## §18 安全机制纵深 —— 审批 / 脱敏 / 隔离 / 密钥 / 审计
 
-**审核点**:审批链(MANUAL_APPROVAL catch-up 等独立审批;Workflow 不支持人工审批节点)真拦得住;敏感数据脱敏(log masking);**atomic worker RCE 隔离**(ADR-029,shell/sql/stored-proc/http 特权隔离);SSRF / sensitive-data 拦截;密钥非明文写入数据库 + 强度校验 + 轮换;内部端点鉴权(orchestrator `InternalAuthFilter` + 各 worker `/internal` 同源,刚补 import);审计完整(谁改了什么、敏感操作留痕)。
+**审核点**覆盖实际启用的审批链、敏感数据脱敏、Atomic Worker 特权隔离、外部访问保护、密钥配置与轮换、内部服务鉴权和敏感操作审计。
 
-**形式化落地红旗**:审批只是 UI 摆设不真拦;敏感数据进日志;atomic worker 能任意 RCE;密钥明文写入数据库;内部端点缺少鉴权(刚发现 import 缺鉴权,**其余 worker 要同样对标**)。
+**形式化落地红旗**包括审批未限制后端状态变化、敏感数据进入日志、Worker 权限超出业务需要，以及内部端点缺少鉴权。
 
 **验证方法**:威胁模型逐信任边界 + 越权矩阵;CodeQL/trivy;RCE 隔离 IT 证据;审计留痕真实场景验。
 
