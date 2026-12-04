@@ -152,4 +152,7 @@ python3 -m unittest scripts/ci/tests/test_check_api_field_naming.py scripts/ci/t
 - 后端 PR：[#1537](https://github.com/pinpols/file-batch-system/pull/1537)
 - 配对前端 PR：[#437](https://github.com/pinpols/batch-console/pull/437)
 - 合并顺序：先后端 #1537，再前端 #437；后端字段为 breaking，前端未保留 snake_case 兼容读取。
+- 前端 #437 全部 required checks 通过（`mergeStateStatus=CLEAN`）。
+- 后端 #1537 首轮 CI 失败均为测试仍断言旧 snake_case；修复提交 `f2aebb2f9` 已推送，等待新一轮 required checks。
+- 本地定向验证：`LineageEvidenceResponseContractTest`、`AuditAspectTenantFallbackTest`、`JobMapResponseJacksonTest`、`NotificationMapResponseJacksonTest`、`ConsoleBatchWindowControllerBehaviorTest`、`ConsoleNotificationControllerTest`、`ConsoleAlertRoutingControllerBehaviorTest`、`WorkflowMapResponseJacksonTest` 通过；基线展开测试 6/6 通过。
 - CI/合并状态以 PR 页面实时 required checks 为准；本轮创建 PR 后不自动合并。

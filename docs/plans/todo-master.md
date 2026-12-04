@@ -75,7 +75,7 @@ Worker P1 Export 分页及续跑、P2 Process 增量水位和 Console Export 配
 | 三租户覆盖验收 | 本机已通过（2026-11-03）：三包经真实 HTTP 导入回读，`coverage-harness.sh all --include-trigger-matrix` 基础 36 + 触发矩阵 8 个场景 SUCCESS、前后清理证据完整、`test_coverage_harness.py` 8/8。仍开放：浏览器向导路径、Quartz 自身写入拒绝 occurrence 的端到端、staging/目标环境执行，见[覆盖包计划](tenant-coverage-packages-2026-11-03.md#harness-固化)。 |
 | 条件暂缓与业务触发项 | 只有满足所引业务/容量/合规条件才推进的事项，见[待做与暂缓](#三-待做)、[条件暂缓](#条件暂缓与范围护栏)和[延期复核入口](#文档收敛后保留的延期与历史复核入口2026-10-24)；不得当作当前编码 blocker 重复立项。 |
 | Worker 生命周期与压测门禁（2026-11-18） | 三项可执行缺陷已修复/处理（drain 撤销接口、注册 CAS 可观测性、压测宿主监听门禁），一项复核关闭；同日单活跃运行已由 ADR-050 解决（#1428/#1429），批次日结算栅栏已由 #1434 拆分共享读者/独占写者并完成 1w 验证（BF-20261118-02 关闭），派发 outbox 延迟已按业务接受值关闭（2026-11-21）；端到端统计（BF-20261122-01）已修复，下一步复测 Workflow launch 容量（BF-20261120-01），再评估积压时单请求延迟和扩容条件，见[Worker 生命周期与压测门禁](#worker-生命周期与压测门禁2026-11-18)。 |
-| API/Key 收口与门禁（2026-12-04） | 后端 PR [#1537](https://github.com/pinpols/file-batch-system/pull/1537)、前端 PR [#437](https://github.com/pinpols/batch-console/pull/437) 已提交；后端 10 个 Console schema 为 breaking，前端必须后合并。待两仓 CI 与合并。范围、验证和保留边界见[收口计划](convention-closure-api-redis-governance-2026-12-04.md)。 |
+| API/Key 收口与门禁（2026-12-04） | 后端 PR [#1537](https://github.com/pinpols/file-batch-system/pull/1537)、前端 PR [#437](https://github.com/pinpols/batch-console/pull/437) 已提交；前端 required checks 全绿，后端测试修复 `f2aebb2f9` 已推送等待 CI。后端 10 个 Console schema 为 breaking，前端必须后合并。范围、验证和保留边界见[收口计划](convention-closure-api-redis-governance-2026-12-04.md)。 |
 
 ### 前端 TODO
 
