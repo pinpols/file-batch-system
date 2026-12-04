@@ -81,7 +81,7 @@
 
 | 领域 | 文档 |
 |---|---|
-| 上线与环境 | [上线就绪](./go-live-readiness.md)、[staging 执行](./go-live-staging-execution.md)、[环境边界](./environment-profile-boundaries.md)、[环境变量治理](./environment-variable-governance.md)、[发布](./releasing.md)、[数据库迁移](./db-migration-checklist.md) |
+| 上线与环境 | [前后端联合上线验收与签收](./go-live-readiness.md)、[staging 执行](./go-live-staging-execution.md)、[环境边界](./environment-profile-boundaries.md)、[环境变量治理](./environment-variable-governance.md)、[发布](./releasing.md)、[数据库迁移](./db-migration-checklist.md) |
 | Trigger 与批量日 | [Trigger 运维](./trigger-operations.md)、[依赖感知 fire](./dependency-aware-fire.md)、[批量日门禁](./batch-day-gate-howto.md)、[事件到达](./event-driven-arrival.md) |
 
 异步 launch 的当前边界见[迁移说明](trigger-async-launch-rollout.md)和[Trigger 运维](trigger-operations.md)，旧开关与同步回退步骤已退役。

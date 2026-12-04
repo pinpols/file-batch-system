@@ -46,6 +46,7 @@
 | 内部安全 | `BATCH_INTERNAL_SECRET`、`BATCH_CONSOLE_JWT_SECRET`、`BATCH_SECURITY_BYPASS_MODE`、`BATCH_REQUEST_SIGNING_ENABLED` | 生产强密钥，bypass 必须 false；签名灰度先升 SDK |
 | 控制面容量 | `BATCH_TRIGGER_*`、`BATCH_ORCHESTRATOR_*`、`BATCH_RATE_LIMIT_*` | 压测参数写 benchmark profile；生产阈值必须结合连接池、Kafka lag 和 DB 锁等待验证 |
 | Worker 能力 | `BATCH_WORKER_*`、`BATCH_WORKER_IMPORT_SCANNER_*`、`BATCH_WORKER_ATOMIC_*` | L0 开关走 registry；细粒度 scanner/skip/drain 参数按 L1-L3 分层处理 |
+| 平台共享 Worker 池 | `BATCH_RESOURCE_SCHEDULER_SHARED_TENANT_FALLBACK` | Console API 和 Orchestrator 统一配置，重启生效。通用配置默认空，local profile 默认 `default-tenant`。 |
 | 观测与日志 | `MANAGEMENT_OPENTELEMETRY_ENABLED`、`OTEL_*`、`BATCH_LOG_FORMAT`、`BATCH_DOCKER_LOG_*` | 本地默认关闭 OTel；生产接集群 Collector |
 
 ## 4. 对齐检查

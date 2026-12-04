@@ -1,79 +1,50 @@
-# 上线 · Phase 1-3 staging 执行 playbook(可复制粘贴)
+# 上线 staging 执行手册
 
-> 配套 [`go-live-readiness.md`](go-live-readiness.md) 的**最小执行清单**:在**生产同构 staging** 上逐条跑、记录、签字。
-> 验收目标:**5–20 jobs/s**、**RTO ≤ 30min / RPO ≤ 5min**。灾备目标依据 [`backup-and-pitr.md` §1.4](backup-and-pitr.md#14-rto--rpo-slo量化目标)，须由目标环境严格恢复演练证明。`dr-drill-pitr.sh` 检查目标点前数据完整性与 RTO；RPO 时间窗口还须单独核对故障时刻与最新可恢复 WAL/归档点。
+> 按[联合上线验收清单](go-live-readiness.md#联合放行签收)记录同一候选的结果。容量目标按本轮业务窗口签收，灾备目标按[备份与 PITR](backup-and-pitr.md)核对。
 > 通用前置:`unset BATCH_ENV_COMMON_ROOT`(防 profile 污染);staging 的 app(orchestrator+workers+console+trigger)+ infra(PG/Kafka/MinIO/Valkey)已起。
 
 ---
 
 ## Phase 1-A · 全链路功能
 
+以下仿真命令仅在独占的隔离环境对合成数据执行。启用真实认证的 staging 使用指定测试租户和账号，保留权限与租户隔离配置。
+
 ```bash
-# sim 连跑(非单跑)。preflight 失败先按提示修(常见:BATCH_SECURITY_BYPASS_MODE)
+# 在专用仿真环境连跑完整场景。
 bash scripts/local/sim-harness.sh all
 # 收尾静默(负向 cron→MANUAL + 清死信)
 bash scripts/sim/98-quiesce-schedules.sh
 ```
-**通过判据**:`✅ PASS` 阶段数 = 全部，末行为 `✅ sim 完成`;`❌ FAIL` 仅出现在已知 sim-tooling(若 06-verify/strict-verify 已合 #562 应无 FAIL);stage25 checkpoint-crash PASS。
-签字:__________
+仿真通过需完整阶段执行成功，包含 checkpoint-crash。真实 staging 使用同一个 releaseId，通过浏览器操作、API Trace、数据库终态和外部产物完成 G03/G04 联合对账。
 
-## Phase 1-B · 容量 / SLO(目标 5–20 jobs/s)
+- [ ] 启用平台共享池时，切换到允许回退的业务租户，在桌面和移动端 Worker 列表核对在线共享节点标记。即使该租户有专属节点，也应能查看共享池。用租户管理员核对共享池只读，用关闭回退的租户核对列表隔离。
 
-```bash
-cd load-tests
-# 控制面混压(本次核心场景)+ 目标量级 + SLO 硬门。STAGING_URL 指向 staging trigger/console。
-mvn gatling:test -Dsimulation=ControlPlaneMixedPressureSimulation \
-  -Dusers.peak=20 \
-  -Dslo.write.p95ms=500 -Dslo.read.p99ms=300 -Dslo.maxErrorPct=1.0 \
-  -Dtarget.baseUrl=$STAGING_URL          # 按 load-tests/README 的 profile/参数指向 staging
-# 再各跑一遍:容量基线 + launch 写压 + 端到尾完成
-for S in CapacityBaselineSimulation JobLaunchSimulation LaunchPipelineCompletionSimulation; do
-  mvn gatling:test -Dsimulation=$S -Dusers.peak=20 -Dslo.maxErrorPct=1.0 -Dtarget.baseUrl=$STAGING_URL
-done
-```
-**峰值时同时记录**(控制面瓶颈核对,已知单机~20 jobs/s):
-```bash
-PSQL='docker exec <staging-pg> psql -U <user> -d batch_platform -tAc'
-$PSQL "select count(*) from batch.outbox_event where publish_status in ('NEW','FAILED');"   # outbox 积压应稳定不发散
-$PSQL "select wait_event_type, count(*) from pg_stat_activity where state='active' group by 1;" # claim/report 锁等待
-# Kafka consumer lag(launch 单线程消费)+ PG 写 TPS 走你的监控大盘
-```
-**通过判据**:Gatling assertions 全部通过(p95<500ms / 错误率<1%)+ outbox 积压不发散 + lag 收敛。逼近 20 则记录余量 + 定容量上限。
-签字:__________
+签收人及证据：__________
+
+## Phase 1-B · 容量 / SLO
+
+对获准承压的 staging，按[负载测试手册](../../load-tests/README.md)配置目标 URL、独立租户和 Workflow ID，分开执行入口受理、控制面混压和真实 Worker 完成场景。`LaunchPipelineCompletionSimulation` 要保留终态轮询，并回读关键副作用。测试按 G06 本轮批准的负载与 SLO 执行。
+
+峰值时从监控记录根 Workflow 和子 Job 完成速率、Outbox 积压、Kafka consumer lag、PG 锁等待及写入速率。
+通过需同时满足本轮入口 SLO、Workflow/Job 唯一终态完成目标及约定的积压排空窗口。验收报告记录实际注入、受理、终态、积压峰值和排空时间。
+签收人及证据：__________
 
 ## Phase 1-C · DR 演练
 
-```bash
-# (1) 全 worker 组崩溃 → 精确一次(脚本已对真实 schema 校验)
-PG_CONTAINER=<staging-pg> POSTGRES_USER=<user> PG_PLATFORM_DB=batch_platform \
-WORKER_CONTAINERS="worker-import worker-export worker-process worker-dispatch worker-atomic" \
-SETTLE_TIMEOUT_S=180 \
-bash scripts/sim/dr-drill-fleet-crash.sh
-# 前置:先起一批载荷在飞(如 sim 05-load 或 load-tests),再跑本脚本
+先确认演练使用独占 Worker、已获准中断的依赖和独立恢复目标。记录受影响租户、在途任务、备份标识、恢复回读与收尾方案。
 
-# (2) PITR → RPO/RTO(RESTORE_CMD 填你的备份工具)
-PG_CONTAINER=<staging-pg> POSTGRES_USER=<user> PG_PLATFORM_DB=batch_platform \
-RTO_BUDGET_S=1800 \
-RESTORE_CMD='pgbackrest --stanza=batch --type=time --target="$RESTORE_TARGET_TIME" restore' \
-bash scripts/sim/dr-drill-pitr.sh
-#   WAL-G:  RESTORE_CMD='wal-g backup-fetch /var/lib/postgresql/data LATEST && touch .../recovery.signal && ...'
-#   RDS/Aurora: RESTORE_CMD='aws rds restore-db-instance-to-point-in-time --restore-time "$RESTORE_TARGET_TIME" ...'
-```
-**通过判据**:全 worker 组崩溃脚本退 0(无重复 job_instance / 无重复 outbox / 无复活长期停滞);PITR 脚本退 0(T0 前已提交数据完整 + RTO ≤ 30min)，并单独提供证据证明可恢复点滞后 ≤5min。另做 PG failover + Kafka 短时不可用 + DLQ 重放。
-签字:__________
+- [ ] 整组 Worker 演练使用 `scripts/sim/dr-drill-fleet-crash.sh`。按现场填入平台 PostgreSQL 容器和实际 Worker 容器名，并按 lease 超时和重跑窗口填写 `SETTLE_TIMEOUT_S`。先准备在途载荷，恢复后回读唯一终态、Outbox 和实际外部副作用。
+- [ ] PITR 按[备份与恢复手册](backup-and-pitr.md)实施。使用 `scripts/sim/dr-drill-pitr.sh` 取证时，准备目标点前后的样本，并确认恢复前后脚本通过 `PG_CONTAINER` 查询的是本次演练实例。单独核对目标点之后的数据、业务库、应用恢复时间及实际 RPO。
+- [ ] 验证 Kafka 短时不可用与 DLQ 重放。目标拓扑配置 PostgreSQL 主备时，另行演练应用侧切换与回读。
+
+签收人及证据：__________
 
 ## Phase 1-D · 安全签收
 
-```bash
-# ① prod profile 强制 bypass-mode=off(⚠️ 本机 sim 曾临时改 true,prod 必须 false/未设)
-$PSQL "show batch.security.bypass_mode;" 2>/dev/null   # 或查 app 启动配置/actuator/env
-curl -s -o /dev/null -w '%{http_code}' -X POST $STAGING_URL/api/...   # 无凭据写应被拒(401/403),非 200
-# ② 越权:以租户 A 上下文查租户 B 数据应 0 行(batch 列 + biz RLS)
-$PSQL "set local app.tenant_id='A'; select count(*) from biz.<表> where tenant_id='B';"  # 期望 0
-# ③ 依赖/镜像漏洞:codeql + trivy 清零(CI),atomic worker RCE 隔离(ADR-029)按 IT 证据
-```
-**通过判据**:prod bypass=off;无凭据写被拒;跨租查 0 行;扫描无新高危。
-签字:__________
+- [ ] 核对生效的后端应用配置中 `batch.security.bypass-mode` 为 `false`，按 G04 执行四角色和两租户的授权矩阵。
+- [ ] 对隔离测试租户验证未认证和无权限操作按契约拒绝，并回查业务数据、产物和审计。用实际业务数据库角色验证 RLS 有效。
+- [ ] 复核候选镜像和依赖扫出的高危项，以及已启用外部接入的凭据、访问范围和联验证据。
+签收人及证据：__________
 
 ## Phase 1-E · 可观测
 
@@ -84,20 +55,9 @@ $PSQL "set local app.tenant_id='A'; select count(*) from biz.<表> where tenant_
 
 ## Phase 2 · 割接演练
 
-```bash
-# Flyway 在 prod-sized 数据上 dry-run(记录耗时 + 锁影响)
-mvn -pl batch-orchestrator flyway:info flyway:migrate -Dflyway.url=<staging-prod-sized>
-# 关键约束复核:UNIQUE 幂等语义迁移后不变
-grep -rn 'on conflict' --include=*.sql . | wc -l   # 对照基线;新增/改动 UNIQUE 列集需评审
-# 回滚演练:迁移可逆 / 数据可回退(按你的回滚脚本)
-```
-**通过判据**:迁移耗时可接受 + 锁影响可控 + 回滚验证通过 + RTO/RPO 达标。
-签字:__________
+按[数据库迁移清单](db-migration-checklist.md)在可恢复的隔离副本执行本轮迁移入口。迁移会实际写入副本。记录前后 schema、关键约束与数据对账、迁移时间及锁影响，并按 G05/G07 验证上一版本兼容性或恢复方案。
+签收人及证据：__________
 
 ## Go / No-Go 总闸
-- [ ] Phase 0(CI 全部通过 + 扫描清零)
-- [ ] Phase 1-A~E 全签字 + 1-B SLO 达标 + 1-C 全 worker 组崩溃/PITR 通过
-- [ ] Phase 2 迁移 + 回滚 + RTO/RPO
-- [ ] 灰度预案 + 监控基线 + 回滚预案 + 值班就位
 
-**全勾 = 可上线。** 任一未勾 = No-Go,补齐再发。
+汇总环境、候选版本、执行结果与签收人，按[联合 Go / No-Go 判据](go-live-readiness.md#上线放行判据)决定是否允许首批灰度或扩大范围。

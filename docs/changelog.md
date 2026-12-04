@@ -1,5 +1,10 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-04 前后端联合上线签收
+
+- [联合上线验收清单](runbook/go-live-readiness.md)统一候选、目标环境业务证据、容量排空、恢复演练和灰度决策。staging 执行手册按同一清单记录结果，专用仿真与真实认证的环境分别留证。
+- 从[上线审计清单](standards/go-live-audit-checklist.md)和现行运行手册移出旧部署选项、测试数量和历史容量结论。早期测试盘点见[原始快照](https://github.com/pinpols/file-batch-system/blob/34d818a76da950ec9dff611c5498434cd5801ebe/docs/runbook/go-live-readiness.md)，当时发现见[上线真实性审计](audit/go-live-realism-audit-2026-06-21.md)。
+
 ## 2026-12-04 待办入口统一
 
 - 当前事项统一登记到[待办总表](plans/todo-master.md)。GitOps 接入状态归入 PLAT-GITOPS-1，运维手册保留接入要求并链接该条目。

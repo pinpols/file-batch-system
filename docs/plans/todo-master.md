@@ -4,7 +4,7 @@
 
 ## 后端执行顺序
 
-2026-12-04 复核后端 `main` 的 `63de3a982`，[Full CI 已通过](https://github.com/pinpols/file-batch-system/actions/runs/47149064429)。以下为现有事项的执行顺序建议。完整导航见[统一索引](#2026-11-03全部开放事项统一索引)，各专项维护各自的关闭条件。
+2026-12-04 核对两仓 `main`，后端 `cf19b2b9c` 和前端 `136397f72` 的 Full CI 均通过。联合候选和目标环境签收见[前后端联合上线验收清单](../runbook/go-live-readiness.md)。以下为现有事项的执行顺序建议，完整导航见[统一索引](#2026-11-03全部开放事项统一索引)。[后端 CI](https://github.com/pinpols/file-batch-system/actions/runs/47266276491) · [前端 CI](https://github.com/pinpols/batch-console/actions/runs/47268470433)
 
 | 顺序 | 现有事项与状态 | 下一步与依赖 |
 |---|---|---|
