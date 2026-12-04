@@ -45,6 +45,22 @@ jobs:
       - name: Verify Console OpenAPI matches controllers
         run: bash scripts/ci/run-gate.sh --group contract STAGING_CONSOLE_OPENAPI "Console controller 与 OpenAPI 路由同步" -- python3 scripts/ci/check-console-openapi-paths.py
 
+      - name: Verify API field naming
+        shell: bash
+        run: bash scripts/ci/run-gate.sh --group contract STAGING_API_FIELD_NAMING "API 字段 camelCase 命名" -- python3 scripts/ci/check-api-field-naming.py
+
+      - name: Test API field naming checker
+        shell: bash
+        run: bash scripts/ci/run-gate.sh --group contract STAGING_API_FIELD_NAMING_TEST "API 字段命名门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_api_field_naming.py
+
+      - name: Verify key literal boundaries
+        shell: bash
+        run: bash scripts/ci/run-gate.sh --group contract STAGING_KEY_LITERALS "Redis/MDC/Header/Map 字面量边界" -- python3 scripts/ci/check-key-literals.py
+
+      - name: Test key literal boundary checker
+        shell: bash
+        run: bash scripts/ci/run-gate.sh --group contract STAGING_KEY_LITERALS_TEST "Key 字面量边界门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_key_literals.py
+
       - name: Verify governance test inventory
         shell: bash
         run: bash scripts/ci/run-gate.sh --group governance STAGING_JAVA_GOVERNANCE_INVENTORY "Java 治理测试清单" -- python3 scripts/ci/check-java-governance-test-coverage.py

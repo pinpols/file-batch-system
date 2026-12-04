@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
 
 import lombok.Builder;
 
@@ -42,94 +41,94 @@ public record LineageEvidenceResponse(
             String fileRecords,
             String dispatchRecords) {}
 
-    /** JobInstance 的固定证据字段；数据库投影保留既有 snake_case 键。 */
+    /** JobInstance 的固定证据字段；数据库投影列保持 snake_case；响应键为 camelCase。 */
     @Builder
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record JobInstance(
             Long id,
-            @JsonProperty("tenant_id") String tenantId,
-            @JsonProperty("job_code") String jobCode,
-            @JsonProperty("biz_date") LocalDate bizDate,
-            @JsonProperty("instance_status") String instanceStatus,
-            @JsonProperty("run_attempt") Integer runAttempt,
-            @JsonProperty("trace_id") String traceId,
-            @JsonProperty("related_file_id") Long relatedFileId,
-            @JsonProperty("parent_instance_id") Long parentInstanceId,
-            @JsonProperty("replay_session_id") Long replaySessionId,
-            @JsonProperty("started_at") Instant startedAt,
-            @JsonProperty("finished_at") Instant finishedAt,
-            @JsonProperty("created_at") Instant createdAt,
-            @JsonProperty("updated_at") Instant updatedAt) {}
+            String tenantId,
+            String jobCode,
+            LocalDate bizDate,
+            String instanceStatus,
+            Integer runAttempt,
+            String traceId,
+            Long relatedFileId,
+            Long parentInstanceId,
+            Long replaySessionId,
+            Instant startedAt,
+            Instant finishedAt,
+            Instant createdAt,
+            Instant updatedAt) {}
 
-    /** PipelineInstance 的固定证据字段；数据库投影保留既有 snake_case 键。 */
+    /** PipelineInstance 的固定证据字段；数据库投影列保持 snake_case；响应键为 camelCase。 */
     @Builder
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record PipelineInstance(
             Long id,
-            @JsonProperty("tenant_id") String tenantId,
-            @JsonProperty("job_code") String jobCode,
-            @JsonProperty("pipeline_type") String pipelineType,
-            @JsonProperty("file_id") Long fileId,
-            @JsonProperty("related_job_instance_id") Long relatedJobInstanceId,
-            @JsonProperty("current_stage") String currentStage,
-            @JsonProperty("last_success_stage") String lastSuccessStage,
-            @JsonProperty("run_status") String runStatus,
-            @JsonProperty("trace_id") String traceId,
-            @JsonProperty("started_at") Instant startedAt,
-            @JsonProperty("finished_at") Instant finishedAt,
-            @JsonProperty("created_at") Instant createdAt,
-            @JsonProperty("updated_at") Instant updatedAt) {}
+            String tenantId,
+            String jobCode,
+            String pipelineType,
+            Long fileId,
+            Long relatedJobInstanceId,
+            String currentStage,
+            String lastSuccessStage,
+            String runStatus,
+            String traceId,
+            Instant startedAt,
+            Instant finishedAt,
+            Instant createdAt,
+            Instant updatedAt) {}
 
-    /** FileRecord 的固定证据字段；数据库投影保留既有 snake_case 键。 */
+    /** FileRecord 的固定证据字段；数据库投影列保持 snake_case；响应键为 camelCase。 */
     @Builder
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record FileRecord(
             Long id,
-            @JsonProperty("tenant_id") String tenantId,
-            @JsonProperty("file_code") String fileCode,
-            @JsonProperty("biz_type") String bizType,
-            @JsonProperty("file_category") String fileCategory,
-            @JsonProperty("file_name") String fileName,
-            @JsonProperty("file_format_type") String fileFormatType,
-            @JsonProperty("file_size_bytes") Long fileSizeBytes,
-            @JsonProperty("checksum_type") String checksumType,
-            @JsonProperty("checksum_value") String checksumValue,
-            @JsonProperty("storage_type") String storageType,
-            @JsonProperty("storage_bucket") String storageBucket,
-            @JsonProperty("storage_path") String storagePath,
-            @JsonProperty("file_status") String fileStatus,
-            @JsonProperty("biz_date") LocalDate bizDate,
-            @JsonProperty("trace_id") String traceId,
-            @JsonProperty("metadata_json") Map<String, Object> metadataJson,
-            @JsonProperty("created_at") Instant createdAt,
-            @JsonProperty("updated_at") Instant updatedAt) {
+            String tenantId,
+            String fileCode,
+            String bizType,
+            String fileCategory,
+            String fileName,
+            String fileFormatType,
+            Long fileSizeBytes,
+            String checksumType,
+            String checksumValue,
+            String storageType,
+            String storageBucket,
+            String storagePath,
+            String fileStatus,
+            LocalDate bizDate,
+            String traceId,
+            Map<String, Object> metadataJson,
+            Instant createdAt,
+            Instant updatedAt) {
         public FileRecord {
             storagePath = SensitiveEvidenceMasking.maskText(storagePath);
             metadataJson = SensitiveEvidenceMasking.maskMetadata(metadataJson);
         }
     }
 
-    /** DispatchRecord 的固定证据字段；数据库投影保留既有 snake_case 键。 */
+    /** DispatchRecord 的固定证据字段；数据库投影列保持 snake_case；响应键为 camelCase。 */
     @Builder
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record DispatchRecord(
             Long id,
-            @JsonProperty("tenant_id") String tenantId,
-            @JsonProperty("file_id") Long fileId,
-            @JsonProperty("pipeline_instance_id") Long pipelineInstanceId,
-            @JsonProperty("channel_code") String channelCode,
-            @JsonProperty("dispatch_target") String dispatchTarget,
-            @JsonProperty("dispatch_status") String dispatchStatus,
-            @JsonProperty("dispatch_attempt") Integer dispatchAttempt,
-            @JsonProperty("receipt_code") String receiptCode,
-            @JsonProperty("receipt_status") String receiptStatus,
-            @JsonProperty("external_request_id") String externalRequestId,
-            @JsonProperty("error_code") String errorCode,
-            @JsonProperty("error_message") String errorMessage,
-            @JsonProperty("dispatched_at") Instant dispatchedAt,
-            @JsonProperty("ack_at") Instant ackAt,
-            @JsonProperty("created_at") Instant createdAt,
-            @JsonProperty("updated_at") Instant updatedAt) {
+            String tenantId,
+            Long fileId,
+            Long pipelineInstanceId,
+            String channelCode,
+            String dispatchTarget,
+            String dispatchStatus,
+            Integer dispatchAttempt,
+            String receiptCode,
+            String receiptStatus,
+            String externalRequestId,
+            String errorCode,
+            String errorMessage,
+            Instant dispatchedAt,
+            Instant ackAt,
+            Instant createdAt,
+            Instant updatedAt) {
         /** 回显分发错误信息长度上限，与 file_dispatch_record.error_message VARCHAR(1024)（V6）一致。 */
         private static final int ERROR_MESSAGE_MAX_LENGTH = 1024;
 

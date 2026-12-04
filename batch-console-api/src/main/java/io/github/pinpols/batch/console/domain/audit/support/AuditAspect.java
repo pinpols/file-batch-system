@@ -10,7 +10,6 @@ import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
-import org.slf4j.MDC;
 import org.springframework.core.DefaultParameterNameDiscoverer;
 import org.springframework.core.ParameterNameDiscoverer;
 import org.springframework.expression.Expression;
@@ -36,6 +35,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import io.github.pinpols.batch.common.exception.BizException;
+import io.github.pinpols.batch.common.logging.BatchMdc;
+import io.github.pinpols.batch.common.logging.StructuredLogField;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.Hashes;
@@ -349,7 +350,7 @@ public class AuditAspect {
         if (EmptyValues.isNotBlank(principalTenantId)) {
             return principalTenantId;
         }
-        String mdcTenant = MDC.get("tenant");
+        String mdcTenant = BatchMdc.get(StructuredLogField.TENANT_ID);
         if (EmptyValues.isNotBlank(mdcTenant)) {
             return mdcTenant;
         }
@@ -401,8 +402,8 @@ public class AuditAspect {
     }
 
     private RequestInfo currentRequest() {
-        String traceId = MDC.get("traceId");
-        String requestId = MDC.get("requestId");
+        String traceId = BatchMdc.get(StructuredLogField.TRACE_ID);
+        String requestId = BatchMdc.get(StructuredLogField.REQUEST_ID);
         String ipHash = null;
         String uaHash = null;
         try {

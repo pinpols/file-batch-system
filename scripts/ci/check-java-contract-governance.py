@@ -232,7 +232,11 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="输出可审计候选清单")
     args = parser.parse_args()
     policy = json.loads(POLICY.read_text())
-    baseline_registry = json.loads(BASELINE.read_text())
+    baseline_registry = (
+            json.loads(BASELINE.read_text())
+            if BASELINE.is_file()
+            else {"schema_version": 1, "counts": {}}
+    )
     try:
         validate_registry(policy, baseline_registry)
     except (KeyError, TypeError, ValueError) as error:

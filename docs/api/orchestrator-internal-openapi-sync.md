@@ -2,7 +2,7 @@
 
 `docs/api/orchestrator-internal.openapi.yaml` 是 Orchestrator 内部 HTTP API 的精选手写契约，覆盖 SDK/Trigger 协议和 Console BFF 实际调用的上游路径；不是全部 internal controller 的镜像。Console 面向前端的 `/api/console/**` 契约仍由 `console-api.openapi.yaml` 负责。本页记录契约同步边界与自动化守护。
 
-## 现状:静态路径存在性守护(已落地,log-only)
+## 现状：静态路径存在性守护（已落地，2026-12-04 转硬门禁）
 
 工作流 `.github/workflows/orchestrator-internal-openapi-drift.yml` 在改动 spec 或 internal controller 的 PR 上触发,**不启动应用**,纯静态解析:
 
@@ -17,7 +17,7 @@
 - **spec → controller**(每条 spec 路径必须真实存在):有意义,能抓 spec 引用了已改名/删除端点的漂移 → 校验。
 - **controller → spec**(每个 controller 端点都要文档化):与子集设计冲突,会对所有非 SDK 端点误报 → 不校验。
 
-log-only 起步:`continue-on-error` + 只写 job summary。稳定一轮后把脚本尾部 `sys.exit(0)` 改 `sys.exit(1)` 转硬失败,并考虑纳入 `pr-gate`。
+2026-12-04 已将脚本尾部改为 `sys.exit(1 if orphans else 0)` 并移除 `continue-on-error`；路径漂移现在直接失败，但仍不是 required check，字段级 schema diff 仍是后续增强。
 
 ## 收口 follow-up:字段级 schema diff(需 springdoc)
 
@@ -34,7 +34,7 @@ log-only 起步:`continue-on-error` + 只写 job summary。稳定一轮后把脚
 
 ## Controller Entity 边界（2026-10-13）
 
-Orchestrator/Console Controller 的公开 HTTP 方法签名现在由 `EntityApiBoundaryArchTest` 断言不得暴露持久化 Entity；两模块的 `EntityModelNamingArchTest` 断言领域 `entity` 包只包含 `XxxEntity`；`ControllerPersistenceBoundaryArchTest` 禁止 Controller 直连 Mapper/Repository。对迁移的响应 DTO，测试逐字段比较 Entity 与 DTO 的 Jackson JSON，保持既有 wire 字段和数据形态；配对 Console BFF 使用独立响应 record 消费这些 JSON，外部 `/api/console/**` 字段未变。OpenAPI 已登记本次涉及的 23 个 Entity 契约端点及 DTO schema。当前内部 OpenAPI 漂移工作流仍只检查路径存在性且为 log-only，字段级自动生成/差异校验仍是独立的后续增强，不等同于本次 DTO 契约未记录。
+Orchestrator/Console Controller 的公开 HTTP 方法签名现在由 `EntityApiBoundaryArchTest` 断言不得暴露持久化 Entity；两模块的 `EntityModelNamingArchTest` 断言领域 `entity` 包只包含 `XxxEntity`；`ControllerPersistenceBoundaryArchTest` 禁止 Controller 直连 Mapper/Repository。对迁移的响应 DTO，测试逐字段比较 Entity 与 DTO 的 Jackson JSON，保持既有 wire 字段和数据形态；配对 Console BFF 使用独立响应 record 消费这些 JSON，外部 `/api/console/**` 字段未变。OpenAPI 已登记本次涉及的 23 个 Entity 契约端点及 DTO schema。当前内部 OpenAPI 漂移工作流已对路径存在性硬失败，但仍只检查路径；字段级自动生成/差异校验仍是独立的后续增强，不等同于本次 DTO 契约未记录。
 
 ## 关联
 

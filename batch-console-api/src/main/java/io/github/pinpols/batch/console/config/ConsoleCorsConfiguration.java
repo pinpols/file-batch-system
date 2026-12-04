@@ -55,8 +55,8 @@ public class ConsoleCorsConfiguration {
                 HttpHeaders.CONTENT_TYPE,
                 HttpHeaders.ACCEPT,
                 CommonConstants.DEFAULT_TENANT_ID_HEADER,
-                "X-Idempotency-Key",
-                "X-Request-Id",
+                CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER,
+                CommonConstants.DEFAULT_REQUEST_ID_HEADER,
                 "X-XSRF-TOKEN"));
         cfg.setExposedHeaders(
                 List.of(CommonConstants.DEFAULT_REQUEST_ID_HEADER, CommonConstants.DEFAULT_TRACE_ID_HEADER));

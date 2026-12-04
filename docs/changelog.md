@@ -1,5 +1,11 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-04 API/Key 收口与门禁
+
+- Console API 的 10 个历史 snake_case schema（血缘证据、通知渠道路由/投递日志/订阅规则、批量窗口、文件详情）统一为 camelCase，并同步 OpenAPI、配对前端生成类型与调用方。
+- 新增 `check-api-field-naming.py`、`check-key-literals.py`，合并 Shell 可移植性检查为 `check-shell-portability.py`；Redis/MDC/Header/Map 字面量边界纳入门禁。
+- 删除 5 份已清零基线并改为缺失即硬门禁；收紧 Java 抑制与破坏性操作预算；内部 OpenAPI 漂移从软门禁转为硬失败。
+
 ## 2026-12-04 前后端联合上线签收
 
 - [联合上线验收清单](runbook/go-live-readiness.md)统一候选、目标环境业务证据、容量排空、恢复演练和灰度决策。staging 执行手册按同一清单记录结果，专用仿真与真实认证的环境分别留证。

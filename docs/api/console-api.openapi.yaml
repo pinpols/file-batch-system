@@ -12973,78 +12973,78 @@ components:
       type: object
       properties:
         id: { type: integer, format: int64, nullable: true }
-        tenant_id: { type: string, nullable: true }
-        job_code: { type: string, nullable: true }
-        biz_date: { type: string, format: date, nullable: true }
-        instance_status: { type: string, nullable: true }
-        run_attempt: { type: integer, format: int32, nullable: true }
-        trace_id: { type: string, nullable: true }
-        related_file_id: { type: integer, format: int64, nullable: true }
-        parent_instance_id: { type: integer, format: int64, nullable: true }
-        replay_session_id: { type: integer, format: int64, nullable: true }
-        started_at: { type: string, format: date-time, nullable: true }
-        finished_at: { type: string, format: date-time, nullable: true }
-        created_at: { type: string, format: date-time, nullable: true }
-        updated_at: { type: string, format: date-time, nullable: true }
+        tenantId: { type: string, nullable: true }
+        jobCode: { type: string, nullable: true }
+        bizDate: { type: string, format: date, nullable: true }
+        instanceStatus: { type: string, nullable: true }
+        runAttempt: { type: integer, format: int32, nullable: true }
+        traceId: { type: string, nullable: true }
+        relatedFileId: { type: integer, format: int64, nullable: true }
+        parentInstanceId: { type: integer, format: int64, nullable: true }
+        replaySessionId: { type: integer, format: int64, nullable: true }
+        startedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
     LineagePipelineInstance:
       type: object
       properties:
         id: { type: integer, format: int64, nullable: true }
-        tenant_id: { type: string, nullable: true }
-        job_code: { type: string, nullable: true }
-        pipeline_type: { type: string, nullable: true }
-        file_id: { type: integer, format: int64, nullable: true }
-        related_job_instance_id: { type: integer, format: int64, nullable: true }
-        current_stage: { type: string, nullable: true }
-        last_success_stage: { type: string, nullable: true }
-        run_status: { type: string, nullable: true }
-        trace_id: { type: string, nullable: true }
-        started_at: { type: string, format: date-time, nullable: true }
-        finished_at: { type: string, format: date-time, nullable: true }
-        created_at: { type: string, format: date-time, nullable: true }
-        updated_at: { type: string, format: date-time, nullable: true }
+        tenantId: { type: string, nullable: true }
+        jobCode: { type: string, nullable: true }
+        pipelineType: { type: string, nullable: true }
+        fileId: { type: integer, format: int64, nullable: true }
+        relatedJobInstanceId: { type: integer, format: int64, nullable: true }
+        currentStage: { type: string, nullable: true }
+        lastSuccessStage: { type: string, nullable: true }
+        runStatus: { type: string, nullable: true }
+        traceId: { type: string, nullable: true }
+        startedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
     LineageFileRecord:
       type: object
       properties:
         id: { type: integer, format: int64, nullable: true }
-        tenant_id: { type: string, nullable: true }
-        file_code: { type: string, nullable: true }
-        biz_type: { type: string, nullable: true }
-        file_category: { type: string, nullable: true }
-        file_name: { type: string, nullable: true }
-        file_format_type: { type: string, nullable: true }
-        file_size_bytes: { type: integer, format: int64, nullable: true }
-        checksum_type: { type: string, nullable: true }
-        checksum_value: { type: string, nullable: true }
-        storage_type: { type: string, nullable: true }
-        storage_bucket: { type: string, nullable: true }
-        storage_path: { type: string, nullable: true }
-        file_status: { type: string, nullable: true }
-        biz_date: { type: string, format: date, nullable: true }
-        trace_id: { type: string, nullable: true }
-        metadata_json: { type: object, additionalProperties: true, nullable: true }
-        created_at: { type: string, format: date-time, nullable: true }
-        updated_at: { type: string, format: date-time, nullable: true }
+        tenantId: { type: string, nullable: true }
+        fileCode: { type: string, nullable: true }
+        bizType: { type: string, nullable: true }
+        fileCategory: { type: string, nullable: true }
+        fileName: { type: string, nullable: true }
+        fileFormatType: { type: string, nullable: true }
+        fileSizeBytes: { type: integer, format: int64, nullable: true }
+        checksumType: { type: string, nullable: true }
+        checksumValue: { type: string, nullable: true }
+        storageType: { type: string, nullable: true }
+        storageBucket: { type: string, nullable: true }
+        storagePath: { type: string, nullable: true }
+        fileStatus: { type: string, nullable: true }
+        bizDate: { type: string, format: date, nullable: true }
+        traceId: { type: string, nullable: true }
+        metadataJson: { type: object, additionalProperties: true, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
     LineageDispatchRecord:
       type: object
       properties:
         id: { type: integer, format: int64, nullable: true }
-        tenant_id: { type: string, nullable: true }
-        file_id: { type: integer, format: int64, nullable: true }
-        pipeline_instance_id: { type: integer, format: int64, nullable: true }
-        channel_code: { type: string, nullable: true }
-        dispatch_target: { type: string, nullable: true }
-        dispatch_status: { type: string, nullable: true }
-        dispatch_attempt: { type: integer, format: int32, nullable: true }
-        receipt_code: { type: string, nullable: true }
-        receipt_status: { type: string, nullable: true }
-        external_request_id: { type: string, nullable: true }
-        error_code: { type: string, nullable: true }
-        error_message: { type: string, nullable: true }
-        dispatched_at: { type: string, format: date-time, nullable: true }
-        ack_at: { type: string, format: date-time, nullable: true }
-        created_at: { type: string, format: date-time, nullable: true }
-        updated_at: { type: string, format: date-time, nullable: true }
+        tenantId: { type: string, nullable: true }
+        fileId: { type: integer, format: int64, nullable: true }
+        pipelineInstanceId: { type: integer, format: int64, nullable: true }
+        channelCode: { type: string, nullable: true }
+        dispatchTarget: { type: string, nullable: true }
+        dispatchStatus: { type: string, nullable: true }
+        dispatchAttempt: { type: integer, format: int32, nullable: true }
+        receiptCode: { type: string, nullable: true }
+        receiptStatus: { type: string, nullable: true }
+        externalRequestId: { type: string, nullable: true }
+        errorCode: { type: string, nullable: true }
+        errorMessage: { type: string, nullable: true }
+        dispatchedAt: { type: string, format: date-time, nullable: true }
+        ackAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
     LineageResultVersion:
       type: object
       properties:
@@ -19422,13 +19422,13 @@ components:
       description: 固定存储投影；metadata_json 为文件处理链路可扩展的 JSONB 载荷，响应遮蔽已识别凭据。
       properties:
         id: { type: integer, format: int64 }
-        tenant_id: { type: string, nullable: true }
-        file_name: { type: string, nullable: true }
-        mime_type: { type: string, nullable: true }
-        storage_type: { type: string, nullable: true }
-        storage_path: { type: string, nullable: true }
-        storage_bucket: { type: string, nullable: true }
-        metadata_json:
+        tenantId: { type: string, nullable: true }
+        fileName: { type: string, nullable: true }
+        mimeType: { type: string, nullable: true }
+        storageType: { type: string, nullable: true }
+        storagePath: { type: string, nullable: true }
+        storageBucket: { type: string, nullable: true }
+        metadataJson:
           nullable: true
           description: JSONB 扩展元数据，响应遮蔽已识别凭据。
     ConsoleExcelRowIssueResponse:
@@ -21399,19 +21399,19 @@ components:
       required: [id, tenant_id, window_code]
       properties:
         id: { type: integer, format: int64 }
-        tenant_id: { type: string }
-        window_code: { type: string }
-        window_name: { type: string, nullable: true }
+        tenantId: { type: string }
+        windowCode: { type: string }
+        windowName: { type: string, nullable: true }
         timezone: { type: string, nullable: true }
-        start_time: { type: string, nullable: true, description: "局部时间 HH:mm[:ss]。" }
-        end_time: { type: string, nullable: true, description: "局部时间 HH:mm[:ss]。" }
-        end_strategy: { type: string, nullable: true }
-        out_of_window_action: { type: string, nullable: true }
-        allow_cross_day: { type: boolean, nullable: true }
+        startTime: { type: string, nullable: true, description: "局部时间 HH:mm[:ss]。" }
+        endTime: { type: string, nullable: true, description: "局部时间 HH:mm[:ss]。" }
+        endStrategy: { type: string, nullable: true }
+        outOfWindowAction: { type: string, nullable: true }
+        allowCrossDay: { type: boolean, nullable: true }
         enabled: { type: boolean, nullable: true }
         description: { type: string, nullable: true }
-        created_at: { type: string, format: date-time, nullable: true }
-        updated_at: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
     BatchWindowPageResponse:
       type: object
       required: [total, pageNo, pageSize, items]
@@ -22076,16 +22076,16 @@ components:
       required: [id]
       properties:
         id: { type: integer, format: int64 }
-        tenant_id: { type: string, nullable: true }
-        channel_code: { type: string, nullable: true }
-        channel_name: { type: string, nullable: true }
-        channel_type: { type: string, nullable: true }
-        config_json: { nullable: true, description: jsonb 渠道配置；敏感键与 URL 脱敏，更新回传 **** 保留现值，删除字段可清除 }
+        tenantId: { type: string, nullable: true }
+        channelCode: { type: string, nullable: true }
+        channelName: { type: string, nullable: true }
+        channelType: { type: string, nullable: true }
+        configJson: { nullable: true, description: jsonb 渠道配置；敏感键与 URL 脱敏，更新回传 **** 保留现值，删除字段可清除 }
         enabled: { type: boolean, nullable: true }
-        created_by: { type: string, nullable: true }
-        updated_by: { type: string, nullable: true }
-        created_at: { type: string, format: date-time, nullable: true }
-        updated_at: { type: string, format: date-time, nullable: true }
+        createdBy: { type: string, nullable: true }
+        updatedBy: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
     CommonResponseConsoleNotificationChannel:
       allOf:
         - $ref: '#/components/schemas/CommonResponseBase'
@@ -22106,17 +22106,17 @@ components:
       required: [id]
       properties:
         id: { type: integer, format: int64 }
-        tenant_id: { type: string, nullable: true }
-        rule_name: { type: string, nullable: true }
-        channel_code: { type: string, nullable: true }
-        event_types: { type: string, nullable: true }
-        severity_filter: { type: string, nullable: true }
-        job_code_filter: { type: string, nullable: true }
+        tenantId: { type: string, nullable: true }
+        ruleName: { type: string, nullable: true }
+        channelCode: { type: string, nullable: true }
+        eventTypes: { type: string, nullable: true }
+        severityFilter: { type: string, nullable: true }
+        jobCodeFilter: { type: string, nullable: true }
         enabled: { type: boolean, nullable: true }
-        created_by: { type: string, nullable: true }
-        updated_by: { type: string, nullable: true }
-        created_at: { type: string, format: date-time, nullable: true }
-        updated_at: { type: string, format: date-time, nullable: true }
+        createdBy: { type: string, nullable: true }
+        updatedBy: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
     CommonResponseConsoleSubscriptionRule:
       allOf:
         - $ref: '#/components/schemas/CommonResponseBase'
@@ -22137,18 +22137,18 @@ components:
       required: [id]
       properties:
         id: { type: integer, format: int64 }
-        tenant_id: { type: string, nullable: true }
-        rule_id: { type: integer, format: int64, nullable: true }
-        channel_code: { type: string, nullable: true }
-        event_type: { type: string, nullable: true }
-        alert_event_id: { type: integer, format: int64, nullable: true }
-        payload_json: { nullable: true, description: JSON 投递负载，敏感字段已遮罩 }
-        delivery_status: { type: string, nullable: true }
-        error_message: { type: string, nullable: true }
-        error_key: { type: string, nullable: true }
-        error_args: { nullable: true, description: JSON 错误参数，敏感字段已遮罩 }
+        tenantId: { type: string, nullable: true }
+        ruleId: { type: integer, format: int64, nullable: true }
+        channelCode: { type: string, nullable: true }
+        eventType: { type: string, nullable: true }
+        alertEventId: { type: integer, format: int64, nullable: true }
+        payloadJson: { nullable: true, description: JSON 投递负载，敏感字段已遮罩 }
+        deliveryStatus: { type: string, nullable: true }
+        errorMessage: { type: string, nullable: true }
+        errorKey: { type: string, nullable: true }
+        errorArgs: { nullable: true, description: JSON 错误参数，敏感字段已遮罩 }
         attempt: { type: integer, format: int32, nullable: true }
-        created_at: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
     CommonResponseConsoleNotificationDeliveryLogList:
       allOf:
         - $ref: '#/components/schemas/CommonResponseBase'
@@ -22214,24 +22214,24 @@ components:
       required: [id]
       properties:
         id: { type: integer, format: int64 }
-        tenant_id: { type: string, nullable: true }
-        route_code: { type: string, nullable: true }
-        route_name: { type: string, nullable: true }
+        tenantId: { type: string, nullable: true }
+        routeCode: { type: string, nullable: true }
+        routeName: { type: string, nullable: true }
         team: { type: string, nullable: true }
-        alert_group: { type: string, nullable: true }
+        alertGroup: { type: string, nullable: true }
         severity: { type: string, nullable: true }
         receiver: { type: string, nullable: true }
-        group_by: { type: string, nullable: true }
-        group_wait_seconds: { type: integer, format: int32, nullable: true }
-        group_interval_seconds: { type: integer, format: int32, nullable: true }
-        repeat_interval_seconds: { type: integer, format: int32, nullable: true }
+        groupBy: { type: string, nullable: true }
+        groupWaitSeconds: { type: integer, format: int32, nullable: true }
+        groupIntervalSeconds: { type: integer, format: int32, nullable: true }
+        repeatIntervalSeconds: { type: integer, format: int32, nullable: true }
         enabled: { type: boolean, nullable: true }
         description: { type: string, nullable: true }
-        created_by: { type: string, nullable: true }
-        updated_by: { type: string, nullable: true }
-        created_at: { type: string, format: date-time, nullable: true }
-        updated_at: { type: string, format: date-time, nullable: true }
-        is_deleted: { type: boolean, nullable: true }
+        createdBy: { type: string, nullable: true }
+        updatedBy: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        isDeleted: { type: boolean, nullable: true }
     ConsoleAlertRoutingConfigPageResponse:
       type: object
       required: [total, pageNo, pageSize, items]

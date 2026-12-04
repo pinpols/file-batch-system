@@ -114,7 +114,7 @@ class ConsoleAlertRoutingControllerBehaviorTest {
                         .contentType(APPLICATION_JSON)
                         .content(saveBody("RT_NEW")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.route_code").value("RT_NEW"));
+                .andExpect(jsonPath("$.data.routeCode").value("RT_NEW"));
     }
 
     @Test

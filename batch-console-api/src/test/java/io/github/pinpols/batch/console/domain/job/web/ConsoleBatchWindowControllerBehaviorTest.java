@@ -98,7 +98,7 @@ class ConsoleBatchWindowControllerBehaviorTest {
                                         "{\"tenantId\":\"ta\",\"windowCode\":\"always-open\",\"timezone\":\"Asia/Shanghai\",\"startTime\":\"00:00\",\"endTime\":\"23:59\"}"))
                 .andExpect(status().isOk())
                 // wire 红线：batch_window 历史响应键为 snake_case，故断言 window_code 而非 windowCode。
-                .andExpect(jsonPath("$.data.window_code").value("always-open"));
+                .andExpect(jsonPath("$.data.windowCode").value("always-open"));
     }
 
     @Test

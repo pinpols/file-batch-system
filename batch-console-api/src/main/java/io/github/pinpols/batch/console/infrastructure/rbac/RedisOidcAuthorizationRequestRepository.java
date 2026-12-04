@@ -18,6 +18,7 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.github.pinpols.batch.common.redis.BatchRedisKeys;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.Hashes;
 import io.github.pinpols.batch.console.config.ConsoleSecurityProperties;
@@ -31,7 +32,7 @@ import jakarta.servlet.http.HttpServletResponse;
 public class RedisOidcAuthorizationRequestRepository
         implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
 
-    private static final String KEY_PREFIX = "batch:console:oidc:auth-request:";
+    private static final String KEY_PREFIX = BatchRedisKeys.CONSOLE_OIDC_AUTH_REQUEST_PREFIX;
     private static final String COOKIE_PREFIX = "batch_oidc_browser_";
     private static final Duration TTL = Duration.ofMinutes(5);
     private static final int MAX_STATE_LENGTH = 512;

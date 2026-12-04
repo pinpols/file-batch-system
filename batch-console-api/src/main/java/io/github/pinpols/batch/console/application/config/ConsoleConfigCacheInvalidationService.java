@@ -15,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import io.github.pinpols.batch.common.config.ConfigCacheInvalidationEvent;
 import io.github.pinpols.batch.common.logging.LogSanitizer;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
+import io.github.pinpols.batch.common.redis.BatchRedisKeys;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.domain.config.mapper.ConfigCacheInvalidationOutboxMapper;
 import io.github.pinpols.batch.console.support.cache.ConsoleQueryCacheService;
@@ -43,7 +44,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 @Service
 public class ConsoleConfigCacheInvalidationService {
 
-    public static final String INVALIDATION_CHANNEL = "batch:config:invalidation";
+    public static final String INVALIDATION_CHANNEL = BatchRedisKeys.CONFIG_INVALIDATION_CHANNEL;
 
     /** SCAN 单次返回上限 + DEL 单批次上限：太小 → SCAN 轮次多；太大 → 单 DEL 阻塞。500 是经验折中。 */
     private static final int SCAN_BATCH_SIZE = 500;

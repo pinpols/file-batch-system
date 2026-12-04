@@ -13,6 +13,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.extern.slf4j.Slf4j;
 
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
+import io.github.pinpols.batch.common.redis.BatchRedisKeys;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.config.ConsoleSecurityProperties;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -58,7 +59,7 @@ public class ConsoleSessionRegistry {
      */
     private static final Duration DEFAULT_SESSION_STATE_TTL = Duration.ofDays(30);
 
-    private static final String KEY_PREFIX = "batch:console:auth:session:";
+    private static final String KEY_PREFIX = BatchRedisKeys.CONSOLE_AUTH_SESSION_PREFIX;
 
     private final ConsoleSessionStore sessionStore;
     private final ConsoleSecurityProperties securityProperties;

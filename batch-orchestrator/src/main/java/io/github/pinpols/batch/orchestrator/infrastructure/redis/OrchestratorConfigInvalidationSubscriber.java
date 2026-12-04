@@ -44,7 +44,7 @@ import jakarta.annotation.PreDestroy;
 @Service
 public class OrchestratorConfigInvalidationSubscriber implements MessageListener {
 
-    static final String CHANNEL = "batch:config:invalidation";
+    static final String CHANNEL = BatchRedisKeys.CONFIG_INVALIDATION_CHANNEL;
     private static final int REVISION_TRACKER_MAX_SIZE = 100_000;
 
     /** 配置键修订号在最后一次访问后保留的时长。 */

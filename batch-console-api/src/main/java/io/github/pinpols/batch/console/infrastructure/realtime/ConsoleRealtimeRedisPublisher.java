@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import lombok.RequiredArgsConstructor;
 
+import io.github.pinpols.batch.common.redis.BatchRedisKeys;
 import io.github.pinpols.batch.common.redis.BatchRedisNamespace;
 import io.github.pinpols.batch.common.utils.JsonUtils;
 import io.github.pinpols.batch.console.domain.observability.realtime.ConsoleRealtimeInstanceIdProvider;
@@ -24,7 +25,7 @@ import io.github.pinpols.batch.console.domain.observability.realtime.RealtimeRep
 @RequiredArgsConstructor
 public class ConsoleRealtimeRedisPublisher implements RealtimeEventBus {
 
-    public static final String CHANNEL_KEY = "batch:console:realtime";
+    public static final String CHANNEL_KEY = BatchRedisKeys.CONSOLE_REALTIME_CHANNEL;
 
     private final StringRedisTemplate redisTemplate;
     private final BatchRedisNamespace redisNamespace;

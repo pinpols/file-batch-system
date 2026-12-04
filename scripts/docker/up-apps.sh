@@ -34,7 +34,7 @@ BATCH_UP_APPS_WITH_DEPS="${BATCH_UP_APPS_WITH_DEPS:-0}"
 # 容器启动入口只保留调用方或 env 文件显式提供的 endpoint；未显式配置时 unset，
 # 让 compose 使用 minio:9000。这样外部 S3 配置仍可覆盖，默认本地拓扑也不会串线。
 _batch_s3_endpoint_explicit=0
-if [[ -v BATCH_S3_ENDPOINT ]]; then
+if [[ -n "${BATCH_S3_ENDPOINT+x}" ]]; then
   _batch_s3_endpoint_explicit=1
 else
   for _env_file in "$ROOT/.env" "$COMPOSE_ENV_FILE"; do

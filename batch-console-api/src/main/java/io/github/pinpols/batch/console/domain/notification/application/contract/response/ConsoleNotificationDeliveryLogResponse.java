@@ -6,7 +6,6 @@ import java.util.Set;
 import org.springframework.web.util.HtmlUtils;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
 
 import lombok.Builder;
 
@@ -19,8 +18,8 @@ import io.github.pinpols.batch.console.domain.notification.view.NotificationDeli
 /**
  * 通知投递日志行响应（{@code NotificationDeliveryLogMapper.selectByTenant} 投影）。
  *
- * <p><b>wire 红线</b>：mapper 显式列出 snake_case 列且不带别名，历史响应键为 snake_case（{@code delivery_status} /
- * {@code error_message} 等）。每个多词字段显式 {@code @JsonProperty} 回 snake_case。 {@code payload_json /
+ * <p><b>wire 红线</b>：mapper 显式列出 snake_case 列且不带别名，响应键为 camelCase（2026-12-04 收口）（{@code delivery_status} /
+ * {@code error_message} 等）。多词字段按 Java 组件名输出 camelCase。 {@code payload_json /
  * error_args} 为 jsonb 列，响应前遮罩敏感值并保留为 {@code Object}。{@code rule_id / alert_event_id} 为 BIGINT
  * （{@code alert_event_id} 可空）。
  *
@@ -30,18 +29,18 @@ import io.github.pinpols.batch.console.domain.notification.view.NotificationDeli
 @Builder
 public record ConsoleNotificationDeliveryLogResponse(
         Long id,
-        @JsonProperty("tenant_id") String tenantId,
-        @JsonProperty("rule_id") Long ruleId,
-        @JsonProperty("channel_code") String channelCode,
-        @JsonProperty("event_type") String eventType,
-        @JsonProperty("alert_event_id") Long alertEventId,
-        @JsonProperty("payload_json") Object payloadJson,
-        @JsonProperty("delivery_status") String deliveryStatus,
-        @JsonProperty("error_message") String errorMessage,
-        @JsonProperty("error_key") String errorKey,
-        @JsonProperty("error_args") Object errorArgs,
+        String tenantId,
+        Long ruleId,
+        String channelCode,
+        String eventType,
+        Long alertEventId,
+        Object payloadJson,
+        String deliveryStatus,
+        String errorMessage,
+        String errorKey,
+        Object errorArgs,
         Integer attempt,
-        @JsonProperty("created_at") Instant createdAt) {
+        Instant createdAt) {
 
     /** 回显错误信息长度上限，与 notification_delivery_log.error_message VARCHAR(1024)（V49）一致。 */
     private static final int ERROR_MESSAGE_MAX_LENGTH = 1024;

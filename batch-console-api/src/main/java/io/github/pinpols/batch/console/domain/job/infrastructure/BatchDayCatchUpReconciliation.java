@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import lombok.RequiredArgsConstructor;
 
+import io.github.pinpols.batch.common.constants.CommonConstants;
 import io.github.pinpols.batch.common.dto.CommonResponse;
 import io.github.pinpols.batch.common.dto.LaunchResponse;
 import io.github.pinpols.batch.common.enums.ResultCode;
@@ -86,7 +87,7 @@ public class BatchDayCatchUpReconciliation {
         CommonResponse<LaunchResponse> response = trigger.client()
                 .post()
                 .uri("/internal/trigger/catch-up/verify")
-                .header("Idempotency-Key", command.idempotencyKey())
+                .header(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, command.idempotencyKey())
                 .body(payload)
                 .retrieve()
                 .body(new ParameterizedTypeReference<>() {});

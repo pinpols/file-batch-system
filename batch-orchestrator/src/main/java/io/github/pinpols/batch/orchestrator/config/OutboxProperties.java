@@ -4,6 +4,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import lombok.Data;
 
+import io.github.pinpols.batch.common.redis.BatchRedisKeys;
+
 @Data
 @ConfigurationProperties(prefix = "batch.outbox")
 /** Outbox 发布、重试和积压保护参数。 */
@@ -93,7 +95,7 @@ public class OutboxProperties {
     @Data
     public static class Sharding {
         /** Redis 成员集合键；共享 Redis 的不同部署必须使用不同值。 */
-        private String membersKey = "batch:orchestrator:members";
+        private String membersKey = BatchRedisKeys.orchestratorMembers();
 
         /** 心跳间隔（毫秒），每个 Pod 按此频率把自己写进 Redis 存活集合。 */
         private long heartbeatIntervalMs = 5000L;

@@ -63,6 +63,22 @@ jobs:
       - name: Verify Console OpenAPI matches controllers
         run: bash scripts/ci/run-gate.sh --group contract FULL_CONSOLE_OPENAPI "Console controller 与 OpenAPI 路由同步" -- python3 scripts/ci/check-console-openapi-paths.py
 
+      - name: Verify API field naming
+        shell: bash
+        run: bash scripts/ci/run-gate.sh --group contract FULL_API_FIELD_NAMING "API 字段 camelCase 命名" -- python3 scripts/ci/check-api-field-naming.py
+
+      - name: Test API field naming checker
+        shell: bash
+        run: bash scripts/ci/run-gate.sh --group contract FULL_API_FIELD_NAMING_TEST "API 字段命名门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_api_field_naming.py
+
+      - name: Verify key literal boundaries
+        shell: bash
+        run: bash scripts/ci/run-gate.sh --group contract FULL_KEY_LITERALS "Redis/MDC/Header/Map 字面量边界" -- python3 scripts/ci/check-key-literals.py
+
+      - name: Test key literal boundary checker
+        shell: bash
+        run: bash scripts/ci/run-gate.sh --group contract FULL_KEY_LITERALS_TEST "Key 字面量边界门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_key_literals.py
+
       - name: Verify repository text encoding
         shell: bash
         run: bash scripts/ci/run-gate.sh FULL_UTF8_ENCODING "仓库文本 UTF-8 编码" -- python3 scripts/ci/check-utf8-encoding.py
@@ -129,9 +145,8 @@ jobs:
           gate_run FULL_DESTRUCTIVE_OPS_GOVERNANCE "高风险操作清单" python3 scripts/ci/check-destructive-ops-governance.py
           gate_run FULL_SIM_RUNTIME_CLEANUP_TEST "Sim/容量/恢复脚本契约" python3 -m unittest scripts/ci/tests/test_sim_runtime_cleanup.py scripts/ci/tests/test_control_plane_benchmark_cleanup.py scripts/ci/tests/test_control_plane_mixed_pressure.py scripts/ci/tests/test_dr_drill_rls_rebuild.py
           gate_run FULL_SHELL_SCRIPTS "Shell 语法与 ShellCheck" bash scripts/ci/check-shell-scripts.sh
-          gate_run FULL_SHELL_LINUX_PORTABILITY "Shell Linux 兼容性" python3 scripts/ci/check-shell-linux-portability.py
-          gate_run FULL_SHELL_BASH32_COMPAT "Shell Bash 3.2 兼容性" python3 scripts/ci/check-shell-bash32-compat.py
-          gate_run FULL_SHELL_COMPAT_TESTS "Shell 兼容门禁测试" python3 -m unittest scripts/ci/tests/test_check_shell_linux_portability.py scripts/ci/tests/test_check_shell_bash32_compat.py
+          gate_run FULL_SHELL_PORTABILITY "Shell 可移植性（Bash 3.2 + Linux）" python3 scripts/ci/check-shell-portability.py
+          gate_run FULL_SHELL_COMPAT_TESTS "Shell 兼容门禁测试" python3 -m unittest scripts/ci/tests/test_check_shell_portability.py
           gate_run FULL_MAVEN_RESOLUTION_RETRY_TEST "Maven 解析失败重试契约" python3 -m unittest scripts/ci/tests/test_run_maven_with_resolution_retry.py
           gate_run FULL_TESTCONTAINERS_REUSE_LABEL "Testcontainers 复用标签判定" python3 scripts/ci/check-testcontainers-reuse-label.py
           gate_run FULL_POSTGRES_CLIENT_FALLBACK "PostgreSQL 客户端 fallback" bash scripts/ci/check-postgres-client-fallback.sh

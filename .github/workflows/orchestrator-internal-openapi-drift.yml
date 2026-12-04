@@ -2,7 +2,7 @@ name: Backend / Orchestrator OpenAPI drift report
 
 # =============================================================================
 # 评审 R5:docs/api/orchestrator-internal.openapi.yaml ↔ 真实 orchestrator internal
-# controller 之间是人肉同步链。本 wf 加一个机器化守护(log-only 起步)。
+# controller 之间是人肉同步链。本 wf 加一个机器化守护（2026-12-04 已转硬门禁）。
 #
 # 现状与取舍:
 #   - 该 openapi 是 SDK/Trigger + Console BFF 实际上游路径的**精选子集**，不是
@@ -15,7 +15,7 @@ name: Backend / Orchestrator OpenAPI drift report
 #     列为收口 follow-up(见 docs/api/orchestrator-internal-openapi-sync.md)。本 wf
 #     先用无需启动应用的静态路径存在性守护兜住最常见的 spec→controller 漂移。
 #
-# 起步 log-only:continue-on-error,只在 job summary 报告漂移,不 gate。稳定后转硬失败。
+# 2026-12-04 已转硬门禁:spec→controller 路径漂移直接失败;字段级 diff 仍为 follow-up。
 # =============================================================================
 
 on:
@@ -31,10 +31,8 @@ permissions:
 
 jobs:
   openapi-path-drift:
-    name: internal openapi ↔ controller path drift (log-only)
+    name: internal openapi ↔ controller path drift
     runs-on: ubuntu-latest
-    # soft-gate-id: ORCHESTRATOR_INTERNAL_OPENAPI_DRIFT
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -102,7 +100,7 @@ jobs:
 
           orphans = sorted(p for p in spec_paths if p not in ctrl_paths)
           summary = pathlib.Path("openapi-drift-summary.md")
-          lines = ["## internal openapi ↔ controller path drift (log-only)", "",
+          lines = ["## internal openapi ↔ controller path drift", "",
                    f"- spec /internal paths: {len(spec_paths)}",
                    f"- controller mapped paths: {len(ctrl_paths)}", ""]
           if orphans:
@@ -116,6 +114,5 @@ jobs:
           gh = __import__("os").environ.get("GITHUB_STEP_SUMMARY")
           if gh:
               open(gh, "a").write(summary.read_text())
-          # log-only 起步:漂移只警告不失败(continue-on-error 亦兜底)。稳定后把下行改 sys.exit(1)。
-          sys.exit(0)
+          sys.exit(1 if orphans else 0)
           PY

@@ -6,7 +6,56 @@ public final class BatchRedisKeys {
 
     public static final String OUTBOX_CIRCUIT = "circuit:outbox_publish";
 
+    /** Console 配置包 Excel 上传暂存 key 前缀；后接一次性 upload token。 */
+    public static final String CONSOLE_TENANT_CONFIG_UPLOAD_PREFIX = "batch:console:tenant-config-upload:";
+
+    /** 配置失效广播 channel；Console 发布，Orchestrator/Console 订阅。 */
+    public static final String CONFIG_INVALIDATION_CHANNEL = "batch:config:invalidation";
+
+    /** Console OIDC 授权请求暂存 key 前缀；后接浏览器会话标识。 */
+    public static final String CONSOLE_OIDC_AUTH_REQUEST_PREFIX = "batch:console:oidc:auth-request:";
+
+    /** Console 实时事件广播 channel。 */
+    public static final String CONSOLE_REALTIME_CHANNEL = "batch:console:realtime";
+
+    /** Console 实时事件回放缓冲 key 前缀。 */
+    public static final String CONSOLE_REALTIME_BUFFER_PREFIX = "batch:console:realtime:buffer:";
+
+    /** Console 登录会话 key 前缀。 */
+    public static final String CONSOLE_AUTH_SESSION_PREFIX = "batch:console:auth:session:";
+
+    /** Orchestrator Redis 成员集合 key；共享 Redis 的不同部署必须使用不同值。 */
+    public static final String ORCHESTRATOR_MEMBERS = "batch:orchestrator:members";
+
     private BatchRedisKeys() {}
+
+    public static String consoleTenantConfigUploadPrefix() {
+        return CONSOLE_TENANT_CONFIG_UPLOAD_PREFIX;
+    }
+
+    public static String configInvalidationChannel() {
+        return CONFIG_INVALIDATION_CHANNEL;
+    }
+
+    public static String consoleOidcAuthRequestPrefix() {
+        return CONSOLE_OIDC_AUTH_REQUEST_PREFIX;
+    }
+
+    public static String consoleRealtimeChannel() {
+        return CONSOLE_REALTIME_CHANNEL;
+    }
+
+    public static String consoleRealtimeBufferPrefix() {
+        return CONSOLE_REALTIME_BUFFER_PREFIX;
+    }
+
+    public static String consoleAuthSessionPrefix() {
+        return CONSOLE_AUTH_SESSION_PREFIX;
+    }
+
+    public static String orchestratorMembers() {
+        return ORCHESTRATOR_MEMBERS;
+    }
 
     /**
      * 租户动作限流令牌桶 key：每 (tenantId, action) 一个 Bucket4j 桶。不含时间窗——令牌桶状态由 bucket4j 在 Redis 侧按 refill

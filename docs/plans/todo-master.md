@@ -826,7 +826,7 @@ Compose CD、生产拓扑、硬件起步规格和 Kubernetes/GitOps 最终目标
 |---|---|---|---|
 | **CFGKEY-1** | P1 存量收敛：`batch.*` 直接读取与高风险 / 多字段同前缀 `@Value` 提取到 `@ConfigurationProperties` | ✅ 已闭环 | §4 清单 P1 7 条 + P2 3 条全部收敛；登记项及扫描数量会随代码变化，不在此复制易过期计数；以 `scripts/ci/check-config-governance.py` 和 `scripts/ci/check-direct-config-key-access.py --report` 的当前输出为准。|
 | **CFGKEY-2** | CI 报告模式：生成直接 key / `@Value` inventory，区分 `PROJECT_CONFIG`、`SECRET_CONFIG`、`SPRING_INFRA`、`JVM_SYSTEM`、`TEST_ONLY` | ✅ 已闭环 | `scripts/ci/check-direct-config-key-access.py`（`--report`/`--json`/`--write-baseline`/`--check-baseline`）已登记 `scripts/ci/README.md`，接入 Full Gate `static-checks` 报告模式并上传 `build/config-key-access.json` 产物（30 天），不阻断历史存量 |
-| **CFGKEY-3** | CI 增量拦截：只阻断新增高风险 `batch.*` 直接读取和敏感 `@Value`，历史存量走 baseline | ✅ 已闭环 | `--check-baseline` 接入 PR Gate `PR_DIRECT_CONFIG_KEY_BASELINE`（java/ci 触发）和 Full Gate `FULL_DIRECT_CONFIG_KEY_BASELINE`（main push 回退），只对相对基线新增的高风险命中失败。当前基线文件仅含生成说明注释、没有存量条目；该文件已在 Git 跟踪，基线格式见 `docs/governance/direct-config-key-access-baseline.txt`。|
+| **CFGKEY-3** | CI 增量拦截：只阻断新增高风险 `batch.*` 直接读取和敏感 `@Value`，历史存量走 baseline | ✅ 已闭环 | `--check-baseline` 接入 PR Gate `PR_DIRECT_CONFIG_KEY_BASELINE`（java/ci 触发）和 Full Gate `FULL_DIRECT_CONFIG_KEY_BASELINE`（main push 回退），只对相对基线新增的高风险命中失败。基线已清零并删除；缺少基线时按 0 增量硬门禁执行，现有白名单 1 项保留。|
 
 本项不要求把 `local.server.port`、`java.io.tmpdir`、`user.home`、`spring.application.name` 等合理例外强行改造；否则会制造噪声和第二事实来源。
 

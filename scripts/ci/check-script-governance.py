@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import ast
@@ -107,6 +108,48 @@ def check_indexes(root: Path, paths: set[Path]) -> list[str]:
     return errors
 
 
+NEW_SCRIPT_FIELDS = ("扫描域", "独立规则或合并组")
+
+
+def new_script_policy_errors(header: list[str], relative: Path) -> list[str]:
+    text = "\n".join(header)
+    errors: list[str] = []
+    if not re.search(r"^# 扫描域：\s*\S+", text, re.MULTILINE):
+        errors.append(f"new CI check script must declare '# 扫描域：...': {relative}")
+    if not re.search(r"^# (?:独立规则|合并组)：\s*\S+", text, re.MULTILINE):
+        errors.append(
+            f"new CI check script must declare '# 独立规则：...' or '# 合并组：...': {relative}"
+        )
+    return errors
+
+
+def check_new_script_policy(root: Path, paths: set[Path]) -> list[str]:
+    base = os.environ.get("GUARD_BASE") or "origin/main"
+    try:
+        subprocess.run(
+            ["git", "rev-parse", "--verify", base], cwd=root, check=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except subprocess.CalledProcessError:
+        return []
+    added = subprocess.check_output(
+        ["git", "diff", "--name-only", "--diff-filter=A", base, "--", "scripts/ci/check-*.py"],
+        cwd=root, text=True,
+    ).splitlines()
+    added += subprocess.check_output(
+        ["git", "ls-files", "--others", "--exclude-standard", "--", "scripts/ci/check-*.py"],
+        cwd=root, text=True,
+    ).splitlines()
+    errors: list[str] = []
+    for name in sorted(set(added)):
+        path = root / name
+        if not path.is_file():
+            continue
+        header = path.read_text(encoding="utf-8").splitlines()
+        errors.extend(new_script_policy_errors(header, Path(name)))
+    return errors
+
+
 def check_headers(root: Path, paths: set[Path]) -> list[str]:
     errors: list[str] = []
     for path in sorted(p for p in paths if is_script(p)):
@@ -150,7 +193,12 @@ def check_script_comments(root: Path, paths: set[Path]) -> list[str]:
 
 def main() -> int:
     paths = versionable_paths(ROOT)
-    errors = check_indexes(ROOT, paths) + check_headers(ROOT, paths) + check_script_comments(ROOT, paths)
+    errors = (
+        check_indexes(ROOT, paths)
+        + check_headers(ROOT, paths)
+        + check_script_comments(ROOT, paths)
+        + check_new_script_policy(ROOT, paths)
+    )
 
     ci_index = (SCRIPTS / "ci" / "README.md").read_text(encoding="utf-8")
     guards = sorted(

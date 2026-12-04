@@ -89,7 +89,8 @@ CodeQL 的 `CodeQL Java security analysis` 只有在 `codeql.yml` 已于 main �
 
 ## 关键设计
 
-- **治理基线扩张必须显式审批**：PR 和 Full Gate 将 `direct-config-key-access-baseline.txt`、`test-conventions-baseline.txt` 与 Java contract count 基线对比目标分支；新增/扩大项须在 `docs/governance/baseline-expansion-approvals.json` 登记 owner、理由、复核日期、移除条件，且 JSON 计数必须匹配批准值。精确治理文件变更进入 `ci` 范围，普通 Markdown 不因此触发 CI 专项守卫。
+- **新增静态检查脚本准入**：新增 `scripts/ci/check-*.py` 必须声明 `# 扫描域：...` 和 `# 独立规则：...` 或 `# 合并组：...`；`check-script-governance.py` 在 PR/Full Gate 拦截未声明的新脚本，一次性问题优先扩展现有检查。
+- **治理基线扩张必须显式审批**：已清零的 JCON、直接配置 Key 与测试 @DisplayName 基线已删除，缺少基线时按 0 增量硬门禁执行；新增/调高基线仍须在 `check-governance-baseline-expansion.py` 的审批清单登记 owner、理由、复核日期和移除条件，且 JSON 计数必须匹配批准值；空基线必须删除。精确治理文件变更进入 `ci` 范围，普通 Markdown 不因此触发 CI 专项守卫。
 
 - **feature 分支自己 push 不跑任何 gate** — 开发可频繁推送无成本,门禁压力全在 PR 时
 - **直推 main 跳过 pr-gate**(无审查),但 `full-ci-gate` 仍回退回归
@@ -141,7 +142,7 @@ gh pr create --base main --head revert/main-broken-<short-sha> --title "revert: 
 | **E2E suite** | 不运行，由合入后门禁回退 | Full 和 Staging 的 49 个测试类分别拆为 19 个 shard，E2E 矩阵最多同时运行 16 片；Push 进程恢复与启动崩溃恢复分别执行，Workflow 补跑和恢复长类按方法分片，filesystem 后端独立片显式启用对应配置；分片耗时和排队情况待 CI 验证 |
 | **Hadolint / Trivy SBOM 与配置扫描** | ❌ 不跑 | ✅ 跑 |
 | **文本 UTF-8 编码** | PR 相对目标分支扫描变更文本 | 全仓扫描 |
-| **测试约定（`@DisplayName` + 方法命名）** | 相对 `docs/governance/test-conventions-baseline.txt` 只拦**新增**缺口（中文 `@DisplayName` 类级/方法级；方法名只接受 `shouldXxx_whenYyy` / `方法名_条件_预期`，禁用形状直接失败） | 同一份基线全量复核 |
+| **测试约定（`@DisplayName` + 方法命名）** | 缺少基线时按 0 增量硬门禁（中文 `@DisplayName` 类级/方法级；方法名只接受 `shouldXxx_whenYyy` / `方法名_条件_预期`，禁用形状直接失败） | 同一门禁全量复核 |
 | **运行时 UTF-8 配置** | Java / SDK / config / CI 变更时核对 Compose、Dockerfile、Helm、Testcontainers | 全量核对 |
 
 ### PR 单元分片路由
@@ -210,6 +211,9 @@ SDK 五语言契约矩阵。
 |---|---|---|
 | 应用与基础设施版本对齐 | `check-version-alignment.sh`：应用发布版本、基础服务镜像环境值、Testcontainers 镜像和 Compose/Sim 运行入口对齐 | PR Gate；Full CI Gate |
 | OpenAPI 路径对齐 | `check-console-openapi-paths.py` | PR 静态策略、Full Gate 静态检查、手动 Staging Gate；每个流程执行一次 |
+| Shell 可移植性 | `check-shell-portability.py`（Bash 3.2 + Linux） | PR/Full 全量；pre-commit 增量（暂存 `.sh` 与 `.githooks/*`）；Staging 不运行 |
+| API 字段命名 | `check-api-field-naming.py`（OpenAPI schema/参数 + `@JsonProperty` camelCase；group=contract） | PR 静态策略、Full Gate 静态检查、手动 Staging Gate；**全量**扫描两份 OpenAPI 与生产 Java；字段名含下划线即阻断 |
+| Key 字面量边界 | `check-key-literals.py`（Redis/MDC/header/Map 投影；group=contract） | PR 静态策略、Full Gate 静态检查、手动 Staging Gate；**全量**扫描生产 Java；越界字面量阻断 |
 | Flyway 文件结构与迁移漂移 | `validate-flyway-schema.sh` | PR：database / CI 文件域；缺号、重复版本及已有迁移有效 SQL 改动均阻断，修正使用增量迁移 |
 | Flyway 危险 DDL | `check-migration-safety.sh`（Squawk，diff-only） | PR：database / CI 文件域；扫描新增迁移和已有迁移的有效 SQL 改动，纯注释改动不触发历史 DDL 误报 |
 | 新增数据库对象注释覆盖 | `check-db-comment-coverage.sh`（diff-only） | PR 与 Full CI：database 变更 |
@@ -220,7 +224,7 @@ SDK 五语言契约矩阵。
 | 模块依赖边界 | `check-dependency-boundaries.py` | 全部（run-full-regression） |
 | 编译 + 单元测试 | Maven `test` | 全部 |
 
-`orchestrator-internal-openapi-drift.yml` 另对精选的 Orchestrator 内部 API 做 spec → Controller 路径存在性检查，当前仍为 log-only，不是 required check；解析支持方法级 mapping 显式路径及无参根路径。字段级 request/response schema 仍由 OpenAPI、序列化契约测试和人工复核共同维护。
+`orchestrator-internal-openapi-drift.yml` 另对精选的 Orchestrator 内部 API 做 spec → Controller 路径存在性检查，2026-12-04 已转硬失败（仍不是 required check）；解析支持方法级 mapping 显式路径及无参根路径。字段级 request/response schema 仍由 OpenAPI、序列化契约测试和人工复核共同维护。
 
 Console 认证契约勘误把 OpenAPI 中的旧 Bearer／Basic 声明改为现有运行时使用的 HttpOnly Cookie 和 SSE 票据。`check-openapi-breaking.sh` 仅在勘误前后的 OpenAPI 文件内容都精确匹配时，放行旧认证方案名称对应的 `api-security-removed` 结果。其他差异继续按默认规则检查。
 
@@ -280,9 +284,9 @@ PR 所有单元分片均设置 `-DskipITs=true`；集成和 E2E 由 Full Gate �
 
 本地 hook 只承担**快速预检、完整诊断和提交前防低级漂移**，不替代 PR / full-ci / staging / sim 验证。设计原则：
 
-Shell Linux 兼容守卫在 PR / Full 默认扫描工作树中现存的已跟踪及未跟踪 `.sh` 文件，
+Shell 可移植性守卫（`check-shell-portability.py`，Bash 3.2 + Linux 一次扫描）在 PR / Full 默认扫描工作树中现存的已跟踪及未跟踪 `.sh` 文件，
 避免路径迁移后读取仍在索引中的已删除文件而中断；本地显式文件检查采用相同边界。
-此过滤不改变兼容规则或未跟踪文件覆盖，回归入口见 [CI 脚本说明](../../scripts/ci/README.md)。Bash 3.2 兼容守卫与 Linux 兼容守卫共享文件边界，额外覆盖无扩展名的 `.githooks/pre-commit` 和 `.githooks/pre-push`。
+此过滤不改变兼容规则或未跟踪文件覆盖，回归入口见 [CI 脚本说明](../../scripts/ci/README.md)。合并后的守卫额外覆盖无扩展名的 `.githooks/pre-commit` 和 `.githooks/pre-push`。
 
 - `pre-commit` 按暂存文件域路由，尽量只扫暂存命中的文件；CI 仍保留全量扫描。
 - `pre-push` 使用目标分支与 HEAD 的共同祖先，增量 Java 约定守卫沿用这一基线。无法读取目标或共同祖先时中止，提示同步目标分支或显式传入 `--base`。
@@ -303,7 +307,7 @@ Shell Linux 兼容守卫在 PR / Full 默认扫描工作树中现存的已跟踪
 | Java 暂存文件 | Java 日志治理及扫描器自测、可读性约定、文本块格式、抑制项注册表、`Map/List/Set.of` 空值风险 | **增量**：仅传入暂存 Java 文件；日志门禁禁止直接标准输出、`printStackTrace()` 和生产日志中的原始异常 message；对应 CI 无参全量 |
 | Java 暂存文件 | Lombok 与依赖注入规约及其扫描器单测 | **增量**：pre-commit 检查暂存区涉及的生产 Java 文件并运行扫描器单测；PR 对目标分支变更文件检查并运行单测；Full Gate 全量基线与单测 |
 | MyBatis Mapper XML 暂存文件 | PostgreSQL generated key 列约束、禁止位置式 `INSERT ... SELECT *` | **增量**：仅传入暂存 Mapper 文件；对应 CI 无参全量 |
-| Shell 暂存文件 | `bash -n`、ShellCheck、Shell Linux 可移植性、Bash 3.2 兼容性 | **增量**：仅暂存 Shell 文件与 Git 钩子；对应 CI 无参全量 |
+| Shell 暂存文件 | `bash -n`、ShellCheck、Shell 可移植性（Bash 3.2 + Linux，合并检查） | **增量**：仅暂存 `.sh` 与 `.githooks/*`；对应 CI 无参全量 |
 | Workflow / composite action | `actionlint` | 全仓 workflow 语义检查 |
 | `scripts/*` / `load-tests/scripts/*` / `.githooks/*` | 脚本治理注册表 | 全局脚本登记与命名约束 |
 | 文档变更 | 文档结构、文档日期策略、代码与文档路径引用、核心术语枚举同步 | 全局文档关系检查 |

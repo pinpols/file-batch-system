@@ -80,7 +80,7 @@ class ConsoleNotificationControllerTest {
         mockMvc.perform(get("/api/console/notifications/channels").param("tenantId", "t1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
-                .andExpect(jsonPath("$.data[0].channel_code").value("mail-1"));
+                .andExpect(jsonPath("$.data[0].channelCode").value("mail-1"));
     }
 
     @Test

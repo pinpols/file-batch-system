@@ -5,7 +5,7 @@
 `check-java-contract-governance.py` 分三类检查：JCON-1 保护 Controller 和 Application Service 接口的固定返回类型；JCON-2 只复扫注册类及权威枚举 code；JCON-3 只检查同类已有 KEY/PARAM/MDC 常量却在 key 消费点重新写字面量。注释、SQL 文本块、测试 fixture、日志文案和不同类的同值键不混入判断。
 
 - 精确例外：`docs/governance/java-contract-governance.json`，必须包含方法签名及业务理由。
-- 违规基线：`docs/governance/java-contract-governance-baseline.json`，当前为空；标识不依赖行号，禁止增加相同缺口数量。
+- 违规基线已删除：JCON 在无基线时按 0 增量硬门禁执行；标识不依赖行号，禁止增加相同缺口数量。
 - 权威枚举变化时，增量扫描扩展到登记消费者；例外必须精确，基线计数不得使用负数或布尔值。
 - 本地：`python3 scripts/ci/check-java-contract-governance.py --base-ref origin/main`；全量：省略 `--base-ref`；只报告：`--mode report --json`。
 - 自测：`python3 -m unittest scripts/ci/tests/test_check_java_contract_governance.py`。
@@ -13,6 +13,8 @@
 - Sonar S1192 继续提供人工候选，不作为无差别字符串清零门禁。见 [治理计划](../../docs/plans/typed-contract-enum-constant-governance-plan-2026-10-07.md)。
 
 本目录存放 GitHub Actions 与本地均可复用的 CI 门禁脚本。
+
+新增 `scripts/ci/check-*.py` 必须在头部声明 `# 扫描域：...`，并声明 `# 独立规则：...` 或 `# 合并组：...`；`check-script-governance.py` 会对相对目标分支新增的检查脚本强制校验。一次性问题优先扩展现有检查或登记合并组，不新增独立脚本。
 
 ## 完整守护清单
 
@@ -24,10 +26,10 @@
 | SDK 配置 | `check-sdk-config-env-parity.py`（Java/Python env 工厂和五语言 live transport 前缀）、`check-sdk-runtime-alignment.py`（仓库 Node 入口、SDK/前端声明与 CI 版本矩阵；Docker 构建镜像允许 `--platform`，仍须固定 Node 版本和 digest；回归测试 `test_check_sdk_runtime_alignment.py` 属于 Full CI 守卫测试组） |
 | SDK 双栈 | `run-sdk-happy-eyeballs-gate.sh`（五语言真实 loopback socket 单栈/双栈/黑洞矩阵） |
 | 文档与变更 | `check-docs-structure.py`、`check-doc-timestamp-policy.py`、`check-code-doc-references.py`、`check-terminology-doc-sync.py`、`check-changelog-sync.py`、`check-loc-snapshot.py`、`check-readiness-doc-sync.py`、`check-slo-sli-catalog.py`、`check-comment-language.py` |
-| 脚本与仓库 | `check-shell-scripts.sh`、`check-shell-linux-portability.py`、`check-shell-bash32-compat.py`、`check-script-governance.py`、`check-destructive-ops-governance.py`（删除类命令增量基线）、`check-governance-baseline-expansion.py`（治理基线扩张的限期审批）、`check-repository-hygiene.py`、`check-env-file-shell-safety.py`、`check-hardcoded-runtime-config.sh`（含 BE 验收端口及观测脚本 Console/Orchestrator 地址来源）、`check-utf8-encoding.py`（全仓 UTF-8 字节扫描）、`check-testcontainers-reuse-label.py`（Testcontainers 复用容器清理谓词）、`check-github-action-pinning.py`（外部 Action 固定 40 位 SHA并保留版本注释）、`check-soft-gate-governance.py`（报告/忽略模式责任与期限） |
-| 配置与部署 | `check-config-defaults-sync.py`、`check-config-governance.py`、`check-direct-config-key-access.py`、`check-env-variable-governance.py`、`check-feature-switch-registry.py`、`check-five-worker-parity.py`、`check-keda-autoscaling.py`、`check-helm-env-sync.py`、`check-infrastructure-utf8.py`（Compose/Sim/Dockerfile/Helm/Testcontainers locale 与数据库编码）、`check-production-capacity-governance.py`、`check-production-overlay-safety.py`、`check-version-alignment.sh`、`validate-kafka-topics.sh`（全仓 topic 字面量 ↔ `BatchTopics.java`：env 模板 / `batch-defaults.yml` / helm / init 脚本 / load-tests） |
+| 脚本与仓库 | `check-shell-scripts.sh`、`check-shell-portability.py`、`check-script-governance.py`、`check-destructive-ops-governance.py`（删除类命令增量基线）、`check-governance-baseline-expansion.py`（基线扩张限期审批 + 空基线清理）、`check-repository-hygiene.py`、`check-env-file-shell-safety.py`、`check-hardcoded-runtime-config.sh`（含 BE 验收端口及观测脚本 Console/Orchestrator 地址来源）、`check-utf8-encoding.py`（全仓 UTF-8 字节扫描）、`check-testcontainers-reuse-label.py`（Testcontainers 复用容器清理谓词）、`check-github-action-pinning.py`（外部 Action 固定 40 位 SHA并保留版本注释）、`check-soft-gate-governance.py`（报告/忽略模式责任与期限） |
+| 配置与部署 | `check-key-literals.py`（Redis/MDC/header/Map 字面量边界）、`check-config-defaults-sync.py`、`check-config-governance.py`、`check-direct-config-key-access.py`、`check-env-variable-governance.py`、`check-feature-switch-registry.py`、`check-five-worker-parity.py`、`check-keda-autoscaling.py`、`check-helm-env-sync.py`、`check-infrastructure-utf8.py`（Compose/Sim/Dockerfile/Helm/Testcontainers locale 与数据库编码）、`check-production-capacity-governance.py`、`check-production-overlay-safety.py`、`check-version-alignment.sh`、`validate-kafka-topics.sh`（全仓 topic 字面量 ↔ `BatchTopics.java`：env 模板 / `batch-defaults.yml` / helm / init 脚本 / load-tests） |
 | 数据库与 SQL | `check-biz-table-tenant-rls.py`、`check-db-comment-coverage.sh`、`check-db-scripts-safety.sh`、`check-migration-safety.sh`、`check-mybatis-generated-key-columns.py`、`check-new-table-doc-coverage.py`、`check-no-positional-insert-select-star.py`、`check-postgres-client-fallback.sh`、`check-schema-governance-assets.py`、`check-sql-config-boundaries.py`、`check-sql-config-boundaries.sh`、`validate-flyway-schema.sh` |
-| API 与兼容 | `check-console-openapi-paths.py`、`check-openapi-breaking.sh` |
+| API 与兼容 | `check-console-openapi-paths.py`、`check-openapi-breaking.sh`、`check-api-field-naming.py` |
 | Java 质量 | `check-empty-checks.py`、`check-java-control-flow.py`、`check-java-lombok-injection.py`、`check-java-logging-governance.py`、`check-java-readability.py`、`check-java-text-block-style.py`、`check-java-structured-string-concat.py`（增量阻止结构化多行模板拼接）、`check-java-suppression-registry.py`、`check-mapof-null-values.py`、`check-pipeline-summary-keys.py`（stage 摘要键 / 续跑回灌键 / 前端计数键契约）、`check-required-java-docs.sh` |
 | 测试完整性 | `check-e2e-run-completeness.sh`、`check-e2e-shard-coverage.sh`、`check-integration-test-coverage.py`、`check-module-test-coverage.sh`、`check-no-silent-disabled-tests.sh`、`check-test-conventions.py`（中文 `@DisplayName` 类级/方法级 + 测试方法命名，增量拦截）、`check-flaky-test-governance.py`、`check-diff-coverage.py`、`run-critical-mutation.sh`、`report-ci-quality-trends.py`、`scripts/sim/fix-fixture-xlsx.py --check`（四份 Sim 配置包 Excel schema 与内容约束） |
 | 安全与许可 | `check-dependency-licenses.sh`、`license-allowlist.sh`、`check-license-compliance.sh`、`check-sbom-sync.sh`、`check-trivy-ignore-expiry.py` |
@@ -40,10 +42,10 @@
 | 类别 | 主要拦截情形 | 应放行情形 | 代表性守卫 |
 |---|---|---|---|
 | 文档与变更记录 | 破坏文档结构/链接、核心状态字典未同步、版本变更缺少 Changelog | 不影响发布行为的普通文字修订；允许按日期策略存放的归档文档 | `check-docs-structure.py`、`check-terminology-doc-sync.py`、`check-changelog-sync.py` |
-| Shell / Python / 仓库卫生 | Shell 语法或 ShellCheck 告警、Linux 不兼容语法、脚本未登记、提交本机产物 | 通过公共配置读取平台服务端口和基础地址；脚本自有的临时端口和显式可覆盖的场景参数 | `check-shell-scripts.sh`、`check-shell-linux-portability.py`、`check-shell-bash32-compat.py`、`check-script-governance.py`、`check-repository-hygiene.py`、`check-hardcoded-runtime-config.sh` |
+| Shell / Python / 仓库卫生 | Shell 语法或 ShellCheck 告警、Linux 不兼容语法、脚本未登记、提交本机产物 | 通过公共配置读取平台服务端口和基础地址；脚本自有的临时端口和显式可覆盖的场景参数 | `check-shell-scripts.sh`、`check-shell-portability.py`、`check-script-governance.py`、`check-repository-hygiene.py`、`check-hardcoded-runtime-config.sh` |
 | 配置与部署 | 环境默认值、Helm、Compose、功能开关或生产覆盖彼此漂移；生产配置启用不安全值 | 只在一个场景使用且有明确 owner 的测试参数；不属于平台配置源的临时客户端端口 | `check-config-defaults-sync.py`、`check-env-variable-governance.py`、`check-helm-env-sync.py`、`check-production-overlay-safety.py` |
 | 数据库 / SQL | 业务表缺租户隔离、迁移有破坏风险、位置式 `INSERT ... SELECT *`、SQL 绕过独立文件与变量传值 | 由权威状态/配置来源驱动的 SQL；经过登记并有专项测试的精确例外 | `check-biz-table-tenant-rls.py`、`check-migration-safety.sh`、`check-no-positional-insert-select-star.py`、`check-sql-config-boundaries.sh` |
-| API 与 SDK | OpenAPI 出现未登记破坏性变更、五语言共享契约不一致、运行时版本超出声明范围 | 只改变实现且不改变公开契约的内部重构；允许的兼容新增字段；ADR-048 切换及已授权请求限制仅登记精确差异（含 Workflow 节点名称和边条件长度，详见 [CI 手册](../../docs/runbook/ci.md)），其他 breaking 仍失败 | `check-openapi-breaking.sh`、`check-console-openapi-paths.py`、SDK parity workflow |
+| API 与 SDK | OpenAPI 出现未登记破坏性变更、五语言共享契约不一致、运行时版本超出声明范围 | 只改变实现且不改变公开契约的内部重构；允许的兼容新增字段；ADR-048 切换及已授权请求限制仅登记精确差异（含 Workflow 节点名称和边条件长度，详见 [CI 手册](../../docs/runbook/ci.md)），其他 breaking 仍失败 | `check-openapi-breaking.sh`、`check-console-openapi-paths.py`、`check-api-field-naming.py`、`check-key-literals.py`、SDK parity workflow |
 | Java 规约与架构 | 新增空检查、冗余 else/业务层通用异常捕获、字段注入/日志违规、固定协议值漂移、结构化多行字符串退化、依赖越界 | 不在规则覆盖范围内的测试 fixture/说明文本；边界类按脚本白名单豁免；已精确登记且有理由的例外 | `check-empty-checks.py`、`check-java-control-flow.py`、`check-java-contract-governance.py`、`check-java-lombok-injection.py`、`check-dependency-boundaries.py` |
 | 测试完整性 | 测试被静默禁用、E2E 分片漏场景、差异覆盖率不足、测试展示名称不符合约定；模块测试 profile 重复维护共享默认项；Sim 配置包 Excel 表头或内容约束与当前导入 schema 漂移 | 按契约定义的负向用例、明确标记且登记的 flaky 隔离项、Java 测试为特定场景显式覆盖配置 | `check-no-silent-disabled-tests.sh`、`check-e2e-run-completeness.sh`、`check-e2e-shard-coverage.sh`、`check-diff-coverage.py`、`check-test-config-sources.py`、`scripts/sim/fix-fixture-xlsx.py --check` |
 | 安全 / 供应链 / 许可 | 未登记的高危漏洞豁免、例外到期、禁止许可证、SBOM 与 POM 不一致、Action 使用可变引用 | 扫描器确认的误报可按规则与路径精确登记；许可结论明确且符合项目策略的依赖 | `check-trivy-ignore-expiry.py`、`check-license-compliance.sh`、`check-sbom-sync.sh`、`check-github-action-pinning.py` |
@@ -197,13 +199,17 @@ python3 -m unittest scripts/ci/tests/test_sdk_orchestrator_e2e_scripts.py
 扫描覆盖 `scripts/`、`load-tests/` 和 `deploy/`，识别 `psql`/`psql_* -c`、SQL heredoc 与直接 SQL 语句；
 数据库维护命令也应使用独立 `.sql` 文件和 psql 变量传值。
 
-`check-shell-linux-portability.py` 默认覆盖 Git 已跟踪及未跟踪的现存 Shell 文件；索引中仍保留、
-但工作树已删除的脚本不再作为读取对象。显式文件参数与默认扫描遵循相同的现存文件边界，
-不跳过新脚本的 BSD/macOS 专属命令检查。回归源码见
-[`test_check_shell_linux_portability.py`](tests/test_check_shell_linux_portability.py)，
-覆盖删除路径、未跟踪违规脚本、工具回退、GNU 参数及 Git 钩子；实际执行证据单独记录，不将源码存在计为测试通过。
+`check-shell-portability.py` 合并 Bash 3.2 与 Linux 可移植性两项规则，一次遍历同一批 Shell 文件；默认覆盖 Git 已跟踪及未跟踪的现存 Shell 文件并补充 `.githooks`，Bash 4+ 脚本可用 `# shell-min-version: 4` 豁免（Linux 规则不受豁免影响）。回归源码见 [`test_check_shell_portability.py`](tests/test_check_shell_portability.py)。**扫描范围**：PR/Full 无参时全量（Git 已跟踪/未跟踪现存 Shell + `.githooks`）；pre-commit 显式传入暂存 `.sh` 与 `.githooks/pre-commit|pre-push`，只扫增量。**门禁登记**：PR/Full 代码分别为 `PR_SHELL_PORTABILITY`、`FULL_SHELL_PORTABILITY`（PR group=`policy`、Full group=`full-static`、pre-commit group=`quality`，mode=`enforce`）；预提交使用 `PRE_COMMIT_SHELL_PORTABILITY`。统一状态行由 `run-gate.sh`/`gate_result` 输出，脚本只打印 `[shell-portability]` 诊断。
 
-`check-shell-bash32-compat.py` 拦截 macOS 自带 Bash 3.2 不支持的语法，需要 Bash 4+ 的脚本必须在头部声明 `# shell-min-version: 4`。回归源码见 [`test_check_shell_bash32_compat.py`](tests/test_check_shell_bash32_compat.py)。
+## 增量与全量扫描（新增/变更门禁）
+
+| 门禁 | PR | Full / Staging | pre-commit |
+|---|---|---|---|
+| `check-api-field-naming.py` | 全量（仅 `java`/`api`/`ci` 变更触发） | Full/Staging 全量 | 不运行 |
+| `check-key-literals.py` | 全量（仅 `java`/`config`/`ci` 变更触发） | Full/Staging 全量 | 不运行 |
+| `check-shell-portability.py` | 全量（仅 `scripts`/`database`/`ci` 变更触发） | Full 全量；Staging 不运行 | 增量：显式传入暂存 `.sh` 与 `.githooks/*` |
+
+全量扫描用于跨文件/契约一致性；增量模式只用于可独立判定单文件或新增行的场景。规则若新增增量入口，必须在脚本帮助、本表和工作流中同时声明。
 
 ## PR 按需路由
 
@@ -424,6 +430,26 @@ make check-openapi
 成功时打印路由数量并以退出码 `0` 结束；不一致时打印「仅 OpenAPI」与「仅代码」的差异并以 `1` 结束。
 
 **接入的 workflow**（均在 checkout 之后、Java 构建之前执行）：`.github/workflows/pr-gate.yml`、`.github/workflows/full-ci-gate.yml`、`.github/workflows/staging-gate.yml`。
+
+## `check-key-literals.py`
+
+校验生产 Java 代码中的 Redis key、MDC、HTTP header 与 Map 投影键边界：Redis `batch:` 字面量只允许在 `BatchRedisKeys`；MDC 只允许经 `BatchMdc`/`StructuredLogField`；租户/幂等/请求追踪 header 只允许在 `CommonConstants` 定义；snake_case Map 键只允许在已登记的数据库行/证据/外部协议投影类。
+
+```bash
+python3 scripts/ci/check-key-literals.py
+```
+
+**扫描范围**：PR/Full/Staging 均为全量（`batch-*/src/main/java`），无增量模式；需要跨文件 Key 边界一致性。成功打印 `[key-literals] OK` 诊断并以 `0` 结束；越界时按文件/行输出并以 `1` 结束；缺少 `batch-*` 模块时以 `2` 结束。**门禁登记**：PR/Full/Staging 代码分别为 `PR_KEY_LITERALS`、`FULL_KEY_LITERALS`、`STAGING_KEY_LITERALS`（group=`contract`，mode=`enforce`）；统一状态行由 `run-gate.sh`/`gate_result` 输出。**接入的 workflow**：`.github/workflows/pr-gate.yml`、`.github/workflows/full-ci-gate.yml`、`.github/workflows/staging-gate.yml`。自测：`python3 -m unittest scripts/ci/tests/test_check_key_literals.py`。
+
+## `check-api-field-naming.py`
+
+校验 `docs/api/console-api.openapi.yaml` 与 `docs/api/orchestrator-internal.openapi.yaml` 的 schema 属性、参数名，以及 `batch-console-api` / `batch-orchestrator` 生产代码中的 `@JsonProperty` 值是否统一为 camelCase。字段名含下划线即失败；数据库列和 MyBatis 行投影仍可使用 snake_case，但不能通过 `@JsonProperty` 把 wire 名重新写回 snake_case。
+
+```bash
+python3 scripts/ci/check-api-field-naming.py
+```
+
+**扫描范围**：PR/Full/Staging 均为全量（两份 OpenAPI + `batch-console-api`/`batch-orchestrator` 生产 Java），无增量模式；规则轻量且需要跨文件字段一致性。成功打印 `[api-field-naming] OK` 诊断并以 `0` 结束；发现 snake_case 字段时按文件/行输出并以 `1` 结束；缺少 OpenAPI 或 Java 源根时以 `2` 结束。**门禁登记**：PR/Full/Staging 代码分别为 `PR_API_FIELD_NAMING`、`FULL_API_FIELD_NAMING`、`STAGING_API_FIELD_NAMING`（group=`contract`，mode=`enforce`）；统一状态行由 `run-gate.sh`/`gate_result` 输出。**接入的 workflow**：`.github/workflows/pr-gate.yml`、`.github/workflows/full-ci-gate.yml`、`.github/workflows/staging-gate.yml`。自测：`python3 -m unittest scripts/ci/tests/test_check_api_field_naming.py`。
 
 ## `check-dependency-boundaries.py`
 
@@ -958,6 +984,8 @@ Stage 5b 只启用具有专属名称 `[SIM:dispatch-stage5b]` 的 `tb/tb_api_fai
 | [check-comment-language.py](check-comment-language.py) | 检查新增的纯英文说明性注释。 |
 | [check-config-defaults-sync.py](check-config-defaults-sync.py) | 配置默认值同步。 |
 | [check-config-governance.py](check-config-governance.py) | 配置治理注册表。 |
+| [check-key-literals.py](check-key-literals.py) | Redis/MDC/header/Map 字面量边界。 |
+| [check-api-field-naming.py](check-api-field-naming.py) | OpenAPI schema/参数与 `@JsonProperty` 字段统一 camelCase。 |
 | [check-console-openapi-paths.py](check-console-openapi-paths.py) | Console controller 与 OpenAPI 路由同步。 |
 | [check-db-comment-coverage.sh](check-db-comment-coverage.sh) | 数据库注释覆盖。 |
 | [check-db-scripts-safety.sh](check-db-scripts-safety.sh) | 数据库脚本安全。 |
@@ -980,7 +1008,7 @@ Stage 5b 只启用具有专属名称 `[SIM:dispatch-stage5b]` 的 `tb/tb_api_fai
 | [check-five-worker-parity.py](check-five-worker-parity.py) | 五类 Worker 配置一致性。 |
 | [check-flaky-test-governance.py](check-flaky-test-governance.py) | flaky 测试隔离治理。 |
 | [check-github-action-pinning.py](check-github-action-pinning.py) | GitHub Actions SHA 固定。 |
-| [check-governance-baseline-expansion.py](check-governance-baseline-expansion.py) | 治理基线扩张审批。 |
+| [check-governance-baseline-expansion.py](check-governance-baseline-expansion.py) | 基线扩张审批与空基线卫生。 |
 | [check-hardcoded-runtime-config.sh](check-hardcoded-runtime-config.sh) | 运行时配置集中管理。 |
 | [check-helm-env-sync.py](check-helm-env-sync.py) | Helm 环境变量同步。 |
 | [check-helm-prometheusrule-sync.sh](check-helm-prometheusrule-sync.sh) | Helm 告警规则同步。 |
@@ -1022,8 +1050,7 @@ Stage 5b 只启用具有专属名称 `[SIM:dispatch-stage5b]` 的 `tb/tb_api_fai
 | [check-script-governance.py](check-script-governance.py) | 检查脚本头注释、脚本索引与 CI 工作流索引。 |
 | [check-sdk-config-env-parity.py](check-sdk-config-env-parity.py) | SDK 配置环境一致性。 |
 | [check-sdk-runtime-alignment.py](check-sdk-runtime-alignment.py) | SDK 与前端运行时版本对齐。 |
-| [check-shell-linux-portability.py](check-shell-linux-portability.py) | Shell Linux 兼容性。 |
-| [check-shell-bash32-compat.py](check-shell-bash32-compat.py) | Shell Bash 3.2 兼容性（macOS 本地）。 |
+| [check-shell-portability.py](check-shell-portability.py) | Shell Bash 3.2 / Linux 可移植性（合并检查）。 |
 | [check-shell-scripts.sh](check-shell-scripts.sh) | Shell 语法与 ShellCheck。 |
 | [check-slo-sli-catalog.py](check-slo-sli-catalog.py) | 校验 SLO / SLI 目录、Runbook 入口和治理文档的一致性。 |
 | [check-soft-gate-governance.py](check-soft-gate-governance.py) | 软门禁治理。 |

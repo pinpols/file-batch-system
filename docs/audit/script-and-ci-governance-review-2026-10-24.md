@@ -33,7 +33,7 @@
 | tools中的源码维护工具 | [dev/inject_swallowed_exception_logs.py](../../scripts/dev/inject_swallowed_exception_logs.py) | 开发维护工具，执行后复核源码差异 |
 | observability中的运行证据采集 | [ops/capture-runtime-evidence.sh](../../scripts/ops/capture-runtime-evidence.sh) | 只读运维采集；不启停服务 |
 | staging中的升级结果检查 | [ops/verify-worker-rolling-upgrade.sh](../../scripts/ops/verify-worker-rolling-upgrade.sh) | 只读采集rollout/Pod/事件；不冒充业务恢复验收 |
-| 内联SQL历史预算 | [baselines/sql-inline-baseline.tsv](../../scripts/ci/baselines/sql-inline-baseline.tsv) | 内容字节不变，当前预算0 |
+| 内联SQL历史预算 | 已删除：`scripts/ci/baselines/sql-inline-baseline.tsv` 清零后转为硬门禁 | 内容字节不变，当前预算0 |
 | Java抑制预算 | [baselines/java-suppression-baseline.tsv](../../scripts/ci/baselines/java-suppression-baseline.tsv) | 按当前源码收紧9处，未增加条目或次数 |
 | 高风险操作预算 | [baselines/destructive-ops-baseline.json](../../scripts/ci/baselines/destructive-ops-baseline.json) | 内容字节不变，不吞掉未审查命中 |
 

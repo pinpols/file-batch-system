@@ -221,13 +221,13 @@ class TerminalNotificationArchiveIntegrationTest extends AbstractIntegrationTest
                     .expectBody()
                     .jsonPath("$.data.length()")
                     .isEqualTo(1)
-                    .jsonPath("$.data[0].channel_code")
+                    .jsonPath("$.data[0].channelCode")
                     .isEqualTo("mail")
-                    .jsonPath("$.data[0].payload_json.message")
+                    .jsonPath("$.data[0].payloadJson.message")
                     .isEqualTo("ok")
-                    .jsonPath("$.data[0].payload_json.accessToken")
+                    .jsonPath("$.data[0].payloadJson.accessToken")
                     .isEqualTo("****")
-                    .jsonPath("$.data[0].error_args.nested.password")
+                    .jsonPath("$.data[0].errorArgs.nested.password")
                     .isEqualTo("****");
         } finally {
             String deleteOtherSql = "delete from batch.notification_delivery_log where tenant_id = ?";

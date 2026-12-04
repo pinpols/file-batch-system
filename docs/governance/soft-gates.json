@@ -2,16 +2,6 @@
   "schemaVersion": 2,
   "gates": [
     {
-      "id": "ORCHESTRATOR_INTERNAL_OPENAPI_DRIFT",
-      "group": "contract",
-      "mode": "report",
-      "control": "workflow-continue-on-error",
-      "owner": "@pinpols",
-      "baseline": "控制器与 internal OpenAPI 路径差异仅记录，不阻断主线",
-      "promotionDeadline": "2026-12-15",
-      "target": "差异清零后移除 continue-on-error"
-    },
-    {
       "id": "SDK_SUPPLY_CHAIN_REPORT",
       "group": "release",
       "mode": "report",
