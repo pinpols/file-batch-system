@@ -4,7 +4,9 @@
 
 ## 后端执行顺序
 
-2026-12-04 核对两仓 `main`，后端 `cf19b2b9c` 和前端 `136397f72` 的 Full CI 均通过。联合候选和目标环境签收见[前后端联合上线验收清单](../runbook/go-live-readiness.md)。以下为现有事项的执行顺序建议，完整导航见[统一索引](#2026-11-03全部开放事项统一索引)。[后端 CI](https://github.com/pinpols/file-batch-system/actions/runs/47266276491) · [前端 CI](https://github.com/pinpols/batch-console/actions/runs/47268470433)
+下一阶段联合验收沿用 G01–G09，使用[32 个场景组清单](full-scenario-acceptance-plan-2026-12-04.md)。前端全量收集与配置包用例修复已提交 [PR #436](https://github.com/pinpols/batch-console/pull/436)，目标环境真实回读和异常数据仍在 A09 签收。执行与复跑状态见[测试覆盖评审](../audit/cross-repo-test-coverage-review-2026-12-04.md#2026-12-04-三项问题处理记录)。
+
+2026-12-04 核对两仓 `main`。后端 `a694ecc04` 的 Full CI 首次运行因 E2E 15 下载依赖受限失败，同一提交复跑 E2E 15 通过 19/19，Full CI 第 2 次运行成功。前端 `427f4ee18` 的 Full CI 通过。联合候选和目标环境签收见[前后端联合上线验收清单](../runbook/go-live-readiness.md)，完整待办见[统一索引](#2026-11-03全部开放事项统一索引)。[后端 CI](https://github.com/pinpols/file-batch-system/actions/runs/47283375400/attempts/2) · [前端 CI](https://github.com/pinpols/batch-console/actions/runs/47283392564)
 
 | 顺序 | 现有事项与状态 | 下一步与依赖 |
 |---|---|---|
