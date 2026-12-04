@@ -8,6 +8,8 @@
 
 2026-12-04 核对两仓 `main`。后端 `a694ecc04` 的 Full CI 首次运行因 E2E 15 下载依赖受限失败，同一提交复跑 E2E 15 通过 19/19，Full CI 第 2 次运行成功。前端 `427f4ee18` 的 Full CI 通过。联合候选和目标环境签收见[前后端联合上线验收清单](../runbook/go-live-readiness.md)，完整待办见[统一索引](#2026-11-03全部开放事项统一索引)。[后端 CI](https://github.com/pinpols/file-batch-system/actions/runs/47283375400/attempts/2) · [前端 CI](https://github.com/pinpols/batch-console/actions/runs/47283392564)
 
+- 开发环境页面演示数据由[开发环境 Console 演示数据方案](local-console-demo-data-2026-12-04.md)记录，基础演示入口已实现，文件、审批、调度等合法数据和逐页操作覆盖待补。
+
 | 顺序 | 现有事项与状态 | 下一步与依赖 |
 |---|---|---|
 | 1 · 发布前，运维 | **staging 接入与联合发布**。本次核对两仓 GitHub Deployments 未见记录，后端 GitHub Environment 仅有 `release-publish`，Compose staging 工作流未见运行记录。 | 确认目标主机、配置和权限，固定配对前后端 SHA、镜像 digest 与 release manifest，验收首个稳定回滚基线，再推进审批和晋级。[Compose CD 待办](../runbook/compose-cd-roadmap.md#8-待办) |

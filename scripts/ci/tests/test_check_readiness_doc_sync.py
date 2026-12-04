@@ -83,6 +83,21 @@ class ReadinessDocSyncTest(unittest.TestCase):
         with patch.object(MODULE, "run_git", return_value=diff):
             self.assertTrue(MODULE.is_readiness_touchpoint(path, "origin/main"))
 
+    def test_local_cleanup_sql_is_not_touchpoint_while_migration_is(self) -> None:
+        diff = """diff --git a/X.sql b/X.sql
+--- a/X.sql
++++ b/X.sql
+@@ -1 +1 @@
++DELETE FROM batch.asset_partition WHERE tenant_id = 'dev-console-demo';
+"""
+        with patch.object(MODULE, "run_git", return_value=diff):
+            self.assertFalse(
+                MODULE.is_readiness_touchpoint("scripts/local/sql/cleanup-console-demo.sql", "origin/main")
+            )
+            self.assertTrue(
+                MODULE.is_readiness_touchpoint("db/migration/V999__asset_partition_check.sql", "origin/main")
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
