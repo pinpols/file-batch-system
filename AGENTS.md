@@ -60,6 +60,7 @@
 - **应用发布与晋级**：`release-deployment`，用于联合版本、不可变发布清单、Compose部署晋级与回滚；与Git/PR、本地开发及只读运维分别判断授权。
 - **观测实施治理**：`observability-governance`，用于日志/MDC、指标、追踪、采集、告警触发与解除、通知送达的设计和修改；运行现象只读诊断仍用`operations-analysis`。
 - **开发流程总控**：`developer-workflow`，用于本地开发环境、本地构建、Docker/Compose 开发部署和联调，并路由到配置、脚本、CI、契约及验收专项。
+- **本机页面演示数据**：`local-console-demo`，用于专属开发租户的配置准备、真实运行、页面与 Trace 核验及定向清理。
 - **运维分析总控**：`operations-analysis`，用于运行状态、日志、部署、告警、容量和恢复分析；严格只读，不执行部署、启停、迁移、写入、清理、压测或故障注入。
 
 **后端专项：**

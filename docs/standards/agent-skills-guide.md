@@ -158,6 +158,7 @@
 | 脚本与 SQL | `script-sql-governance` | 运行环境、转义、幂等、退出码和可发现性 |
 | 性能容量 | `performance-validation` | 负载、指标、环境、基线和验收标准 |
 | 灾备恢复 | `disaster-recovery-validation` | 备份、PITR、HA、RPO/RTO 和业务一致性 |
+| 本机 Console 页面演示、重复造数和清理 | [`local-console-demo`](../../.agents/skills/local-console-demo/SKILL.md) | 使用专属开发租户、真实正式入口与精确清理，报告已验证页面与数据范围 |
 | 验收证据 | `acceptance-validation` | 本地、真实依赖、目标环境和结果分层 |
 | 后端 Java 测试类设计/重构、fixture 与测试层级 | `backend-testing-governance` | 测试写法以 coding conventions §14 为准；实际验收执行用 `acceptance-validation`，CI/workflow 门禁用 `ci-governance` |
 | CI 治理 | `ci-governance` | PR/Full/Staging、required checks、失败处置 |

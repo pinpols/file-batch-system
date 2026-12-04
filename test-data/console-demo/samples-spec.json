@@ -1,0 +1,169 @@
+{
+  "version": "2026-12-04.2",
+  "defaults": {
+    "tenant": "dev-console-demo",
+    "baseUrl": "http://127.0.0.1:18080",
+    "operator": "admin",
+    "timezone": "Asia/Shanghai",
+    "stateDir": "build/console-demo",
+    "timeoutSeconds": 120,
+    "pgContainer": "batch-postgres-primary",
+    "minioContainer": "batch-minio",
+    "minioInternalUrl": "http://127.0.0.1:9000",
+    "notificationBindHost": "127.0.0.1",
+    "sourceWorkbook": "test-data/tenant-config-packages/coverage-examples/ta-coverage-example.xlsx",
+    "atomicPrefix": "DEMO_ATOMIC",
+    "workflowCode": "DEMO_CHECK",
+    "sourceAtomicJobCode": "TA_COV_ATOMIC",
+    "sourceWorkflowCode": "TA_COV_WF_SERIAL"
+  },
+  "workbookOverrides": {
+    "jobName": "演示 SQL 检查",
+    "jobDescription": "运行只读 SELECT 1",
+    "workflowName": "演示工作流",
+    "workflowDescription": "开始、执行只读 SQL、结束",
+    "nodeName": "执行只读 SQL"
+  },
+  "samples": {
+    "expectedExportContent": "DEMO-001",
+    "approvalReason": "开发环境演示待审批重跑",
+    "fileChannel": {
+      "channelCode": "demo-local-{tenantPk}",
+      "channelName": "演示本地文件渠道",
+      "channelType": "LOCAL",
+      "targetEndpoint": "",
+      "authType": "NONE",
+      "configJson": "{}",
+      "receiptPolicy": "NONE",
+      "timeoutSeconds": 15,
+      "enabled": true
+    },
+    "fileTemplate": {
+      "templateCode": "DEMO_EXPORT_TPL_{tenantPk}",
+      "templateName": "演示 CSV 导出",
+      "templateType": "EXPORT",
+      "bizType": "CUSTOMER",
+      "fileFormatType": "DELIMITED",
+      "charset": "UTF-8",
+      "delimiter": ",",
+      "headerRows": 0,
+      "namingRule": "console_demo_${batchDate}",
+      "defaultQuerySql": "SELECT 1 AS id, 'DEMO-001' AS customer_no WHERE CAST(:tenantId AS text) IS NOT NULL AND CAST(:batchNo AS text) IS NOT NULL",
+      "queryParamSchema": {
+        "sqlTemplateExport": {
+          "cursorColumn": "id"
+        }
+      },
+      "fieldMappings": [
+        {
+          "name": "customerNo",
+          "targetColumn": "customer_no",
+          "type": "STRING",
+          "required": true
+        }
+      ],
+      "streamingEnabled": true,
+      "pageSize": 100,
+      "enabled": true,
+      "exportDataRef": "sql_template_export"
+    },
+    "jobBase": {
+      "bizType": "CUSTOMER",
+      "calendarCode": "{tenant}-cov-calendar",
+      "queueCode": "{tenant}-cov-queue",
+      "scheduleType": "MANUAL",
+      "triggerMode": "MANUAL",
+      "executionMode": "FULL",
+      "shardStrategy": "NONE",
+      "retryPolicy": "NONE",
+      "retryMaxCount": 0,
+      "timeoutSeconds": 30,
+      "enabled": true
+    },
+    "exportJob": {
+      "jobCode": "DEMO_EXPORT_{tenantPk}",
+      "jobName": "演示生成 CSV",
+      "jobType": "EXPORT",
+      "workerGroup": "export",
+      "defaultParams": {
+        "templateCode": "{templateCode}",
+        "systemPipelineStepParams": {
+          "GENERATE": {
+            "templateCode": "{templateCode}"
+          }
+        }
+      }
+    },
+    "failureJob": {
+      "jobCode": "DEMO_FAIL_{tenantPk}",
+      "jobName": "演示失败与告警",
+      "jobType": "ATOMIC",
+      "workerGroup": "atomic",
+      "defaultParams": {
+        "taskType": "sql",
+        "sql": "SELECT 1 / 0"
+      }
+    },
+    "notificationChannel": {
+      "channelCode": "demo-notify-{tenantPk}",
+      "channelName": "演示本机通知",
+      "channelType": "WEBHOOK",
+      "enabled": true
+    },
+    "notificationRule": {
+      "ruleName": "演示失败作业通知",
+      "channelCode": "{notificationCode}",
+      "eventTypes": "JOB_FAILED",
+      "jobCodeFilter": "{failureCode}",
+      "enabled": true
+    },
+    "quotaPolicy": {
+      "policyCode": "demo-quota-{tenantPk}",
+      "maxRunningJobsPerTenant": 10,
+      "maxPartitionsPerTenant": 32,
+      "maxQpsPerTenant": 50,
+      "fairShareWeight": 5,
+      "enabled": true,
+      "description": "开发环境演示租户配额策略"
+    },
+    "alertRouting": {
+      "routeCode": "demo-route-{tenantPk}",
+      "routeName": "演示失败告警路由",
+      "team": "platform-demo",
+      "alertGroup": "JOB_FAILURE",
+      "severity": "WARN",
+      "receiver": "demo-notify-{tenantPk}",
+      "groupBy": "tenant_id,job_code",
+      "groupWaitSeconds": 30,
+      "groupIntervalSeconds": 300,
+      "repeatIntervalSeconds": 3600,
+      "enabled": true,
+      "description": "开发环境演示告警路由规则"
+    },
+    "resourceTags": [
+      {
+        "resourceType": "JOB",
+        "resourceCode": "{jobCode}",
+        "tagKey": "env",
+        "tagValue": "local-demo"
+      },
+      {
+        "resourceType": "JOB",
+        "resourceCode": "{exportCode}",
+        "tagKey": "owner",
+        "tagValue": "console-demo"
+      }
+    ],
+    "apiKey": {
+      "keyName": "demo-readonly-{tenantPk}",
+      "scopes": "READ"
+    },
+    "systemParameters": [
+      {
+        "key": "demo.console.sample.mode",
+        "value": "local-demo",
+        "description": "开发环境演示系统参数"
+      }
+    ]
+  }
+}

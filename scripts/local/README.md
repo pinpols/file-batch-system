@@ -111,6 +111,15 @@ Full CI / Staging 将恢复 E2E 类按方法分片，其中包含 Spark 场景�
 - [scripts/data/](../data/)：数据初始化与加载
 - [scripts/docker/](../docker/)：Docker 容器操作
 
+## 开发环境 Console 演示
+
+[本机 Console 演示 Skill](../../.agents/skills/local-console-demo/SKILL.md)给出准备、页面核验和清理顺序。
+
+- `python3 scripts/local/console-demo.py prepare` 走配置包接口创建独立演示样本，`run` 产生一次真实 Atomic 运行，`expand` 按数据规格 [test-data/console-demo/samples-spec.json](../../test-data/console-demo/samples-spec.json) 补充文件/Export、审批、告警、通知、配额策略、告警路由、资源标签、API Key 与系统参数样本，`verify` 回读配置、请求、运行和 Trace。只有本机启用认证 bypass 时才追加 `--allow-local-bypass`。默认租户为 `dev-console-demo`，保留回执于 `build/console-demo/`。
+- 脚本与数据分离：所有环境参数支持 CLI 参数 / 环境变量覆盖（`DEMO_SPEC_PATH`、`DEMO_TENANT`、`DEMO_BASE_URL` / `BATCH_CONSOLE_BASE_URL`、`DEMO_OPERATOR`、`BATCH_TIMEZONE_DEFAULT_ZONE`、`DEMO_STATE_DIR`、`DEMO_PG_CONTAINER`、`DEMO_MINIO_CONTAINER`、`DEMO_MINIO_INTERNAL_URL`、`DEMO_NOTIFICATION_HOST`），切换其他本机端口或容器名可直接运行。
+- `node scripts/local/console-demo-pages.cjs --all-menus` 用本机 Vite、配对前端仓及 Chromium 巡检当前账号菜单，报告是否查到演示样本、有可见行、有接口错误或需逐页复核。
+- `python3 scripts/local/console-demo.py clean` 默认预览。停止该租户的手动操作，确认没有在途运行、注册 Trigger 或未在 `samples.json` 登记的文件副作用后，显式传入 `--apply` 精确清理专属租户（含补充 SQL 与登记的 MinIO 导出对象）。脚本保留历史审计及用量，临时登录凭据与 API Key 明文不落回执。
+
 ## 脚本与配套 SQL 索引
 
 本表登记本目录的执行入口、公共模块及配套 SQL；测试代码通过测试命令执行。新增、移动或删除资产时同步跳转和用途，SQL 正文保持独立维护。
@@ -124,6 +133,8 @@ Full CI / Staging 将恢复 E2E 类按方法分片，其中包含 Spark 场景�
 | [backend-reliability-tests.sh](backend-reliability-tests.sh) | 本地与每日 CI 共用的隔离可靠性回归套件。 |
 | [batch-consume-load.sh](batch-consume-load.sh) | ADR-046 Phase 2 切片 2.3d —— worker 消费端攒批的「全栈负载验收」。 |
 | [be-acceptance.sh](be-acceptance.sh) | BE 全链路验收入口；流程说明见 docs/runbook/be-acceptance.md。 |
+| [console-demo.py](console-demo.py) | 本机演示租户准备、受控运行、独立回读与精确清理。 |
+| [console-demo-pages.cjs](console-demo-pages.cjs) | 从本机 Vite 实际浏览演示页面，报告菜单巡检与运行详情、Trace 样本。 |
 | [coverage-harness.sh](coverage-harness.sh) | 可重复初始化并执行 ta/tb/tc 全类型覆盖场景；默认前后限定清理运行产物，支持 Job/Workflow、BUNDLE、WAIT、API、RERUN 及可选调度补跑矩阵。 |
 | [coverage-harness.py](coverage-harness.py) | `coverage-harness.sh` 对应的 Python 实现，负责覆盖初始化、配置收敛、真实执行、限定清理及结果核验。 |
 | [build-apps.sh](build-apps.sh) | 构建本地运行所需的应用可执行 JAR。 |
@@ -163,6 +174,7 @@ Full CI / Staging 将恢复 E2E 类按方法分片，其中包含 Spark 场景�
 | [sql/check-biz-shard-initialization-state.sql](sql/check-biz-shard-initialization-state.sql) | 供 [provision-biz-shard.sh](provision-biz-shard.sh) 使用的配套 SQL。 |
 | [sql/check-biz-shard-ready.sql](sql/check-biz-shard-ready.sql) | 供 [provision-biz-shard.sh](provision-biz-shard.sh) 使用的配套 SQL。 |
 | [sql/check-database-ready.sql](sql/check-database-ready.sql) | 供 [validate-seed-scenarios.sh](validate-seed-scenarios.sh) 使用的配套 SQL。 |
+| [sql/cleanup-console-demo.sql](sql/cleanup-console-demo.sql) | 演示命令的补充清理，核对租户身份与在途资源后只处理精确租户的配置和 Atomic 产物。 |
 | [sql/cleanup-coverage-runtime.sql](sql/cleanup-coverage-runtime.sql) | 供 [coverage-harness.sh](coverage-harness.sh) 使用；只删除三租户 `*_COV_*` 运行记录与 `COV-%` 客户，保留定义和其它数据。 |
 | [sql/count-active-job-partitions.sql](sql/count-active-job-partitions.sql) | 供 [batch-consume-load.sh](batch-consume-load.sh) 使用的配套 SQL。 |
 | [sql/count-batch-schema-tables.sql](sql/count-batch-schema-tables.sql) | 供 [health-check-infra.sh](health-check-infra.sh) 使用的配套 SQL。 |

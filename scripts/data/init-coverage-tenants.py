@@ -81,7 +81,7 @@ def verify_counts(upload, preview, result):
 
 
 def run(api, files, receipt_path, origin, operator, prefix, passwords, apply):
-    hashes = {tenant: hashlib.sha256(files[tenant].read_bytes()).hexdigest() for tenant in TENANTS}
+    hashes = {tenant: hashlib.sha256(file.read_bytes()).hexdigest() for tenant, file in files.items()}
     identity = {'baseUrl': origin, 'operator': operator, 'accountSuffix': prefix, 'sha256': hashes,
                 'authMode': 'local-bypass' if getattr(api, 'bypass_user', None) else 'authenticated'}
     if receipt_path.exists():
@@ -92,10 +92,10 @@ def run(api, files, receipt_path, origin, operator, prefix, passwords, apply):
         if any(entry['stage'] in ('creating', 'applying') for entry in states.values()):
             raise Stop('上次创建或应用结果不明，须人工核对；禁止重发')
     else:
-        states = {tenant: {'stage': 'new'} for tenant in TENANTS}
+        states = {tenant: {'stage': 'new'} for tenant in files}
         receipt = {**identity, 'tenants': states}
     # 所有目标先检查一遍，防止后续已有租户导致前面目标被部分创建。
-    for tenant in TENANTS:
+    for tenant in files:
         stage = states[tenant]['stage']
         if stage == 'new' and api.exists(tenant):
             raise Stop(f'目标租户 {tenant} 已存在，停止')
@@ -108,7 +108,7 @@ def run(api, files, receipt_path, origin, operator, prefix, passwords, apply):
         return receipt
     if not receipt_path.exists():
         save(receipt_path, receipt)
-    for tenant in TENANTS:
+    for tenant in files:
         entry = states[tenant]
         if entry['stage'] == 'applied':
             continue

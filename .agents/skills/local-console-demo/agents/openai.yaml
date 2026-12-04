@@ -1,0 +1,3 @@
+interface:
+  display_name: "本机 Console 演示数据"
+  short_description: "准备并核验开发环境的合法页面数据、真实运行与追踪，支持保留和按租户精确清理"
