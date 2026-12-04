@@ -6,7 +6,7 @@
 - 本轮登记 5 项系统问题（2 项 P1、3 项 P2）及 1 项 P3 规范问题。本轮已修复 1–6；DEV-REVIEW-4 补了真实 PostgreSQL 查询计划与 5 万行合成负载证据，但仍未完成生产容量验收；不改变 R01–R36 验收状态。
 - 重点追踪 Workflow 暂停恢复、启动重投、归档、通知与 SDK 参数链路。工作区约 1700 项改动，未逐文件完成全量人工审查，不能据此给整个分支签署通过。
 - 使用 `code-review-and-gates`、`security-scan-governance`、`sql-query-performance`、`performance-validation`、`sdk-contract-governance` 及 `documentation-governance`。
-- 本报告最初只登记问题；2026-10-21 已在同一开发分支按首红、最小修复和定向复验处理可本地验证的缺陷。执行证据见下方“整改与验证进度”和[执行日志](../plans/workflow-daily-integration-execution-log-2026-10-14.md)。当前待办见 [TODO Master](../plans/todo-master.md)。
+- 本报告最初只登记问题；2026-10-21 已在同一开发分支按首红、最小修复和定向复验处理可本地验证的缺陷。执行证据见下方“整改与验证进度”和[执行日志](../plans/workflow-daily-integration-execution-log-2026-10-14.md)。当前待办见 [待办总表](../plans/todo-master.md)。
 
 ## 系统问题
 

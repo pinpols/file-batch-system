@@ -1,6 +1,6 @@
 # 数据库索引逐表审查与整改方案
 
-> 审查日期：2026-10-18。状态：**全表结构与查询路径审查完成，整改待实施，容量收益未验收**。属于系统问题整改，独立于[引用完整性](./database-reference-integrity-remediation-2026-10-18.md)和[分区生命周期](./database-partition-lifecycle-remediation-2026-10-18.md)两个专题；纳入[总方案](./workflow-daily-integration-plan-2026-10-14.md)，唯一当前状态见 [TODO Master](todo-master.md) 的 `ALIGN-DB-INDEX`。
+> 审查日期：2026-10-18。状态：**全表结构与查询路径审查完成，整改待实施，容量收益未验收**。属于系统问题整改，独立于[引用完整性](./database-reference-integrity-remediation-2026-10-18.md)和[分区生命周期](./database-partition-lifecycle-remediation-2026-10-18.md)两个专题；纳入[总方案](./workflow-daily-integration-plan-2026-10-14.md)，唯一当前状态见 [待办总表](todo-master.md) 的 `ALIGN-DB-INDEX`。
 
 ## 1. 范围、结果与证据边界
 

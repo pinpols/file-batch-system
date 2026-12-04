@@ -22,4 +22,4 @@
 
 ## 验证记录
 
-本轮用 Python `sqlite3` 内存库运行两个 SQL 语义对照。三个排序值为 `10、10、20` 的明细以每页一条读取，按当前比较谓词遍历只得到两条。两个成功实例依次写入水位 `42` 和 `NULL`，以当前排序取最新行返回 `NULL`。结合当前 Java、Mapper 和 Helm 源码核对了触发路径。本轮未运行应用、真实 PostgreSQL 集成用例及 staging 回归。现行状态见 [TODO Master](../plans/todo-master.md)。
+本轮用 Python `sqlite3` 内存库运行两个 SQL 语义对照。三个排序值为 `10、10、20` 的明细以每页一条读取，按当前比较谓词遍历只得到两条。两个成功实例依次写入水位 `42` 和 `NULL`，以当前排序取最新行返回 `NULL`。结合当前 Java、Mapper 和 Helm 源码核对了触发路径。本轮未运行应用、真实 PostgreSQL 集成用例及 staging 回归。现行状态见 [待办总表](../plans/todo-master.md)。

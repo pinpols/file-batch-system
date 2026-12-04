@@ -10,18 +10,18 @@
 
 ## 1. 前置依赖清单
 
-接入前,确认下列东西到位:
+接入前核对下列依赖。实施状态与关闭条件见[待办总表 PLAT-GITOPS-1](../plans/todo-master.md#platform-evolution)。
 
-| 依赖 | 用途 | 状态 |
+| 依赖 | 用途 | 接入要求 |
 |---|---|---|
-| Kubernetes 集群(staging + prod 至少各一套) | 部署目标 | TODO ops 提供 kubeconfig |
-| Argo CD(v2.10+) | GitOps 控制器,监听 ops repo 自动 sync | TODO 安装 |
-| flagger(v1.36+) | Canary 渐进式发布控制器 | TODO 安装(仅 prod 必须,staging 可选) |
-| Prometheus + ServiceMonitor CRD | flagger 拉 metric 用 | TODO 安装 |
-| Service mesh / Ingress(nginx/istio 二选一) | flagger 切流量用 | TODO 选型 |
-| ghcr.io PAT(`GHCR_TOKEN`) | 集群拉镜像 + CI 推镜像 | TODO 在 GitHub Settings → Secrets 配 |
+| Kubernetes 集群（staging 和生产至少各一套） | 部署目标 | 运维提供 kubeconfig |
+| Argo CD（v2.10+） | 监听 ops 仓并同步配置 | 安装并接入 ops 仓 |
+| Flagger（v1.36+） | Canary 渐进式发布控制器 | 生产安装，staging 按需安装 |
+| Prometheus + ServiceMonitor CRD | 为 Flagger 提供指标 | 在启用 Flagger 的环境提供指标和 CRD |
+| Service mesh / Ingress（NGINX 或 Istio） | 为 Flagger 切换流量 | 确定与目标环境匹配的流量路由 |
+| ghcr.io PAT（`GHCR_TOKEN`） | 集群拉取镜像，CI 推送镜像 | 在 GitHub Settings → Secrets 配置 |
 | ops repo 写权限 | promotion 自动化向 ops repo 提 PR | 当前使用人工审查/提交；接入 CI 自动提 PR 时再配置 GitHub App 或短期凭据 |
-| Slack webhook(可选) | 发布通知 / canary 失败告警 | TODO |
+| Slack webhook（可选） | 发布通知 / Canary 失败告警 | 使用 Slack 通知时配置 |
 
 ---
 

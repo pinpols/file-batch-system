@@ -73,7 +73,7 @@ Orchestrator合并测试进程退出时出现Surefire 30秒退出超时提示，
 - 用户已确定只支持空库部署，不提供旧数据库兼容。后续退役应同步移除当前消费者及初始化/治理依赖，不以历史兼容为理由永久保留旧模型。
 - 本轮只有只读目录/统计查询、源码与调用链审查、文档记录；没有DROP、DELETE、迁移重写、业务数据读取、提交或发布。既有变更保留。
 
-逐表分类、说明、列数、子分区数、引用证据、外键入边及统计见[190表清单](database-table-necessity-catalog-2026-10-24.csv)。当前事项统一见[TODO Master](../plans/todo-master.md)。既有数据库风险仍由[数据库整合整改方案](../plans/database-integrity-index-partition-remediation-2026-10-18.md)及[引用完整性方案](../plans/database-reference-integrity-remediation-2026-10-18.md)管理，本报告不关闭其验收项。
+逐表分类、说明、列数、子分区数、引用证据、外键入边及统计见[190表清单](database-table-necessity-catalog-2026-10-24.csv)。当前事项统一见[待办总表](../plans/todo-master.md)。既有数据库风险仍由[数据库整合整改方案](../plans/database-integrity-index-partition-remediation-2026-10-18.md)及[引用完整性方案](../plans/database-reference-integrity-remediation-2026-10-18.md)管理，本报告不关闭其验收项。
 
 ## 可操作发现
 

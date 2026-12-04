@@ -1,6 +1,6 @@
 # 数据库表分区与分区扩展专项审查及整改方案
 
-> 审查日期：2026-10-18。状态：**结构与生命周期审查完成；PART-01 叶子隔离已有局部实现和动态证据，整体整改未闭环**。属于系统问题整改；与[引用完整性方案](./database-reference-integrity-remediation-2026-10-18.md)、[索引专项](./database-index-review-remediation-2026-10-18.md)交叉但分别推进。纳入[总方案](./workflow-daily-integration-plan-2026-10-14.md)，唯一当前状态见 [TODO Master](todo-master.md) 的 `ALIGN-DB-PARTITION`。
+> 审查日期：2026-10-18。状态：**结构与生命周期审查完成；PART-01 叶子隔离已有局部实现和动态证据，整体整改未闭环**。属于系统问题整改；与[引用完整性方案](./database-reference-integrity-remediation-2026-10-18.md)、[索引专项](./database-index-review-remediation-2026-10-18.md)交叉但分别推进。纳入[总方案](./workflow-daily-integration-plan-2026-10-14.md)，唯一当前状态见 [待办总表](todo-master.md) 的 `ALIGN-DB-PARTITION`。
 
 > 后续 P0 验证（2026-10-18）：RLS/普通角色守护 29 项与 Process 分区类 4 项通过，覆盖叶子漏策略守卫、同一 HASH 叶子的两租户读取、实际 Mapper 新叶子创建/策略同事务回滚，以及普通角色的跨租户 INSERT 拒绝、UPDATE/DELETE 不可见、合法更新和空上下文拒绝。尚未逐目录重跑真实安装/strict/rollback 脚本、全部业务分区及多物理库联合矩阵，也没有关闭在途清理；详见[执行证据日志](workflow-daily-integration-execution-log-2026-10-14.md)文末。下文目录与源码行号保留初始审查时点，不能当作修复后再次实测的当前结构。
 

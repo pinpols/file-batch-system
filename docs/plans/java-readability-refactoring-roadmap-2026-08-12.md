@@ -362,7 +362,7 @@
 | R1–R3、R5–R10、R12、R14–R23、R25–R27 与次要候选 | Task 1–22、24 已合入，Task 23 已在本地完成 328 个候选的逐项复核及 277 个结构调整，定向验证通过，待交付。执行基线、保留裁定和验证范围见[实施记录](java-readability-phase-9-plan-2026-11-11.md#2026-12-03-实施记录)。 |
 | R13 重复判断（Task 12） | 已撤销：`scanCycle` 是顺序的 DISCOVER→INDEX→APPLY→CLEAN 链，改 `switch` 会改变行为 |
 | R4 空值判断写法 | 已裁定：对象判空用 `== null`，字符串/集合用 `EmptyChecks`；规则写入 [`coding-conventions.md`](../coding-conventions.md) §1.8 后按模块替换（计划 Task 18，最后执行） |
-| R11 大类按领域拆分 | 暂缓，登记在 [todo-master](todo-master.md) |
+| R11 大类按领域拆分 | 暂缓，登记在 [待办总表](todo-master.md) |
 | R24 用字符串表达有限域的公共参数 | 只登记，由[有限域与常量计划](typed-contract-enum-constant-governance-plan-2026-10-07.md)统一处理 |
 
 实施步骤、行为保持约束和验收见 [阶段 9 实施计划](java-readability-phase-9-plan-2026-11-11.md)。本阶段仍遵守 §2 的不变红线和 §6 的控制流规则；行数、`if` 和 `catch` 数量不作为清理指标。

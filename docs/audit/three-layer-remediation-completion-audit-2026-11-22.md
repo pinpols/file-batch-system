@@ -81,4 +81,4 @@ PR4 补充：`EndToEndSummarySqlIntegrationTest` 在真实 PostgreSQL 上执行 
 
 ## 关闭判定
 
-本地可验证的代码与自动化验收已在 PR4 收口；上表“仍未关闭”项均依赖目标环境、混版窗口、真实接收端或同构建容量复测，继续保留在 [TODO Master](../plans/todo-master.md)，不以本地单测替代。
+本地可验证的代码与自动化验收已在 PR4 收口；上表“仍未关闭”项均依赖目标环境、混版窗口、真实接收端或同构建容量复测，继续保留在 [待办总表](../plans/todo-master.md)，不以本地单测替代。

@@ -31,7 +31,7 @@
 | **ch.16** | 可观测性与运行手册设计 | ✅ | [`design/logging-architecture.md`](logging-architecture.md) + [`runbook/observability-stack.md`](../runbook/observability-stack.md) |
 | **ch.17** | 项目结构、模块划分与 POM 设计 | ✅ | 当前结构和 Maven reactor 见[项目结构](../architecture/project-structure.md) |
 | **ch.18** | 生产可用性与部署设计 | ✅ | [`runbook/docker-deployment.md`](../runbook/docker-deployment.md) + [`runbook/ha-elastic-scaling.md`](../runbook/ha-elastic-scaling.md) + [`runbook/autoscaling-strategy.md`](../runbook/autoscaling-strategy.md) + [`runbook/pg-table-partitioning.md`](../runbook/pg-table-partitioning.md) + [`runbook/read-replica.md`](../runbook/read-replica.md) + [`runbook/orchestrator-statefulset-migration.md`](../runbook/orchestrator-statefulset-migration.md) + [`runbook/rolling-upgrade-workers.md`](../runbook/rolling-upgrade-workers.md) + [`runbook/incident-response.md`](../runbook/incident-response.md) |
-| **ch.19** | 实施落地计划 | ✅ | [TODO Master](../plans/todo-master.md) → [阶段计划索引](../plans/README.md) → [持续硬化事项](../plans/hardening-backlog.md) |
+| **ch.19** | 实施落地计划 | ✅ | [待办总表](../plans/todo-master.md) → [阶段计划索引](../plans/README.md) → [持续硬化事项](../plans/hardening-backlog.md) |
 | **ch.20** | 批量调度能力评估 | ✅ | [`design/capability-assessment.md`](capability-assessment.md) |
 
 ## 汇总
@@ -46,7 +46,7 @@
 
 ## 历史拆分说明（2026-04-26）
 
-以下是拆分时记录的覆盖差异，不表示当前仍存在缺口；当前问题以 TODO Master 和本轮审查为准。
+以下是拆分时记录的覆盖差异，不表示当前仍存在缺口；当前问题以 待办总表 和本轮审查为准。
 
 5 个 🟡 章节中，**只有以下两点**确实只在 mega 文档里有原始设计描述、当前主干没有等价文字：
 

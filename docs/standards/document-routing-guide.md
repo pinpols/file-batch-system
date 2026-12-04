@@ -25,9 +25,9 @@
 | 前后端接口或 SDK 对接 | [API](../api/README.md)、[SDK](../sdk/README.md) | 配对前端生成类型、调用方与接口契约 |
 | 本地部署、构建、配置或故障处理 | [运行手册](../runbook/README.md) | 环境变量、配置生命周期、CI 和对应故障剧本 |
 | 写测试、准备共享数据 | [测试方法](../testing/README.md)、[测试数据指南](../testing/test-fixture-guide.md) | 根 test-data/；模块专用资源仍在 src/test/resources/；跨模块 classpath 资源用 batch-test-support |
-| 查看当前整改事项 | [TODO Master](../plans/todo-master.md) | [持续硬化台账](../plans/hardening-backlog.md)、[阶段方案](../plans/README.md) |
+| 查看当前整改事项 | [待办总表](../plans/todo-master.md) | [持续硬化台账](../plans/hardening-backlog.md)、[阶段方案](../plans/README.md) |
 | 发起功能改造或技术可行性探索 | [阶段方案](../plans/README.md)、既有 ADR | 实测结果进 verifications/；采纳的长期决定进入 ADR/设计；不新增 spike/ |
-| 查某次代码审查或问题盘点 | [代码审查](../review/README.md)、[审计与评估](../audit/README.md) | 报告结论只适用于它的基线；当前状态回看 TODO Master |
+| 查某次代码审查或问题盘点 | [代码审查](../review/README.md)、[审计与评估](../audit/README.md) | 报告结论只适用于它的基线；当前状态回看 待办总表 |
 | 查测试、容量、灾备或兼容性结果 | [验证证据](../verifications/README.md) | 对应测试/运行方法、构建、环境、负载、采样窗口与限制 |
 | 查代码规约、治理门禁或统计 | [规范](README.md)、[机器契约](../governance/README.md)、[当前统计](../stats/README.md) | machine baseline 与规则分开维护；不得把候选数量当作缺陷数 |
 | 追溯旧方案或已结束阶段 | [归档索引](../archive/README.md) | 历史文档不能直接当作现行实现或执行步骤 |

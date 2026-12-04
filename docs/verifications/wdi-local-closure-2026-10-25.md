@@ -97,7 +97,7 @@ R03本批本地恢复及联合运行条件已补齐，正式R01–R36更新为24
 
 - P2／前端共享SSE接口：B200观察到的三次票据重复键拒绝已在B201确认并修复，见下节；原始失败不删除。其它会话的新DAG/今日统计不由票据补丁代验。
 - P3／Console图输入诊断：缺nodeName/业务日历的非法输入可能返回数据库500，已记录；合法批量请求的业务身份与结果已验证。
-- 安全维护：SameSite及79个中低危package/advisory对保持后续维护；NVD数据输入不可用仍未通过，认证DAST为WARN_NONZERO。服务端未生效的enabled/jobOverrides配置独立见TODO的DOC-BATCH-FLAG-1，不把最大批数限制冒充端点开关。
+- 安全维护：SameSite及79个中低危package/advisory对保持后续维护；NVD数据输入不可用仍未通过，认证DAST为WARN_NONZERO。服务端未生效的enabled/jobOverrides配置独立见待办总表的DOC-BATCH-FLAG-1，不把最大批数限制冒充端点开关。
 
 以上属于已按用户要求记录的边界及旁项；本批完成的批量主链、脚本修复与本地R03条件不等于这些候选已修、全部安全工具通过或完整发布放行。
 

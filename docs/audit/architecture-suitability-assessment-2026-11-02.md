@@ -103,4 +103,4 @@
 
 ## 后续承接（2026-11-04 补记）
 
-优化候选 3 由 [2026-11-03 架构设计审查](architecture-design-review-2026-11-03.md) 承接并实施 ARCH-02/03、CONV-01..04 及 ARCH-01 的 Worker 范围；其余候选和 `FAILED → READY` 口径裁定已登记到 [`todo-master`](../plans/todo-master.md)（ASSESS-20261102-*）。本文结论保持当时判断，当前状态以 `todo-master` 和 [2026-11-04 复核](architecture-suitability-assessment-review-2026-11-04.md) 为准。
+优化候选 3 由 [2026-11-03 架构设计审查](architecture-design-review-2026-11-03.md) 承接并实施 ARCH-02/03、CONV-01..04 及 ARCH-01 的 Worker 范围；其余候选和 `FAILED → READY` 口径裁定已登记到 [待办总表](../plans/todo-master.md)（ASSESS-20261102-*）。本文结论保持当时判断，当前状态以 待办总表 和 [2026-11-04 复核](architecture-suitability-assessment-review-2026-11-04.md) 为准。

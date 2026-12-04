@@ -62,7 +62,7 @@ description: 对 file-batch-system 与 batch-console 做周期治理、全量工
 | 16. 性能、容量与成本 | 热查询、锁/连接池、线程/队列/缓存/句柄、Kafka/对象存储背压、bundle/渲染、AI/资源成本、容量证据 | `performance-validation`、`sql-query-performance`、前端工程治理 |
 | 17. 可观测性与审计 | 日志/指标/追踪、SLO/告警、业务审计、敏感信息、事件可关联性、仪表盘与真实故障信号 | 项目审查、配置治理及 runbook |
 | 18. 韧性与运维闭环 | 超时/降级、DLQ/outbox、卡实例、备份/PITR/HA、滚动升级、Console 与脚本恢复能力及 RTO/RPO | `disaster-recovery-validation`、`acceptance-validation`、runbook |
-| 19. 文档、决策与发布可信度 | ADR、架构事实、runbook、API/字典、索引、changelog、TODO/backlog、版本/发布说明、历史材料状态 | 两仓文档治理和 `git-pr-workflow` |
+| 19. 文档、决策与发布可信度 | ADR、架构事实、runbook、API/字典、索引、changelog、待办总表与硬化台账、版本/发布说明、历史材料状态 | 两仓文档治理和 `git-pr-workflow` |
 | 20. 治理系统自身 | 新目录/模块是否入扫描，规则是否命中真实风险，白名单/基线膨胀、重复门禁、过时阈值、owner/期限和假绿 | 本技能 + 两仓 CI/工程治理 skill |
 
 ## 执行方法

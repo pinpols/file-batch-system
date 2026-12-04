@@ -21,7 +21,7 @@
 | 04 | [redis-usage-design.md](./redis-usage-design.md) | Redis 使用清单（quota / rate-limit / cache / pub-sub / SSE replay）| 改任何 Redis 相关代码 |
 | 05 | [logging-architecture.md](./logging-architecture.md) | 日志架构（MDC / 结构化 / Loki 分发） | 加日志埋点前 |
 | 06 | [delete-strategy.md](./delete-strategy.md) | 删除策略（job_instance / file_record / outbox archive 等）| 删数据前 |
-| 07 | [capability-assessment.md](./capability-assessment.md) | 设计方案覆盖度评估；不代表当前实现或生产能力 | 评估方案范围；核实现状请查 todo-master、代码和验证记录 |
+| 07 | [capability-assessment.md](./capability-assessment.md) | 设计方案覆盖度评估；不代表当前实现或生产能力 | 评估方案范围；核实现状请查 待办总表、代码和验证记录 |
 | 09 | [runtime-default-parameters.md](./runtime-default-parameters.md) | 运行时默认参数基线（pool / timeout / batch size 等）| 调参前看默认值 |
 | 10 | [console-sidebar-menu-tree.md](./console-sidebar-menu-tree.md) | 控制台侧边栏菜单树 + 角色可见性 | 加 console 页面 |
 | 12 | [tech-stack-and-principles.md](./tech-stack-and-principles.md) | 技术栈清单 / MyBatis 单一栈原则 / 开源协议合规 / AI 接入合规 | 加新依赖 / 评估技术选型 |
@@ -48,7 +48,7 @@
 
 ## 历史设计与问题快照
 
-- 当前接口范围见[Console API 协议](../api/console-api-protocol.md)；[PROCESS 原始问题证据（2026-04-28）](../archive/audit/process-worker-known-issues-2026-04-28.md)仅表示当时发现，当前待办见 [TODO Master](../plans/todo-master.md)。
+- 当前接口范围见[Console API 协议](../api/console-api-protocol.md)；[PROCESS 原始问题证据（2026-04-28）](../archive/audit/process-worker-known-issues-2026-04-28.md)仅表示当时发现，当前待办见 [待办总表](../plans/todo-master.md)。
 
 [五类资产逐文件核查](../audit/architecture-and-contract-assets-review-2026-10-24.md)列出本次 Workflow 改造需要更新的原文档及保留的历史基线；目录中的历史 SQL/实施排期不得作为当前部署或待办清单。
 

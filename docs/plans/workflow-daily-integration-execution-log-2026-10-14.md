@@ -102,7 +102,7 @@
 
 - 上述三工作区的 L0 检查和 hash 对照是 `.2` 方案文档阶段的历史证据；随后整合实施已按授权修改隔离整合工作区内的生产代码、测试与迁移。活跃来源分支未同步生产实现。
 - 实施阶段通过更新新 Workflow contract 的测试 fixture 关闭先前失败；没有删除断言、跳过测试或降低业务不变量。
-- 两个活跃来源方案的 `.2` 共同约束正文完全一致，SHA-256：`189004d8237c9a4db55e4be9bd14930bae4d2d9a115f73ecbbdaa4381e20e836`；实施清单、TODO 和文档 Changelog 已同步。
+- 两个活跃来源方案的 `.2` 共同约束正文完全一致，SHA-256：`189004d8237c9a4db55e4be9bd14930bae4d2d9a115f73ecbbdaa4381e20e836`；实施清单、待办总表 和文档 Changelog 已同步。
 - R01–R36 编号完整且无重复，现有测试链接已核实；这些机械检查不代表 36 组业务场景已经执行。
 - 本机留证目录：`<Codex 数据目录>/integration-snapshots/workflow-daily-20261014T123822Z/plan-validation-20261014`，保存测试日志和编辑前非文档内容清单。整合清单 SHA-256：`39a6e33e1d35fda9c1f91ee64a91164c48dc4ddadbc7586cae17e7d262a3d9b5`。本轮未提交、推送或部署。
 
@@ -5829,7 +5829,7 @@ v6 只有上述定向 SIM，最近完整 28/28 仍为 v4。PMD 17 项、实际�
 - 修正 SQLite 参数类的包/类型同名冲突及 imports。默认对象存储成功装配用例补 namespace 自动配置，自定义存储退避仍不提供 namespace；直接 DLQ 入口测试改为当前“必须经补偿”的错误键，原任务/授权/Outbox 零副作用断言保留。
 - PROCESS 身份补写六个必填字段、空白身份、非正数 ID 与脱敏边界测试；AI、资源标签、SDK 另补输入/SQL 切分/环境覆盖顺序用例，均待统一运行。
 - 原长方法按费用准入、环境覆盖、CLAIM 后执行、SQL 词法状态、Pipeline 成功/失败收尾、坏记录持久审计及 Worker 阶段拆分。异常仍在原 catch/事务/资源作用域内；不添加跳过、SuppressWarnings 或质量豁免。
-- TODO 的 Contract/Bulk/DryRun 已与 B173/B182 对齐；Fresh DB 的 V284 数量明确为早期证据，不能当作最终资源清单。数据库优先级回写当前待办，未重启全库治理。
+- 待办总表 的 Contract/Bulk/DryRun 已与 B173/B182 对齐；Fresh DB 的 V284 数量明确为早期证据，不能当作最终资源清单。数据库优先级回写当前待办，未重启全库治理。
 - **验证边界**：截至本批源码整理阶段，没有运行产品编译、测试、PMD、SIM 或格式门。源码定位/人工对照只用于防止签名和事务遗漏，不是测试通过。最近验证快照仍为 B183 的 PMD 162、30/30 相关测试；B172/B182 的运行证据不覆盖本批新源码。
 - **下一步**：所有实施任务交接后汇总文件哈希和最小回归集，先统一 `test-compile`，再按模块执行受影响用例及真实数据库绑定/事务回归；失败先修根因并只复跑失败范围。最后一次质量复扫决定实际剩余项，格式暂缓、CI 与 EX 目标环境独立。
 
@@ -5843,7 +5843,7 @@ v6 只有上述定向 SIM，最近完整 28/28 仍为 v4。PMD 17 项、实际�
 - **PMD首轮及续验**：`./mvnw -o -ntp -fae -DskipTests pmd:check` 首次exit1，Workflow任务派发NCSS66、Pipeline执行NCSS62；按计划准备/覆盖与执行属性发布职责提取。原命令续验覆盖先前跳过的Worker和Console，Worker/Orchestrator/SDK通过，Console另报beginTurn61、Job update69、Excel Workflow apply62；继续按turn持久化、原字段映射、图完成后快照装配收口。没有修改阈值、排除路径或增加豁免。
 - **PMD最终定向复验**：`./mvnw -o -ntp -fae -pl batch-console-api,batch-e2e-tests -DskipTests pmd:check` exit0、BUILD SUCCESS，5.197秒；E2E没有生产源文件、明确No files to analyze，不能拿它充当E2E验证。与前轮其他模块的当前源码报告组合，15份模块PMD XML合计0违规。报告汇总 `b188-pmd-summary.json`，首失败和续验原件均保留；仅证明该PMD规则范围，不包含测试源码、格式和其它质量门。
 - **行为验证进行中**：113个明确类名的受影响单测/组件测试已启动，包含修改测试及参数/恢复/Verifier/文件阶段/SDK的相邻风险用例；不运行SIM或完整集成套件。进程实际输出 `/tmp/codex-b189-focused-unit-component.log`。运行结束前不按选择类数推算通过数；随后执行真实DB绑定、事务与并发回归，修复时先重跑失败项。
-- **文档与边界**：更新总计划、总览、TODO当前入口；R01–R36仍为历史冻结本地36/36、正式24已验证/12部分验证。此次PMD收口不增加R项，也不代表运行JAR已经更新或CI/目标环境放行。没有提交、PR、数据库DDL/DML或开启staging删除。
+- **文档与边界**：更新总计划、总览、待办总表当前入口；R01–R36仍为历史冻结本地36/36、正式24已验证/12部分验证。此次PMD收口不增加R项，也不代表运行JAR已经更新或CI/目标环境放行。没有提交、PR、数据库DDL/DML或开启staging删除。
 
 
 ### B189 定向回归首批与失败类复验
@@ -5870,7 +5870,7 @@ v6 只有上述定向 SIM，最近完整 28/28 仍为 v4。PMD 17 项、实际�
 - 独立轻量守护：306份本批生产源码的显式类型/Configuration及固定契约检查通过，相对origin/main注释检查通过；测试DisplayName/命名基线0、当前0、新增0。命令与日志见b190-static-results.json及/tmp/codex-b190-test-conventions.log；未执行Spotless。
 - 安全复核按security-scan-governance，历史9项均逐项回到2个E2E fixture值及消费链，旧字面值已移除。Gitleaks8.30.1对当前相对HEAD变更及未跟踪文件快照3672份/38.88MB，首次exit1、1个操作UUID误报；保持字段传递断言后改运行期UUID，Controller7/7。仅补扫随后变动的文件，与原快照同配置组合覆盖3687文件、0剩余候选；原exit1和变化路径保留，未扩白名单。不是全Git历史、依赖、镜像、SAST或DAST安全通过。
 - 后续性能口径纠正：DEV-REVIEW-4已有2026-10-21真实PG17.11/50租户5万终态2.5万父引用的暖缓存EXPLAIN，原件可读，14.087/15.781/19.382秒；有并发测试干扰且一次性源码已移除，当前受控可复现归档吞吐仍待补。当前完整迁移341，V334仅为索引来源；不重跑mixed或扩展全库索引/分区治理。
-- 本轮新增[增量审查](../audit/development-branch-convention-closure-review-2026-10-24.md)，同步TODO、总计划与总览；人工仅按已列路径核对SQL身份、事务/资源、SDK分支和HTTP字段，不宣称逐408文件全审。保留他会话同期文档/脚本改动；两份V183/V184重命名SQL已比对payload完全一致，实际Orchestrator/Trigger资源341且无来源外文件或重复版本，未动它们。
+- 本轮新增[增量审查](../audit/development-branch-convention-closure-review-2026-10-24.md)，同步待办总表、总计划与总览；人工仅按已列路径核对SQL身份、事务/资源、SDK分支和HTTP字段，不宣称逐408文件全审。保留他会话同期文档/脚本改动；两份V183/V184重命名SQL已比对payload完全一致，实际Orchestrator/Trigger资源341且无来源外文件或重复版本，未动它们。
 - 边界：Java架构/约定门、当前受控归档性能、最终运行包验证及CI仍待；格式按用户安排后做，EX目标环境签收独立。无提交、推送、PR或共享服务启停，未重启数据库专项。
 
 
@@ -6042,7 +6042,7 @@ v6 只有上述定向 SIM，最近完整 28/28 仍为 v4。PMD 17 项、实际�
 - SDK 外部动作提交后用独立 JVM 实际强杀，再经租约回收和真实 Kafka 重投验证 UNKNOWN／效果唯一；REPORT 在平台提交后实际断开 HTTP 响应，SDK 收到 EOF，以同幂等键和原载荷重试。两个新场景与原有 Error／安全恢复共 5 个不同用例通过，WR-04 变更后再次通过；平台 Worker 的 REPORT 确认丢失及 SQL／存储过程提交后强杀另有 3 项通过，不与普通 SDK 混称。
 - 配置导入：55 单测＋15 真实 PostgreSQL／Redis 联合测试，共 70 项通过、0 跳过。批量初始化成功提交后清缓存，严格回滚及 dry-run 不清缓存、不意外生成托管 Workflow；其它租户缓存保持；Excel 公共 Apply 提交后清日历缓存，登记失效回调后失败会回滚数据库、保留缓存并释放上传会话。更新原影响审计中“未编译／未测试”的状态；多实例传播时延仍是目标环境边界。
 - 共享原工作目录曾被其它轮次 clean 清除 class，亦有 Jdbc 异常断言重载歧义、时间源接口改造漏调用方的编译错误，均保留原始失败。最后在临时源码快照隔离构建目录：JDBC 8、调度原 fire 1、分派 29、重试 33，共 71 项先通过；E2E 中 12 个时间源调用未适配造成编译失败后，沿现有 Quartz adapter 修正该测试文件，并只重跑剩余 7 个 E2E。最终 reactor BUILD SUCCESS，71＋7 形成 78 个不同受影响用例，0 失败／错误／跳过；未将中途失败的整条命令算成功，未重跑配置 70 项或全量 SIM。
-- 完整命令、首红与验证边界见 [本批验证](../verifications/wdi-functional-closure-2026-10-25.md)。同步 TODO、总览、R03 本地子项及运行手册。正式矩阵仍为 23 已验证／13 部分验证，冻结联合门、CI、目标部署及多实例传播等例外继续独立；本批指定的功能收尾待办为 0。
+- 完整命令、首红与验证边界见 [本批验证](../verifications/wdi-functional-closure-2026-10-25.md)。同步 待办总表、总览、R03 本地子项及运行手册。正式矩阵仍为 23 已验证／13 部分验证，冻结联合门、CI、目标部署及多实例传播等例外继续独立；本批指定的功能收尾待办为 0。
 
 
 ## 2026-10-25 B199：剩余本地工作集中收口
@@ -6082,7 +6082,7 @@ v6 只有上述定向 SIM，最近完整 28/28 仍为 v4。PMD 17 项、实际�
 - 最后联验持有已有生命周期锁；strict21/21、模式验证后WARN12/12。stop/cleanup-inputs/start均exit0，SFTP精确移除3个SIM输入、MinIO输入0残留；启动WARN12/12。真实认证匿名401、真实JWT/CSRF三个浏览器用例20秒全部通过，专有夹具和预览进程清理完成。根运行、原键409/回执唯一及终态Outbox均有实际回读。
 - 浏览器后默认WARN审计exit1：18条/12已分类/6UNKNOWN。1条为ConfigSync预设写入故障，2条为主动重发原Workflow键；3条SSE ticket重复拒绝仍是维护候选，未扩大白名单或当故障注入通过。锁释放后其它会话重启Console且新增Orchestrator另一trace冲突；后续共享环境审计14/13/1仍FAIL，认证探测200，不能冒称真实认证持续开启。该后续trace不套用本批task75取消归因；后者已回读Task CANCELLED、Job73 FAILED、Root64 FAILED且同trace迟到报告被忽略。
 - 八个运行包/健康与五个Worker交付类字节码已回读；其它会话期间重建八JAR、再重启Console，身份变化与源文件差异保留，未宣称整体工作树冻结。B200八候选镜像raw/policy均exit0，高危/严重/secret0，仍各63MEDIUM/16LOW；DAST四条认证GET执行但12低危/信息告警导致策略exit2；NVD仍FAIL，均不由业务SIM替代。
-- ADR-046及Worker插件三张图已更新；亮暗共六次解析/渲染通过，主链/恢复图目视核对。R03本地恢复与联合运行条件关闭，矩阵24已验证/12部分验证；EX范围、发布门、SSE票据/非法图输入维护候选独立保留。源与证据边界见[本地收尾](../verifications/wdi-local-closure-2026-10-25.md)、[安全验证](../verifications/wdi-local-security-validation-2026-10-25.md)及TODO。
+- ADR-046及Worker插件三张图已更新；亮暗共六次解析/渲染通过，主链/恢复图目视核对。R03本地恢复与联合运行条件关闭，矩阵24已验证/12部分验证；EX范围、发布门、SSE票据/非法图输入维护候选独立保留。源与证据边界见[本地收尾](../verifications/wdi-local-closure-2026-10-25.md)、[安全验证](../verifications/wdi-local-security-validation-2026-10-25.md)及待办总表。
 - 实际命令：./mvnw按本批类清单定向test/PMD；python3 -m unittest scripts.ci.tests.test_sim_runtime_cleanup；BATCH_SCRIPT_RUNTIME=host bash scripts/local/sim-harness.sh sim-selected 04 05 07 08 09 10 14 15 19 27；REPORT切换后的sim-selected 27；bash scripts/local/strict-verify.sh；真实Playwright三个指定场景。原件及退出码在/private/tmp/wdi-local-close-b1gcqnvy、/private/tmp/wdi-worker-batch-evidence、/private/tmp/wdi-frontend-finish-evidence/real-ui-b200-final与/private/tmp/wdi-script-security-1hhd7_6y。首次错误模块名的脚本测试命令及各失败阶段保留，后续只补跑受影响项。
 
 - B200末次独立复核补丁：Bash条件调用可禁用helper内部errexit，restart失败而旧health200时曾误报ready。core/import/process三处重启显式失败返回，提取三个真实helper的定向负例先红（1方法/3子项），最终运行时脚本契约23/23、bash语法及脚本治理通过。成功路径不变，复用此前最终Stage27/strict/浏览器结果，不为失败分支补丁再跑业务SIM。原始首红及最终日志：b200-harness-errexit-red、b200-harness-profile-complete、b200-harness-script-final。

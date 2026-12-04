@@ -64,7 +64,7 @@ Workflow 新根与系统 Pipeline 的实施范围见[整合方案](../plans/work
 
 ## 治理与撤销方案
 
-工程治理要求见[工程成熟度路线图](engineering-maturity-roadmap.md)，容量边界见[容量治理](../runbook/production-capacity-governance.md)，当前事项以[TODO Master](../plans/todo-master.md)为准。旧评估、重复路线图和工作量分类中的有效内容已并入现行文档。
+工程治理要求见[工程成熟度路线图](engineering-maturity-roadmap.md)，容量边界见[容量治理](../runbook/production-capacity-governance.md)，当前事项以[待办总表](../plans/todo-master.md)为准。旧评估、重复路线图和工作量分类中的有效内容已并入现行文档。
 
 Quartz 时间轮替换提案已撤销；当前决策与原因见 [ADR-033](adr/ADR-033-quartz-to-wheel-scheduler.md)，运行容量基线见 [Quartz 容量基线](../runbook/quartz-capacity-baseline.md)。
 

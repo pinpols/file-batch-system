@@ -1,11 +1,11 @@
 # 五类 Worker 整改方案（2026-11-22）
 
-状态：第 1、2 批及 PR4 补充项已在工作树实施并完成本地真实 PostgreSQL 验证；第 3 批的本地合同证据已由当前 main 的定向/集成与 E2E 用例覆盖，剩余目标环境开关、真实接收端与外部执行身份证据待取得。基线为后端 `main` 的 `51c82f49b` 和[五类 Worker 设计复核](../audit/worker-design-review-2026-11-22.md)。生产发布、历史数据修补、协议升级和跨 Pod 续跑分别决策。
+状态（2026-12-04）：第 1、2 批代码已进入 `main`，并有 PostgreSQL 集成验证。第 3 批已有本地定向、集成及 E2E 证据，剩余目标环境开关、真实接收端与外部执行身份证据待取得。基线为后端 `main` 的 `51c82f49b` 和[五类 Worker 设计复核](../audit/worker-design-review-2026-11-22.md)。生产发布、历史数据修补、协议升级和跨 Pod 续跑分别决策。
 
 | 顺序 | 范围与责任 | 验收结果 | 状态 |
 |---|---|---|---|
-| 1 · P1 | Export Worker 修复两种内置插件的分页，Console 配置入口同步校验 | 合法模板逐条对账；静态可判定的坏配置在写入前被拒绝，数据相关错误在发布前被拦截 | Worker 已实施并完成真库验证，Console 入口待实施 |
-| 2 · P2 | Orchestrator 修复增量启动水位，Process Worker 验证业务发布和回报 | 空批、并发完成和归档之后延续有效水位；补跑与正式增量互不污染 | 已实施并完成 Mapper 级真库验证；Process 端到端用例待补 |
+| 1 · P1 | Export Worker 修复两种内置插件的分页，Console 配置入口同步校验 | 合法模板逐条对账；静态可判定的坏配置在写入前被拒绝，数据相关错误在发布前被拦截 | Worker 已完成真库验证，Console 配置入口随 [#1481](https://github.com/pinpols/file-batch-system/pull/1481)、[#1491](https://github.com/pinpols/file-batch-system/pull/1491) 合入 |
+| 2 · P2 | Orchestrator 修复增量启动水位，Process Worker 验证业务发布和回报 | 空批、并发完成和归档之后延续有效水位；补跑与正式增量互不污染 | 已完成 Mapper 级真库验证和 Process HTTP 端到端回归，证据见 [PR6](#pr6-完整-http-e2e-与复合游标崩溃续跑2026-11-22) |
 | 3 · 恢复专项 | Worker Core 和 Orchestrator 复用现有租约、回报与重放合同，各插件负责人提供业务证据 | 已确认的动作补交原结果，能安全重试的动作按幂等合同恢复，结果未知的动作有人工核对入口 | 仓库默认场景已盘点；目标环境开关与外部证据待补 |
 
 ## 1. Export 分页与文件完整性
@@ -35,7 +35,7 @@
 
 ### Export 生成中进度
 
-当前协议的生成中行数未接入 Export GENERATE。此项按展示需求评估，实施前须明确可报告的生成路径、分片聚合和续跑后计数口径。现有分页正确性、续跑和制品对账仍按各自的部署与验证条件推进。
+Export GENERATE 的生成行数和持久化检查点已随后端 [#1522](https://github.com/pinpols/file-batch-system/pull/1522) 和前端 [#426](https://github.com/pinpols/batch-console/pull/426) 接入进度展示。[#1525](https://github.com/pinpols/file-batch-system/pull/1525) 已补齐从头重建时的检查点重置，[#1527](https://github.com/pinpols/file-batch-system/pull/1527) 已补齐跨副本共享进度和并行分片聚合。目标环境仍需复核实际运行、续跑、从头重建和采集开销。见[阶段进度验收](../design/pipeline-stage-progress-display.md#2026-12-02-五类-worker-进度细化)。
 
 ## 2. Process 增量水位
 
@@ -65,7 +65,7 @@ Orchestrator 在启动时读取成功实例的 OUT。空输入批次没有新 OU
 
 - 第一批和第二批分别先复现、再修复、再跑相关模块与真实依赖测试。实现后同步模板约定、核心流程及受影响手册。确认正常触发、业务日期、快照、DAG、分片和租户隔离行为。
 - 第三批先形成实际启用场景的证据矩阵。只有实际合同或故障证据出现缺口的路径进入后续修复。跨语言 SDK 合同和历史补发各走已有流程。
-- 每批记录构建版本、命令、失败与恢复证据、性能约束和目标环境待验项。状态维护见 [TODO Master](todo-master.md)。
+- 每批记录构建版本、命令、失败与恢复证据、性能约束和目标环境待验项。状态维护见 [待办总表](todo-master.md)。
 
 ## 实施记录 · 2026-11-22 第 1 批
 
