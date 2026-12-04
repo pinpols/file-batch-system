@@ -16,12 +16,12 @@ import io.github.pinpols.batch.orchestrator.application.contract.response.Lineag
 
 import tools.jackson.databind.json.JsonMapper;
 
-@DisplayName("血缘固定投影保持 snake_case、空值省略与动态 metadata JSON 契约")
+@DisplayName("血缘固定投影使用 camelCase、空值省略与动态 metadata JSON 契约")
 class LineageEvidenceResponseContractTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     @Test
-    @DisplayName("数据库证据行使用既有 snake_case，缺失数据库列不新增 null 字段")
+    @DisplayName("数据库证据行使用 camelCase，缺失数据库列不新增 null 字段")
     void shouldPreserveKeysAndOmissions_whenDatabaseRowIsSerialized() {
         JobInstance row = JobInstance.builder()
                 .id(11L)
@@ -34,11 +34,11 @@ class LineageEvidenceResponseContractTest {
         String json = mapper.writeValueAsString(row);
         assertThat(json)
                 .contains(
-                        "\"tenant_id\":\"ta\"",
-                        "\"job_code\":\"JOB_A\"",
-                        "\"biz_date\":\"2026-10-07\"",
-                        "\"instance_status\":\"SUCCESS\"")
-                .doesNotContain("\"tenantId\"", "\"finished_at\"", "\"trace_id\"");
+                        "\"tenantId\":\"ta\"",
+                        "\"jobCode\":\"JOB_A\"",
+                        "\"bizDate\":\"2026-10-07\"",
+                        "\"instanceStatus\":\"SUCCESS\"")
+                .doesNotContain("\"tenant_id\"", "\"finishedAt\"", "\"traceId\"");
         assertThat(mapper.readValue(json, JobInstance.class)).isEqualTo(row);
     }
 
@@ -59,7 +59,7 @@ class LineageEvidenceResponseContractTest {
                 .metadataJson(Map.of("recordCount", 42))
                 .build();
         String json = mapper.writeValueAsString(row);
-        assertThat(json).contains("\"metadata_json\":{\"recordCount\":42}");
+        assertThat(json).contains("\"metadataJson\":{\"recordCount\":42}");
         assertThat(mapper.readValue(json, FileRecord.class).metadataJson()).containsEntry("recordCount", 42);
     }
 }

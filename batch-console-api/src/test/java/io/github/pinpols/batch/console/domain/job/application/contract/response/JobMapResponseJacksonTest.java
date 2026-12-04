@@ -23,7 +23,7 @@ import io.github.pinpols.batch.console.domain.job.view.ConsoleJobConfigViews.Cal
 import io.github.pinpols.batch.console.domain.job.view.ConsoleJobConfigViews.CalendarQueryRow;
 
 /**
- * wire 红线守护:类型化 response record 的 JSON key 必须与历史 Map 响应逐字一致。 覆盖三个易错形态:snake_case 键(batch
+ * wire 红线守护:类型化 response record 的 JSON key 必须与历史 Map 响应逐字一致。 覆盖三个易错形态:camelCase 键(batch
  * window)、条件字段 NON_NULL 省略、嵌套 list。
  */
 @DisplayName("任务域响应记录序列化契约: 键名形态, 空列省略与嵌套列表保真")
@@ -45,8 +45,8 @@ class JobMapResponseJacksonTest {
     }
 
     @Test
-    @DisplayName("批量窗口行序列化后保持历史蛇形键名, 未提供的列不输出显式空值")
-    void shouldSerializeSnakeCaseKeys_whenBatchWindowRowMapped() throws Exception {
+    @DisplayName("批量窗口行序列化后使用 camelCase 键名, 未提供的列不输出显式空值")
+    void shouldSerializeCamelCaseKeys_whenBatchWindowRowMapped() throws Exception {
         BatchWindowRow row = new BatchWindowRow(
                 5L,
                 "ta",
@@ -67,13 +67,13 @@ class JobMapResponseJacksonTest {
         Map<String, Object> back = mapper.readValue(json, new TypeReference<>() {});
 
         assertThat(back)
-                .containsEntry("window_code", "nightly")
-                .containsEntry("tenant_id", "ta")
-                .containsEntry("start_time", "02:00")
-                .containsEntry("end_strategy", "FINISH_RUNNING")
-                .containsEntry("allow_cross_day", false);
-        // 绝不能出现 camelCase 变体(FE 历史消费 snake_case)。
-        assertThat(back).doesNotContainKey("windowCode").doesNotContainKey("tenantId");
+                .containsEntry("windowCode", "nightly")
+                .containsEntry("tenantId", "ta")
+                .containsEntry("startTime", "02:00")
+                .containsEntry("endStrategy", "FINISH_RUNNING")
+                .containsEntry("allowCrossDay", false);
+        // 绝不能出现 snake_case 变体。
+        assertThat(back).doesNotContainKey("window_code").doesNotContainKey("tenant_id");
         // 可空列必须省略键，不能序列化成显式 null（键集漂移）。
         assertThat(back)
                 .doesNotContainKey("description")

@@ -7,6 +7,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import date
 from pathlib import Path
 
@@ -22,7 +23,15 @@ class GovernanceBaselineExpansionTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        for relative in MODULE.BASELINE_FILES:
+        self.baseline_paths = (
+            "docs/governance/direct-config-key-access-baseline.txt",
+            "docs/governance/test-conventions-baseline.txt",
+            "docs/governance/java-contract-governance-baseline.json",
+        )
+        baseline_patch = patch.object(MODULE, "BASELINE_FILES", self.baseline_paths)
+        baseline_patch.start()
+        self.addCleanup(baseline_patch.stop)
+        for relative in self.baseline_paths:
             path = self.root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             if relative.endswith(".txt"):
@@ -61,7 +70,7 @@ class GovernanceBaselineExpansionTest(unittest.TestCase):
         path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     def test_rejects_new_text_baseline_entry_without_approval(self) -> None:
-        baseline = MODULE.BASELINE_FILES[0]
+        baseline = self.baseline_paths[0]
         (self.root / baseline).write_text("# baseline\nmodule/A.java#ENVIRONMENT#batch.foo\n", encoding="utf-8")
 
         errors = MODULE.check(self.root, "HEAD", date(2026, 10, 12))
@@ -69,7 +78,7 @@ class GovernanceBaselineExpansionTest(unittest.TestCase):
         self.assertTrue(any("unapproved baseline expansion" in error for error in errors))
 
     def test_accepts_text_expansion_with_complete_unexpired_approval(self) -> None:
-        baseline = MODULE.BASELINE_FILES[0]
+        baseline = self.baseline_paths[0]
         item = "module/A.java#ENVIRONMENT#batch.foo"
         (self.root / baseline).write_text(f"# baseline\n{item}\n", encoding="utf-8")
         self.add_approval(baseline, item)
@@ -77,7 +86,7 @@ class GovernanceBaselineExpansionTest(unittest.TestCase):
         self.assertEqual([], MODULE.check(self.root, "HEAD", date(2026, 10, 12)))
 
     def test_java_count_increase_requires_exact_approved_value(self) -> None:
-        baseline = MODULE.BASELINE_FILES[2]
+        baseline = self.baseline_paths[2]
         path = self.root / baseline
         path.write_text('{"schema_version": 1, "counts": {"nullable": 2}}\n', encoding="utf-8")
         self.add_approval(baseline, "counts:nullable", "2")
@@ -90,7 +99,7 @@ class GovernanceBaselineExpansionTest(unittest.TestCase):
         self.assertTrue(any("approved value does not match" in error for error in errors))
 
     def test_expired_or_stale_approval_is_rejected(self) -> None:
-        baseline = MODULE.BASELINE_FILES[0]
+        baseline = self.baseline_paths[0]
         item = "module/A.java#ENVIRONMENT#batch.foo"
         self.add_approval(baseline, item)
 
@@ -100,7 +109,7 @@ class GovernanceBaselineExpansionTest(unittest.TestCase):
         self.assertTrue(any("approval is stale" in error for error in errors))
 
     def test_rejects_invalid_count_in_base_revision(self) -> None:
-        baseline = MODULE.BASELINE_FILES[2]
+        baseline = self.baseline_paths[2]
         path = self.root / baseline
         path.write_text('{"schema_version": 1, "counts": {"nullable": true}}\n', encoding="utf-8")
         self.git("add", baseline)

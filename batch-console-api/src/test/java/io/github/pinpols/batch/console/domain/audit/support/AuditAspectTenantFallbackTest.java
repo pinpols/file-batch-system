@@ -33,6 +33,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.github.pinpols.batch.common.logging.StructuredLogField;
 import io.github.pinpols.batch.console.domain.audit.mapper.OperationAuditMapper;
 import io.github.pinpols.batch.console.shared.audit.AuditAction;
 import io.github.pinpols.batch.console.shared.security.ConsolePrincipal;
@@ -146,7 +147,7 @@ class AuditAspectTenantFallbackTest {
     @Test
     @DisplayName("主体租户为空时回退到请求上下文租户")
     void shouldFallbackToMdcTenantWhenPrincipalTenantIsNull() throws Throwable {
-        MDC.put("tenant", "ten-x");
+        MDC.put(StructuredLogField.TENANT_ID, "ten-x");
         ConsolePrincipal principal = new ConsolePrincipal("admin", null /* tenantId null */, Set.of("ROLE_ADMIN"));
         SecurityContextHolder.getContext()
                 .setAuthentication(new UsernamePasswordAuthenticationToken(principal, null, List.of()));
@@ -165,7 +166,7 @@ class AuditAspectTenantFallbackTest {
         ConsolePrincipal principal = new ConsolePrincipal("alice", "tenant-a", Set.of("ROLE_TENANT_USER"));
         SecurityContextHolder.getContext()
                 .setAuthentication(new UsernamePasswordAuthenticationToken(principal, null, List.of()));
-        MDC.put("tenant", "should-not-be-used");
+        MDC.put(StructuredLogField.TENANT_ID, "should-not-be-used");
 
         ProceedingJoinPoint pjp = buildJoinPoint();
         aspect.wrap(pjp);
@@ -183,7 +184,7 @@ class AuditAspectTenantFallbackTest {
         ConsolePrincipal principal = new ConsolePrincipal("root", null /* tenantId null */, Set.of("ROLE_ADMIN"));
         SecurityContextHolder.getContext()
                 .setAuthentication(new UsernamePasswordAuthenticationToken(principal, null, List.of()));
-        MDC.put("tenant", "should-not-be-used");
+        MDC.put(StructuredLogField.TENANT_ID, "should-not-be-used");
 
         ProceedingJoinPoint pjp = buildTenantUpdateJoinPoint("tenant-x");
         aspect.wrap(pjp);

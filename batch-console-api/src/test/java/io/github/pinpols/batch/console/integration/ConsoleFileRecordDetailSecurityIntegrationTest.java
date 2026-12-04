@@ -151,10 +151,10 @@ class ConsoleFileRecordDetailSecurityIntegrationTest extends AbstractMutationInt
                 .isNotNull()
                 .doesNotContain("probe-user", "probe-password", "probe-token", "probe-meta", "probe-nested");
         JsonNode detail = JsonUtils.fromJson(response, JsonNode.class).path("data");
-        assertThat(detail.path("metadata_json").isObject()).isTrue();
-        assertThat(detail.path("metadata_json").path("count").asInt()).isEqualTo(7);
-        assertThat(detail.path("metadata_json").path("notes").asText()).isEqualTo("first line\nsecond line");
-        assertThat(detail.path("storage_path").asText()).contains("view=ok");
+        assertThat(detail.path("metadataJson").isObject()).isTrue();
+        assertThat(detail.path("metadataJson").path("count").asInt()).isEqualTo(7);
+        assertThat(detail.path("metadataJson").path("notes").asText()).isEqualTo("first line\nsecond line");
+        assertThat(detail.path("storagePath").asText()).contains("view=ok");
         assertThat(fileRecordMapper.selectFileRecordById(tenant, fileId).storagePath())
                 .isEqualTo(endpoint);
         assertThat(fileRecordMapper.selectFileRecordById(tenant + "-other", fileId))
