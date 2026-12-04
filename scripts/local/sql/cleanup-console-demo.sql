@@ -1,5 +1,6 @@
 -- 用途：核验并清理本机演示租户中精确租户清理 API 未覆盖的基础配置及 Atomic 产物。
 -- 用法：仅由 scripts/local/console-demo.py 的 clean 调用，要求已匹配租户数值 ID 和创建者。
+-- DANGER：仅限本地 dev-console-demo(-后缀) 演示租户，默认 ROLLBACK 预检，仅在显式 :apply=true 时按租户归属与已登记 fileIds 删除；禁止用于生产环境。
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '15s';
