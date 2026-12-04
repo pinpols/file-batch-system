@@ -78,7 +78,7 @@ Worker P1 Export 分页及续跑、P2 Process 增量水位和 Console Export 配
 
 | 事项 | 当前状态和下一步 |
 | --- | --- |
-| 移动端 MUI-02、MUI-04、MUI-05、MUI-06、MUI-07 | 已完成本地实现及 Chromium 移动视口验收，共 6 项浏览器用例通过。待代码交付、真机复验与目标环境联调。 |
+| 移动端 MUI-02、MUI-04、MUI-05、MUI-06、MUI-07 | 代码与验收记录见[前端 #433](https://github.com/pinpols/batch-console/pull/433)。Chromium 移动视口的 6 项浏览器用例通过，后续是真机复验与目标环境联调。 |
 | 移动端 MUI-01、MUI-03、MUI-08 | 前端 #432 已调整筛选横滑、移动 Trace 入口和文件加载态。仍需按原条件复验并登记结果。 |
 
 逐项条件和测试证据见[界面验收台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/frontend-ui-acceptance-2026-11-02.md#手机端-ui-验收条件)。Workflow、补跑审批、AI、发布和其他环境验收沿用上表的专项入口。
