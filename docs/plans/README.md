@@ -6,6 +6,7 @@
 
 | 文档 | 用途 |
 |---|---|
+| [下一阶段前后端全场景验收清单](full-scenario-acceptance-plan-2026-12-04.md) | 32 个场景组的输入、入口和独立结果断言，映射现有 G01–G09 放行签收 |
 | [后端架构审核整改方案](backend-architecture-remediation-2026-11-22.md) | 两轮审核的 3 项 P1、5 项 P2 及 2 处文档偏差，含实施顺序与逐项验收标准 |
 | [五类 Worker 整改方案](worker-design-remediation-plan-2026-11-22.md) | Export 无漏行、Process 增量水位与跨 Worker 结果确认，含分批、迁移、回退和验收条件 |
 | [Workflow 活跃运行上限 Console 配置方案](workflow-active-run-limit-console-plan-2026-11-28.md) | ADR-050 的 Console API、前端设置、降额并发保护与滚动发布验收 |
