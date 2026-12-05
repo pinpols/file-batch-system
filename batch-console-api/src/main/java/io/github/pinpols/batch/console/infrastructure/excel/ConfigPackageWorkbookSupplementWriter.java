@@ -2,6 +2,7 @@ package io.github.pinpols.batch.console.infrastructure.excel;
 
 import static io.github.pinpols.batch.console.support.excel.ConsoleExcelStyles.createReadmeTitleStyle;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -189,7 +190,7 @@ class ConfigPackageWorkbookSupplementWriter {
             cell.setCellStyle(headerStyle);
         }
         // 只调整填写指南；数据 Sheet 与导入应用顺序保持独立。
-        List<ConfigPackageSheetSpecs.SheetDef> ordered = new java.util.ArrayList<>(sheetDefs);
+        List<ConfigPackageSheetSpecs.SheetDef> ordered = new ArrayList<>(sheetDefs);
         List<ConfigPackageSheetSpecs.SheetDef> fileDefinitions = sheetDefs.stream()
                 .filter(def -> ConfigPackageExcelValidator.FILE_TEMPLATE_SHEET.equals(def.name())
                         || ConfigPackageExcelValidator.CHANNEL_SHEET.equals(def.name()))

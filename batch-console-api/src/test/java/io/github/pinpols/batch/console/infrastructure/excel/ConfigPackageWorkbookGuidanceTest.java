@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.apache.poi.ss.SpreadsheetVersion;
@@ -124,7 +125,7 @@ class ConfigPackageWorkbookGuidanceTest {
                         .isEqualTo(cellByHeader(wb.getSheet("file_template_config"), "template_code", 1));
                 String cron = fillExampleOf(guide, "schedule_expr");
                 assertThat(CronExpressionFormatRule.validate(
-                                List.of(java.util.Map.of("schedule_type", "CRON", "schedule_expr", cron))))
+                                List.of(Map.of("schedule_type", "CRON", "schedule_expr", cron))))
                         .isEmpty();
                 if (scenario.equals("EXPORT_EXCEL")) {
                     assertThat(json.readTree(fillExampleOf(guide, "query_param_schema"))

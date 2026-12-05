@@ -392,6 +392,9 @@ public final class ConfigPackageSampleDataFactory {
 
     private static Map<String, Object> fileTemplate(
             String code, String name, String type, String namingRule, String fileFormat) {
+        String mapping = SCENARIO_EXPORT.equals(type)
+                ? "[{\"name\":\"customerNo\",\"sourceColumn\":\"customer_no\",\"header\":\"customerNo\",\"type\":\"STRING\"}]"
+                : ConfigPackageSheetSpecs.mappingExample(type, "FIXED_WIDTH".equals(fileFormat));
         return row(
                 COL_TENANT_ID,
                 TENANT,
@@ -418,9 +421,7 @@ public final class ConfigPackageSampleDataFactory {
                 ConfigPackageExcelSchema.FileTemplate.COL_HEADER_ROWS,
                 SCENARIO_IMPORT.equals(type) ? 1 : 0,
                 ConfigPackageExcelSchema.FileTemplate.COL_FIELD_MAPPINGS,
-                SCENARIO_EXPORT.equals(type)
-                        ? "[{\"name\":\"customerNo\",\"sourceColumn\":\"customer_no\",\"header\":\"customerNo\",\"type\":\"STRING\"}]"
-                        : ConfigPackageSheetSpecs.mappingExample(type, "FIXED_WIDTH".equals(fileFormat)),
+                mapping,
                 ConfigPackageExcelSchema.FileTemplate.COL_VALIDATION_RULE_SET,
                 "{}",
                 ConfigPackageExcelSchema.FileTemplate.COL_DEFAULT_QUERY_SQL,

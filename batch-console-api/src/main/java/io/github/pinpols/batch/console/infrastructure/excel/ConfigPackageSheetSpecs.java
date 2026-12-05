@@ -1326,7 +1326,7 @@ public final class ConfigPackageSheetSpecs {
     }
 
     private Map<String, ColumnGuide> buildFileTemplateGuides() {
-        return Map.ofEntries(
+        Map<String, ColumnGuide> guides = Map.ofEntries(
                 Map.entry(COL_TENANT_ID, optionalColumn(GUIDE_TENANT_DESC, GUIDE_STR, GUIDE_TENANT_EXAMPLE)),
                 Map.entry("template_code", requiredColumn("文件模板唯一编码。", GUIDE_STR, "TPL_IMPORT_CUSTOMER")),
                 Map.entry("template_name", requiredColumn("文件模板名称。", GUIDE_STR, "客户导入模板")),
@@ -1419,6 +1419,7 @@ public final class ConfigPackageSheetSpecs {
                         optionalColumn(GUIDE_ENABLED_DESC, GUIDE_BOOL, GUIDE_TRUE, GUIDE_TRUE, GUIDE_FALSE)),
                 Map.entry(COL_VERSION, optionalColumn("版本号。", GUIDE_INT, GUIDE_VERSION_ONE)),
                 Map.entry(COL_DESCRIPTION, optionalColumn(GUIDE_DESC_DESC, GUIDE_STR, "客户导入文件模板")));
+        return guides;
     }
 
     private Map<String, ColumnGuide> buildWfDefGuides() {
