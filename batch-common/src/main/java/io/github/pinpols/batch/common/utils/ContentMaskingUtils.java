@@ -86,14 +86,19 @@ public final class ContentMaskingUtils {
                     entry.setValue(maskJsonNode(entry.getValue(), ruleSetCode, depth + 1));
                 }
             });
-        } else if (node instanceof ArrayNode array) {
+            return node;
+        }
+        if (node instanceof ArrayNode array) {
             for (int index = 0; index < array.size(); index++) {
                 array.set(index, maskJsonNode(array.get(index), ruleSetCode, depth + 1));
             }
-        } else if (node.isTextual()) {
+            return node;
+        }
+        if (node.isTextual()) {
             String maskedText = maskText(node.textValue(), ruleSetCode, depth + 1);
             return TextNode.valueOf(maskedText);
-        } else if (node.isNumber() && DIGIT_RUNS.matcher(node.asText()).find()) {
+        }
+        if (node.isNumber() && DIGIT_RUNS.matcher(node.asText()).find()) {
             String maskedValue = maskTextValue(node.asText(), ruleSetCode);
             return TextNode.valueOf(maskedValue);
         }

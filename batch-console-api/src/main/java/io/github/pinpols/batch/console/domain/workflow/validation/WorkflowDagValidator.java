@@ -160,6 +160,10 @@ public class WorkflowDagValidator {
         for (NodeItem n : nodes) {
             String type = n.getNodeType();
             int incoming = inDegree.getOrDefault(n.getNodeCode(), 0);
+            if ("FILE_STEP".equalsIgnoreCase(type)) {
+                throw BizException.of(
+                        ResultCode.VALIDATION_ERROR, "error.workflow.dag.file_step_retired", n.getNodeCode());
+            }
             if (WorkflowNodeType.JOB.code().equalsIgnoreCase(type)) {
                 if (isBlank(n.getRelatedJobCode())) {
                     throw BizException.of(
@@ -167,9 +171,6 @@ public class WorkflowDagValidator {
                             "error.workflow.dag.job_related_code_missing",
                             n.getNodeCode());
                 }
-            } else if ("FILE_STEP".equalsIgnoreCase(type)) {
-                throw BizException.of(
-                        ResultCode.VALIDATION_ERROR, "error.workflow.dag.file_step_retired", n.getNodeCode());
             } else if (WorkflowNodeType.GATEWAY.code().equalsIgnoreCase(type)) {
                 int outgoing = outDegree.getOrDefault(n.getNodeCode(), 0);
                 if (outgoing < 1) {

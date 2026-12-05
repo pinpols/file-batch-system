@@ -34,6 +34,7 @@ import io.github.pinpols.batch.common.utils.JsonUtils;
 import io.github.pinpols.batch.console.domain.file.application.ConsoleFileApplicationService;
 import io.github.pinpols.batch.console.domain.job.application.ConsoleJobApprovalService;
 import io.github.pinpols.batch.console.domain.job.application.ConsoleJobRecoveryService;
+import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleBatchApprovalResultResponse;
 import io.github.pinpols.batch.console.shared.client.OrchestratorInternalRestClient;
 import io.github.pinpols.batch.console.shared.client.OrchestratorInternalRestClient.ApprovalDecision;
 import io.github.pinpols.batch.console.shared.command.ConsoleCatchUpApprovalRequest;
@@ -67,6 +68,31 @@ class DefaultConsoleApprovalApplicationServiceTest {
                 mock(ConsoleFileApplicationService.class));
         when(metadataResolver.current())
                 .thenReturn(new ConsoleRequestMetadata("req-1", "trace-1", TENANT_ID, "operator", null, null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("批准和驳回批量接口都记录单项失败并继续按顺序返回")
+    void shouldContinueAfterOneDecisionFails(boolean approve) {
+        when(orchestratorClient.loadApproval(eq(TENANT_ID), eq("failed"), any()))
+                .thenThrow(new IllegalStateException("request failed"));
+        String successStatus = approve ? "EXECUTED" : "REJECTED";
+        String approvalJson = """
+                {"record":{"approvalStatus":"%s","actionType":"CATCH_UP"}}
+                """.formatted(successStatus);
+        when(orchestratorClient.loadApproval(eq(TENANT_ID), eq("completed"), any()))
+                .thenAnswer(invocation -> JsonUtils.fromJson(approvalJson, invocation.<Class<Object>>getArgument(2)));
+
+        List<String> approvalNos = List.of("failed", "completed");
+        List<ConsoleBatchApprovalResultResponse> results = approve
+                ? service.batchApprove(TENANT_ID, approvalNos, "operator", "reason")
+                : service.batchReject(TENANT_ID, approvalNos, "operator", "reason");
+
+        String successMessage = approve ? "APPROVED" : "REJECTED";
+        assertThat(results)
+                .containsExactly(
+                        new ConsoleBatchApprovalResultResponse("failed", false, "request failed"),
+                        new ConsoleBatchApprovalResultResponse("completed", true, successMessage));
     }
 
     @Test

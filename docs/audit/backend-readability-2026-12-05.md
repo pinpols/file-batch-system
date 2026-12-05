@@ -61,3 +61,43 @@
 | E2E `WorkflowOccurrenceCatchUpApprovalE2eIT.java:239–575,1415–1682,4037–4305` | 同一类既描述审批响应丢失、日结竞争与外部事件，也管理子进程同步。优先按场景分组和隔离基础设施；拆分时保留原测试收集、竞争顺序与断言。 |
 
 覆盖边界：仓库包含 4,869 个 Java 文件，其中 1,693 个位于 `src/test`。SQL/XML、非 Java SDK、脚本及测试按已跟踪源码盘点；仅上表及前一轮列出的链路有针对性的语义核对，不把其他文件记为逐行审查通过。全仓问题总量未知。此次为静态评估，未重跑 Maven。
+
+## 2026-12-05 扩围整改
+
+| 发现 | 实施结果 |
+|---|---|
+| Trigger 补跑注释 | 描述实际的 outbox 发布与发生记录状态转换，保留事务和调用顺序。 |
+| Go 消费契约 | 指出分区位移约束对应 Java WITHHOLD，并说明两端恢复手段。 |
+| Import 文件日期 | 单独匹配非法正则和日期解析失败，明确哪些情况进入默认业务日。继续保留两处日志和原默认值。 |
+| Console 批量审批 | 收敛逐项决策、错误清洗和回显。保留顺序、固定成功状态和单项失败后继续的异常边界。 |
+| 实例归档 | 两个 SQL 入口使用同一 MyBatis 终态与截止时间片段。坏引用聚合和归档的关联排除、排序及行锁仍在各入口。 |
+| Workflow 补跑 E2E | 归组日志和子 JVM 启停复用。已有测试类、测试方法名、场景调用顺序、独立进程参数和业务断言继续可由现行 CI 选择器调用。 |
+
+### 存量控制流候选裁定
+
+7 处冗余 `else` 已消除。位置为 `ContentMaskingUtils:96`、`ConsolePushSender:204`、`WorkflowDagValidator:173`、`SqlStatementSplitter:147,151`、`MySqlStatementSplitter:107`、`FakeBatchPlatform:288`。位置及下表行号均以 `61b034a1f` 为准。
+
+| 宽捕获位置 | 数量 | 裁定 |
+|---|---:|---|
+| `DefaultConsoleApprovalApplicationService:266,289` | 2 | 合并为一个逐项异常边界，保留清洗和继续处理。 |
+| `DefaultConsoleKafkaLagQueryService:93` | 1 | 保留单组查询异常的部分结果，外层中断仍专门处理。 |
+| `DefaultConsoleAiApplicationService:360,711,747`、`ConsoleAiController:172` | 4 | 保留调用失败时的费用结算、模型降级、原因链及流失败反馈。 |
+| `AuditAspect:131,155,204,222,265,304,398,416` | 8 | 保留 AOP 原异常重抛、独立留痕、防止派生审计错误影响业务及无上下文回退。 |
+| `DefaultConsoleFileDownloadApplicationService:118` | 1 | 保留存储驱动异常的不存在分类与系统失败翻译。 |
+| `AlertEscalationNotifier:211,253,356` | 3 | 保留轮询停机区分、成功水位线之外的失败重试和单条投递失败状态。 |
+| `AliyunSmsProvider:112,140,204`、`DingTalkNotificationSender:76,90,100,127`、`SmsNotificationSender:108`、`TencentSmsProvider:111,139,221`、`TwilioSmsProvider:139`、`WeComNotificationSender:72,96,151`、`WebhookDispatcher:279,367`、`ConsolePushSender:97,118,159,193,219` | 22 | 保留渠道配置、签名、载荷、客户端初始化和发送的现有失败分类及脱敏。推送超时、中断和未知结果继续分开。 |
+| `DefaultConsoleReportExcelApplicationService:183,212,243,266` | 4 | 保留 POI 生成及反射投影的错误翻译。 |
+| `ConsoleAuthenticationFilter:183`、`ConsoleLoginKeyPairService:138,162,177`、`AliyunCaptchaVerifier:92`、`CaptchaCrypto:43,56`、`CloudflareTurnstileVerifier:75`、`TencentCaptchaVerifier:108` | 9 | 保留公开认证入口失效 Cookie 兼容、密钥异常翻译和验证码供应商失败路径。 |
+| `DataQualityCheckExecutor:184`、`DryRunEndpointProbe:90` | 2 | 保留坏配置的既定 DQ fallback 及探测失败的 dry-run 告警。 |
+| `DefaultCompensationService:234`、`DefaultRetryGovernanceService:248,298`、`BatchDayReplayService:636` | 4 | 保留事务失败留痕、候选重试失败状态和输出重放逐项隔离。 |
+| `HttpPollSensorPolicy:127`、`SensorSqlValidator:67`、`SensorStateMachine:159` | 3 | 保留 HTTP 等待与失败区分、SQL 解析错误翻译和传感器策略的执行边界。 |
+| `DefaultTaskOutcomeService:111`、`ResultVersionWriter:248` | 2 | 保留装配失败诊断与历史快照策略的兼容回退。 |
+| `CrossDayDependencyResolver:97,244`、`WorkflowGraphValidator:373,535,632`、`WorkflowWaitSensorSpecValidator:50` | 6 | 保留 JSON 配置错误、跨日解析失败状态和图校验提示。 |
+| `TaskDispatchExecutor:170` | 1 | 保留单条 Worker 任务失败的隔离和结果归集。 |
+| **合计** | **72** | **2 处合为 1 处，另 70 处保留原边界。** |
+
+以上覆盖命名发现和扫描候选。剩余文件的逐行语义审读仍按原审查覆盖边界认定。
+
+已复核 31 个既有 JUnit 方法选择器及源码排序。展开 MyBatis 片段后，两条归档 SQL 与基线逐词一致。定向 Java 测试中，单测及 SDK testkit 共 140 项通过，真实 PostgreSQL 归档回归 2 项通过。Go SDK 的 `go test ./client/...` 通过。
+
+- Java SDK `SqlAtomicHandlerTest` 68 项通过。Workflow 补跑定向回归首轮 6 项中 5 项通过，独立结算 JVM 启动超时 1 项。单独重跑同一方法的两种结算模式后，2 项均通过。

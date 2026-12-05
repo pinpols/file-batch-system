@@ -144,11 +144,13 @@ final class SqlStatementSplitter {
             if (c == '-' && prev == '-') {
                 state = LexState.LINE_COMMENT;
                 return true;
-            } else if (c == '*' && prev == '/') {
+            }
+            if (c == '*' && prev == '/') {
                 state = LexState.BLOCK_COMMENT;
                 blockCommentDepth = 1;
                 return true;
-            } else if (c == '\'') {
+            }
+            if (c == '\'') {
                 state = openingSingleQuoteKind(prev);
             } else if (c == '"') {
                 state = LexState.DOUBLE_QUOTE;

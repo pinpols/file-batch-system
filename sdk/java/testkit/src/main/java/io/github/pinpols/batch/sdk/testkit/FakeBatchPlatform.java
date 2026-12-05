@@ -265,16 +265,7 @@ public final class FakeBatchPlatform implements AutoCloseable {
                 respond(exchange, 405);
                 return;
             }
-            if (path.endsWith("/register")) {
-                Map<String, Object> registration = readBody(exchange);
-                registrations.add(registration);
-            } else if (path.endsWith("/report")) {
-                Map<String, Object> body = readBody(exchange);
-                if (!recordReport(taskIdFromPath(path), body)) {
-                    respond(exchange, 409);
-                    return;
-                }
-            } else if (path.endsWith("/claim")) {
+            if (path.endsWith("/claim")) {
                 Long taskId = taskIdFromPath(path);
                 Map<String, Object> claimBody = readBody(exchange);
                 ClaimedExecution claimed = claimExecution(taskId, claimBody);
@@ -285,6 +276,16 @@ public final class FakeBatchPlatform implements AutoCloseable {
                 claims.add(taskId);
                 respondWithClaimPayload(exchange, claimed.payload(), claimed.invocationId());
                 return;
+            }
+            if (path.endsWith("/register")) {
+                Map<String, Object> registration = readBody(exchange);
+                registrations.add(registration);
+            } else if (path.endsWith("/report")) {
+                Map<String, Object> body = readBody(exchange);
+                if (!recordReport(taskIdFromPath(path), body)) {
+                    respond(exchange, 409);
+                    return;
+                }
             } else if (path.endsWith("/non-idempotent-started")) {
                 Map<String, Object> body = readBody(exchange);
                 if (!recordStart(taskIdFromPath(path), body)) {

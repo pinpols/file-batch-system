@@ -98,15 +98,16 @@ final class MySqlStatementSplitter {
         int n = sql.length();
         while (i < n) {
             char c = sql.charAt(i);
-            if (backslashEscapes && c == '\\') {
+            boolean escapedCharacter = backslashEscapes && c == '\\';
+            boolean repeatedQuote = c == quote && i + 1 < n && sql.charAt(i + 1) == quote;
+            if (escapedCharacter || repeatedQuote) {
                 i += 2;
-            } else if (c == quote && i + 1 < n && sql.charAt(i + 1) == quote) {
-                i += 2;
-            } else if (c == quote) {
-                return i + 1;
-            } else {
-                i++;
+                continue;
             }
+            if (c == quote) {
+                return i + 1;
+            }
+            i++;
         }
         return n;
     }

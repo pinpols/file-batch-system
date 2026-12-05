@@ -562,11 +562,7 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
             proxy.stop(0);
             for (Process child : children) {
                 if (child.isAlive()) {
-                    child.destroy();
-                    if (!child.waitFor(10, TimeUnit.SECONDS)) {
-                        child.destroyForcibly();
-                        child.waitFor(15, TimeUnit.SECONDS);
-                    }
+                    WorkflowOccurrenceChildJvm.stop(child, 15);
                 }
             }
         }
@@ -597,7 +593,6 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
         properties.put("batch.console.trigger.base-url", "http://127.0.0.1:" + proxyPort);
         properties.put("batch.console.trigger.read-timeout-millis", 60000);
         List<String> command = new ArrayList<>(List.of(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Dbatch.security.ssrf-guard.allow-private=true",
                 "-cp",
                 System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
@@ -608,10 +603,7 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
                 .normalize();
         Files.createDirectories(directory);
         Path log = Files.createTempFile(directory, "console-", ".log");
-        Process child = new ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .redirectOutput(log.toFile())
-                .start();
+        Process child = WorkflowOccurrenceChildJvm.start(log, command);
         children.add(child);
         await().atMost(Duration.ofSeconds(90))
                 .until(() -> Files.readString(log).contains("Started BatchConsoleApiApplication") || !child.isAlive());
@@ -1412,6 +1404,7 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
         assertThat(selectedTriggerOutboxEventCountRead2).isZero();
     }
 
+    // 结算探针共享进程与围栏同步，前后顺序由各竞态场景独立控制。
     private SettlementExecution startSettlement(
             SettlementExecutionMode mode,
             ExecutorService executor,
@@ -1461,16 +1454,9 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
             writeSettlementProcessConfig(configPath, applicationName, readyPath, releasePath);
             String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
             assertThat(classpath).isNotBlank();
-            Process child = new ProcessBuilder(
-                            Path.of(System.getProperty("java.home"), "bin", "java")
-                                    .toString(),
-                            "-cp",
-                            classpath,
-                            BatchDaySettlementChildProcess.class.getName(),
-                            configPath.toString())
-                    .redirectErrorStream(true)
-                    .redirectOutput(logPath.toFile())
-                    .start();
+            List<String> arguments =
+                    List.of("-cp", classpath, BatchDaySettlementChildProcess.class.getName(), configPath.toString());
+            Process child = WorkflowOccurrenceChildJvm.start(logPath, arguments);
             SettlementExecution execution = new SettlementExecution(
                     mode, null, child, configPath, logPath, applicationName, calendarCode, readyPath, releasePath);
             executions.add(execution);
@@ -3016,6 +3002,7 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
                 "Expected PostgreSQL transaction blocked by " + blockerPid + " on relation " + relationName);
     }
 
+    // 真实 Worker 场景保留各入口的业务日和最终结算断言。
     @Test
     @DisplayName("Console MANUAL 显式业务日贯穿真实 Worker 并由生产结算器收口")
     void consoleManualTrigger_preservesExplicitBizDateThroughWorkerAndSettlement() throws Exception {
@@ -4032,6 +4019,7 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
         assertThat(selectedOutboxEventCount).isEqualTo(1);
     }
 
+    // 外部事件路由场景从 Trigger API 触发，再回读 Worker 与事件状态。
     @Test
     @DisplayName("真实外部事件 API 多目标路由经 Kafka 和 Import Worker 执行并可回查")
     void externalEventApi_fansOutToWorkersAndReportsTargetResults() throws Exception {
@@ -5175,47 +5163,42 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
         Path log = Files.createTempFile("r26-trigger-process-", ".log");
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
         assertThat(classpath).isNotBlank();
-        Process process = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                        "-cp",
-                        classpath,
-                        E2eTriggerApplication.class.getName(),
-                        "--spring.profiles.active=test,e2e",
-                        "--spring.main.web-application-type=servlet",
-                        "--server.port=" + port,
-                        "--spring.datasource.url=" + platformJdbcUrl(),
-                        "--spring.datasource.username=" + platformJdbcUsername(),
-                        "--spring.datasource.password=" + platformJdbcPassword(),
-                        "--spring.kafka.bootstrap-servers=" + kafkaBootstrapServers(),
-                        "--spring.flyway.enabled=false",
-                        "--spring.quartz.job-store-type=jdbc",
-                        "--spring.quartz.jdbc.initialize-schema=never",
-                        "--spring.quartz.auto-startup=true",
-                        "--spring.quartz.properties.org.quartz.scheduler.instanceId=" + instanceId,
-                        "--spring.quartz.properties.org.quartz.jobStore.class=org.quartz.impl.jdbcjobstore.JobStoreTX",
-                        "--spring.quartz.properties.org.quartz.jobStore.dataSource=quartzJobstoreDs",
-                        "--spring.quartz.properties.org.quartz.jobStore.tablePrefix=quartz.QRTZ_",
-                        "--spring.quartz.properties.org.quartz.jobStore.driverDelegateClass=org.quartz.impl.jdbcjobstore.PostgreSQLDelegate",
-                        "--spring.quartz.properties.org.quartz.jobStore.isClustered=true",
-                        "--spring.quartz.properties.org.quartz.jobStore.misfireThreshold=1000",
-                        "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.driver=org.postgresql.Driver",
-                        "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.provider=hikaricp",
-                        "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.URL=" + platformJdbcUrl(),
-                        "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.user="
-                                + platformJdbcUsername(),
-                        "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.password="
-                                + platformJdbcPassword(),
-                        "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.maxConnections=5",
-                        "--batch.startup-self-check.enabled=false",
-                        "--batch.security.bypass-mode=false",
-                        "--batch.security.internal-secret=" + E2E_INTERNAL_SECRET,
-                        "--batch.orchestrator.base-url=http://127.0.0.1:" + consolePort,
-                        "--batch.trigger.outbox.poll-interval-millis=200",
-                        "--batch.trigger.misfire-pending-reconcile-interval-millis=200",
-                        "--batch.trigger.kafka.send-timeout-seconds=5")
-                .redirectErrorStream(true)
-                .redirectOutput(log.toFile())
-                .start();
+        List<String> arguments = List.of(
+                "-cp",
+                classpath,
+                E2eTriggerApplication.class.getName(),
+                "--spring.profiles.active=test,e2e",
+                "--spring.main.web-application-type=servlet",
+                "--server.port=" + port,
+                "--spring.datasource.url=" + platformJdbcUrl(),
+                "--spring.datasource.username=" + platformJdbcUsername(),
+                "--spring.datasource.password=" + platformJdbcPassword(),
+                "--spring.kafka.bootstrap-servers=" + kafkaBootstrapServers(),
+                "--spring.flyway.enabled=false",
+                "--spring.quartz.job-store-type=jdbc",
+                "--spring.quartz.jdbc.initialize-schema=never",
+                "--spring.quartz.auto-startup=true",
+                "--spring.quartz.properties.org.quartz.scheduler.instanceId=" + instanceId,
+                "--spring.quartz.properties.org.quartz.jobStore.class=org.quartz.impl.jdbcjobstore.JobStoreTX",
+                "--spring.quartz.properties.org.quartz.jobStore.dataSource=quartzJobstoreDs",
+                "--spring.quartz.properties.org.quartz.jobStore.tablePrefix=quartz.QRTZ_",
+                "--spring.quartz.properties.org.quartz.jobStore.driverDelegateClass=org.quartz.impl.jdbcjobstore.PostgreSQLDelegate",
+                "--spring.quartz.properties.org.quartz.jobStore.isClustered=true",
+                "--spring.quartz.properties.org.quartz.jobStore.misfireThreshold=1000",
+                "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.driver=org.postgresql.Driver",
+                "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.provider=hikaricp",
+                "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.URL=" + platformJdbcUrl(),
+                "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.user=" + platformJdbcUsername(),
+                "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.password=" + platformJdbcPassword(),
+                "--spring.quartz.properties.org.quartz.dataSource.quartzJobstoreDs.maxConnections=5",
+                "--batch.startup-self-check.enabled=false",
+                "--batch.security.bypass-mode=false",
+                "--batch.security.internal-secret=" + E2E_INTERNAL_SECRET,
+                "--batch.orchestrator.base-url=http://127.0.0.1:" + consolePort,
+                "--batch.trigger.outbox.poll-interval-millis=200",
+                "--batch.trigger.misfire-pending-reconcile-interval-millis=200",
+                "--batch.trigger.kafka.send-timeout-seconds=5");
+        Process process = WorkflowOccurrenceChildJvm.start(log, arguments);
         SeparateTriggerProcess handle = new SeparateTriggerProcess(process, log);
         await().atMost(Duration.ofSeconds(90))
                 .pollInterval(Duration.ofMillis(200))
@@ -5229,11 +5212,7 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
     private record SeparateTriggerProcess(Process process, Path log) implements AutoCloseable {
         @Override
         public void close() throws Exception {
-            process.destroy();
-            if (!process.waitFor(10, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                process.waitFor(10, TimeUnit.SECONDS);
-            }
+            WorkflowOccurrenceChildJvm.stop(process, 10);
             assertThat(process.isAlive())
                     .as("independent Trigger JVM exits cleanly; log: %s", Files.readString(log))
                     .isFalse();
@@ -7297,15 +7276,9 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
         Path log = processDir.resolve(mode + ".log");
         String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
         assertThat(classpath).isNotBlank();
-        return new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                        "-cp",
-                        classpath,
-                        SdkWorkerRestartChildProcess.class.getName(),
-                        propertiesFile.toString())
-                .redirectErrorStream(true)
-                .redirectOutput(log.toFile())
-                .start();
+        List<String> arguments =
+                List.of("-cp", classpath, SdkWorkerRestartChildProcess.class.getName(), propertiesFile.toString());
+        return WorkflowOccurrenceChildJvm.start(log, arguments);
     }
 
     private void awaitSdkWorkerStarted(Process process, Path ready, Path log) throws Exception {
