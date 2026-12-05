@@ -144,7 +144,7 @@ public class ConsoleApiExceptionHandler {
         String message = exception.getBindingResult().getFieldErrors().stream()
                 .map(FieldError::getDefaultMessage)
                 .collect(Collectors.joining("; "));
-        if (EmptyValues.isBlank(Objects.requireNonNull(message))) {
+        if (EmptyValues.isBlank(message)) {
             message = resolveCommonCode(ResultCode.VALIDATION_ERROR);
         }
         CommonResponse<Object> failureBody = responseFactory.failure(ResultCode.VALIDATION_ERROR, message);

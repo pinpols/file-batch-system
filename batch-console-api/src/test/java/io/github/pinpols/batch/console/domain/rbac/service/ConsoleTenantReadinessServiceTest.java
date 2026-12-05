@@ -151,7 +151,7 @@ class ConsoleTenantReadinessServiceTest {
     }
 
     @Test
-    @DisplayName("启用的通道配置体为空对象时判定阻断")
+    @DisplayName("启用且需要鉴权的通道配置体为空对象时判定阻断")
     void shouldBlock_whenEnabledChannelHasEmptyConfigJson() {
         when(channelMapper.selectReadinessRows("t1"))
                 .thenReturn(List.of(FileChannelConfigReadinessView.builder()
@@ -169,6 +169,21 @@ class ConsoleTenantReadinessServiceTest {
         assertThat(r.blocking())
                 .extracting(TenantReadinessResponse.ReadinessItem::item)
                 .contains("channel");
+    }
+
+    @Test
+    @DisplayName("需要鉴权的通道有配置体时，就绪自检不额外检查端点")
+    void shouldNotBlock_whenAuthenticatedChannelHasConfigButNoEndpoint() {
+        when(channelMapper.selectReadinessRows("t1"))
+                .thenReturn(List.of(FileChannelConfigReadinessView.builder()
+                        .channelCode("ch1")
+                        .channelType("SFTP")
+                        .authType("PASSWORD")
+                        .enabled(Boolean.TRUE)
+                        .configJson("{\"username\":\"demo\"}")
+                        .build()));
+
+        assertThat(service.check("t1").ready()).isTrue();
     }
 
     @Test

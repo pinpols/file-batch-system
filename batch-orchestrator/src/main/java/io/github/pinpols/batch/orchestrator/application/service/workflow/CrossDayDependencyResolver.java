@@ -8,7 +8,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -188,8 +187,7 @@ public class CrossDayDependencyResolver {
                         return ResolutionResult.failed("CROSS_DAY_DEP_INVALID_RANGE");
                     }
                     rangeOutputs = rangeResolution.outputs();
-                    if (spec.isRequired()
-                            && !EmptyValues.isEmpty(Objects.requireNonNull(rangeResolution.missingDates()))) {
+                    if (spec.isRequired() && !EmptyValues.isEmpty(rangeResolution.missingDates())) {
                         String missingDateList = String.join(",", rangeResolution.missingDates());
                         String missingRangeReason = "RANGE_MISSING:" + missingDateList;
                         context.waitingReasons().add(missingReason(alias, spec, missingRangeReason));
@@ -347,7 +345,7 @@ public class CrossDayDependencyResolver {
         if (pinnedResultIds == null || pinnedResultIds.size() > 1) {
             return Optional.empty();
         }
-        if (EmptyValues.isEmpty(Objects.requireNonNull(pinnedResultIds))) {
+        if (EmptyValues.isEmpty(pinnedResultIds)) {
             return Optional.empty();
         }
         Long resultVersionId = pinnedResultIds.getFirst();

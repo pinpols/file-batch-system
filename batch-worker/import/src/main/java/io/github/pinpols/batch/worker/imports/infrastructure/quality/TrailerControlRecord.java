@@ -72,7 +72,7 @@ public final class TrailerControlRecord {
 
     private static Long fieldLong(String[] fields, int index) {
         String raw = fieldAt(fields, index);
-        if (raw == null || !EmptyValues.hasText(raw)) {
+        if (!EmptyValues.hasText(raw)) {
             return null;
         }
         try {
@@ -86,7 +86,7 @@ public final class TrailerControlRecord {
 
     private static BigDecimal fieldDecimal(String[] fields, int index) {
         String raw = fieldAt(fields, index);
-        if (raw == null || !EmptyValues.hasText(raw)) {
+        if (!EmptyValues.hasText(raw)) {
             return null;
         }
         try {

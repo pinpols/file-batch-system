@@ -295,6 +295,8 @@ python3 -m unittest scripts.ci.tests.test_check_java_control_flow
 
 ## `check-empty-checks.py`
 
+同一新增行内，`EmptyValues` / `SdkEmptyValues` 的容空方法不应再嵌套 `Objects.requireNonNull`。
+
 检查生产 Java 本次 diff 新增的字符串空、集合/Map 空和数组长度判断。对象引用判空按
 [编码规约 §1.8](../../docs/coding-conventions.md#18-空值判断写法) 使用原生 `x == null` /
 `x != null`；字符串空白与集合/Map/数组空判断统一到 `batch-common` 的 `EmptyValues`

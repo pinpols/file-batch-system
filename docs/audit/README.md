@@ -4,6 +4,7 @@
 
 | 文档 | 范围 |
 |---|---|
+| [后端 Java 可读性深查](backend-readability-2026-12-05.md) | Worker 异常边界、渠道就绪规则、Workflow 活跃节点来源与 Kafka 批内分区处理 |
 | [前后端测试与验收覆盖评审](cross-repo-test-coverage-review-2026-12-04.md) | 两仓主干的测试收集、发布门禁、场景数据及剩余联合验收证据 |
 | [Spring AI 2.1 与 Boot 4.2 升级评估](spring-ai-2-1-boot-4-2-upgrade-assessment-2026-11-23.md) | Anthropic 认证、缓存计费、根 BOM 与平台回归条件 |
 | [三层整改完成度审计](three-layer-remediation-completion-audit-2026-11-22.md) | 性能容量、五类 Worker、后端架构三层整改的完成度、PR4 补强与仍未关闭的目标环境验收 |
@@ -14,6 +15,7 @@
 | [五类 Worker 设计复核](worker-design-review-2026-11-22.md) | Export 单列分页同值漏行、Process 空批水位回落、共享恢复和五类 Worker 的已知边界 |
 | [后端性能与容量复核](backend-capacity-analysis-2026-11-22.md) | 复核两组 1,500 请求原始样本及 PostgreSQL 行为，定位根请求统计漏计、子 Job 重复绑定与根运行图读取候选 |
 | [分支、数据结构与设计模式审查](branching-data-structure-pattern-review-2026-11-12.md) | 2026-11-12 全量生产 Java 静态审查：if/switch、集合选型、模式使用；8 项 P3、5 项 P4，整改见本记录「整改记录」 |
+| [后端过度防御与重复判定复核](backend-defensive-check-review-2026-12-05.md) | 2026-12-05 `src/main` 静态复核：`requireNonNull` 嵌在 `EmptyValues` 判空内的 84 处、双重判空 28 处、跨层租户 guard 与测试专用构造器分支；已实施并通过定向单测，保留项见报告 |
 | [Java 可读性复评](java-readability-reassessment-2026-11-11.md) / [候选清单](java-readability-reassessment-2026-11-11-candidates.csv) | 2026-11-11 阶段 9 复评：在 `29cede911` 基线确认 R1–R27；R4 空值写法已裁定、R11 大类拆分暂缓、R24 转有限域计划；整改未开工 |
 | [控制流可读性审查](control-flow-readability-2026-11-10.md) | 2026-11-10 阶段 8 批次 0–4：14 处嵌套选择按原短路拆开，88 项原有单测通过；薄壳与未纳入清单的跨行选择只记录、不另开清零 |
 | [架构适配性评估文档复核](architecture-suitability-assessment-review-2026-11-04.md) | 复核 11-02 评估的事实陈述、链接与后续闭环：结论与代码一致，优化候选未进入待办、派发服务注释漂移未修；只读文档核对 |

@@ -1,7 +1,5 @@
 package io.github.pinpols.batch.console.domain.notification.infrastructure;
 
-import java.util.Objects;
-
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -37,9 +35,7 @@ public class ConsoleWebhookDomainEventListener {
     @Async(ConsoleAsyncConfiguration.PUSH_TASK_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onDomainEvent(ConsoleRealtimeDomainEvent event) {
-        boolean eventIsMissingTenant = event == null
-                || event.tenantId() == null
-                || EmptyValues.isBlank(Objects.requireNonNull(event.tenantId()));
+        boolean eventIsMissingTenant = event == null || EmptyValues.isBlank(event.tenantId());
         if (eventIsMissingTenant) {
             return;
         }

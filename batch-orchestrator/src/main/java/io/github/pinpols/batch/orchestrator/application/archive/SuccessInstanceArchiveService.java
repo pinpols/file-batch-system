@@ -3,7 +3,6 @@ package io.github.pinpols.batch.orchestrator.application.archive;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,7 +71,7 @@ public class SuccessInstanceArchiveService {
     private void reportIntegrityIssues(Instant cutoff) {
         List<ArchiveIntegrityCandidateSummary> integrityIssues =
                 archiveMapper.selectInvalidArchiveReferenceSummaries(cutoff);
-        if (!EmptyValues.isEmpty(Objects.requireNonNull(integrityIssues))) {
+        if (!EmptyValues.isEmpty(integrityIssues)) {
             integrityAlertService.emitSuccessInstanceArchiveIssues(cutoff, integrityIssues);
         }
     }
@@ -146,7 +145,7 @@ public class SuccessInstanceArchiveService {
         long qualityChecks = archiveMapper.deleteDataQualityChecksByInstanceIds(ids);
         long stepInstances = archiveMapper.deleteJobStepInstancesByInstanceIds(ids);
         long jobTasks = archiveMapper.deleteJobTasksByInstanceIds(ids);
-        if (!EmptyValues.isEmpty(Objects.requireNonNull(pipelineIds))) {
+        if (!EmptyValues.isEmpty(pipelineIds)) {
             archiveMapper.deletePipelineProgressByPipelineIds(pipelineIds);
         }
         long pipelineStepRuns = archiveMapper.deletePipelineStepRunsByInstanceIds(ids);
@@ -251,7 +250,7 @@ public class SuccessInstanceArchiveService {
             long instances) {}
 
     private int archivePipelineCheckpoints(List<Long> pipelineIds) {
-        if (EmptyValues.isEmpty(Objects.requireNonNull(pipelineIds))) {
+        if (EmptyValues.isEmpty(pipelineIds)) {
             return 0;
         }
         archiveMapper.selectPipelineProgressIdsForUpdate(pipelineIds);

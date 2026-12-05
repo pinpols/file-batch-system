@@ -2,7 +2,6 @@ package io.github.pinpols.batch.worker.processes.cleanup;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 
 import javax.sql.DataSource;
 
@@ -57,7 +56,7 @@ public class ProcessStagingBusinessCleanupTransaction {
         while (true) {
             List<ProcessStagingGenerationCandidate> generations =
                     mapper.listActiveGenerationsAfter(tenantId, cursor, batchSize);
-            if (EmptyValues.isEmpty(Objects.requireNonNull(generations))) {
+            if (EmptyValues.isEmpty(generations)) {
                 return oldest;
             }
             for (ProcessStagingGenerationCandidate generation : generations) {

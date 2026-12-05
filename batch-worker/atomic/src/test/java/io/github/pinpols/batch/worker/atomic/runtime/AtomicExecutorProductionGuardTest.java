@@ -72,6 +72,19 @@ class AtomicExecutorProductionGuardTest {
     }
 
     @Test
+    @DisplayName("数据源白名单为 null 时仍报告配置项而非空指针")
+    void shouldReportMissingAllowlist_whenSqlAllowedDataSourceBeansNull() {
+        env.setActiveProfiles("prod");
+        SqlExecutorProperties sql = new SqlExecutorProperties();
+        sql.setEnabled(true);
+        sql.setAllowedDataSourceBeans(null);
+        stubAllWith(sql, null, null, null);
+        assertThatThrownBy(() -> newGuard().verifyProductionFailClosed())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("allowed-data-source-beans");
+    }
+
+    @Test
     @DisplayName("生产档位下数据库执行器已开启但未配置允许的数据源时, 启动校验应快速失败")
     void shouldFailFast_whenProdProfileAndSqlAllowedDataSourceBeansEmpty() {
         env.setActiveProfiles("prod");

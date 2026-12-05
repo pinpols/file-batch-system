@@ -168,7 +168,7 @@ public final class RetryRequeueCoordinator {
         List<JobTaskEntity> unknownOutcomeTasks = tasks.stream()
                 .filter(candidate -> TaskErrorCodes.EXTERNAL_OUTCOME_UNKNOWN.equals(candidate.getErrorCode()))
                 .toList();
-        if (allowVerifiedUnknownOutcome && EmptyValues.isEmpty(Objects.requireNonNull(unknownOutcomeTasks))) {
+        if (allowVerifiedUnknownOutcome && EmptyValues.isEmpty(unknownOutcomeTasks)) {
             throw BizException.of(
                     ResultCode.STATE_CONFLICT, "error.dead_letter.external_outcome_resolution_not_applicable");
         }
@@ -186,7 +186,7 @@ public final class RetryRequeueCoordinator {
                         "external outcome resolution already consumed or task version changed: taskId=" + task.getId());
             }
             task.setVersion(task.getVersion() + 1);
-        } else if (!EmptyValues.isEmpty(Objects.requireNonNull(unknownOutcomeTasks))) {
+        } else if (!EmptyValues.isEmpty(unknownOutcomeTasks)) {
             requireResolvedExternalOutcome(unknownOutcomeTasks);
         }
         return task;

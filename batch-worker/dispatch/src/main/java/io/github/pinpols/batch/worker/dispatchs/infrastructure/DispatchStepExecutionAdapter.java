@@ -3,7 +3,6 @@ package io.github.pinpols.batch.worker.dispatchs.infrastructure;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Primary;
@@ -82,9 +81,8 @@ public class DispatchStepExecutionAdapter
         String dispatchId = String.valueOf(taskIdValue);
         context.setDispatchId(dispatchId);
         Object dispatchPayload = contextMap.get(DispatchRuntimeKeys.DISPATCH_PAYLOAD);
-        boolean rawDispatchPayloadNeedsDecoding = dispatchPayload == null
-                && context.getRawPayload() != null
-                && !EmptyValues.isBlank(Objects.requireNonNull(context.getRawPayload()));
+        boolean rawDispatchPayloadNeedsDecoding =
+                dispatchPayload == null && !EmptyValues.isBlank(context.getRawPayload());
         if (rawDispatchPayloadNeedsDecoding) {
             dispatchPayload = objectMapper.readValue(context.getRawPayload(), DispatchPayload.class);
             context.getAttributes().put(DispatchRuntimeKeys.DISPATCH_PAYLOAD, dispatchPayload);

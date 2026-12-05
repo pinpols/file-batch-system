@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -465,8 +464,7 @@ public record JdbcMappedImportSpec(
 
     public void validateIdentifiers(Collection<String> allowedSchemas) {
         validateMappingCardinality();
-        if (loadStrategy == ImportLoadStrategy.BATCH_UPSERT
-                && EmptyValues.isEmpty(Objects.requireNonNull(conflictColumns))) {
+        if (loadStrategy == ImportLoadStrategy.BATCH_UPSERT && EmptyValues.isEmpty(conflictColumns)) {
             throw new WorkerConfigException("jdbc-mapped-import BATCH_UPSERT requires conflictColumns: schema="
                     + schema
                     + ", table="

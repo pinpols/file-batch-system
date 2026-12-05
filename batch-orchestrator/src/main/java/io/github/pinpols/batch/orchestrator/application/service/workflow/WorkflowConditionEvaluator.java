@@ -324,7 +324,7 @@ public class WorkflowConditionEvaluator {
             return !collection.isEmpty();
         }
         String truthinessText = value.toString();
-        if (EmptyValues.isBlank(Objects.requireNonNull(truthinessText))) {
+        if (EmptyValues.isBlank(truthinessText)) {
             return false;
         }
         String falseCheckText = value.toString();

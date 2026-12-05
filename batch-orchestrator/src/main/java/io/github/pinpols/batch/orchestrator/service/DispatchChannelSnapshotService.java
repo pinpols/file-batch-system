@@ -5,7 +5,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
@@ -50,7 +49,7 @@ public class DispatchChannelSnapshotService {
         if (selectedChannel != null) {
             requestedChannels.add(selectedChannel);
         }
-        if (EmptyValues.isEmpty(Objects.requireNonNull(requestedChannels))) {
+        if (EmptyValues.isEmpty(requestedChannels)) {
             return pinned;
         }
         Map<String, String> snapshots = captureLatest(tenantId, requestedChannels);
@@ -101,7 +100,7 @@ public class DispatchChannelSnapshotService {
         if (selectedChannel != null) {
             requestedChannels.add(selectedChannel);
         }
-        if (EmptyValues.isEmpty(Objects.requireNonNull(requestedChannels))) {
+        if (EmptyValues.isEmpty(requestedChannels)) {
             throw unavailableConfiguration();
         }
         Set<?> originalChannels = replayOriginalChannels(request, requestedChannels, selectedChannel);
@@ -209,15 +208,14 @@ public class DispatchChannelSnapshotService {
                 revealApprovedChannels(tenantId, approvedSnapshots);
         validateSecretBindings(decodedSnapshots, approvedBindings);
         pinned.put(FrozenDispatchChannelSnapshot.COLLECTION_KEY, approvedSnapshots);
-        if (!EmptyValues.isEmpty(Objects.requireNonNull(approvedBindings))) {
+        if (!EmptyValues.isEmpty(approvedBindings)) {
             pinned.put(DispatchTaskKeys.SECRET_BINDINGS, approvedBindings);
         }
         return pinned;
     }
 
     private void requireNoDispatchBindings(Map<String, String> snapshots, Map<String, Object> bindings) {
-        if (!EmptyValues.isEmpty(Objects.requireNonNull(snapshots))
-                || !EmptyValues.isEmpty(Objects.requireNonNull(bindings))) {
+        if (!EmptyValues.isEmpty(snapshots) || !EmptyValues.isEmpty(bindings)) {
             throw invalidSnapshot();
         }
     }
@@ -228,7 +226,7 @@ public class DispatchChannelSnapshotService {
         if (selectedChannel != null) {
             requestedChannels.add(selectedChannel);
         }
-        if (EmptyValues.isEmpty(Objects.requireNonNull(requestedChannels))
+        if (EmptyValues.isEmpty(requestedChannels)
                 || !replayChannelsMatch(requestedChannels, selectedChannel, approvedSnapshots.keySet())) {
             throw invalidSnapshot();
         }

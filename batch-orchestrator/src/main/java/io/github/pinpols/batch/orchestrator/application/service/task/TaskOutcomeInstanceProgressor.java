@@ -75,7 +75,7 @@ public final class TaskOutcomeInstanceProgressor implements TimedOutWorkflowNode
         WorkflowNodeProgress node = loadWorkflowNodeProgress(command, task, workflowRun, statusRefs);
         if (node.result().allFinished() && workflowRun != null) {
             List<JobPartitionEntity> partitions = loadPartitions(command, task);
-            advanceCompletedWorkflowNode(command, task, jobInstance, node, partitions, finishedAt);
+            node = advanceCompletedWorkflowNode(command, task, jobInstance, node, partitions, finishedAt);
         }
 
         boolean dagContinues = workflowRun != null && EmptyValues.isNotEmpty(node.activeNodes());
@@ -117,7 +117,7 @@ public final class TaskOutcomeInstanceProgressor implements TimedOutWorkflowNode
         return new WorkflowNodeProgress(workflowRun, currentNodeCode, nodeProgress, activeNodes);
     }
 
-    private void advanceCompletedWorkflowNode(
+    private WorkflowNodeProgress advanceCompletedWorkflowNode(
             TaskOutcomeCommand command,
             JobTaskEntity task,
             JobInstanceEntity jobInstance,
@@ -136,21 +136,15 @@ public final class TaskOutcomeInstanceProgressor implements TimedOutWorkflowNode
                 .currentNodeCode(node.nodeCode())
                 .nodeProgress(node.result())
                 .nodeOutputs(nodeOutputs)
-                .activeNodes(node.activeNodes())
+                .activeNodes(new LinkedHashSet<>(node.activeNodes()))
                 .finishedAt(finishedAt)
                 .build();
         dagProgressor.advance(advanceContext);
         // 派发期游标可能残留已完成的 FORK；以最新 node_run 重建活跃集合，避免 END 成功后实例永久 RUNNING。
-        refreshActiveNodes(node);
-    }
-
-    private void refreshActiveNodes(WorkflowNodeProgress node) {
-        Set<String> activeNodes = node.activeNodes();
-        activeNodes.clear();
         List<WorkflowNodeRunEntity> nodeRuns = workflowMappers.workflowNodeRunMapper.selectByWorkflowRunId(
                 node.workflowRun().getId());
         Set<String> resolvedActiveNodes = TaskOutcomeStatePolicy.resolveActiveNodeCodes(nodeRuns);
-        activeNodes.addAll(resolvedActiveNodes);
+        return new WorkflowNodeProgress(node.workflowRun(), node.nodeCode(), node.result(), resolvedActiveNodes);
     }
 
     private InstanceCompletion resolveInstanceCompletion(
@@ -306,9 +300,9 @@ public final class TaskOutcomeInstanceProgressor implements TimedOutWorkflowNode
         WorkflowNodeProgress node = loadTimedOutNodeProgress(tenantId, jobInstanceId, workflowRun, linkedNode);
         JobPartitionQuery instancePartitionQuery = JobPartitionQuery.ofJobInstance(tenantId, jobInstanceId);
         List<JobPartitionEntity> partitions = jobMappers.jobPartitionMapper.selectByQuery(instancePartitionQuery);
-        advanceCompletedWorkflowNode(command, task, jobInstance, node, partitions, finishedAt);
+        node = advanceCompletedWorkflowNode(command, task, jobInstance, node, partitions, finishedAt);
         long unsuccessfulCount = node.result().unsuccessfulCount();
-        boolean dagContinues = !EmptyValues.isEmpty(Objects.requireNonNull(node.activeNodes()));
+        boolean dagContinues = !EmptyValues.isEmpty(node.activeNodes());
         finalizeWorkflowProgress(command, node, unsuccessfulCount, true, dagContinues, finishedAt);
     }
 

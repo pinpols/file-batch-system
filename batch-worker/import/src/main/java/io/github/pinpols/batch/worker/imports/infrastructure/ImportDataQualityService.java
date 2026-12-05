@@ -128,7 +128,7 @@ public class ImportDataQualityService {
                             return false;
                         }
                         String itemText = String.valueOf(item);
-                        return !EmptyValues.isBlank(Objects.requireNonNull(itemText));
+                        return !EmptyValues.isBlank(itemText);
                     })
                     .map(String::valueOf)
                     .toList();

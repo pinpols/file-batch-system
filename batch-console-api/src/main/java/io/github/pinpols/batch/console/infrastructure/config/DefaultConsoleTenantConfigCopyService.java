@@ -516,8 +516,8 @@ public class DefaultConsoleTenantConfigCopyService implements ConsoleTenantConfi
             List<JobDependencyRuleRequest> dependencyRules = e.getJobDependencyRules().stream()
                     .map(rule -> new JobDependencyRuleRequest(rule.upstreamJobCode(), rule.bizDateAlignment()))
                     .toList();
-            boolean legacyDependencyFallbackIsRequired = EmptyValues.isEmpty(Objects.requireNonNull(dependencyRules))
-                    && EmptyValues.hasText(e.getDependsOnJobCode());
+            boolean legacyDependencyFallbackIsRequired =
+                    EmptyValues.isEmpty(dependencyRules) && EmptyValues.hasText(e.getDependsOnJobCode());
             if (legacyDependencyFallbackIsRequired) {
                 dependencyRules = List.of(new JobDependencyRuleRequest(e.getDependsOnJobCode(), "SAME_DAY"));
             }
@@ -529,7 +529,7 @@ public class DefaultConsoleTenantConfigCopyService implements ConsoleTenantConfi
             s.setScheduleExpr(e.getScheduleExpr());
             s.setTimezone(e.getTimezone());
             s.setTriggerMode(e.getTriggerMode());
-            String primaryDependencyCode = EmptyValues.isEmpty(Objects.requireNonNull(dependencyRules))
+            String primaryDependencyCode = EmptyValues.isEmpty(dependencyRules)
                     ? null
                     : dependencyRules.getFirst().upstreamJobCode();
             s.setDependsOnJobCode(primaryDependencyCode);

@@ -4,7 +4,6 @@ import static io.github.pinpols.batch.worker.core.support.AbstractStageExecutor.
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
 
 import org.springframework.stereotype.Component;
 
@@ -68,8 +67,7 @@ public class AckDispatchStep implements DispatchStageStep {
         }
         boolean acknowledged = dispatchResult != null && dispatchResult.acknowledged();
         boolean pending = dispatchResult != null && dispatchResult.receiptPending();
-        boolean hasAcknowledgementEvidence = acknowledged
-                || (!pending && receiptCode != null && !EmptyValues.isBlank(Objects.requireNonNull(receiptCode)));
+        boolean hasAcknowledgementEvidence = acknowledged || (!pending && !EmptyValues.isBlank(receiptCode));
         if (hasAcknowledgementEvidence) {
             return persistAcknowledgement(context, dispatchPayload, attrs, fileId, receiptCode);
         }

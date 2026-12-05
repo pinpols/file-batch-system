@@ -88,7 +88,7 @@ public class ProductionRuntimeConfigurationGuard implements SmartInitializingSin
 
     private void requireRemoteEndpoint(String key) {
         String value = environment.getProperty(key);
-        if (value == null || EmptyValues.isBlank(value)) {
+        if (EmptyValues.isBlank(value)) {
             throw new IllegalStateException("FATAL: production endpoint is not configured: " + key);
         }
         String trimmedValue = value.trim();

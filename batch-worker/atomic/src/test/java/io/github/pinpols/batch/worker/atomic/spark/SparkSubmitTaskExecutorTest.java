@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -290,6 +291,27 @@ class SparkSubmitTaskExecutorTest {
                 true)));
         assertThat(r.success()).isFalse();
         assertThat(r.output()).containsEntry("error_code", "CONFIG_INVALID");
+    }
+
+    @Test
+    @DisplayName("白名单配置为 null 时拒绝对应参数，不降级为无限制")
+    void shouldRejectConfiguredInputs_whenAllowlistsNull() {
+        SparkSubmitExecutorProperties props = new SparkSubmitExecutorProperties();
+        props.setEnabled(true);
+        props.setDefaultMaster("local[*]");
+        props.setAllowedConfKeyPrefixes(null);
+        props.setAppArgRegexAllowlist(null);
+        SparkSubmitTaskExecutor executor = new SparkSubmitTaskExecutor(props);
+        for (Map<String, Object> inputs : List.<Map<String, Object>>of(
+                Map.of("sparkConf", Map.of("spark.sql.shuffle.partitions", "4")),
+                Map.of("appArgs", List.of("sample")))) {
+            Map<String, Object> params = new HashMap<>(inputs);
+            params.put("appResource", "s3a://jobs/x.jar");
+            params.put(PipelineRuntimeKeys.DRY_RUN, true);
+            TaskResult result = executor.execute(ctx(params));
+            assertThat(result.success()).isFalse();
+            assertThat(result.output()).containsEntry("error_code", "CONFIG_INVALID");
+        }
     }
 
     @Test

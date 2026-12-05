@@ -38,9 +38,7 @@ public class UnknownExternalOutcomeCloser {
      */
     public boolean close(JobTaskEntity task) {
         JobPartitionEntity partition = jobPartitionMapper.selectById(task.getTenantId(), task.getJobPartitionId());
-        if (partition == null
-                || partition.getCurrentInvocationId() == null
-                || EmptyValues.isBlank(partition.getCurrentInvocationId())) {
+        if (partition == null || EmptyValues.isBlank(partition.getCurrentInvocationId())) {
             return false;
         }
         TaskOutcomeCommand command = TaskOutcomeCommand.builder()

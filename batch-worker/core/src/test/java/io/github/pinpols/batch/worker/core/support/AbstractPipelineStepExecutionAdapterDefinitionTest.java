@@ -156,6 +156,42 @@ class AbstractPipelineStepExecutionAdapterDefinitionTest {
     }
 
     @Test
+    @DisplayName("读取文件抛错时直接传播，不创建 Pipeline 实例")
+    void shouldPropagateFileReadFailureBeforeCreatingRun() {
+        IllegalStateException failure = new IllegalStateException("file read failed");
+        when(files.loadFileRecord("tenant-a", 77L)).thenThrow(failure);
+        StepExecutionRequest executionRequest = request(Map.of(
+                PipelineRuntimeKeys.FILE_ID,
+                77L,
+                SystemPipelineTaskKeys.CODE,
+                "IMPORT",
+                SystemPipelineTaskKeys.VERSION,
+                1));
+
+        assertThatThrownBy(() -> adapter().execute(executionRequest)).isSameAs(failure);
+        verify(runs, never()).createPipelineInstance(any());
+    }
+
+    @Test
+    @DisplayName("阶段抛错时标记已创建的 Pipeline 失败并返回失败响应")
+    void shouldCloseCreatedRunWhenStageThrows() {
+        TestAdapter adapter = spy(adapter());
+        ExecutionContext context = mock(ExecutionContext.class);
+        doReturn(context).when(adapter).buildContext(any(), any(), any());
+        doThrow(new IllegalStateException("stage failed")).when(adapter).executeStages(context);
+        PipelineRunFence run = new PipelineRunFence(901L, OffsetDateTime.parse("2026-11-03T00:00:00Z"));
+        when(runs.createPipelineInstance(any())).thenReturn(run);
+
+        StepExecutionRequest executionRequest =
+                request(Map.of(SystemPipelineTaskKeys.CODE, "IMPORT", SystemPipelineTaskKeys.VERSION, 1));
+        StepExecutionResponse response = adapter.execute(executionRequest);
+
+        assertThat(response.success()).isFalse();
+        assertThat(response.code()).isEqualTo("UNEXPECTED");
+        verify(runs).markPipelineFailed(eq(run), any(), any());
+    }
+
+    @Test
     @DisplayName("致命校验没有错误码时仍走失败落库，返回既有兜底码且不能标记成功")
     @SuppressWarnings("unchecked")
     void shouldFailPipelineWithoutSuccessWrite_whenFatalVerifierHasNoErrorCode() {

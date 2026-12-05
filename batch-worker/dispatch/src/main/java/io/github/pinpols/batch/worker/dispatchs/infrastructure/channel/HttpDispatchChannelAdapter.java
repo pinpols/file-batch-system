@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -157,14 +156,14 @@ public class HttpDispatchChannelAdapter implements DispatchChannelAdapter {
         if ("API_PUSH".equalsIgnoreCase(ct)) {
             Object apiKey = channelConfig.get("api_push_api_key");
             String apiKeyPresenceText = apiKey == null ? null : String.valueOf(apiKey);
-            if (apiKey != null && !EmptyValues.isBlank(Objects.requireNonNull(apiKeyPresenceText))) {
+            if (apiKey != null && !EmptyValues.isBlank(apiKeyPresenceText)) {
                 String rawApiKey = String.valueOf(apiKey);
                 String normalizedApiKey = rawApiKey.trim();
                 builder.addHeader("X-Api-Key", normalizedApiKey);
             }
             Object authorization = channelConfig.get("authorization");
             String authorizationPresenceText = authorization == null ? null : String.valueOf(authorization);
-            if (authorization != null && !EmptyValues.isBlank(Objects.requireNonNull(authorizationPresenceText))) {
+            if (authorization != null && !EmptyValues.isBlank(authorizationPresenceText)) {
                 String rawAuthorization = String.valueOf(authorization);
                 String normalizedAuthorization = rawAuthorization.trim();
                 builder.addHeader("Authorization", normalizedAuthorization);

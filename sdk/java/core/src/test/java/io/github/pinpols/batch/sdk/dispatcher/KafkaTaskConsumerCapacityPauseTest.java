@@ -182,9 +182,9 @@ class KafkaTaskConsumerCapacityPauseTest {
                 byte[] v3 = ("{\"taskId\":42,\"tenantId\":\"tx\",\"jobCode\":\"job-1\",\"taskType\":\"task-type\","
                                 + "\"taskInstanceId\":\"ti\",\"schemaVersion\":\"v3\"}")
                         .getBytes(StandardCharsets.UTF_8);
-                boolean keepGoing = consumer.handleRecordAndMaybeCommit(
+                KafkaTaskConsumer.PartitionBatchAction action = consumer.handleRecordAndMaybeCommit(
                         new ConsumerRecord<>("batch.task.dispatch.tx.t0", 0, 5, "k", v3));
-                assertThat(keepGoing).isFalse();
+                assertThat(action).isEqualTo(KafkaTaskConsumer.PartitionBatchAction.DEFER_REMAINING);
                 assertThat(mockConsumer.paused()).containsExactly(withheld);
 
                 // act: 容量满 → pause 整个 assignment;再跌破 → resume

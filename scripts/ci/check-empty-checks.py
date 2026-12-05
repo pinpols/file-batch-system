@@ -25,6 +25,7 @@ import tempfile
 
 
 CHECK_PATTERNS = (
+    ("容空判定内嵌非空断言", re.compile(r"\b(?:Sdk)?EmptyValues\.(?:is(?:Not)?(?:Empty|Blank)|hasText)\s*\(\s*Objects\.requireNonNull\s*\(", re.IGNORECASE)),
     ("字符串 / 集合空判断", re.compile(r"(?:\.isEmpty\s*\(\)|\.isBlank\s*\(\))")),
     (
         "集合大小判断",

@@ -129,8 +129,7 @@ public class FileGovernanceRepository {
                 .runningStatus(FileDispatchRunStatus.RUNNING.code())
                 .compensatingStatus(FileDispatchRunStatus.COMPENSATING.code())
                 .build();
-        Long count = fileGovernanceMapper.countActivePipelineInstances(statementParams);
-        return count == null ? 0L : count;
+        return fileGovernanceMapper.countActivePipelineInstances(statementParams);
     }
 
     public long countPendingDispatchRecords(String tenantId, Long fileId) {
@@ -144,8 +143,7 @@ public class FileGovernanceRepository {
                 .dispatchSentStatus(FileDispatchStatus.SENT.name())
                 .receiptPendingStatus(FileReceiptStatus.PENDING.name())
                 .build();
-        Long count = fileGovernanceMapper.countPendingDispatchRecords(statementParams);
-        return count == null ? 0L : count;
+        return fileGovernanceMapper.countPendingDispatchRecords(statementParams);
     }
 
     public FileGovernanceViews.DispatchRecordRow loadLatestDispatchRecord(
@@ -240,52 +238,30 @@ public class FileGovernanceRepository {
     }
 
     public long countArrivalDelayViolations(String tenantId, long thresholdSeconds) {
-        if (!EmptyValues.hasText(tenantId)) {
-            return 0L;
-        }
-        Long count = fileGovernanceMapper.countArrivalDelayViolations(tenantId, thresholdSeconds);
-        return count == null ? 0L : count;
+        return fileGovernanceMapper.countArrivalDelayViolations(tenantId, thresholdSeconds);
     }
 
     public long maxArrivalDelaySeconds(String tenantId) {
-        if (!EmptyValues.hasText(tenantId)) {
-            return 0L;
-        }
-        Long maxDelay = fileGovernanceMapper.selectMaxArrivalDelaySeconds(tenantId);
-        return maxDelay == null ? 0L : maxDelay;
+        return fileGovernanceMapper.selectMaxArrivalDelaySeconds(tenantId);
     }
 
     public List<FileGovernanceViews.ArrivalDelaySampleRow> selectArrivalDelaySamples(
             String tenantId, long thresholdSeconds, int limit) {
-        if (!EmptyValues.hasText(tenantId)) {
-            return List.of();
-        }
         return fileGovernanceMapper.selectArrivalDelaySamples(tenantId, thresholdSeconds, limit);
     }
 
     public long countProcessingDelayViolations(String tenantId, long thresholdSeconds, long maxAgeSeconds) {
-        if (!EmptyValues.hasText(tenantId)) {
-            return 0L;
-        }
-        Long count = fileGovernanceMapper.countProcessingDelayViolations(
+        return fileGovernanceMapper.countProcessingDelayViolations(
                 tenantId, thresholdSeconds, maxAgeSeconds, FileDispatchRunStatus.RUNNING.code());
-        return count == null ? 0L : count;
     }
 
     public long maxProcessingDelaySeconds(String tenantId, long maxAgeSeconds) {
-        if (!EmptyValues.hasText(tenantId)) {
-            return 0L;
-        }
-        Long maxDelay = fileGovernanceMapper.selectMaxProcessingDelaySeconds(
+        return fileGovernanceMapper.selectMaxProcessingDelaySeconds(
                 tenantId, maxAgeSeconds, FileDispatchRunStatus.RUNNING.code());
-        return maxDelay == null ? 0L : maxDelay;
     }
 
     public List<FileGovernanceViews.ProcessingDelaySampleRow> selectProcessingDelaySamples(
             String tenantId, long thresholdSeconds, long maxAgeSeconds, int limit) {
-        if (!EmptyValues.hasText(tenantId)) {
-            return List.of();
-        }
         FileGovernanceProcessingDelayQuery queryParams = FileGovernanceProcessingDelayQuery.builder()
                 .tenantId(tenantId)
                 .thresholdSeconds(thresholdSeconds)

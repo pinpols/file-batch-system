@@ -1,7 +1,6 @@
 package io.github.pinpols.batch.console.domain.notification.service;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -56,7 +55,7 @@ public class TerminalNotificationArchiveService {
         int remaining = Math.max(1, properties.getBatchSize());
         int tenantLimit = Math.min(TENANT_PAGE_SIZE, remaining);
         List<String> tenants = archive.enabledTenants(afterTenant, tenantLimit);
-        if (EmptyValues.isEmpty(Objects.requireNonNull(tenants))) {
+        if (EmptyValues.isEmpty(tenants)) {
             afterTenant = "";
             tenants = archive.enabledTenants(afterTenant, tenantLimit);
         }

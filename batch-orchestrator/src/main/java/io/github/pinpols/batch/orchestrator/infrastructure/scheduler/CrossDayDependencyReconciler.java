@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -118,9 +117,8 @@ public class CrossDayDependencyReconciler {
                 ? workflowMappers.workflowNodeMapper.selectByWorkflowDefinitionIdAndNodeCode(
                         workflowRun.getWorkflowDefinitionId(), nodeRun.getNodeCode())
                 : snapshot.node(nodeRun.getNodeCode());
-        boolean nodeHasNoCrossDayDependencies = workflowNode == null
-                || workflowNode.getCrossDayDependencies() == null
-                || EmptyValues.isBlank(Objects.requireNonNull(workflowNode.getCrossDayDependencies()));
+        boolean nodeHasNoCrossDayDependencies =
+                workflowNode == null || EmptyValues.isBlank(workflowNode.getCrossDayDependencies());
         if (nodeHasNoCrossDayDependencies) {
             // 无可用依赖声明时失败关闭，避免无依据地派发。
             markFailed(nodeRun, "CROSS_DAY_DEP_SPEC_MISSING", now);

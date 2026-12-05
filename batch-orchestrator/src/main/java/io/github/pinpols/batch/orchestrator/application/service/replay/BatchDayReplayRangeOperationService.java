@@ -6,7 +6,6 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -166,7 +165,7 @@ public class BatchDayReplayRangeOperationService {
         List<PreparedDay> executableDays = preparedDays.stream()
                 .filter(day -> day.preview() != null && day.preview().totalCount() > 0)
                 .toList();
-        if (EmptyValues.isEmpty(Objects.requireNonNull(executableDays))) {
+        if (EmptyValues.isEmpty(executableDays)) {
             throw BizException.of(ResultCode.NOT_FOUND, "error.batch_day_replay.no_candidates");
         }
         if (previewTokenMapper.consume(command.tenantId(), tokenHash, now) != 1) {
