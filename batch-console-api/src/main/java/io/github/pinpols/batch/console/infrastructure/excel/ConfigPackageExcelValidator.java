@@ -1,5 +1,7 @@
 package io.github.pinpols.batch.console.infrastructure.excel;
 
+import static io.github.pinpols.batch.console.infrastructure.workflow.DefaultSingleJobWorkflowProvisioner.DEFAULT_CALENDAR_CODE;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -40,6 +42,7 @@ import io.github.pinpols.batch.console.domain.job.mapper.BusinessCalendarMapper;
 import io.github.pinpols.batch.console.domain.job.mapper.JobDefinitionMapper;
 import io.github.pinpols.batch.console.domain.job.support.BatchWindowRules;
 import io.github.pinpols.batch.console.domain.job.view.ConsoleJobConfigViews.BatchWindowRow;
+import io.github.pinpols.batch.console.domain.job.view.ConsoleJobConfigViews.CalendarQueryRow;
 import io.github.pinpols.batch.console.domain.job.view.JobDefinitionView;
 import io.github.pinpols.batch.console.domain.ops.mapper.ResourceQueueMapper;
 import io.github.pinpols.batch.console.domain.workflow.mapper.WorkflowDefinitionMapper;
@@ -863,15 +866,23 @@ public class ConfigPackageExcelValidator {
                 .collect(Collectors.toSet());
         Set<String> fileTemplatesInExcel = ConfigPackageExcelRowValidators.buildFileTemplateKeys(rows.fileTemplates());
         Set<String> queueCodesInExcel = extractCodes(rows.resourceQueues(), COL_QUEUE_CODE);
-        Set<String> calendarCodesInExcel = rows.businessCalendars().stream()
-                .map(r -> CodeNormalizer.toConfigFormOrNull(r.get(COL_CALENDAR_CODE)))
-                .filter(EmptyValues::hasText)
-                .collect(Collectors.toSet());
+        Map<String, Boolean> packageCalendars = new LinkedHashMap<>();
+        for (Map<String, String> calendar : rows.businessCalendars()) {
+            String code = CodeNormalizer.toConfigFormOrNull(calendar.get(COL_CALENDAR_CODE));
+            // 行校验已确认布尔值合法，这里沿用相同的缺省值与解析规则。
+            Boolean enabled =
+                    SingleSheetExcelCellParsers.optionalBoolean(calendar, COL_ENABLED, true, new ArrayList<>());
+            if (!hasText(calendar.get(COL_ENABLED))) {
+                CalendarQueryRow existing = businessCalendarMapper.selectByTenantAndCalendarCode(tenantId, code);
+                if (existing != null) enabled = existing.enabled();
+            }
+            packageCalendars.put(code, enabled);
+        }
         Set<String> windowCodesInExcel = extractCodes(rows.batchWindows(), COL_WINDOW_CODE);
         List<WorkbookIssue> issues = new ArrayList<>();
 
-        WorkbookReferenceCodes references = new WorkbookReferenceCodes(
-                jobCodesInExcel, queueCodesInExcel, calendarCodesInExcel, windowCodesInExcel);
+        WorkbookReferenceCodes references =
+                new WorkbookReferenceCodes(jobCodesInExcel, queueCodesInExcel, packageCalendars, windowCodesInExcel);
         addJobDependencyIssues(tenantId, rows.jobs(), references, issues);
         int wfDefRowNo = 2;
         for (Map<String, String> row : rows.workflowDefinitions()) {
@@ -890,15 +901,15 @@ public class ConfigPackageExcelValidator {
             }
             String calendarCode = CodeNormalizer.toConfigFormOrNull(row.get(COL_CALENDAR_CODE));
             boolean referencedCalendarIsMissing = EmptyValues.hasText(calendarCode)
-                    && !calendarCodesInExcel.contains(calendarCode)
-                    && !businessCalendarExists(tenantId, calendarCode);
+                    && !activeCalendarAfterImport(tenantId, calendarCode, packageCalendars);
             if (referencedCalendarIsMissing) {
                 int issueRowNo = excelRowNo(row, wfDefRowNo);
                 issues.add(new WorkbookIssue(
                         WF_DEF_SHEET,
                         issueRowNo,
                         COL_CALENDAR_CODE,
-                        "calendar_code references unknown business_calendar: " + calendarCode));
+                        "calendar_code requires an enabled business_calendar in this tenant or workbook: "
+                                + calendarCode));
             }
             wfDefRowNo++;
         }
@@ -964,15 +975,20 @@ public class ConfigPackageExcelValidator {
         }
         addUpstreamJobIssues(tenantId, row, rowNo, references, issues);
         String calendarCode = CodeNormalizer.toConfigFormOrNull(row.get(COL_CALENDAR_CODE));
+        if (!hasText(calendarCode)) {
+            String jobCode = normalize(row.get(COL_JOB_CODE));
+            if (jobDefinitionMapper.selectByUniqueKey(tenantId, jobCode) == null) {
+                calendarCode = DEFAULT_CALENDAR_CODE;
+            }
+        }
         boolean referencedCalendarIsMissing = hasText(calendarCode)
-                && !references.calendarCodes().contains(calendarCode)
-                && !businessCalendarExists(tenantId, calendarCode);
+                && !activeCalendarAfterImport(tenantId, calendarCode, references.packageCalendars());
         if (referencedCalendarIsMissing) {
             issues.add(new WorkbookIssue(
                     JOB_SHEET,
                     rowNo,
                     COL_CALENDAR_CODE,
-                    "calendar_code references unknown business_calendar: " + calendarCode));
+                    "calendar_code requires an enabled business_calendar in this tenant or workbook: " + calendarCode));
         }
         String windowCode = normalize(row.get(COL_WINDOW_CODE));
         boolean referencedWindowIsMissing = hasText(windowCode)
@@ -1113,7 +1129,10 @@ public class ConfigPackageExcelValidator {
         return resourceQueueMapper.selectByUniqueKey(tenantId, queueCode) != null;
     }
 
-    private boolean businessCalendarExists(String tenantId, String calendarCode) {
+    private boolean activeCalendarAfterImport(
+            String tenantId, String calendarCode, Map<String, Boolean> packageCalendars) {
+        Boolean enabled = packageCalendars.get(calendarCode);
+        if (enabled != null) return enabled;
         return businessCalendarMapper.selectActiveByTenantAndCalendarCode(tenantId, calendarCode) != null;
     }
 
@@ -1221,11 +1240,14 @@ public class ConfigPackageExcelValidator {
 
     /** 同一工作簿内的有效配置编码优先于数据库回查，四类身份不能相互混用。 */
     private record WorkbookReferenceCodes(
-            Set<String> jobCodes, Set<String> queueCodes, Set<String> calendarCodes, Set<String> windowCodes) {
+            Set<String> jobCodes,
+            Set<String> queueCodes,
+            Map<String, Boolean> packageCalendars,
+            Set<String> windowCodes) {
         private WorkbookReferenceCodes {
             Objects.requireNonNull(jobCodes, "jobCodes");
             Objects.requireNonNull(queueCodes, "queueCodes");
-            Objects.requireNonNull(calendarCodes, "calendarCodes");
+            Objects.requireNonNull(packageCalendars, "packageCalendars");
             Objects.requireNonNull(windowCodes, "windowCodes");
         }
     }
