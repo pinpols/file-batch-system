@@ -114,6 +114,7 @@ public class ConfigPackageExcelWorkbookWriter {
     private final List<ConfigPackageSheetSpecs.SheetDef> sheetDefs;
     private final List<ConfigPackageSheetSpecs.SheetDef> exportSheetDefs;
     private final List<ConfigPackageSheetSpecs.SheetDef> allSheetDefs;
+    private final boolean mixedFileDirections;
     private final MessageSource messageSource;
     private final ConfigPackageWorkbookSupplementWriter supplementWriter;
     private final ConfigPackageSheetSpecs sheetSpecs;
@@ -128,6 +129,11 @@ public class ConfigPackageExcelWorkbookWriter {
         this.sheetSpecs = new ConfigPackageSheetSpecs(messageSource);
         this.allSheetDefs = sheetSpecs.build();
         this.sheetDefs = sheetSpecs.project(scenarios);
+        Set<String> normalized = ConfigPackageSampleDataFactory.normalizeScenarios(scenarios);
+        this.mixedFileDirections = normalized.contains("ALL")
+                || normalized.contains("WORKFLOW")
+                || (normalized.stream().anyMatch(value -> value.startsWith("IMPORT"))
+                        && normalized.stream().anyMatch(value -> value.startsWith("EXPORT")));
         // 若列表列有值，则优先使用该列而不是标量投影。
         // 保留已退役工作表定义，仅用于识别并拒绝包含这些工作表的上传。
         this.exportSheetDefs = sheetDefs.stream()
@@ -160,7 +166,7 @@ public class ConfigPackageExcelWorkbookWriter {
                 int sourceIndex = sheetIndex(def.name());
                 writeDataSheet(wb, def, sheetDataList.get(sourceIndex), locale);
             }
-            supplementWriter.createReadmeSheet(wb, locale);
+            supplementWriter.createFocusedReadmeSheet(wb, locale, exportSheetDefs);
             supplementWriter.createFillOrderSheet(wb, exportSheetDefs);
             supplementWriter.createDependencyGuideSheet(wb);
             supplementWriter.createFiveWorkerExampleSheet(wb);
@@ -198,7 +204,7 @@ public class ConfigPackageExcelWorkbookWriter {
             for (ConfigPackageSheetSpecs.SheetDef def : exportSheetDefs) {
                 writeDataSheet(wb, def, List.of(), locale);
             }
-            supplementWriter.createReadmeSheet(wb, locale);
+            supplementWriter.createFocusedReadmeSheet(wb, locale, exportSheetDefs);
             supplementWriter.createFillOrderSheet(wb, exportSheetDefs);
             supplementWriter.createDependencyGuideSheet(wb);
             supplementWriter.createFiveWorkerExampleSheet(wb);
@@ -393,7 +399,20 @@ public class ConfigPackageExcelWorkbookWriter {
                         guide,
                         appliesToFor(spec.name(), colName),
                         fillExampleFor(spec.name(), colName, guide));
-                writeGuideRow(row, rowData, styles);
+                writeGuideRow(row, rowData, styles, ci);
+                if ("query_param_schema".equals(colName) && mixedFileDirections) {
+                    Row exportRow = sheet.createRow(rowIdx++);
+                    GuideRowData export = new GuideRowData(
+                            spec.name(),
+                            EMPTY,
+                            colName,
+                            guide,
+                            "EXPORT",
+                            ConfigPackageSheetSpecs.EXAMPLE_EXPORT_QUERY_PARAM_SCHEMA);
+                    writeGuideRow(exportRow, export, styles, ci);
+                    writeGuideCell(exportRow, 7, export.fillExample(), styles.body());
+                    writeGuideCell(row, 8, "IMPORT", styles.body());
+                }
             }
             int sectionEnd = rowIdx - 1;
             // 单 sheet 多列时合并第一列；单列 sheet 无需合并
@@ -438,16 +457,19 @@ public class ConfigPackageExcelWorkbookWriter {
         }
     }
 
-    private void writeGuideRow(Row row, GuideRowData rowData, GuideStyles styles) {
+    private void writeGuideRow(Row row, GuideRowData rowData, GuideStyles styles, int columnIndex) {
         ConsoleExcelStyles.ColumnGuide guide = rowData.guide();
         boolean isRequired = guide != null && guide.required();
         writeGuideCell(row, 0, rowData.sectionLabel(), styles.body());
         if (EmptyValues.isNotBlank(rowData.sectionLabel())) {
-            addSheetLink(row.getCell(0), rowData.sheetName());
+            addSheetLink(row.getCell(0), rowData.sheetName(), 0);
         }
         writeGuideCell(row, 1, rowData.columnName(), styles.body());
-        addSheetLink(row.getCell(1), rowData.sheetName());
-        writeGuideCell(row, 2, isRequired ? "★ 必填" : "选填", isRequired ? styles.required() : styles.optional());
+        addSheetLink(row.getCell(1), rowData.sheetName(), columnIndex);
+        boolean cronExpression =
+                JOB_SHEET.equals(rowData.sheetName()) && COL_SCHEDULE_EXPR.equals(rowData.columnName());
+        String requirement = cronExpression ? "CRON 时必填" : (isRequired ? "★ 必填" : "选填");
+        writeGuideCell(row, 2, requirement, isRequired ? styles.required() : styles.optional());
         writeGuideCell(row, 3, guideLevelFor(rowData.sheetName(), rowData.columnName(), isRequired), styles.body());
         writeGuideCell(row, 4, guideOrEmpty(guide, ConsoleExcelStyles.ColumnGuide::formatHint), styles.body());
         writeGuideCell(row, 5, guide == null ? EMPTY : joinAllowedValues(guide), styles.body());
@@ -459,7 +481,7 @@ public class ConfigPackageExcelWorkbookWriter {
                 9,
                 guide == null // empty-check: allow - Sonar S2259
                         ? EMPTY
-                        : defaultBehaviorFor(rowData.columnName(), guide),
+                        : cronExpression ? "CRON 时不可留空；MANUAL 时可留空。" : defaultBehaviorFor(rowData.columnName(), guide),
                 styles.body());
         writeGuideCell(row, 10, rowData.fillExample() == null ? EMPTY : rowData.fillExample(), styles.body());
     }
@@ -612,10 +634,11 @@ public class ConfigPackageExcelWorkbookWriter {
         cell.setCellStyle(style);
     }
 
-    private static void addSheetLink(Cell cell, String targetSheetName) {
+    private static void addSheetLink(Cell cell, String targetSheetName, int columnIndex) {
         CreationHelper creationHelper = cell.getSheet().getWorkbook().getCreationHelper();
         Hyperlink link = creationHelper.createHyperlink(HyperlinkType.DOCUMENT);
-        link.setAddress("'" + targetSheetName.replace("'", "''") + "'!A1");
+        link.setAddress("'" + targetSheetName.replace("'", "''") + "'!"
+                + CellReference.convertNumToColString(columnIndex) + "1");
         cell.setHyperlink(link);
     }
 }

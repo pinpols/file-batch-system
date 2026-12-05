@@ -267,7 +267,7 @@ public final class ConfigPackageSheetSpecs {
      * export 的 query_param_schema：JSON Schema 参数声明，或 sqlTemplateExport.cursorColumn /
      * jdbcMappedExport。
      */
-    private static final String EXAMPLE_EXPORT_QUERY_PARAM_SCHEMA = GUIDANCE.fragment("exportQueryParamSchema");
+    static final String EXAMPLE_EXPORT_QUERY_PARAM_SCHEMA = GUIDANCE.fragment("exportQueryParamSchema");
 
     /** export 的 default_query_sql：命名参数 :tenantId/:batchNo，单条安全 SELECT。 */
     private static final String EXAMPLE_EXPORT_QUERY_SQL = GUIDANCE.fragment("exportQuerySql");
@@ -278,7 +278,7 @@ public final class ConfigPackageSheetSpecs {
     /** 渠道示例配置；真实凭据不得写入或从配置包导出。 */
     private static final String EXAMPLE_CHANNEL_CONFIG_JSON = GUIDANCE.fragment("channelConfigJson");
 
-    /** job default_params：IMPORT/EXPORT 用 templateCode 引用 file_template_config。 */
+    /** job default_params：IMPORT/EXPORT 用 templateCode 引用 file_template_config；修改 template_code 后请同步修改 templateCode。 */
     private static final String EXAMPLE_JOB_DEFAULT_PARAMS = GUIDANCE.fragment("jobDefaultParams");
 
     /** PROCESS 步骤 step_params：targetSchema/targetTable/sql/columnMappings。 */
@@ -295,22 +295,9 @@ public final class ConfigPackageSheetSpecs {
             Map.entry(
                     FILE_TEMPLATE_SHEET,
                     Map.ofEntries(
-                            Map.entry("field_mappings", """
-                  IMPORT: %s
-                  EXPORT: %s
-                  """.formatted(
-                                    EXAMPLE_IMPORT_FIELD_MAPPINGS, EXAMPLE_EXPORT_FIELD_MAPPINGS).stripTrailing()),
-                            Map.entry(
-                                    "query_param_schema",
-                                    """
-                  IMPORT: %s
-                  EXPORT: %s
-                  """.formatted(EXAMPLE_IMPORT_QUERY_PARAM_SCHEMA, EXAMPLE_EXPORT_QUERY_PARAM_SCHEMA)
-                                            .stripTrailing()),
                             Map.entry("validation_rule_set", EXAMPLE_IMPORT_VALIDATION_RULE_SET),
                             Map.entry("default_query_sql", EXAMPLE_EXPORT_QUERY_SQL))),
-            Map.entry(CHANNEL_SHEET, Map.of(COL_CONFIG_JSON, EXAMPLE_CHANNEL_CONFIG_JSON)),
-            Map.entry(JOB_SHEET, Map.of(COL_DEFAULT_PARAMS, EXAMPLE_JOB_DEFAULT_PARAMS)));
+            Map.entry(CHANNEL_SHEET, Map.of(COL_CONFIG_JSON, EXAMPLE_CHANNEL_CONFIG_JSON)));
 
     private static final Set<String> FILE_TEMPLATE_TYPES = DictEnum.codes(FileTemplateType.class);
     private static final Set<String> FILE_FORMAT_TYPES = DictEnum.codes(FileTemplateFormat.class);
@@ -471,7 +458,65 @@ public final class ConfigPackageSheetSpecs {
                 replaceGuideChoices(guides, ConfigPackageExcelSchema.FileTemplate.COL_TEMPLATE_TYPE, focusedTypes);
             }
         }
+        boolean exportOnly = !scenarios.contains(SCENARIO_WORKFLOW)
+                && scenarios.stream().anyMatch(value -> value.startsWith(SCENARIO_EXPORT))
+                && scenarios.stream().noneMatch(value -> value.startsWith(SCENARIO_IMPORT));
+        if (FILE_TEMPLATE_SHEET.equals(definition.name())) {
+            String column = ConfigPackageExcelSchema.FileTemplate.COL_FIELD_MAPPINGS;
+            ColumnGuide guide = guides.get(column);
+            boolean fixedWidth = focusedFormats
+                    .filter(formats -> formats.equals(Set.of("FIXED_WIDTH")))
+                    .isPresent();
+            String example = mappingExample(exportOnly ? SCENARIO_EXPORT : SCENARIO_IMPORT, fixedWidth);
+            guides.put(
+                    column,
+                    new ColumnGuide(
+                            guide.required(),
+                            guide.readOnly(),
+                            guide.description(),
+                            guide.formatHint(),
+                            example,
+                            guide.allowedValues()));
+            replaceExample(
+                    guides,
+                    "query_param_schema",
+                    exportOnly ? EXAMPLE_EXPORT_QUERY_PARAM_SCHEMA : EXAMPLE_IMPORT_QUERY_PARAM_SCHEMA);
+        } else if (JOB_SHEET.equals(definition.name())) {
+            String direction = exportOnly ? SCENARIO_EXPORT : SCENARIO_IMPORT;
+            Optional<ConfigPackageFileScenario> profile = fileProfiles(scenarios).stream()
+                    .filter(file -> direction.equals(file.direction()))
+                    .sorted()
+                    .findFirst();
+            boolean generic = scenarios.contains(direction) || scenarios.contains(SCENARIO_WORKFLOW);
+            String format = generic
+                    ? "DELIMITED"
+                    : profile.map(file -> file.format().code()).orElse("DELIMITED");
+            String example = generic || profile.isPresent()
+                    ? "{\"templateCode\":\"" + ConfigPackageSampleDataFactory.sampleTemplateCode(direction, format)
+                            + "\"}"
+                    : "{}";
+            replaceExample(guides, COL_DEFAULT_PARAMS, example);
+        }
         return new SheetDef(definition.name(), columns, Map.copyOf(guides), validationApplier);
+    }
+
+    private static void replaceExample(Map<String, ColumnGuide> guides, String column, String example) {
+        guides.computeIfPresent(
+                column,
+                (key, guide) -> new ColumnGuide(
+                        guide.required(),
+                        guide.readOnly(),
+                        guide.description(),
+                        guide.formatHint(),
+                        example,
+                        guide.allowedValues()));
+    }
+
+    static String mappingExample(String direction, boolean fixedWidth) {
+        if (SCENARIO_EXPORT.equals(direction)) {
+            return EXAMPLE_EXPORT_FIELD_MAPPINGS;
+        }
+        return fixedWidth ? GUIDANCE.fragment("fixedWidthImportFieldMappings") : EXAMPLE_IMPORT_FIELD_MAPPINGS;
     }
 
     /** 模板投影与工作簿解析共用的必需结构列。 */
@@ -1104,7 +1149,9 @@ public final class ConfigPackageSheetSpecs {
                                 // 与 ScheduleType enum / SCHEDULE_TYPES 对齐：
                                 // CRON / FIXED_RATE / MANUAL（不再包含历史值 EVENT / ONE_TIME，validator 已拒收）
                                 SCHEDULE_TYPE_DROPDOWN)),
-                Map.entry(COL_SCHEDULE_EXPR, optionalColumn("调度表达式，CRON 时填写。", GUIDE_STR, "0 2 * * *")),
+                Map.entry(
+                        COL_SCHEDULE_EXPR,
+                        optionalColumn("CRON 时必填，使用 Quartz 六或七段；示例为每天凌晨 2 点。", GUIDE_STR, "0 0 2 * * ?")),
                 Map.entry(
                         COL_DEPENDS_ON_JOB_CODE,
                         optionalColumn("上游作业编码；填写后 scheduled fire 前会等待同 bizDate 上游就绪。", GUIDE_STR, GUIDE_JOB_EXAMPLE)),
@@ -1147,7 +1194,7 @@ public final class ConfigPackageSheetSpecs {
                 Map.entry(
                         COL_DEFAULT_PARAMS,
                         optionalColumn(
-                                "默认参数 JSON（新建时设置，更新时忽略）。IMPORT/EXPORT 用 templateCode 引用 file_template_config。",
+                                "默认参数 JSON（新建时设置，更新时忽略）。IMPORT/EXPORT 用 templateCode 引用 file_template_config；修改 template_code 后请同步修改 templateCode。",
                                 GUIDE_JSON,
                                 EXAMPLE_JOB_DEFAULT_PARAMS)),
                 Map.entry(
@@ -1279,7 +1326,7 @@ public final class ConfigPackageSheetSpecs {
     }
 
     private Map<String, ColumnGuide> buildFileTemplateGuides() {
-        return Map.ofEntries(
+        Map<String, ColumnGuide> guides = Map.ofEntries(
                 Map.entry(COL_TENANT_ID, optionalColumn(GUIDE_TENANT_DESC, GUIDE_STR, GUIDE_TENANT_EXAMPLE)),
                 Map.entry("template_code", requiredColumn("文件模板唯一编码。", GUIDE_STR, "TPL_IMPORT_CUSTOMER")),
                 Map.entry("template_name", requiredColumn("文件模板名称。", GUIDE_STR, "客户导入模板")),
@@ -1320,7 +1367,7 @@ public final class ConfigPackageSheetSpecs {
                         "field_mappings",
                         optionalColumn(
                                 "字段映射 JSON。IMPORT 用 source(name)/targetColumn/type/required/maxLength/format；EXPORT"
-                                        + " 用 sourceColumn/header/type/format(numberFormat 如 #,##0.00)。两套结构不同，见填写示例列。",
+                                        + " 用 sourceColumn/header/type/format(numberFormat 如 #,##0.00)。两套结构不同；填写示例为当前方向的 JSON，多方向时默认展示 IMPORT。",
                                 GUIDE_JSON,
                                 EXAMPLE_IMPORT_FIELD_MAPPINGS)),
                 Map.entry(
@@ -1341,7 +1388,7 @@ public final class ConfigPackageSheetSpecs {
                         optionalColumn(
                                 "查询参数 JSON。IMPORT 用 jdbcMappedImport(schema/table/columnMappings/"
                                         + "conflictColumns/systemBindings)；EXPORT 用 JSON Schema 参数声明或 "
-                                        + "sqlTemplateExport.cursorColumn / jdbcMappedExport。两套结构不同，见填写示例列。",
+                                        + "sqlTemplateExport.cursorColumn / jdbcMappedExport。两套结构不同；填写示例为当前方向的 JSON，多方向时默认展示 IMPORT。",
                                 GUIDE_JSON,
                                 EXAMPLE_IMPORT_QUERY_PARAM_SCHEMA)),
                 Map.entry(
@@ -1372,6 +1419,7 @@ public final class ConfigPackageSheetSpecs {
                         optionalColumn(GUIDE_ENABLED_DESC, GUIDE_BOOL, GUIDE_TRUE, GUIDE_TRUE, GUIDE_FALSE)),
                 Map.entry(COL_VERSION, optionalColumn("版本号。", GUIDE_INT, GUIDE_VERSION_ONE)),
                 Map.entry(COL_DESCRIPTION, optionalColumn(GUIDE_DESC_DESC, GUIDE_STR, "客户导入文件模板")));
+        return guides;
     }
 
     private Map<String, ColumnGuide> buildWfDefGuides() {
