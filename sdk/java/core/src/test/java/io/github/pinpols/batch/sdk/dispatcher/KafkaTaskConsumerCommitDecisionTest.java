@@ -72,13 +72,13 @@ class KafkaTaskConsumerCommitDecisionTest {
         when(dispatcher.onMessage(any())).thenReturn(TaskDispatcher.DispatchDecision.RETRY_LATER);
         @SuppressWarnings("unchecked")
         Consumer<String, byte[]> consumer = mock(Consumer.class);
-        boolean keepGoing;
+        KafkaTaskConsumer.PartitionBatchAction action;
         try (KafkaTaskConsumer kafka = new KafkaTaskConsumer(config, dispatcher, consumer, new ObjectMapper())) {
-            keepGoing = kafka.handleRecordAndMaybeCommit(consumerRecord(11, message("tx")));
+            action = kafka.handleRecordAndMaybeCommit(consumerRecord(11, message("tx")));
         }
 
         TopicPartition tp = new TopicPartition("batch.task.dispatch.tx.t0", 0);
-        assertThat(keepGoing).as("RETRY_LATER defers the current partition").isFalse();
+        assertThat(action).isEqualTo(KafkaTaskConsumer.PartitionBatchAction.DEFER_REMAINING);
         verify(consumer, never()).commitSync(ArgumentMatchers.<Map<TopicPartition, OffsetAndMetadata>>any());
         verify(consumer).seek(tp, 11);
         verify(consumer).pause(Set.of(tp));

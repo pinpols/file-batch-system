@@ -50,7 +50,9 @@ import jakarta.annotation.PostConstruct;
  *       {@code C}，调用子类 {@link #executeStages(Object)} 执行所有阶段。
  *   <li>全部阶段成功 → {@code markPipelineSuccess}；任一阶段失败 → {@code markPipelineFailed}，
  *       记录最后一个成功阶段，供运维定位断点。
- *   <li>任何未捕获异常同样标记 pipeline 失败，不向上透传（转为 {@link StepExecutionResponse} 返回）。
+ *   <li>异常边界从构建业务上下文开始：读取文件、创建实例或创建后发布执行属性抛出的异常向调用方传播，
+ *       不在此处标记实例失败。上下文构建、阶段执行及结果处理抛出的 Exception 进入失败收尾；
+ *       收尾成功时返回失败响应，收尾自身抛出的异常仍向上传播。
  * </ol>
  *
  * <p><b>子类约定</b>：

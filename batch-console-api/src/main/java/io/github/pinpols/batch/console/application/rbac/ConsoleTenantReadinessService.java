@@ -33,7 +33,8 @@ import io.github.pinpols.batch.console.support.persistence.TenantDatabaseContext
  * <ul>
  *   <li><b>template</b>:enabled 模板的关键字段空占位 = blocking;IMPORT/EXPORT 缺 default_query_sql 等 =
  *       blocking。
- *   <li><b>channel</b>:enabled 渠道 config_json 空 / 占位 {@code {}} = blocking;非 NONE 鉴权缺端点 = blocking。
+ *   <li><b>channel</b>:配置了非 NONE 鉴权且 config_json 为空或占位时，启用渠道阻断，停用渠道告警。
+ *       此项只检查配置体是否存在，不校验端点或凭据内容。
  *   <li><b>queue</b>:enabled job 引用的 queue_code 不存在 = blocking(悬空引用)。
  *   <li>disabled 配置仅可疑时进 warning,不阻断(尚未投产)。
  * </ul>

@@ -230,7 +230,7 @@ public class KafkaTaskConsumer implements Runnable, AutoCloseable {
             if (deferredPartitions.contains(tp)) {
                 continue;
             }
-            if (!handleRecordAndMaybeCommit(rec)) {
+            if (handleRecordAndMaybeCommit(rec) == PartitionBatchAction.DEFER_REMAINING) {
                 deferredPartitions.add(tp);
             }
         }
@@ -340,7 +340,12 @@ public class KafkaTaskConsumer implements Runnable, AutoCloseable {
         }
     }
 
-    boolean handleRecordAndMaybeCommit(ConsumerRecord<String, byte[]> rec) {
+    enum PartitionBatchAction {
+        CONTINUE,
+        DEFER_REMAINING
+    }
+
+    PartitionBatchAction handleRecordAndMaybeCommit(ConsumerRecord<String, byte[]> rec) {
         TaskDispatcher.DispatchDecision decision = handleRecord(rec);
         TopicPartition tp = new TopicPartition(rec.topic(), rec.partition());
 
@@ -355,7 +360,7 @@ public class KafkaTaskConsumer implements Runnable, AutoCloseable {
                     rec.topic(),
                     rec.partition(),
                     rec.offset());
-            return false;
+            return PartitionBatchAction.DEFER_REMAINING;
         }
 
         if (decision == TaskDispatcher.DispatchDecision.RETRY_LATER) {
@@ -363,7 +368,7 @@ public class KafkaTaskConsumer implements Runnable, AutoCloseable {
             // resume 后重投(否则 poll 已推进 position,批内后续记录会丢到重启)。**可恢复** —— 置 paused 让
             // applyBackpressure() 在容量 / 平台恢复后 resume 整个 assignment,从本 offset 续消费。
             seekAndPause(rec, tp, "retry-later");
-            return false;
+            return PartitionBatchAction.DEFER_REMAINING;
         }
 
         // 本批已跳过受阻分区的后续消息；其他分区独立提交。
@@ -372,7 +377,7 @@ public class KafkaTaskConsumer implements Runnable, AutoCloseable {
             OffsetAndMetadata committedOffset = new OffsetAndMetadata(nextOffset);
             Map<TopicPartition, OffsetAndMetadata> offsets = Map.of(tp, committedOffset);
             consumer.commitSync(offsets);
-            return true;
+            return PartitionBatchAction.CONTINUE;
         } catch (Exception ex) {
             log.warn(
                     "kafka commitSync failed topic={}, partition={}, offset={} (seeking back for retry): {}",
@@ -384,7 +389,7 @@ public class KafkaTaskConsumer implements Runnable, AutoCloseable {
             // commit,重投也由 task 幂等兜底;若不 seek,consumer position 已越过本批记录,后续 commit
             // 可能把失败记录静默跨过。
             seekAndPause(rec, tp, "commit-failure");
-            return false;
+            return PartitionBatchAction.DEFER_REMAINING;
         }
     }
 
