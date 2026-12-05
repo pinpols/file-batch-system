@@ -4,7 +4,7 @@
 
 | 文档 | 范围 |
 |---|---|
-| [后端 Java 可读性深查](backend-readability-2026-12-05.md) | Worker 异常边界、渠道就绪规则、Workflow 活跃节点来源与 Kafka 批内分区处理 |
+| [后端可读性审查完整性报告](backend-readability-2026-12-05.md) | 生产 Java 分模块覆盖、规则候选与人工发现、整改证据及尚未逐文件审读的范围 |
 | [前后端测试与验收覆盖评审](cross-repo-test-coverage-review-2026-12-04.md) | 两仓主干的测试收集、发布门禁、场景数据及剩余联合验收证据 |
 | [Spring AI 2.1 与 Boot 4.2 升级评估](spring-ai-2-1-boot-4-2-upgrade-assessment-2026-11-23.md) | Anthropic 认证、缓存计费、根 BOM 与平台回归条件 |
 | [三层整改完成度审计](three-layer-remediation-completion-audit-2026-11-22.md) | 性能容量、五类 Worker、后端架构三层整改的完成度、PR4 补强与仍未关闭的目标环境验收 |
