@@ -92,6 +92,58 @@ class ConfigPackageWorkbookGuidanceTest {
     }
 
     @Test
+    @DisplayName("场景工作簿按依赖顺序提供可复制的映射")
+    void shouldProvideCopyableMappings_whenOpeningFocusedWorkbook() throws Exception {
+        for (String scenario : List.of("IMPORT_EXCEL", "EXPORT_EXCEL")) {
+            try (XSSFWorkbook wb = buildSampleTemplate(scenario)) {
+                Sheet order = wb.getSheet(ConfigPackageWorkbookSupplementWriter.SHEET_NAME_FILL_ORDER);
+                assertThat(order.getRow(2).getCell(1).getStringCellValue()).isEqualTo("file_template_config");
+                assertThat(order.getRow(3).getCell(1).getStringCellValue()).isEqualTo("job_definition");
+                String example = fillExampleOf(wb.getSheet("字段说明"), "field_mappings");
+                var mappings = new com.fasterxml.jackson.databind.ObjectMapper()
+                        .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .readTree(example);
+                assertThat(mappings.get(0).has(scenario.startsWith("IMPORT") ? "targetColumn" : "sourceColumn"))
+                        .isTrue();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("首次填写可按引导复制当前场景的示例")
+    void shouldProvideConsistentExamples_whenFollowingGuide() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper()
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        for (String scenario : List.of("IMPORT_EXCEL", "EXPORT_EXCEL")) {
+            try (var wb = buildSampleTemplate(scenario)) {
+                assertThat(wb.getSheetName(wb.getActiveSheetIndex())).isEqualTo("填写顺序");
+                Sheet guide = wb.getSheet("字段说明");
+                assertThat(json.readTree(fillExampleOf(guide, "default_params"))
+                                .path("templateCode")
+                                .asText())
+                        .isEqualTo(cellByHeader(wb.getSheet("file_template_config"), "template_code", 1));
+                String cron = fillExampleOf(guide, "schedule_expr");
+                assertThat(CronExpressionFormatRule.validate(
+                                List.of(java.util.Map.of("schedule_type", "CRON", "schedule_expr", cron))))
+                        .isEmpty();
+                if (scenario.equals("EXPORT_EXCEL")) {
+                    assertThat(json.readTree(fillExampleOf(guide, "query_param_schema"))
+                                    .has("properties"))
+                            .isTrue();
+                }
+            }
+        }
+        try (var wb = buildTemplate()) {
+            Row imp = rowOf(wb.getSheet("字段说明"), "query_param_schema");
+            Row exp = imp.getSheet().getRow(imp.getRowNum() + 1);
+            assertThat(json.readTree(imp.getCell(10).getStringCellValue()).has("jdbcMappedImport"))
+                    .isTrue();
+            assertThat(json.readTree(exp.getCell(10).getStringCellValue()).has("properties"))
+                    .isTrue();
+        }
+    }
+
+    @Test
     @DisplayName("场景模板只包含相关业务 Sheet 和精简列，不暴露平台队列配置")
     void shouldContainScenarioRows_whenBuildingSampleTemplate() throws Exception {
         try (XSSFWorkbook importWb = buildSampleTemplate("IMPORT")) {
@@ -789,7 +841,7 @@ class ConfigPackageWorkbookGuidanceTest {
             assertThat(header.getCell(9).getStringCellValue()).isEqualTo("默认值/留空行为");
             assertThat(header.getCell(10).getStringCellValue()).isEqualTo("填写示例");
             assertThat(rowOf(sheet, "queue_code").getCell(1).getHyperlink().getAddress())
-                    .isEqualTo("'" + ConfigPackageExcelValidator.RESOURCE_QUEUE_SHEET + "'!A1");
+                    .isEqualTo("'" + ConfigPackageExcelValidator.RESOURCE_QUEUE_SHEET + "'!B1");
             assertThat(rowOf(sheet, "template_code").getCell(3).getStringCellValue())
                     .isEqualTo("必填");
             assertThat(rowOf(sheet, "template_code").getCell(9).getStringCellValue())
@@ -808,7 +860,7 @@ class ConfigPackageWorkbookGuidanceTest {
             String fieldMappingsFill = fillExampleOf(sheet, "field_mappings");
             assertThat(fieldMappingsFill)
                     .contains("targetColumn") // import 结构
-                    .contains("sourceColumn") // export 结构
+                    .doesNotContain("sourceColumn", "怎么填:")
                     .doesNotContain("\"source\":\"name\",\"target\":\"NAME\"");
             String queryParamFill = fillExampleOf(sheet, "query_param_schema");
             assertThat(queryParamFill)

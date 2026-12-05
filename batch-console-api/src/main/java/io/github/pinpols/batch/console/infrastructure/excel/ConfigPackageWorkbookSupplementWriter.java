@@ -51,7 +51,6 @@ class ConfigPackageWorkbookSupplementWriter {
     private static final String EMPTY = "";
     private static final ConfigPackageGuidanceContent GUIDANCE = ConfigPackageGuidanceContent.load();
 
-    private static final int README_LINE_COUNT = 86;
     static final String SHEET_NAME_FILL_ORDER = "填写顺序";
     static final String SHEET_NAME_DEPENDENCY = "依赖说明";
     static final String SHEET_NAME_FIVE_WORKER = "五类Worker示例";
@@ -139,23 +138,6 @@ class ConfigPackageWorkbookSupplementWriter {
         this.messageSource = messageSource;
     }
 
-    void createReadmeSheet(Workbook wb, Locale locale) {
-        Sheet sheet = wb.createSheet(ConsoleExcelStyles.SHEET_NAME_README);
-        sheet.setColumnWidth(0, 28000);
-        CellStyle title = createReadmeTitleStyle(wb);
-        Row titleRow = sheet.createRow(0);
-        Cell titleCell = titleRow.createCell(0);
-        String titleKey = "excel.package.readme.title";
-        titleCell.setCellValue(messageSource.getMessage(titleKey, null, titleKey, locale));
-        titleCell.setCellStyle(title);
-        for (int i = 1; i <= README_LINE_COUNT; i++) {
-            String key = "excel.package.readme.line" + i;
-            Row row = sheet.createRow(i);
-            Cell cell = row.createCell(0);
-            cell.setCellValue(messageSource.getMessage(key, null, key, locale));
-        }
-    }
-
     void createFocusedReadmeSheet(Workbook wb, Locale locale, List<ConfigPackageSheetSpecs.SheetDef> sheetDefs) {
         Sheet sheet = wb.createSheet(ConsoleExcelStyles.SHEET_NAME_README);
         sheet.setColumnWidth(0, 28000);
@@ -190,6 +172,9 @@ class ConfigPackageWorkbookSupplementWriter {
 
     void createFillOrderSheet(Workbook wb, List<ConfigPackageSheetSpecs.SheetDef> sheetDefs) {
         Sheet sheet = wb.createSheet(SHEET_NAME_FILL_ORDER);
+        int index = wb.getSheetIndex(sheet);
+        wb.setActiveSheet(index);
+        wb.setSelectedTab(index);
         CreationHelper creationHelper = wb.getCreationHelper();
         Row hintRow = sheet.createRow(0);
         hintRow.createCell(0).setCellValue("建议先按本 sheet 从上到下填写；只读说明 sheet 不参与导入解析与 apply。");
@@ -203,9 +188,23 @@ class ConfigPackageWorkbookSupplementWriter {
             cell.setCellValue(headers[c]);
             cell.setCellStyle(headerStyle);
         }
+        // 只调整填写指南；数据 Sheet 与导入应用顺序保持独立。
+        List<ConfigPackageSheetSpecs.SheetDef> ordered = new java.util.ArrayList<>(sheetDefs);
+        List<ConfigPackageSheetSpecs.SheetDef> fileDefinitions = sheetDefs.stream()
+                .filter(def -> ConfigPackageExcelValidator.FILE_TEMPLATE_SHEET.equals(def.name())
+                        || ConfigPackageExcelValidator.CHANNEL_SHEET.equals(def.name()))
+                .toList();
+        ordered.removeAll(fileDefinitions);
+        int jobIndex = 0;
+        while (jobIndex < ordered.size()
+                && !ConfigPackageExcelValidator.JOB_SHEET.equals(
+                        ordered.get(jobIndex).name())) {
+            jobIndex++;
+        }
+        ordered.addAll(jobIndex, fileDefinitions);
         int rowIdx = 2;
-        for (int i = 0; i < sheetDefs.size(); i++) {
-            ConfigPackageSheetSpecs.SheetDef def = sheetDefs.get(i);
+        for (int i = 0; i < ordered.size(); i++) {
+            ConfigPackageSheetSpecs.SheetDef def = ordered.get(i);
             Row row = sheet.createRow(rowIdx++);
             writeFillOrderRow(row, i + 1, def, creationHelper, bodyStyle);
         }

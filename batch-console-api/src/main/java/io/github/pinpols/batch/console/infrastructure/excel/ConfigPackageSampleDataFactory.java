@@ -234,6 +234,10 @@ public final class ConfigPackageSampleDataFactory {
                         "示例窗口，请按 SLA 调整"));
     }
 
+    static String sampleTemplateCode(String direction, String format) {
+        return "TPL_" + direction + "_CUSTOMER" + ("DELIMITED".equals(format) ? "" : "_" + format);
+    }
+
     private static void putImport(List<List<Map<String, Object>>> sheets) {
         putImport(sheets, "DELIMITED");
     }
@@ -242,7 +246,7 @@ public final class ConfigPackageSampleDataFactory {
         String job = "JOB_IMPORT_CUSTOMER";
         String suffix = "DELIMITED".equals(fileFormat) ? "" : "_" + fileFormat;
         job += suffix;
-        String tpl = "TPL_IMPORT_CUSTOMER" + suffix;
+        String tpl = sampleTemplateCode(SCENARIO_IMPORT, fileFormat);
         sheets.get(6).add(fileTemplate(tpl, "客户导入模板", SCENARIO_IMPORT, null, fileFormat));
         sheets.get(3).add(job(job, "客户导入", SCENARIO_IMPORT, "{\"templateCode\":\"" + tpl + "\"}"));
         addSystemStageParams(sheets, job, "LOAD", "{\"templateCode\":\"" + tpl + "\"}");
@@ -256,7 +260,7 @@ public final class ConfigPackageSampleDataFactory {
         String job = "JOB_EXPORT_CUSTOMER";
         String suffix = "DELIMITED".equals(fileFormat) ? "" : "_" + fileFormat;
         job += suffix;
-        String tpl = "TPL_EXPORT_CUSTOMER" + suffix;
+        String tpl = sampleTemplateCode(SCENARIO_EXPORT, fileFormat);
         sheets.get(6).add(fileTemplate(tpl, "客户导出模板", SCENARIO_EXPORT, "customer_${batchDate}", fileFormat));
         sheets.get(3).add(job(job, "客户导出", SCENARIO_EXPORT, "{\"templateCode\":\"" + tpl + "\"}"));
         addSystemStageParams(sheets, job, "GENERATE", "{\"templateCode\":\"" + tpl + "\"}");
@@ -414,7 +418,9 @@ public final class ConfigPackageSampleDataFactory {
                 ConfigPackageExcelSchema.FileTemplate.COL_HEADER_ROWS,
                 SCENARIO_IMPORT.equals(type) ? 1 : 0,
                 ConfigPackageExcelSchema.FileTemplate.COL_FIELD_MAPPINGS,
-                "[{\"name\":\"customerNo\",\"targetColumn\":\"customer_no\",\"type\":\"STRING\",\"required\":true}]",
+                SCENARIO_EXPORT.equals(type)
+                        ? "[{\"name\":\"customerNo\",\"sourceColumn\":\"customer_no\",\"header\":\"customerNo\",\"type\":\"STRING\"}]"
+                        : ConfigPackageSheetSpecs.mappingExample(type, "FIXED_WIDTH".equals(fileFormat)),
                 ConfigPackageExcelSchema.FileTemplate.COL_VALIDATION_RULE_SET,
                 "{}",
                 ConfigPackageExcelSchema.FileTemplate.COL_DEFAULT_QUERY_SQL,
