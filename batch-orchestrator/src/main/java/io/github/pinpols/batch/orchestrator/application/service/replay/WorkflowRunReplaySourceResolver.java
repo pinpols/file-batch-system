@@ -3,7 +3,6 @@ package io.github.pinpols.batch.orchestrator.application.service.replay;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,8 +64,7 @@ public class WorkflowRunReplaySourceResolver {
                 || !workflowRunId.equals(startNode.getWorkflowRunId())
                 || !WorkflowNodeType.START.code().equals(startNode.getNodeType())
                 || !WorkflowNodeRunStatus.SUCCESS.code().equals(startNode.getNodeStatus())
-                || startNode.getSourcePayloadProtected() == null
-                || EmptyValues.isBlank(Objects.requireNonNull(startNode.getSourcePayloadProtected()));
+                || EmptyValues.isBlank(startNode.getSourcePayloadProtected());
         if (startNodeIsNotValidReplaySource) {
             throw invalidSource();
         }

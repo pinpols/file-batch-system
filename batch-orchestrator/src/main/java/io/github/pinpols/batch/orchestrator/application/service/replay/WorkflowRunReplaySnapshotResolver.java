@@ -335,7 +335,7 @@ public class WorkflowRunReplaySnapshotResolver {
 
     private Map<String, String> readProtectedFileTemplateSnapshots(Object rawSnapshots) {
         Map<String, Object> snapshots = readMap(rawSnapshots);
-        if (EmptyValues.isEmpty(Objects.requireNonNull(snapshots))) {
+        if (EmptyValues.isEmpty(snapshots)) {
             throw invalidSnapshot();
         }
         Map<String, String> protectedSnapshots = new LinkedHashMap<>();

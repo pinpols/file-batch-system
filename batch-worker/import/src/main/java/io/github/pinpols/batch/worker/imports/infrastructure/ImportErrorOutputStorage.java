@@ -42,10 +42,8 @@ public class ImportErrorOutputStorage {
     private final BatchObjectStore objectStore;
 
     public String writeErrorOutput(String tenantId, String fileId, List<ImportBadRecord> badRecords) {
-        boolean errorOutputInputIsIncomplete = !EmptyValues.hasText(tenantId)
-                || !EmptyValues.hasText(fileId)
-                || badRecords == null
-                || EmptyValues.isEmpty(badRecords);
+        boolean errorOutputInputIsIncomplete =
+                !EmptyValues.hasText(tenantId) || !EmptyValues.hasText(fileId) || EmptyValues.isEmpty(badRecords);
         if (errorOutputInputIsIncomplete) {
             return null;
         }

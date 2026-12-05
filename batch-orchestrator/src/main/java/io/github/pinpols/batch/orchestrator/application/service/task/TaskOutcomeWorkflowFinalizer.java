@@ -2,7 +2,6 @@ package io.github.pinpols.batch.orchestrator.application.service.task;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.stereotype.Component;
@@ -53,7 +52,7 @@ final class TaskOutcomeWorkflowFinalizer {
     }
 
     void finalizeWorkflow(Context context) {
-        if (EmptyValues.isEmpty(Objects.requireNonNull(context.activeNodes()))) {
+        if (EmptyValues.isEmpty(context.activeNodes())) {
             nodeTerminalFinalizer.finalizeIfAllNodesTerminal(context.workflowRun());
             return;
         }

@@ -22,6 +22,10 @@
 
 本轮移出实施待办的事项包括 Java 可读性阶段 9 Task 23（[#1529](https://github.com/pinpols/file-batch-system/pull/1529)）、Console 认证契约与前端类型对齐（[后端 #1530](https://github.com/pinpols/file-batch-system/pull/1530)、[前端 #430](https://github.com/pinpols/batch-console/pull/430)）。Export 生成进度、共享进度和续跑计数已合入，剩余验收见第 3 项。
 
+### 过度防御与重复判定收尾（2026-12-05）
+
+已在工作区实施：[复核、例外与测试结果](../audit/backend-defensive-check-review-2026-12-05.md)。84 处嵌套已清零，28 处候选折叠 26 处；保留解引用保护、Redis 客户端兜底及仍被测试使用的构造路径。新增行内嵌套判空门禁。
+
 ## 2026-11-28：三项后端整改
 
 本节记录已合入的实施批次。仍在推进的是数据库其余引用关系和目标环境验收，以及 Workflow W3 滚动发布。

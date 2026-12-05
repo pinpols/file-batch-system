@@ -2,7 +2,6 @@ package io.github.pinpols.batch.console.infrastructure.realtime;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.context.event.ContextClosedEvent;
@@ -153,7 +152,9 @@ public class ConsoleRealtimeRedisPubSubConsumer implements MessageListener {
 
     private void publish(ConsoleRealtimeStreamEnvelope envelope) {
         try {
-            if (shouldPublishSummarySnapshot(envelope)) {
+            String eventDataJson = envelope.dataJson();
+            boolean eventDataMissing = EmptyValues.isBlank(eventDataJson);
+            if (envelope.summaryRefresh() && eventDataMissing) {
                 summaryRealtimeStream.publishSnapshot(envelope.tenantId());
                 return;
             }
@@ -162,8 +163,7 @@ public class ConsoleRealtimeRedisPubSubConsumer implements MessageListener {
             String eventType = envelope.eventType();
             String cursor = envelope.cursor();
             Object eventData = null;
-            if (envelope.dataJson() != null && !EmptyValues.isBlank(Objects.requireNonNull(envelope.dataJson()))) {
-                String eventDataJson = envelope.dataJson();
+            if (!eventDataMissing) {
                 eventData = JsonUtils.fromJson(eventDataJson, Object.class);
             }
             Instant emittedAt = envelope.emittedAt() == null ? BatchDateTimeSupport.utcNow() : envelope.emittedAt();
@@ -178,15 +178,6 @@ public class ConsoleRealtimeRedisPubSubConsumer implements MessageListener {
                     envelope.eventType(),
                     exception);
         }
-    }
-
-    private static boolean shouldPublishSummarySnapshot(ConsoleRealtimeStreamEnvelope envelope) {
-        if (!envelope.summaryRefresh()) {
-            return false;
-        }
-        boolean eventDataMissing =
-                envelope.dataJson() == null || EmptyValues.isBlank(Objects.requireNonNull(envelope.dataJson()));
-        return eventDataMissing;
     }
 
     private ErrorHandler logErrorHandler() {

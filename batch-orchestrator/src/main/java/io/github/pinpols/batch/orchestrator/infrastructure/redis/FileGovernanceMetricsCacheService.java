@@ -62,6 +62,9 @@ public class FileGovernanceMetricsCacheService {
             long processingThresholdSeconds,
             long processingMaxAgeSeconds,
             int sampleSize) {
+        if (!EmptyValues.hasText(tenantId)) {
+            return FileGovernanceLatencyMetrics.empty(tenantId);
+        }
         long arrivalCount = fileGovernanceRepository.countArrivalDelayViolations(tenantId, arrivalThresholdSeconds);
         long arrivalMax = fileGovernanceRepository.maxArrivalDelaySeconds(tenantId);
         long processingCount = fileGovernanceRepository.countProcessingDelayViolations(

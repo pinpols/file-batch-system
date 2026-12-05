@@ -3,7 +3,6 @@ package io.github.pinpols.batch.worker.dispatchs.infrastructure.channel;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 
 import org.springframework.stereotype.Component;
@@ -39,7 +38,7 @@ public class FrozenDispatchChannelResolver {
             if (ReplayOperationType.WORKFLOW_RUN.code().equals(selection.operationType())) {
                 throw invalidSnapshot();
             }
-            if (EmptyValues.isEmpty(Objects.requireNonNull(selection.snapshots()))) {
+            if (EmptyValues.isEmpty(selection.snapshots())) {
                 return Optional.empty();
             }
             throw invalidSnapshot();

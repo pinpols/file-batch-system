@@ -5,7 +5,6 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -128,9 +127,8 @@ public class AtomicExecutorProductionGuard {
 
     private void auditSqlExecutor(List<String> violations) {
         SqlExecutorProperties sql = sqlProps.getIfAvailable();
-        boolean enabledSqlHasNoDataSourceAllowlist = sql != null
-                && sql.isEnabled()
-                && EmptyValues.isEmpty(Objects.requireNonNull(sql.getAllowedDataSourceBeans()));
+        boolean enabledSqlHasNoDataSourceAllowlist =
+                sql != null && sql.isEnabled() && EmptyValues.isEmpty(sql.getAllowedDataSourceBeans());
         if (enabledSqlHasNoDataSourceAllowlist) {
             violations.add("batch.worker.executors.sql.enabled=true 但 allowedDataSourceBeans 为空"
                     + " — prod profile 必须显式配 batch.worker.executors.sql.allowed-data-source-beans"
@@ -145,13 +143,16 @@ public class AtomicExecutorProductionGuard {
     private void auditStoredProcExecutor(List<String> violations) {
         StoredProcExecutorProperties sp = storedProcProps.getIfAvailable();
         boolean enabledStoredProcedureHasNoSchemaAllowlist =
-                sp != null && sp.isEnabled() && EmptyValues.isEmpty(Objects.requireNonNull(sp.getAllowedSchemas()));
+                sp != null && sp.isEnabled() && EmptyValues.isEmpty(sp.getAllowedSchemas());
         if (enabledStoredProcedureHasNoSchemaAllowlist) {
             violations.add("batch.worker.executors.stored-proc.enabled=true 但 allowedSchemas 为空"
                     + " — prod profile 必须配 batch.worker.executors.stored-proc.allowed-schemas"
                     + " 限定可调用的 schema(默认空=允许全部,prod 风险过大)");
         }
         if (sp != null && sp.isEnabled()) {
+            if (sp.getAllowedDataSourceBeans() == null) {
+                violations.add("batch.worker.executors.stored-proc.allowed-data-source-beans must not be null");
+            }
             addBusinessDataSourceViolations(
                     violations, "stored-proc", sp.getDataSourceBeanName(), sp.getAllowedDataSourceBeans());
         }
@@ -161,7 +162,7 @@ public class AtomicExecutorProductionGuard {
         HttpExecutorProperties http = httpProps.getIfAvailable();
         boolean httpEnabledWithEmptyUnenforcedAllowlist = http != null
                 && http.isEnabled()
-                && EmptyValues.isEmpty(Objects.requireNonNull(http.getAllowedHostPatterns()))
+                && EmptyValues.isEmpty(http.getAllowedHostPatterns())
                 && !http.isEnforceAllowlist();
         if (httpEnabledWithEmptyUnenforcedAllowlist) {
             violations.add("batch.worker.executors.http.enabled=true 但 allowedHostPatterns 为空且"
@@ -174,9 +175,8 @@ public class AtomicExecutorProductionGuard {
 
     private void auditShellExecutor(List<String> violations) {
         ShellExecutorProperties shell = shellProps.getIfAvailable();
-        boolean enabledShellHasNoCommandAllowlist = shell != null
-                && shell.isEnabled()
-                && EmptyValues.isEmpty(Objects.requireNonNull(shell.getCommandWhitelist()));
+        boolean enabledShellHasNoCommandAllowlist =
+                shell != null && shell.isEnabled() && EmptyValues.isEmpty(shell.getCommandWhitelist());
         if (enabledShellHasNoCommandAllowlist) {
             violations.add("batch.worker.executors.shell.enabled=true 但 commandWhitelist 为空"
                     + " — prod profile 必须配 batch.worker.executors.shell.command-whitelist"
@@ -186,9 +186,8 @@ public class AtomicExecutorProductionGuard {
 
     private void auditSparkSubmitExecutor(List<String> violations) {
         SparkSubmitExecutorProperties spark = sparkProps.getIfAvailable();
-        boolean enabledSparkHasNoResourceAllowlist = spark != null
-                && spark.isEnabled()
-                && EmptyValues.isEmpty(Objects.requireNonNull(spark.getAppResourceAllowlist()));
+        boolean enabledSparkHasNoResourceAllowlist =
+                spark != null && spark.isEnabled() && EmptyValues.isEmpty(spark.getAppResourceAllowlist());
         if (enabledSparkHasNoResourceAllowlist) {
             violations.add("batch.worker.executors.spark-submit.enabled=true 但 appResourceAllowlist 为空"
                     + " — prod profile 必须配 batch.worker.executors.spark-submit.app-resource-allowlist"
@@ -208,7 +207,7 @@ public class AtomicExecutorProductionGuard {
                     + " — 任务不带 dataSourceBean 时会回落到平台库,必须显式指定业务库 DataSource bean");
         }
         boolean usesPlatformDataSource = PLATFORM_DATA_SOURCE_BEAN.equals(defaultBean)
-                || Objects.requireNonNull(allowedBeans).contains(PLATFORM_DATA_SOURCE_BEAN);
+                || (allowedBeans != null && allowedBeans.contains(PLATFORM_DATA_SOURCE_BEAN));
         if (usesPlatformDataSource) {
             violations.add(prefix + " 的 data-source-bean-name / allowed-data-source-beans 含平台库 bean '"
                     + PLATFORM_DATA_SOURCE_BEAN + "' — 原子任务只能连业务库,不能使用平台库连接");

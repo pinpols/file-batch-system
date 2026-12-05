@@ -49,6 +49,11 @@ class EmptyValuesDiffTest(unittest.TestCase):
                 text=True,
             )
 
+    def test_rejects_nested_null_assertion(self) -> None:
+        before = "class Sample { boolean f(String s) { return EmptyValues.isBlank(s); } }\n"
+        after = before.replace("isBlank(s)", "isBlank(Objects.requireNonNull(s))")
+        self.assertEqual(self.run_guard(before, after).returncode, 1)
+
     def test_allows_wrapping_only_change(self) -> None:
         before = (
             "package example;\n"

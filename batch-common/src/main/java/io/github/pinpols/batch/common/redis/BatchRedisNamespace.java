@@ -1,6 +1,5 @@
 package io.github.pinpols.batch.common.redis;
 
-import java.util.Objects;
 import java.util.regex.Pattern;
 
 import io.github.pinpols.batch.common.utils.EmptyValues;
@@ -14,11 +13,11 @@ public final class BatchRedisNamespace {
 
     public BatchRedisNamespace(String namespace) {
         String normalized = namespace == null ? "" : namespace.trim();
-        if (!EmptyValues.isEmpty(Objects.requireNonNull(normalized))
+        if (!EmptyValues.isEmpty(normalized)
                 && !VALID_NAMESPACE.matcher(normalized).matches()) {
             throw new IllegalArgumentException("batch.kafka.namespace must match [a-z0-9][a-z0-9_-]{0,47}");
         }
-        this.prefix = EmptyValues.isEmpty(Objects.requireNonNull(normalized)) ? "" : normalized + ":";
+        this.prefix = EmptyValues.isEmpty(normalized) ? "" : normalized + ":";
     }
 
     public String key(String key) {
@@ -34,13 +33,11 @@ public final class BatchRedisNamespace {
     }
 
     public boolean isNamespaced() {
-        return !EmptyValues.isEmpty(Objects.requireNonNull(prefix));
+        return !EmptyValues.isEmpty(prefix);
     }
 
     String logicalKey(String key) {
-        return !EmptyValues.isEmpty(Objects.requireNonNull(prefix)) && key.startsWith(prefix)
-                ? key.substring(prefix.length())
-                : key;
+        return !EmptyValues.isEmpty(prefix) && key.startsWith(prefix) ? key.substring(prefix.length()) : key;
     }
 
     String prefix() {

@@ -1,7 +1,5 @@
 package io.github.pinpols.batch.orchestrator.config;
 
-import java.util.Objects;
-
 import javax.sql.DataSource;
 
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -67,8 +65,7 @@ public class OrchestratorDataSourceConfiguration {
         hikariConfig.setJdbcUrl(properties.determineUrl());
         hikariConfig.setUsername(properties.determineUsername());
         hikariConfig.setPassword(properties.determinePassword());
-        if (hikariConfig.getDriverClassName() == null
-                || EmptyValues.isBlank(Objects.requireNonNull(hikariConfig.getDriverClassName()))) {
+        if (EmptyValues.isBlank(hikariConfig.getDriverClassName())) {
             hikariConfig.setDriverClassName(properties.determineDriverClassName());
         }
         String applicationName = ApplicationNameProvider.resolve(environment, "batch-orchestrator");

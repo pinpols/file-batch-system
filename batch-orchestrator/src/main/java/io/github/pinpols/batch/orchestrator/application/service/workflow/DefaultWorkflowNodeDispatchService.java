@@ -625,9 +625,7 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
         String baseTaskPayload = payloadBuilder.buildTaskPayload(
                 sourcePayload, node, targetJobCode, workflowNode, jobInstance, workflowRun);
         SchedulePlan plan = buildTaskNodeSchedulePlan(baseTaskPayload, jobInstance, targetJobCode);
-        boolean planIsMissingOrHasNoPartitions = plan == null
-                || plan.getPartitions() == null
-                || EmptyValues.isEmpty(Objects.requireNonNull(plan.getPartitions()));
+        boolean planIsMissingOrHasNoPartitions = plan == null || EmptyValues.isEmpty(plan.getPartitions());
         if (planIsMissingOrHasNoPartitions) {
             return 0;
         }
@@ -796,8 +794,7 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
         plan.setDryRun(Boolean.TRUE.equals(jobInstance.getDryRun()));
         String windowCode = workflowNode.getWindowCode();
         plan.setWindowCode(EmptyValues.isBlank(windowCode) ? plan.getWindowCode() : windowCode);
-        boolean hasNonBlankWorkerGroupOverride = workflowNode.getWorkerGroup() != null
-                && !EmptyValues.isBlank(Objects.requireNonNull(workflowNode.getWorkerGroup()));
+        boolean hasNonBlankWorkerGroupOverride = !EmptyValues.isBlank(workflowNode.getWorkerGroup());
         if (hasNonBlankWorkerGroupOverride) {
             plan.setWorkerGroup(workflowNode.getWorkerGroup());
         }
@@ -1013,9 +1010,7 @@ public class DefaultWorkflowNodeDispatchService implements WorkflowNodeDispatchS
     }
 
     private String resolveSelectedWorkerId(SchedulePlan plan, JobPartitionEntity partition) {
-        boolean partitionHasAssignedWorker = partition != null
-                && partition.getWorkerCode() != null
-                && !EmptyValues.isBlank(Objects.requireNonNull(partition.getWorkerCode()));
+        boolean partitionHasAssignedWorker = partition != null && !EmptyValues.isBlank(partition.getWorkerCode());
         if (partitionHasAssignedWorker) {
             return partition.getWorkerCode();
         }

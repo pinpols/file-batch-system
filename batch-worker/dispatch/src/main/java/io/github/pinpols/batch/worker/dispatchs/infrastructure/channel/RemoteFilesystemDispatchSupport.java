@@ -17,7 +17,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -578,9 +577,7 @@ final class RemoteFilesystemDispatchSupport {
         String withoutParentTraversal = trimmedName.replace("..", "_");
         String withoutForwardSlashes = withoutParentTraversal.replace('/', '_');
         String sanitizedName = withoutForwardSlashes.replace('\\', '_');
-        return EmptyValues.isBlank(Objects.requireNonNull(sanitizedName))
-                ? BatchFileConstants.DEFAULT_FILE_NAME
-                : sanitizedName;
+        return EmptyValues.isBlank(sanitizedName) ? BatchFileConstants.DEFAULT_FILE_NAME : sanitizedName;
     }
 
     private static String normalizeObjectName(String prefix, String name) {

@@ -308,7 +308,7 @@ public final class TaskOutcomeInstanceProgressor implements TimedOutWorkflowNode
         List<JobPartitionEntity> partitions = jobMappers.jobPartitionMapper.selectByQuery(instancePartitionQuery);
         advanceCompletedWorkflowNode(command, task, jobInstance, node, partitions, finishedAt);
         long unsuccessfulCount = node.result().unsuccessfulCount();
-        boolean dagContinues = !EmptyValues.isEmpty(Objects.requireNonNull(node.activeNodes()));
+        boolean dagContinues = !EmptyValues.isEmpty(node.activeNodes());
         finalizeWorkflowProgress(command, node, unsuccessfulCount, true, dagContinues, finishedAt);
     }
 

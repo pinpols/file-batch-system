@@ -149,7 +149,7 @@ final class TenantJobDefinitionApplySupport {
         });
 
         List<JobDefinitionSpec> ordered = new ArrayList<>(jobCount);
-        while (!EmptyValues.isEmpty(Objects.requireNonNull(readyJobs))) {
+        while (!EmptyValues.isEmpty(readyJobs)) {
             String upstreamJobCode = readyJobs.remove();
             ordered.add(jobsByCode.get(upstreamJobCode));
             for (String downstreamJobCode : dependentsByUpstream.getOrDefault(upstreamJobCode, List.of())) {
@@ -260,9 +260,8 @@ final class TenantJobDefinitionApplySupport {
         entity.setEnabled(spec.getEnabled() != null && spec.getEnabled());
         entity.setDescription(spec.getDescription());
         String executionMode = Nullables.coalesce(spec.getExecutionMode(), "FULL");
-        boolean incrementalModeIsMissingWatermarkField = "INCREMENTAL".equals(executionMode)
-                && (spec.getWatermarkField() == null
-                        || EmptyValues.isBlank(Objects.requireNonNull(spec.getWatermarkField())));
+        boolean incrementalModeIsMissingWatermarkField =
+                "INCREMENTAL".equals(executionMode) && (EmptyValues.isBlank(spec.getWatermarkField()));
         if (incrementalModeIsMissingWatermarkField) {
             throw BizException.of(
                     ResultCode.INVALID_ARGUMENT,
@@ -419,7 +418,7 @@ final class TenantJobDefinitionApplySupport {
             List<JobDependencyRuleRequest> normalized = normalizeJobDependencyRules(requestedRules);
             String legacyUpstream = CodeNormalizer.trimToNull(spec.getDependsOnJobCode());
             boolean legacyUpstreamDoesNotMatchDependencies = EmptyValues.hasText(legacyUpstream)
-                    && (EmptyValues.isEmpty(Objects.requireNonNull(normalized))
+                    && (EmptyValues.isEmpty(normalized)
                             || !legacyUpstream.equals(normalized.getFirst().upstreamJobCode()));
             if (legacyUpstreamDoesNotMatchDependencies) {
                 throw invalidJobDependency();
@@ -470,7 +469,7 @@ final class TenantJobDefinitionApplySupport {
 
     private void validateJobDependencyRules(
             String tenantId, String downstreamJobCode, List<JobDependencyRuleRequest> rules) {
-        if (EmptyValues.isEmpty(Objects.requireNonNull(rules))) {
+        if (EmptyValues.isEmpty(rules)) {
             return;
         }
 

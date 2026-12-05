@@ -201,8 +201,7 @@ public class WorkflowRunReplayPreviewService {
             Instant now) {
         String freshSnapshotHash = Hashes.sha256Hex(fresh.snapshotPayload());
         if (!freshSnapshotHash.equals(token.snapshotHash())
-                || fresh.response().nodes().stream()
-                        .anyMatch(node -> !EmptyValues.isEmpty(Objects.requireNonNull(node.blockers())))) {
+                || fresh.response().nodes().stream().anyMatch(node -> !EmptyValues.isEmpty(node.blockers()))) {
             throw previewChanged();
         }
         if (tokenMapper.consume(command.tenantId(), identity.tokenHash(), now) != 1) {
@@ -663,8 +662,8 @@ public class WorkflowRunReplayPreviewService {
                                 params,
                                 context.policies().config(),
                                 originalParams);
-                boolean templateSnapshotIsUnavailable = selection == null
-                        || EmptyValues.isEmpty(Objects.requireNonNull(selection.protectedSnapshots()));
+                boolean templateSnapshotIsUnavailable =
+                        selection == null || EmptyValues.isEmpty(selection.protectedSnapshots());
                 if (templateSnapshotIsUnavailable) {
                     blockers.add(Blocker.TEMPLATE_CONFIGURATION_NOT_FROZEN.name());
                     return null;
@@ -714,7 +713,7 @@ public class WorkflowRunReplayPreviewService {
             DispatchChannelSnapshotService.ReplayDispatchSelection selection =
                     dispatchChannelSnapshotService.captureForWorkflowReplay(captureRequest);
             boolean dispatchSelectionIsIncomplete = selection == null
-                    || EmptyValues.isEmpty(Objects.requireNonNull(selection.protectedSnapshots()))
+                    || EmptyValues.isEmpty(selection.protectedSnapshots())
                     || EmptyValues.isBlank(selection.pluginId());
             if (dispatchSelectionIsIncomplete) {
                 blockers.add(Blocker.CONFIGURATION_UNAVAILABLE.name());
@@ -723,7 +722,7 @@ public class WorkflowRunReplayPreviewService {
             context.selectedConfigurations()
                     .selectedDispatchChannelSnapshots()
                     .put(node.getNodeCode(), selection.protectedSnapshots());
-            if (!EmptyValues.isEmpty(Objects.requireNonNull(selection.secretBindings()))) {
+            if (!EmptyValues.isEmpty(selection.secretBindings())) {
                 context.selectedConfigurations()
                         .selectedDispatchSecretBindings()
                         .put(node.getNodeCode(), selection.secretBindings());

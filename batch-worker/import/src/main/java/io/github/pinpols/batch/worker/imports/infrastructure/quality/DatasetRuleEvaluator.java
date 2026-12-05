@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -154,7 +153,7 @@ public class DatasetRuleEvaluator {
     private void evaluateControlRecord(ValidationSession session) {
         Map<String, Object> rule =
                 configSupport.firstMap(session.ruleSet(), "controlRecordCheck", "control_record_check");
-        boolean ruleIsNotConfiguredOrDisabled = EmptyValues.isEmpty(Objects.requireNonNull(rule)) || !enabled(rule);
+        boolean ruleIsNotConfiguredOrDisabled = EmptyValues.isEmpty(rule) || !enabled(rule);
         if (ruleIsNotConfiguredOrDisabled) {
             return;
         }
@@ -200,7 +199,7 @@ public class DatasetRuleEvaluator {
             List<ValidationIssue> datasetIssues,
             Set<String> appliedChecks) {
         Map<String, Object> rule = configSupport.firstMap(ruleSet, "checksumCheck", "checksum_check");
-        boolean ruleIsNotConfiguredOrDisabled = EmptyValues.isEmpty(Objects.requireNonNull(rule)) || !enabled(rule);
+        boolean ruleIsNotConfiguredOrDisabled = EmptyValues.isEmpty(rule) || !enabled(rule);
         if (ruleIsNotConfiguredOrDisabled) {
             return;
         }
@@ -240,7 +239,7 @@ public class DatasetRuleEvaluator {
             List<ValidationIssue> datasetIssues,
             Set<String> appliedChecks) {
         Map<String, Object> rule = configSupport.firstMap(ruleSet, "schemaCheck", "schema_check");
-        boolean ruleIsNotConfiguredOrDisabled = EmptyValues.isEmpty(Objects.requireNonNull(rule)) || !enabled(rule);
+        boolean ruleIsNotConfiguredOrDisabled = EmptyValues.isEmpty(rule) || !enabled(rule);
         if (ruleIsNotConfiguredOrDisabled) {
             return;
         }

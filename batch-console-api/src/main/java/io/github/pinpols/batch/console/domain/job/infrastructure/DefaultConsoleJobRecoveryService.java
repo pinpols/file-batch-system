@@ -1,7 +1,6 @@
 package io.github.pinpols.batch.console.domain.job.infrastructure;
 
 import java.time.LocalDate;
-import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 
@@ -241,10 +240,8 @@ public class DefaultConsoleJobRecoveryService implements ConsoleJobRecoveryServi
         if (ops.hasText(request.getApprovalId())) {
             ops.requireApprovedApproval(tenantId, request.getApprovalId(), JOB_TYPE_COMPENSATION, request);
         }
-        String compensationType = request.getCompensationType() == null
-                        || EmptyValues.isBlank(Objects.requireNonNull(request.getCompensationType()))
-                ? "JOB"
-                : request.getCompensationType();
+        String compensationType =
+                EmptyValues.isBlank(request.getCompensationType()) ? "JOB" : request.getCompensationType();
         CompensationPayload.CompensationPayloadBuilder compensationPayloadBuilder = CompensationPayload.builder()
                 .tenantId(tenantId)
                 .compensationType(compensationType)

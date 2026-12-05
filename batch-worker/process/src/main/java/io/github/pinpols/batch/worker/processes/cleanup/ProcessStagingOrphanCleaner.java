@@ -197,7 +197,7 @@ public class ProcessStagingOrphanCleaner {
         while (deleted < batchSize) {
             List<ProcessStagingGenerationCandidate> candidates = businessCleanup.listExpiredAfter(
                     tenantId, retentionHours, batchSize, cursorTime, cursorGenerationId);
-            if (EmptyValues.isEmpty(Objects.requireNonNull(candidates))) {
+            if (EmptyValues.isEmpty(candidates)) {
                 break;
             }
             for (ProcessStagingGenerationCandidate candidate : candidates) {

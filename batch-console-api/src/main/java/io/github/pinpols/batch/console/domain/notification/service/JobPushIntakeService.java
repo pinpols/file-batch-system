@@ -4,7 +4,6 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -46,8 +45,7 @@ public class JobPushIntakeService {
         String decision = decideJobPush(job, state, operator);
         List<ConsolePushSubscriptionEntity> devices =
                 "QUEUED".equals(decision) ? subscriptions.findByTenantAndUser(tenant, operator) : List.of();
-        if ("QUEUED".equals(decision) && EmptyValues.isEmpty(Objects.requireNonNull(devices)))
-            decision = "NO_SUBSCRIPTIONS";
+        if ("QUEUED".equals(decision) && EmptyValues.isEmpty(devices)) decision = "NO_SUBSCRIPTIONS";
         requireDevicesBelongToJobOperator(tenant, operator, devices);
         String payload = buildJobPushPayload(tenant, eventKey, job, jobId, state);
         JobPushDecisionInsertParam decisionParam =

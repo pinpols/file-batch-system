@@ -259,10 +259,8 @@ public class DefaultWorkflowDagService implements WorkflowDagService {
             String nodeCode,
             String payloadJson,
             WorkflowRunExecutionSnapshot snapshot) {
-        boolean nodeReadinessIdentityIsIncomplete = workflowRunId == null
-                || workflowDefinitionId == null
-                || nodeCode == null
-                || EmptyValues.isBlank(nodeCode);
+        boolean nodeReadinessIdentityIsIncomplete =
+                workflowRunId == null || workflowDefinitionId == null || EmptyValues.isBlank(nodeCode);
         if (nodeReadinessIdentityIsIncomplete) {
             return false;
         }
@@ -340,10 +338,8 @@ public class DefaultWorkflowDagService implements WorkflowDagService {
 
     @Override
     public List<String> cascadeSkipDownstream(Long workflowRunId, Long workflowDefinitionId, String fromNodeCode) {
-        boolean downstreamCascadeIdentityIsIncomplete = workflowRunId == null
-                || workflowDefinitionId == null
-                || fromNodeCode == null
-                || EmptyValues.isBlank(fromNodeCode);
+        boolean downstreamCascadeIdentityIsIncomplete =
+                workflowRunId == null || workflowDefinitionId == null || EmptyValues.isBlank(fromNodeCode);
         if (downstreamCascadeIdentityIsIncomplete) {
             return List.of();
         }

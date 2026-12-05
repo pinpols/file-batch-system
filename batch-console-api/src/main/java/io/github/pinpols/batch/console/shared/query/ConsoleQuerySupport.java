@@ -13,7 +13,6 @@ import java.time.format.DateTimeParseException;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
@@ -48,7 +47,7 @@ public final class ConsoleQuerySupport {
             PageRequest pageRequest, List<S> rows, Function<S, T> mapper, ToLongFunction<S> idExtractor) {
         List<T> items = rows.stream().map(mapper).toList();
         String nextCursor = null;
-        if (rows.size() >= pageRequest.pageSize() && !EmptyValues.isEmpty(Objects.requireNonNull(rows))) {
+        if (rows.size() >= pageRequest.pageSize()) {
             S lastRow = rows.get(rows.size() - 1);
             long lastRowId = idExtractor.applyAsLong(lastRow);
             nextCursor = CursorCodec.encode(Map.of("id", lastRowId));

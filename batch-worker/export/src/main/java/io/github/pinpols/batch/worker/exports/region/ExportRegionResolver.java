@@ -3,7 +3,6 @@ package io.github.pinpols.batch.worker.exports.region;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import io.github.pinpols.batch.common.exception.WorkerConfigException;
 import io.github.pinpols.batch.common.utils.EmptyValues;
@@ -45,7 +44,7 @@ public final class ExportRegionResolver {
         List<String> allowed = stringList(camelCaseAllowedRegions, snakeCaseAllowedRegions);
 
         String region = EmptyValues.hasText(triggerRegion) ? triggerRegion : defaultRegion;
-        if (!EmptyValues.isEmpty(Objects.requireNonNull(allowed))) {
+        if (!EmptyValues.isEmpty(allowed)) {
             boolean regionMissing = region == null;
             boolean regionNotAllowed = !regionMissing && !allowed.contains(region);
             if (regionMissing || regionNotAllowed) {

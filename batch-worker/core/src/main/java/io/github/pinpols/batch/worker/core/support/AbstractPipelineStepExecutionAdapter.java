@@ -182,7 +182,7 @@ public abstract class AbstractPipelineStepExecutionAdapter<C extends ExecutionCo
         }
         Map<String, Object> fileRecord =
                 fileId == null ? Map.of() : fileRecords.loadFileRecord(request.tenantId(), fileId);
-        if (fileId != null && EmptyValues.isEmpty(Objects.requireNonNull(fileRecord))) {
+        if (fileId != null && EmptyValues.isEmpty(fileRecord)) {
             BizException exception = BizException.of(ResultCode.NOT_FOUND, "error.file.record_not_found");
             return StepExecutionResponse.failure(exception, ERROR_OBJECT_MAPPER);
         }

@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -272,8 +271,7 @@ public class KafkaTaskConsumer implements Runnable, AutoCloseable {
     }
 
     private void pauseForBackpressure(int inFlight, int max) {
-        boolean consumerIsUnpausedWithAssignedPartitions =
-                !paused && !SdkEmptyValues.isEmpty(Objects.requireNonNull(consumer.assignment()));
+        boolean consumerIsUnpausedWithAssignedPartitions = !paused && !SdkEmptyValues.isEmpty(consumer.assignment());
         if (consumerIsUnpausedWithAssignedPartitions) {
             consumer.pause(consumer.assignment());
             paused = true;

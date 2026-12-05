@@ -389,7 +389,7 @@ public class GenericJdbcMappedImportLoadPlugin implements ImportLoadPlugin {
                 context.region() != null && !context.region().isBlank() ? context.region() : spec.defaultRegion();
         List<String> allowed = spec.allowedRegions();
         boolean regionViolatesAllowlist =
-                allowed != null && !EmptyValues.isEmpty(allowed) && (region == null || !allowed.contains(region));
+                !EmptyValues.isEmpty(allowed) && (region == null || !allowed.contains(region));
         if (regionViolatesAllowlist) {
             throw new WorkerConfigException(
                     "import region not in allowedRegions: region=" + region + ", allowed=" + allowed);

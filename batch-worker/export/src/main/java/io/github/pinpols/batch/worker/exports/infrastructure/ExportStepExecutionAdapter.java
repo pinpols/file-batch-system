@@ -3,7 +3,6 @@ package io.github.pinpols.batch.worker.exports.infrastructure;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -88,9 +87,7 @@ public class ExportStepExecutionAdapter
         context.setBizDate(bizDate);
         context.setFileId(fileId == null ? "" : String.valueOf(fileId));
         Object exportPayload = contextMap.get(ExportRuntimeKeys.EXPORT_PAYLOAD);
-        boolean rawExportPayloadNeedsDecoding = exportPayload == null
-                && context.getRawPayload() != null
-                && !EmptyValues.isBlank(Objects.requireNonNull(context.getRawPayload()));
+        boolean rawExportPayloadNeedsDecoding = exportPayload == null && !EmptyValues.isBlank(context.getRawPayload());
         if (rawExportPayloadNeedsDecoding) {
             exportPayload = objectMapper.readValue(context.getRawPayload(), ExportPayload.class);
             context.getAttributes().put(ExportRuntimeKeys.EXPORT_PAYLOAD, exportPayload);

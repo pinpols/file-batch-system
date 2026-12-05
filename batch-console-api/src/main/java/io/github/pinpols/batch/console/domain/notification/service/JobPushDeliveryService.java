@@ -3,7 +3,6 @@ package io.github.pinpols.batch.console.domain.notification.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -99,7 +98,7 @@ public class JobPushDeliveryService {
 
     private List<String> nextTenantPage(int remaining) {
         List<String> tenants = deliveries.tenantPage(afterTenant, Math.min(TENANT_PAGE_SIZE, remaining));
-        if (EmptyValues.isEmpty(Objects.requireNonNull(tenants))) {
+        if (EmptyValues.isEmpty(tenants)) {
             afterTenant = "";
             tenants = deliveries.tenantPage(afterTenant, Math.min(TENANT_PAGE_SIZE, remaining));
         }

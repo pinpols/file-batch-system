@@ -2,7 +2,6 @@ package io.github.pinpols.batch.orchestrator.service;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
 
 import io.github.pinpols.batch.common.dto.LaunchRequest;
 import io.github.pinpols.batch.common.persistence.entity.TriggerRequestEntity;
@@ -29,9 +28,8 @@ final class BatchDayAlertDetails {
         if (triggerRequest != null && triggerRequest.getParentWorkflowRunId() != null) {
             detail.put("workflowRunId", triggerRequest.getParentWorkflowRunId().toString());
         }
-        boolean requestHasParentWorkflowNode = triggerRequest != null
-                && triggerRequest.getParentNodeCode() != null
-                && !EmptyValues.isBlank(Objects.requireNonNull(triggerRequest.getParentNodeCode()));
+        boolean requestHasParentWorkflowNode =
+                triggerRequest != null && !EmptyValues.isBlank(triggerRequest.getParentNodeCode());
         if (requestHasParentWorkflowNode) {
             detail.put("nodeCode", triggerRequest.getParentNodeCode());
         }

@@ -26,9 +26,9 @@ public interface FileGovernanceMapper {
     FileGovernanceViews.TemplateSecurityRow selectFileTemplateSecurity(
             @Param("tenantId") String tenantId, @Param("fileId") Long fileId);
 
-    Long countActivePipelineInstances(FileGovernanceActivePipelineQuery params);
+    long countActivePipelineInstances(FileGovernanceActivePipelineQuery params);
 
-    Long countPendingDispatchRecords(FileGovernancePendingDispatchQuery params);
+    long countPendingDispatchRecords(FileGovernancePendingDispatchQuery params);
 
     FileGovernanceViews.DispatchRecordRow selectLatestDispatchRecord(
             @Param("tenantId") String tenantId, @Param("fileId") Long fileId, @Param("channelCode") String channelCode);
@@ -65,23 +65,23 @@ public interface FileGovernanceMapper {
             @Param("bizDate") String bizDate,
             @Param("storageId") String storageId);
 
-    Long countArrivalDelayViolations(
+    long countArrivalDelayViolations(
             @Param("tenantId") String tenantId, @Param("thresholdSeconds") Long thresholdSeconds);
 
-    Long selectMaxArrivalDelaySeconds(@Param("tenantId") String tenantId);
+    long selectMaxArrivalDelaySeconds(@Param("tenantId") String tenantId);
 
     List<FileGovernanceViews.ArrivalDelaySampleRow> selectArrivalDelaySamples(
             @Param("tenantId") String tenantId,
             @Param("thresholdSeconds") Long thresholdSeconds,
             @Param("limit") Integer limit);
 
-    Long countProcessingDelayViolations(
+    long countProcessingDelayViolations(
             @Param("tenantId") String tenantId,
             @Param("thresholdSeconds") Long thresholdSeconds,
             @Param("maxAgeSeconds") Long maxAgeSeconds,
             @Param("runningStatus") String runningStatus);
 
-    Long selectMaxProcessingDelaySeconds(
+    long selectMaxProcessingDelaySeconds(
             @Param("tenantId") String tenantId,
             @Param("maxAgeSeconds") Long maxAgeSeconds,
             @Param("runningStatus") String runningStatus);

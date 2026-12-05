@@ -1,7 +1,6 @@
 package io.github.pinpols.batch.worker.imports.runtime;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -86,13 +85,12 @@ public record BatchManifest(
         if (hasRetiredJobTarget()) {
             return false;
         }
-        boolean hasNoRequiredInputFiles =
-                requiredFiles == null || EmptyValues.isEmpty(Objects.requireNonNull(requiredFiles));
+        boolean hasNoRequiredInputFiles = EmptyValues.isEmpty(requiredFiles);
         if (!hasNoRequiredInputFiles) {
             return false;
         }
         List<String> declaredExportTemplateCodes = exportTemplateCodes();
-        return !EmptyValues.isEmpty(Objects.requireNonNull(declaredExportTemplateCodes));
+        return !EmptyValues.isEmpty(declaredExportTemplateCodes);
     }
 
     /** 导出束清单声明的导出模板 code 列表(fileMapping 里非空 templateCode,按声明顺序);无则空表。 */

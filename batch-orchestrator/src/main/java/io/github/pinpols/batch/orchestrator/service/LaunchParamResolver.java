@@ -9,7 +9,6 @@ import java.time.ZonedDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -165,9 +164,8 @@ public class LaunchParamResolver {
         Object v = firstNonNull(params.get("batchNo"), params.get("batch_no"), params.get("batchCode"));
         if (v != null) {
             String checkedText = String.valueOf(v);
-            if (!EmptyValues.isBlank(Objects.requireNonNull(checkedText))) {
-                String returnedText = String.valueOf(v);
-                return returnedText.trim();
+            if (!EmptyValues.isBlank(checkedText)) {
+                return checkedText.trim();
             }
         }
         return bizDate == null ? null : bizDate.toString();

@@ -15,7 +15,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -303,7 +302,10 @@ public class SparkSubmitTaskExecutor implements BatchTaskExecutor {
             String k = String.valueOf(e.getKey());
             String value = String.valueOf(e.getValue());
             SensitiveDataValidator.rejectIfContainsInlineCredential(value, "atomic.spark.sparkConf");
-            boolean confKeyIsOutsideConfiguredPrefixes = !EmptyValues.isEmpty(Objects.requireNonNull(allowedPrefixes))
+            if (allowedPrefixes == null) {
+                throw new SparkValidationException("AllowedConfKeyPrefixes must be configured");
+            }
+            boolean confKeyIsOutsideConfiguredPrefixes = !EmptyValues.isEmpty(allowedPrefixes)
                     && allowedPrefixes.stream().noneMatch(k::startsWith);
             if (confKeyIsOutsideConfiguredPrefixes) {
                 throw new SparkValidationException("sparkConf key does not match an allowed prefix: " + k);
@@ -332,8 +334,11 @@ public class SparkSubmitTaskExecutor implements BatchTaskExecutor {
             }
             String arg = String.valueOf(o);
             SensitiveDataValidator.rejectIfContainsInlineCredential(arg, "atomic.spark.appArgs");
-            boolean appArgMatchesNoConfiguredPattern = !EmptyValues.isEmpty(Objects.requireNonNull(allowRegex))
-                    && allowRegex.stream().noneMatch(arg::matches);
+            if (allowRegex == null) {
+                throw new SparkValidationException("AppArgRegexAllowlist must be configured");
+            }
+            boolean appArgMatchesNoConfiguredPattern =
+                    !EmptyValues.isEmpty(allowRegex) && allowRegex.stream().noneMatch(arg::matches);
             if (appArgMatchesNoConfiguredPattern) {
                 throw new SparkValidationException("appArg does not match any allowed pattern: " + arg);
             }

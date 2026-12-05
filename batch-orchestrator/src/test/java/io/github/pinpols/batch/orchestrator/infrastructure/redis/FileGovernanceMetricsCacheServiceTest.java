@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -41,6 +42,13 @@ class FileGovernanceMetricsCacheServiceTest {
     @BeforeEach
     void setUp() {
         service = new FileGovernanceMetricsCacheService(redis, fileGovernanceRepository, new ObjectMapper());
+    }
+
+    @Test
+    @DisplayName("直接计算空白租户的指标不访问仓储，并保留输入的租户标识")
+    void shouldSkipQueriesForBlankTenant() {
+        assertThat(service.compute(" ", 600, 900, 604800, 10)).isEqualTo(FileGovernanceLatencyMetrics.empty(" "));
+        verifyNoInteractions(redis, fileGovernanceRepository);
     }
 
     @Test

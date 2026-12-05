@@ -242,7 +242,7 @@ public record WorkflowRunExecutionSnapshot(
         Map<String, List<Long>> pinnedDependencyIds =
                 definitions.crossDayDependencyResultVersionIdsByNode().get(node.getNodeCode());
         Set<String> declaredDependencyAliases = crossDayDependencyAliases(node);
-        boolean declaresCrossDayDependencies = !EmptyValues.isEmpty(Objects.requireNonNull(declaredDependencyAliases));
+        boolean declaresCrossDayDependencies = !EmptyValues.isEmpty(declaredDependencyAliases);
         boolean replayRequiresPinnedDependencyIds = definitions.replayOperationId() != null
                 && WorkflowNodeType.JOB.code().equals(node.getNodeType())
                 && !Boolean.FALSE.equals(node.getEnabled())
@@ -256,7 +256,7 @@ public record WorkflowRunExecutionSnapshot(
                     || !WorkflowNodeType.JOB.code().equals(node.getNodeType())
                     || Boolean.FALSE.equals(node.getEnabled())
                     || !declaresCrossDayDependencies
-                    || EmptyValues.isEmpty(Objects.requireNonNull(pinnedDependencyIds));
+                    || EmptyValues.isEmpty(pinnedDependencyIds);
             if (pinnedDependenciesAreInvalidForNode) {
                 throw invalidSnapshot();
             }

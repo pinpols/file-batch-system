@@ -67,13 +67,6 @@ public class StoreStep implements ExportStageStep {
         this(s3ExportStorage, cryptoService, null, null, null);
     }
 
-    public StoreStep(
-            S3ExportStorage s3ExportStorage,
-            BatchObjectCryptoService cryptoService,
-            ExportFormatStrategyRegistry formatStrategyRegistry) {
-        this(s3ExportStorage, cryptoService, formatStrategyRegistry, null, null);
-    }
-
     @Override
     public ExportStage stage() {
         return ExportStage.STORE;

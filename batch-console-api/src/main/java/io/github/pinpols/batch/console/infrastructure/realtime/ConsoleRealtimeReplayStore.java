@@ -70,7 +70,6 @@ public class ConsoleRealtimeReplayStore implements RealtimeReplayStore {
                 || tenantId.isBlank()
                 || stream == null
                 || stream.isBlank()
-                || afterCursor == null
                 || EmptyValues.isBlank(afterCursor);
         if (replayRequestIsIncomplete) {
             return new ReplayBatch(List.of(), true);

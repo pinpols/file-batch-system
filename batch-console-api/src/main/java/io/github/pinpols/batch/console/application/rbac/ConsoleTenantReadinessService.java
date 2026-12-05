@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import io.github.pinpols.batch.common.enums.WorkerRegistryStatus;
@@ -61,26 +60,6 @@ public class ConsoleTenantReadinessService {
     private final TenantDatabaseContext tenantDatabaseContext;
     private final ConsoleResourceSchedulerProperties resourceSchedulerProperties;
 
-    public ConsoleTenantReadinessService(
-            TenantMapper tenantMapper,
-            FileTemplateConfigMapper templateMapper,
-            FileChannelConfigMapper channelMapper,
-            ResourceQueueMapper resourceQueueMapper,
-            JobDefinitionMapper jobDefinitionMapper,
-            ConsoleTenantGuard tenantGuard) {
-        this(
-                tenantMapper,
-                templateMapper,
-                channelMapper,
-                resourceQueueMapper,
-                jobDefinitionMapper,
-                tenantGuard,
-                null,
-                null,
-                new ConsoleResourceSchedulerProperties());
-    }
-
-    @Autowired
     public ConsoleTenantReadinessService(
             TenantMapper tenantMapper,
             FileTemplateConfigMapper templateMapper,
@@ -195,9 +174,6 @@ public class ConsoleTenantReadinessService {
     }
 
     private void checkWorkers(TenantRow tenant, List<ReadinessItem> warnings) {
-        if (workerRegistryMapper == null) {
-            return;
-        }
         String tenantId = tenant.tenantId();
         long dedicatedOnline = workerRegistryMapper.countByStatus(tenantId, WorkerRegistryStatus.ONLINE.code());
         if (dedicatedOnline > 0) {
@@ -214,15 +190,11 @@ public class ConsoleTenantReadinessService {
             return;
         }
         long sharedOnline;
-        if (tenantDatabaseContext != null) {
-            tenantDatabaseContext.bind(sharedTenantFallback);
-        }
+        tenantDatabaseContext.bind(sharedTenantFallback);
         try {
             sharedOnline = workerRegistryMapper.countByStatus(sharedTenantFallback, WorkerRegistryStatus.ONLINE.code());
         } finally {
-            if (tenantDatabaseContext != null) {
-                tenantDatabaseContext.bind(tenantId);
-            }
+            tenantDatabaseContext.bind(tenantId);
         }
         if (sharedOnline == 0) {
             warnings.add(new ReadinessItem(
@@ -231,7 +203,7 @@ public class ConsoleTenantReadinessService {
     }
 
     private String sharedTenantFallback() {
-        String value = resourceSchedulerProperties == null ? "" : resourceSchedulerProperties.getSharedTenantFallback();
+        String value = resourceSchedulerProperties.getSharedTenantFallback();
         return value == null ? "" : value.trim();
     }
 

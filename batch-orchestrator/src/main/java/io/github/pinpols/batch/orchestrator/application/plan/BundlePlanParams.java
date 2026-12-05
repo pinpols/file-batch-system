@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 import io.github.pinpols.batch.common.enums.JobType;
@@ -139,6 +138,6 @@ public final class BundlePlanParams {
         }
         String rawValue = String.valueOf(value);
         String trimmedValue = rawValue.trim();
-        return EmptyValues.isEmpty(Objects.requireNonNull(trimmedValue)) ? null : trimmedValue;
+        return EmptyValues.isEmpty(trimmedValue) ? null : trimmedValue;
     }
 }

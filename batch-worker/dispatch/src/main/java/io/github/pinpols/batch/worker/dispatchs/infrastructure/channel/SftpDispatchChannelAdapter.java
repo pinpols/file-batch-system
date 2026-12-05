@@ -5,7 +5,6 @@ import java.io.InputStream;
 import java.net.InetAddress;
 import java.util.Arrays;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -462,6 +461,6 @@ public class SftpDispatchChannelAdapter implements DispatchChannelAdapter {
         String withoutParentTraversal = name.replace("..", "_");
         String withoutForwardSlashes = withoutParentTraversal.replace('/', '_');
         String sanitizedName = withoutForwardSlashes.replace('\\', '_');
-        return EmptyValues.isBlank(Objects.requireNonNull(sanitizedName)) ? "file.bin" : sanitizedName;
+        return EmptyValues.isBlank(sanitizedName) ? "file.bin" : sanitizedName;
     }
 }

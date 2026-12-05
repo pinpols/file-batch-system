@@ -10,7 +10,6 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -501,7 +500,7 @@ public class BundleArrivalLauncher {
         }
         String rawText = String.valueOf(value);
         String trimmedText = rawText.trim();
-        return EmptyValues.isEmpty(Objects.requireNonNull(trimmedText)) ? null : trimmedText;
+        return EmptyValues.isEmpty(trimmedText) ? null : trimmedText;
     }
 
     /** 把 metadata 里的「字符串列表」字段(如 bundleExportTemplates)归一成非空 trim 后的 List;非 List / 空 → 空表。 */

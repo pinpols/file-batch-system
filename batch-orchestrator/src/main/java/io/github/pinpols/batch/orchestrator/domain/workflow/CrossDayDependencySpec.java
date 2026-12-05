@@ -1,7 +1,6 @@
 package io.github.pinpols.batch.orchestrator.domain.workflow;
 
 import java.util.Locale;
-import java.util.Objects;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
@@ -50,7 +49,7 @@ public record CrossDayDependencySpec(
 
     /** EFFECTIVE_ONLY 是默认策略（未声明等价 EFFECTIVE_ONLY）。 */
     public String resolvedStrategy() {
-        if (consumeVersionStrategy == null || EmptyValues.isBlank(Objects.requireNonNull(consumeVersionStrategy))) {
+        if (EmptyValues.isBlank(consumeVersionStrategy)) {
             return STRATEGY_EFFECTIVE_ONLY;
         }
         String trimmedStrategy = consumeVersionStrategy.trim();
