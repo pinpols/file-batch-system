@@ -51,7 +51,7 @@ Worker P1 Export 分页及续跑、P2 Process 增量水位和 Console Export 配
 | 测试时间与业务日 | 共享 E2E 夹具、多次 launch/重试、系统时钟、时区、有效期及新 CI 分片实测，见[2026-11-01 复核](#2026-11-01-测试时间与业务日稳定性复核进行中)。 |
 | Workflow 每日连续性 | R01–R36 的 EX-01–04、R25/R35、I1/I5/I6、最终新库与目标部署，见[共同整合门槛](#workflow-与每日连续性共同整合门槛2026-10-14-修订)、[唯一验收矩阵](workflow-daily-integration-acceptance-matrix-2026-10-14.md)和[整合执行日志](workflow-daily-integration-execution-log-2026-10-14.md)；前端目标 CI/预发布/生产及组合/容量边界见[前端 Workflow 实施方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/workflow-job-pipeline-unification-plan-2026-10-14.md)和[能力承接矩阵](https://github.com/pinpols/batch-console/blob/main/docs/engineering/backend-capability-alignment-plan-2026-10-25.md#关闭矩阵)；G07 结构化参数与凭据校验已于 2026-11-29 完成本地真实认证浏览器 + PostgreSQL 闭环，仅剩目标环境发布验收，见[G07 复验](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-11-29-atomic-config-validation.md)。 |
 | 数据库完整性、索引与分区 | REF/RT/DBSAFE、IDX 候选实施、PART 多库/恢复/持续扩展，见[数据库总方案](database-integrity-index-partition-remediation-2026-10-18.md)、[引用完整性方案](database-reference-integrity-remediation-2026-10-18.md)、[索引方案](database-index-review-remediation-2026-10-18.md)和[分区方案](database-partition-lifecycle-remediation-2026-10-18.md)。 IDX-01（JobInstance 业务日列侧字符串转换）已于 2026-11-04 修复；IDX-02（Webhook 旧式重投 PENDING 无可用索引）已由 V376 修复。 |
-| 前端界面与菜单 | 已交付功能继续按[界面与菜单验收台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/frontend-ui-acceptance-2026-11-02.md)做用户验收。手机端实施、交付与复验进度见[前端事项](#前端-todo)。 |
+| 前端界面与菜单 | 已交付功能继续按[界面与菜单验收台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/frontend-ui-acceptance-2026-11-02.md)做用户验收。手机端实施进度见[前端事项](#前端-todo)，桌面菜单密度和列表交互见[12 月 5 日核查](#桌面导航密度与运行列表交互2026-12-05)。 |
 | 前端列表空态 | 2026-11-07 源码已按[列表空态](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ui-interaction-conventions.md#列表空态)改完，待用户验收。逐页状态见[台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/frontend-ui-acceptance-2026-11-02.md#列表空态对齐2026-11-07)，审查证据见[审查](https://github.com/pinpols/batch-console/blob/main/docs/audits/ui-ux/list-empty-state-review-2026-11-07.md)。 |
 | 前端产品信息架构整改 | 批次 1–4 已随前端 #394、#411 合入，后端菜单清理由 #1482 交付。前端 #414 已留档本地真实后端四角色联调与 E2E 回归；剩余目标环境发布验收，P9-4 还需含真实补跑审批数据的过滤回归。见[前端整改方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/product-ia-remediation-plan-2026-11-06.md#进度)。 |
 | 产品旅程与租户配置 | 四角色/无障碍/完整旅程验收、TCFG 阶段 4、敏感信息分类、容量与多副本组合恢复，见[产品旅程审计](#产品用户旅程对抗审计2026-10-10)和[租户配置主线及旁支](#租户作业配置简化与旁支2026-10-11)。 |
@@ -87,6 +87,17 @@ Worker P1 Export 分页及续跑、P2 Process 增量水位和 Console Export 配
 | 移动端 MUI-01、MUI-03、MUI-08 | 前端 #432 已调整筛选横滑、移动 Trace 入口和文件加载态。仍需按原条件复验并登记结果。 |
 
 逐项条件和测试证据见[界面验收台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/frontend-ui-acceptance-2026-11-02.md#手机端-ui-验收条件)。Workflow、补跑审批、AI、发布和其他环境验收沿用上表的专项入口。
+
+#### 桌面导航密度与运行列表交互（2026-12-05）
+
+本轮对后端 `bf23b9608` 与前端 `ace7a2497` 进行默认菜单静态计数和代表页源码追踪。目标环境菜单覆盖、任务耗时、入口使用频次和浏览器表现待验证。
+
+- **P2 · 运行列表筛选与空态（前端）**。作业运行页的 Trace ID 草稿直接写入查询对象，切换状态即带入查询。只按日期筛出零条、其他条件为空且计数为零时，列表走默认空态并引导去作业定义。工作流运行页的空态也直接读取输入值，未提交的草稿就能改变已有空态，实时刷新会读取同一组值。复验用例覆盖未提交草稿时切状态或刷新、已提交条件无结果、重置默认条件，以及保留表头。证据见[作业运行筛选](https://github.com/pinpols/batch-console/blob/ace7a24972be969448c806481dca85244d8a4122/src/views/monitor/JobInstanceList.vue#L736-L775)、[作业运行请求](https://github.com/pinpols/batch-console/blob/ace7a24972be969448c806481dca85244d8a4122/src/views/monitor/JobInstanceList.vue#L850-L862)和[工作流运行筛选](https://github.com/pinpols/batch-console/blob/ace7a24972be969448c806481dca85244d8a4122/src/views/monitor/WorkflowRunList.vue#L311-L372)。
+- **P3 · 侧栏层级与入口可发现性（前端）**。默认后端菜单含 53 条路径，管理员桌面侧栏全部展开有 7 组、32 个链接。默认控制面板只展开工作台的 4 个链接，调度资源、运行监控、平台管理展开后分别有 8、6、6 个链接。建议先用管理员与租户管理员的典型任务验证候选低频入口，再判断是否从侧栏移到相关页面，并检验站内搜索、旧链接和权限。自助服务卡片、批次日日历和平台设置页签分别服务于任务选择、时间浏览和相关配置分组。证据见[后端菜单](../../batch-console-api/src/main/resources/menu.yml)、[前端导航注册](https://github.com/pinpols/batch-console/blob/ace7a24972be969448c806481dca85244d8a4122/src/constants/navigation.ts)和[侧栏展开规则](https://github.com/pinpols/batch-console/blob/ace7a24972be969448c806481dca85244d8a4122/src/layout/LayoutSidebar.vue#L185-L239)。
+
+同日实施记录（前端 `fix/console-navigation-run-filters`，基于 `ace7a2497`）。资源队列入口移到调度快照，批次窗口入口移到批次日与窗口。管理员调度资源组由 8 个链接减至 6 个，侧栏全部展开由 32 个减至 30 个。两项仍由原角色和菜单授权控制，并可从站内搜索或直接链接进入。运行列表的刷新、地址回显和空态基于已生效条件，作业按自选日期查到零条时可重置，多状态深链保留随后选择的日期。同步更新前端运行指南和作业与工作流指南，目标环境验收仍开放。
+
+本地验收。定向 Vitest、前端类型检查和生产构建通过。Chromium 使用生产构建和模拟 Console API 验证管理员页面入口、站内搜索和侧栏高亮，租户管理员的入口限制，以及工作流运行的草稿、刷新、Enter 提交、表内空态和重置。浏览器用例未连接目标后端，入口使用频次尚未采样。前端改动已提交 [PR #438](https://github.com/pinpols/batch-console/pull/438)。
 
 ## Worker 生命周期与压测门禁（2026-11-18）
 
