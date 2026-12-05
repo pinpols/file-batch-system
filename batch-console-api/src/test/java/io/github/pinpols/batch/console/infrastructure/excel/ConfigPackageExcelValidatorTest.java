@@ -248,7 +248,7 @@ class ConfigPackageExcelValidatorTest {
                 "t1",
                 Instant.parse("2026-10-09T00:00:00Z"),
                 List.of(),
-                List.of(),
+                List.of(calendarRow("default-calendar")),
                 List.of(),
                 List.of(job),
                 List.of(policy),
@@ -287,7 +287,7 @@ class ConfigPackageExcelValidatorTest {
                 "t1",
                 Instant.parse("2026-10-09T00:00:00Z"),
                 List.of(),
-                List.of(),
+                List.of(calendarRow("default-calendar")),
                 List.of(),
                 jobs,
                 List.of(policy),
@@ -404,6 +404,22 @@ class ConfigPackageExcelValidatorTest {
 
         assertThat(result.allIssues())
                 .anySatisfy(issue -> assertThat(issue.message()).contains("at most 32 upstream jobs"));
+    }
+
+    @Test
+    @DisplayName("新作业省略日历时，预检要求默认日历在应用后启用")
+    void shouldCheckDefaultCalendar_whenCreatingJobWithoutCalendar() {
+        List<Map<String, String>> jobs = List.of(jobRow("", "", ""));
+        ConfigPackageExcelValidator validator = validator();
+        assertThat(validator.validate(session(List.of(), jobs)).allIssues()).anySatisfy(issue -> {
+            assertThat(issue.columnName()).isEqualTo("calendar_code");
+            assertThat(issue.message()).contains("default_calendar");
+        });
+        Map<String, String> calendar = calendarRow("default-calendar");
+        PackageExcelSession withCalendar = sessionWithDependencies(List.of(), List.of(calendar), List.of(), jobs);
+        assertThat(validator.validate(withCalendar).allIssues()).isEmpty();
+        calendar.put("enabled", "false");
+        assertThat(validator.validate(withCalendar).allIssues()).isNotEmpty();
     }
 
     @Test

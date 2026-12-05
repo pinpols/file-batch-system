@@ -27,7 +27,7 @@ public class DefaultSingleJobWorkflowProvisioner {
     private static final String START = "START";
     private static final String JOB = "JOB";
     private static final String END = "END";
-    private static final String DEFAULT_CALENDAR_CODE = "default_calendar";
+    public static final String DEFAULT_CALENDAR_CODE = "default_calendar";
 
     private final WorkflowDefinitionMapper workflowDefinitionMapper;
     private final BusinessCalendarMapper businessCalendarMapper;
