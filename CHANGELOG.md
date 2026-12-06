@@ -87,6 +87,7 @@
 - 集中更新 Maven 依赖和 GitHub Actions，并同步依赖物料清单；OpenTelemetry appender 暂保留与 Spring Boot 管理版本兼容的版本。
 
 ### Fixed
+- 对象存储对账登记 `ingress/{tenantId}/` 时按路径中的租户写入，且该租户必须仍为 ACTIVE；路径无法识别或租户未激活时仍使用对账默认租户。
 - Compose 将同一平台共享 Worker 池配置传给 Console API 和 Orchestrator，业务租户可在 Worker 页面看到已启用的共享池在线节点。
 - 修正 Console API 的认证契约说明，记录 HttpOnly JWT Cookie、写请求 CSRF 和 EventSource 一次性票据。
 - 公共 API 异常处理补齐普通请求绑定失败的 HTTP 400 `VALIDATION_ERROR` 响应，保留跨参数校验提示。代理层的约束校验返回约束提示，省去方法和参数路径。

@@ -7,6 +7,7 @@
 
 | 文档 | 范围 |
 |---|---|
+| [local-business-role-acceptance-2026-12-06.md](local-business-role-acceptance-2026-12-06.md) | 开发环境联调，不是生产上线验收。本地四类测试用户的业务读、跨租户和写拒绝；bypass 下的匿名管理员不签成生产认证 |
 | [load-test-10w-benchmark-2026-12-04.md](load-test-10w-benchmark-2026-12-04.md) | 本地 benchmark 10 万请求：200 rps 仅 6,585/100,000 受理且 Trigger 重启 4 次；25 rps 100,000 全部 HTTP 成功，但 launch 仅 5.03/s，注入结束约 7.7 万未完成，Kafka 不稳定使该轮不可比 |
 | [object-store-fault-drill-2026-11-29.md](object-store-fault-drill-2026-11-29.md) | 对象存储不可用故障模式表、MinIO + Toxiproxy 停机/超时上传下载探针与 Export 产物登记恢复重跑演练 |
 | [local-recovery-acceptance-2026-11-29.md](local-recovery-acceptance-2026-11-29.md) | Import、Dispatch、Atomic 恢复，Workflow 复验，G07 与 Console AI、用量及维护过滤器的本地证据 |
