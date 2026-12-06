@@ -94,6 +94,8 @@ public interface FileGovernanceMapper {
             @Param("storageBucket") String storageBucket,
             @Param("storagePath") String storagePath);
 
+    Long countActiveTenant(@Param("tenantId") String tenantId, @Param("status") String status);
+
     int insertReconciledFileRecord(FileGovernanceReconcileInsertParam params);
 
     int updateFileStatus(FileGovernanceStatusUpdateParam params);

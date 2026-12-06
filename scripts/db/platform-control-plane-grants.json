@@ -2686,6 +2686,7 @@
           ],
           "sources": [
             "batch-orchestrator/src/main/resources/mapper/AdminTestDataCleanupMapper.xml",
+            "batch-orchestrator/src/main/resources/mapper/FileGovernanceMapper.xml",
             "batch-orchestrator/src/main/resources/mapper/TenantDirectoryMapper.xml",
             "batch-orchestrator/src/main/resources/mapper/TriggerRequestMapper.xml"
           ]

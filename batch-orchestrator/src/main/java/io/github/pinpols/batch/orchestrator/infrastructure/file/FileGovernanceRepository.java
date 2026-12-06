@@ -21,6 +21,7 @@ import io.github.pinpols.batch.common.enums.FileDispatchStatus;
 import io.github.pinpols.batch.common.enums.FileReceiptStatus;
 import io.github.pinpols.batch.common.enums.FileStatus;
 import io.github.pinpols.batch.common.enums.FileTemplateFormat;
+import io.github.pinpols.batch.common.enums.TenantStatus;
 import io.github.pinpols.batch.common.storage.ingress.ImportIngressOwnershipIdentity;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.JsonUtils;
@@ -277,6 +278,14 @@ public class FileGovernanceRepository {
             return false;
         }
         Long count = fileGovernanceMapper.countFileRecordByStoragePath(tenantId, storageBucket, storagePath);
+        return count != null && count > 0;
+    }
+
+    public boolean activeTenantExists(String tenantId) {
+        if (!EmptyValues.hasText(tenantId)) {
+            return false;
+        }
+        Long count = fileGovernanceMapper.countActiveTenant(tenantId, TenantStatus.ACTIVE.code());
         return count != null && count > 0;
     }
 

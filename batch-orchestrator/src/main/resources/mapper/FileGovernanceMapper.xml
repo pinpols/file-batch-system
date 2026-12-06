@@ -536,6 +536,13 @@
           and storage_path = #{storagePath}
     </select>
 
+    <select id="countActiveTenant" resultType="java.lang.Long">
+        select count(1)
+        from batch.tenant
+        where tenant_id = #{tenantId}
+          and status = #{status}
+    </select>
+
     <insert id="insertReconciledFileRecord" parameterType="io.github.pinpols.batch.orchestrator.domain.param.FileGovernanceReconcileInsertParam" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         insert into batch.file_record (
             tenant_id, file_category, file_name, original_file_name, file_ext, file_format_type,

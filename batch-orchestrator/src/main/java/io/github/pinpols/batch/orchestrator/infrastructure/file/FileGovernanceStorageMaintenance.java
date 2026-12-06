@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +15,7 @@ import io.github.pinpols.batch.common.enums.FileStatus;
 import io.github.pinpols.batch.common.rls.RlsTenantContextHolder;
 import io.github.pinpols.batch.common.storage.ObjectNotFoundException;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
+import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.FileStateMachine;
 import io.github.pinpols.batch.orchestrator.config.FileGovernanceProperties;
 import io.github.pinpols.batch.orchestrator.infrastructure.file.S3GovernanceStorage.ReconcilePage;
@@ -26,6 +28,8 @@ final class FileGovernanceStorageMaintenance {
 
     private static final String SCHEDULER_NAME = "file-governance-scheduler";
     private static final String ACTOR_SYSTEM = "SYSTEM";
+    private static final String INGRESS_PREFIX = "ingress/";
+    private static final Pattern TENANT_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_\\-]{1,64}$");
 
     private final FileGovernanceRepository repository;
     private final S3GovernanceStorage storage;
@@ -89,10 +93,35 @@ final class FileGovernanceStorageMaintenance {
                 batchSize,
                 properties.getReconcile().isIncludeTemporaryObjects());
         for (StorageObjectView object : page.objects()) {
-            RlsTenantContextHolder.runWithTenant(
-                    properties.getReconcile().getDefaultTenantId(), () -> reconcileObject(object));
+            String tenantId = resolveReconcileTenant(object);
+            RlsTenantContextHolder.runWithTenant(tenantId, () -> reconcileObject(object, tenantId));
         }
         storage.completeReconcilePage(page);
+    }
+
+    /**
+     * {@code ingress/{tenantId}/} 的第一段就是租户。只接受仍处于 ACTIVE 的租户，其余对象继续用对账默认租户。
+     */
+    String resolveReconcileTenant(StorageObjectView object) {
+        String fallback = properties.getReconcile().getDefaultTenantId();
+        String tenantFromPath = ingressTenant(object == null ? null : object.objectName());
+        if (!EmptyValues.hasText(tenantFromPath) || tenantFromPath.equals(fallback)) {
+            return fallback;
+        }
+        return repository.activeTenantExists(tenantFromPath) ? tenantFromPath : fallback;
+    }
+
+    private static String ingressTenant(String objectName) {
+        if (objectName == null || !objectName.startsWith(INGRESS_PREFIX)) {
+            return "";
+        }
+        String remainder = objectName.substring(INGRESS_PREFIX.length());
+        int slash = remainder.indexOf('/');
+        if (slash <= 0 || slash >= remainder.length() - 1) {
+            return "";
+        }
+        String tenantId = remainder.substring(0, slash);
+        return TENANT_ID_PATTERN.matcher(tenantId).matches() ? tenantId : "";
     }
 
     private void cleanupArchivedFile(FileGovernanceMaintenanceViews.ArchivedFileCleanupView file) {
@@ -211,7 +240,7 @@ final class FileGovernanceStorageMaintenance {
         }
     }
 
-    private void reconcileObject(StorageObjectView object) {
+    private void reconcileObject(StorageObjectView object, String tenantId) {
         boolean objectIsMissingOrCompletionMarker = object == null
                 || object.objectName() == null
                 || object.objectName().endsWith(".done");
@@ -222,7 +251,9 @@ final class FileGovernanceStorageMaintenance {
         if (object.objectName().startsWith("uploads/")) {
             return;
         }
-        String tenantId = properties.getReconcile().getDefaultTenantId();
+        if (!EmptyValues.hasText(tenantId)) {
+            return;
+        }
         if (repository.existsFileRecordByStoragePath(tenantId, object.bucket(), object.objectName())) {
             return;
         }

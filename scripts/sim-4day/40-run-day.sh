@@ -3,6 +3,7 @@
 # 用法：在仓库根目录执行 bash scripts/sim-4day/40-run-day.sh；参数与前置环境见下方说明及所属 README。
 # ADR-sim 4day · P4 单日驱动:对 10 租户按 archetype 跑 IMPORT→EXPORT→DISPATCH→WORKFLOW。
 # IMPORT 走「内联 content + templateCode」(已验证的真加载路径);行 key 带 bizDate => 每天新增=增量。
+# templateCode 用 file_template_config.template_code 的小写值;作业码保持大写。
 # 用法: bash 40-run-day.sh <bizDate YYYY-MM-DD> [ROWS] [tenant...]
 #   bash 40-run-day.sh 2026-06-06            # 全 10 租户,默认 300 行/导入
 #   ROWS=1000 bash 40-run-day.sh 2026-06-07  # 每导入 1000 行
@@ -132,26 +133,26 @@ for t in "${TENANTS[@]}"; do
   case "$a" in
     retail)
       IMPORT_JOB=TA_IMPORT_CUSTOMER
-      total=$((total+1)); import_content "$t" TA_IMPORT_CUSTOMER_TPL \
+      total=$((total+1)); import_content "$t" ta_import_customer_tpl \
         "customer_no,customer_name,customer_type,certificate_no,mobile_no,email,status" \
         'for i in $(seq 1 '"$ROWS"'); do printf "%s-C-%s-%06d,企业%s号-%s,ENTERPRISE,9100%09d,139%08d,c%s%s@ex.com,ACTIVE\n" "'"$t"'" "'"$BDC"'" $i "$i" "'"$BDC"'" $i $i "'"$t"'" $i; done' && ok=$((ok+1))
-      total=$((total+1)); launch_and_wait "$t" TA_EXPORT_REPORT "$BD" "{\"templateCode\":\"TA_EXPORT_REPORT_TPL\",\"batchNo\":\"SIM-$BDC\"}" && ok=$((ok+1))
+      total=$((total+1)); launch_and_wait "$t" TA_EXPORT_REPORT "$BD" "{\"templateCode\":\"ta_export_report_tpl\",\"batchNo\":\"SIM-$BDC\"}" && ok=$((ok+1))
       total=$((total+1)); dispatch_latest "$t" TA_DISPATCH_ORDER "$BD" ta_local_archive && ok=$((ok+1))
       total=$((total+1)); launch_workflow_and_wait "$t" TA_WF_SETTLEMENT "$BD" "{\"batchNo\":\"SIM-WF-$BDC\"}" && ok=$((ok+1)) ;;
     bank)
       IMPORT_JOB=TB_IMPORT_TRANSACTION
-      total=$((total+1)); import_content "$t" TB_IMPORT_TRANSACTION_TPL \
+      total=$((total+1)); import_content "$t" tb_import_transaction_tpl \
         "txn_no,account_no,txn_type,amount,currency_code,txn_date,remark" \
         'for i in $(seq 1 '"$ROWS"'); do printf "%s-T-%s-%08d,ACC%010d,DEPOSIT,%d.00,CNY,%s,auto-%s-%d\n" "'"$t"'" "'"$BDC"'" $i $i $((100+i)) "'"$BD"'" "'"$BDC"'" $i; done' && ok=$((ok+1))
-      total=$((total+1)); launch_and_wait "$t" TB_EXPORT_STATEMENT "$BD" "{\"templateCode\":\"TB_EXPORT_STATEMENT_TPL\",\"batchNo\":\"SIM-$BDC\"}" && ok=$((ok+1))
+      total=$((total+1)); launch_and_wait "$t" TB_EXPORT_STATEMENT "$BD" "{\"templateCode\":\"tb_export_statement_tpl\",\"batchNo\":\"SIM-$BDC\"}" && ok=$((ok+1))
       total=$((total+1)); dispatch_latest "$t" TB_DISPATCH_SETTLE "$BD" tb_api_push && ok=$((ok+1))
       total=$((total+1)); launch_workflow_and_wait "$t" TB_WF_RECONCILE "$BD" "{\"batchNo\":\"SIM-WF-$BDC\"}" && ok=$((ok+1)) ;;
     risk)
       IMPORT_JOB=TC_IMPORT_RISK_SCORE
-      total=$((total+1)); import_content "$t" TC_IMPORT_RISK_SCORE_TPL \
+      total=$((total+1)); import_content "$t" tc_import_risk_score_tpl \
         "entity_id,entity_type,score_value,score_band,score_date" \
         'for i in $(seq 1 '"$ROWS"'); do b=$(( i%3==0 ? 1 : 0 )); printf "%s-E-%s-%06d,CUSTOMER,%d,%s,%s\n" "'"$t"'" "'"$BDC"'" $i $((i%100)) "$([ $b -eq 1 ] && echo HIGH || echo LOW)" "'"$BD"'"; done' && ok=$((ok+1))
-      total=$((total+1)); launch_and_wait "$t" TC_EXPORT_RISK_ALERT "$BD" "{\"templateCode\":\"TC_EXPORT_RISK_ALERT_TPL\",\"batchNo\":\"SIM-$BDC\"}" && ok=$((ok+1))
+      total=$((total+1)); launch_and_wait "$t" TC_EXPORT_RISK_ALERT "$BD" "{\"templateCode\":\"tc_export_risk_alert_tpl\",\"batchNo\":\"SIM-$BDC\"}" && ok=$((ok+1))
       total=$((total+1)); dispatch_latest "$t" TC_DISPATCH_REVIEW "$BD" tc_api_risk_push && ok=$((ok+1))
       total=$((total+1)); launch_workflow_and_wait "$t" TC_WF_RISK_PIPELINE "$BD" "{\"batchNo\":\"SIM-WF-$BDC\"}" && ok=$((ok+1)) ;;
   esac

@@ -11,6 +11,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$ROOT/scripts/lib/env-common.sh"
 MINIO_MC_HELPER="$ROOT/scripts/lib/minio-mc.sh"
 BDC="${1:-$(date +%Y%m%d)}"
+BD_ISO="${BDC:0:4}-${BDC:4:2}-${BDC:6:2}"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 MINIO_CONTAINER="${MINIO_CONTAINER:-batch-minio}"
 MC_ALIAS="${MC_ALIAS:-local}"
@@ -28,7 +29,7 @@ gen_put(){ # tenant fname header rows rowfmt
 
 BIG="${ROWS_BIG:-800000}"; BIGT="${ROWS_BIGT:-1500000}"; BIGR="${ROWS_BIGR:-500000}"
 gen_put ta "ta-customer-BIG-${BDC}.csv" "customer_no,customer_name,customer_type,certificate_no,mobile_no,email,status" "$BIG" "TA-BIG-%08d,企业大%d,ENTERPRISE,9100%09d,139%08d,big%d@ex.com,ACTIVE"
-gen_put tb "tb-transaction-BIG-${BDC}.csv" "txn_no,account_no,txn_type,amount,currency_code,txn_date,remark" "$BIGT" "TB-BIG-%010d,ACC%012d,DEPOSIT,%d.00,CNY,big-%d-%d"
+gen_put tb "tb-transaction-BIG-${BDC}.csv" "txn_no,account_no,txn_type,amount,currency_code,txn_date,remark" "$BIGT" "TB-BIG-%010d,ACC%012d,DEPOSIT,%d.00,CNY,${BD_ISO},remark-%d"
 gen_put tc "tc-risk-BIG-${BDC}.csv" "entity_id,entity_type,score_value,score_band,score_date,model_version" "$BIGR" "TC-BIG-%08d,CUSTOMER,%d,HIGH,2026-06-06,v%d-%d-%d"
 echo "==> 大文件已投放。等扫描器(~30-90s)后 file_record 会登记为 RECEIVED(大体积对象)。"
 echo "    查看: bash scripts/lib/minio-mc.sh ls --recursive $MC_ALIAS/$BATCH_S3_BUCKET/ingress/ | grep BIG"
