@@ -3,6 +3,7 @@ package io.github.pinpols.batch.console.application.ops;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 import org.springframework.stereotype.Service;
 
@@ -255,37 +256,26 @@ public class DefaultConsoleApprovalApplicationService implements ConsoleApproval
     @Override
     public List<ConsoleBatchApprovalResultResponse> batchApprove(
             String tenantId, List<String> approvalNos, String operatorId, String reason) {
-        if (EmptyValues.isEmpty(approvalNos)) {
-            return List.of();
-        }
-        List<ConsoleBatchApprovalResultResponse> results = new ArrayList<>();
-        for (String approvalNo : approvalNos) {
-            try {
-                approve(tenantId, approvalNo, operatorId, reason);
-                results.add(new ConsoleBatchApprovalResultResponse(approvalNo, true, "APPROVED"));
-            } catch (Exception ex) {
-                SwallowedExceptionLogger.warn(DefaultConsoleApprovalApplicationService.class, "catch:Exception", ex);
-
-                String errorMessage = ex.getMessage();
-                String safeErrorMessage =
-                        ConsoleTextSanitizer.safeDisplay(errorMessage, BATCH_FAILURE_MESSAGE_DISPLAY_MAX_LENGTH);
-                results.add(new ConsoleBatchApprovalResultResponse(approvalNo, false, safeErrorMessage));
-            }
-        }
-        return List.copyOf(results);
+        return decideBatch(approvalNos, "APPROVED", approvalNo -> approve(tenantId, approvalNo, operatorId, reason));
     }
 
     @Override
     public List<ConsoleBatchApprovalResultResponse> batchReject(
             String tenantId, List<String> approvalNos, String operatorId, String reason) {
+        return decideBatch(approvalNos, "REJECTED", approvalNo -> reject(tenantId, approvalNo, operatorId, reason));
+    }
+
+    private List<ConsoleBatchApprovalResultResponse> decideBatch(
+            List<String> approvalNos, String successStatus, Consumer<String> decide) {
         if (EmptyValues.isEmpty(approvalNos)) {
             return List.of();
         }
         List<ConsoleBatchApprovalResultResponse> results = new ArrayList<>();
         for (String approvalNo : approvalNos) {
+            // 远程决策或随后的业务执行失败时，仍须处理同批其余审批。
             try {
-                reject(tenantId, approvalNo, operatorId, reason);
-                results.add(new ConsoleBatchApprovalResultResponse(approvalNo, true, "REJECTED"));
+                decide.accept(approvalNo);
+                results.add(new ConsoleBatchApprovalResultResponse(approvalNo, true, successStatus));
             } catch (Exception ex) {
                 SwallowedExceptionLogger.warn(DefaultConsoleApprovalApplicationService.class, "catch:Exception", ex);
 

@@ -646,7 +646,7 @@ run_maven_checks() {
       fi
     done <<< "$modules"
     if [[ -n "$pending" ]]; then
-      info "  ${mvn_compile_goals[*]} -pl $pending（隔离 worktree）"
+      info "  ${mvn_compile_goals[*]} -pl ${pending}（隔离 worktree）"
       (cd "$worktree" && ./mvnw -q "${mvn_compile_goals[@]}" -pl "$pending" -am) || fail "增量 ${mvn_compile_goals[*]} 失败"
     fi
   fi

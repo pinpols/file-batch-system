@@ -18,6 +18,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -110,6 +111,39 @@ class ImportIngressScannerTest {
                 metrics);
         declareBindings(List.of());
         lenient().when(objectStore.exists(any(), any())).thenReturn(true);
+    }
+
+    @ParameterizedTest
+    @MethodSource("filenameDateFallbackCases")
+    @DisplayName("文件名日期优先，未匹配、解析失败或非法正则按配置回退")
+    void shouldPreserveBusinessDateFallback(String pattern, String defaultDate, LocalDate expectedDate) {
+        scannerProperties.setBizDatePattern(pattern);
+        scannerProperties.setDefaultBizDate(defaultDate);
+        ObjectSummary object = new ObjectSummary("ingress/t1/orders-20261130.csv", 5L, Instant.EPOCH, "etag");
+        when(objectStore.list(any(), any(), any(), anyInt())).thenReturn(new ObjectListing(List.of(object), null));
+        if (expectedDate != null) {
+            when(runtimeRepository.createFileRecord(any())).thenReturn(1L);
+        }
+
+        scanner.scan();
+
+        if (expectedDate == null) {
+            verify(runtimeRepository, never()).createFileRecord(any());
+        } else {
+            ArgumentCaptor<FileRecordParam> record = ArgumentCaptor.forClass(FileRecordParam.class);
+            verify(runtimeRepository).createFileRecord(record.capture());
+            assertThat(record.getValue().getBizDate()).isEqualTo(expectedDate);
+        }
+    }
+
+    private static Stream<Arguments> filenameDateFallbackCases() {
+        LocalDate defaultDate = LocalDate.of(2026, 12, 1);
+        return Stream.of(
+                Arguments.of("(?<bizDate>[0-9]{8})", "2026-12-01", LocalDate.of(2026, 11, 30)),
+                Arguments.of("invoices-([0-9]{8})", "2026-12-01", defaultDate),
+                Arguments.of("(orders)", "2026-12-01", defaultDate),
+                Arguments.of("[", "2026-12-01", defaultDate),
+                Arguments.of("[", "invalid-date", null));
     }
 
     @Test

@@ -8,6 +8,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -1246,11 +1247,13 @@ public class ImportIngressScanner {
     }
 
     private LocalDate resolveScannerBizDate(String objectName) {
-        LocalDate fromName = parseBizDateFromObjectName(objectName);
-        if (fromName != null) {
-            return fromName;
+        LocalDate fileNameBizDate = parseBizDateFromObjectName(objectName);
+        if (fileNameBizDate != null) {
+            return fileNameBizDate;
         }
-        if (!EmptyValues.hasText(scannerProperties.getDefaultBizDate())) {
+        // 未匹配、文件日期无法解析或配置正则非法时，沿用统一的默认业务日。
+        String defaultBizDate = scannerProperties.getDefaultBizDate();
+        if (!EmptyValues.hasText(defaultBizDate)) {
             log.warn(
                     "import ingress scanner skipped object without bizDatePattern match and no"
                             + " defaultBizDate: objectName={}, bizDatePattern={}",
@@ -1259,16 +1262,15 @@ public class ImportIngressScanner {
             return null;
         }
         try {
-            String defaultBizDate = scannerProperties.getDefaultBizDate();
             String normalizedDefaultBizDate = defaultBizDate.trim();
             return LocalDate.parse(normalizedDefaultBizDate);
-        } catch (Exception invalid) {
+        } catch (DateTimeParseException invalid) {
             SwallowedExceptionLogger.warn(ImportIngressScanner.class, "catch:Exception", invalid);
             log.warn(
                     "import ingress scanner skipped object with invalid defaultBizDate: objectName={},"
                             + " defaultBizDate={}",
                     objectName,
-                    scannerProperties.getDefaultBizDate());
+                    defaultBizDate);
             return null;
         }
     }
@@ -1295,7 +1297,7 @@ public class ImportIngressScanner {
                     pattern,
                     objectName);
             return null;
-        } catch (Exception invalid) {
+        } catch (DateTimeParseException invalid) {
             SwallowedExceptionLogger.warn(ImportIngressScanner.class, "catch:Exception", invalid);
             log.warn(
                     "import ingress scanner failed to parse bizDate from objectName: pattern={}," + " objectName={}",

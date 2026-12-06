@@ -90,15 +90,10 @@ type Consumer interface {
 	Resume()
 	// Commit acknowledges processed offsets.
 	Commit()
-	// Withhold marks the LAST polled record as valid-but-deferred: its offset is
-	// NOT committed and NO later commit on the same partition may cross it, so the
-	// record is redelivered (on rebalance/restart) instead of being silently
-	// skipped. Called instead of Commit() for §A schema-rejected / §1.9
-	// foreign-tenant records and for hard claim failures (5xx exhausted) — cases
-	// where committing would create an "offset advanced but task never handled"
-	// black hole. Mirrors the Java SDK's seek-back+withhold semantics
-	// (KafkaTaskConsumer.handleRecordAndMaybeCommit RETRY_LATER) as far as the
-	// broker-agnostic SPI allows; see the kafka adapter for the offset-ceiling.
+	// Withhold 暂缓本轮最后一条记录的提交。同一分区后续提交不得越过这条记录，
+	// 以便在重平衡或重启后重新投递。适用于协议版本拒绝、异租户消息和 claim 重试耗尽。
+	// 分区位移约束对应 Java 的 WITHHOLD。Java 通过分区定时重试恢复，Go 的 Kafka
+	// 适配器维护提交上界。Java 的 RETRY_LATER 承担容量背压。
 	Withhold()
 	// Wakeup interrupts an in-progress Poll (used on graceful stop, §1.6).
 	Wakeup()

@@ -116,18 +116,22 @@
         </constructor>
     </resultMap>
 
+    <sql id="archiveCandidateBeforeCutoff">
+        root.instance_status in (
+            'SUCCESS', 'PARTIAL_FAILED', 'FAILED', 'CANCELLED', 'TERMINATED',
+            'SUCCESS_DRY_RUN', 'FAILED_DRY_RUN'
+        )
+          and root.finished_at is not null
+          and root.finished_at &lt; #{cutoff}
+    </sql>
+
     <select id="selectInvalidArchiveReferenceSummaries"
             resultMap="ArchiveIntegrityCandidateSummaryResultMap">
         select root.tenant_id,
                count(*) as affected_instance_count,
                min(root.id) as sample_instance_id
         from batch.job_instance root
-        where root.instance_status in (
-            'SUCCESS', 'PARTIAL_FAILED', 'FAILED', 'CANCELLED', 'TERMINATED',
-            'SUCCESS_DRY_RUN', 'FAILED_DRY_RUN'
-        )
-          and root.finished_at is not null
-          and root.finished_at &lt; #{cutoff}
+        where <include refid="archiveCandidateBeforeCutoff"/>
           and <include refid="hasInvalidArchiveReference"/>
         group by root.tenant_id
         order by root.tenant_id
@@ -136,12 +140,7 @@
     <select id="selectArchivableInstanceIds" resultType="java.lang.Long">
         select root.id
         from batch.job_instance root
-        where root.instance_status in (
-            'SUCCESS', 'PARTIAL_FAILED', 'FAILED', 'CANCELLED', 'TERMINATED',
-            'SUCCESS_DRY_RUN', 'FAILED_DRY_RUN'
-        )
-          and root.finished_at is not null
-          and root.finished_at &lt; #{cutoff}
+        where <include refid="archiveCandidateBeforeCutoff"/>
           and not <include refid="hasInvalidArchiveReference"/>
           and not exists (
               select 1

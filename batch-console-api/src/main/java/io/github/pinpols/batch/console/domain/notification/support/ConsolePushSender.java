@@ -201,7 +201,8 @@ public class ConsolePushSender {
             if (code >= 200 && code < 300) {
                 updateSubscriptionAfterResponse(sub, code);
                 return new DeliveryResult(DeliveryOutcome.ACCEPTED, code);
-            } else if (code == 404 || code == 410) {
+            }
+            if (code == 404 || code == 410) {
                 updateSubscriptionAfterResponse(sub, code);
                 return new DeliveryResult(DeliveryOutcome.GONE, code);
             }

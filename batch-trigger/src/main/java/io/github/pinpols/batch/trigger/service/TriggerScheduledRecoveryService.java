@@ -475,8 +475,7 @@ final class TriggerScheduledRecoveryService {
                 ? pendingRequest.getDedupKey()
                 : pendingRequest.getRequestId();
         requestPersistence.publishLaunchOutbox(launchRequest, dedupKey);
-        // 进程可能在恢复状态提交后、事务提交回调触发 DAG
-        // 推进前停止。先根据已持久化的成功节点运行记录协调，
+        // 审批通过后先写 launch outbox，再把仍在等待补跑审批的计划发生记录关联到同一请求。
         boolean pendingMisfireCanBeApproved =
                 pendingTarget != null && pendingTarget.approvePending() && pendingTarget.scheduledFireTime() != null;
         if (pendingMisfireCanBeApproved) {
