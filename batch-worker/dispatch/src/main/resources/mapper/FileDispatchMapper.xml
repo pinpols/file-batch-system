@@ -141,6 +141,10 @@
             error_message = null,
             dispatched_at = null,
             ack_at = null,
+            receipt_poll_due_at = null,
+            receipt_poll_attempt = 0,
+            receipt_poll_claim_token = null,
+            receipt_poll_claim_until = null,
             updated_at = current_timestamp
         where tenant_id = #{tenantId}
           and file_id = #{fileId}
@@ -220,6 +224,10 @@
                 error_message = null,
                 dispatched_at = null,
                 ack_at = null,
+                receipt_poll_due_at = null,
+                receipt_poll_attempt = 0,
+                receipt_poll_claim_token = null,
+                receipt_poll_claim_until = null,
                 updated_at = current_timestamp
             from authorized_source_task, eligible_dispatch_record
             where dispatch_record.id = eligible_dispatch_record.id
@@ -240,6 +248,9 @@
             receipt_status = #{receiptStatus},
             error_code = #{errorCode},
             error_message = #{errorMessage},
+            receipt_poll_due_at = null,
+            receipt_poll_claim_token = null,
+            receipt_poll_claim_until = null,
             updated_at = current_timestamp
         where tenant_id = #{tenantId}
           and file_id = #{fileId}
@@ -254,6 +265,11 @@
             receipt_code = coalesce(#{receiptCode}, receipt_code),
             receipt_status = #{receiptStatus},
             dispatched_at = current_timestamp,
+            <!-- 新一轮投递必须清空旧领取与退避：否则上一轮迟到的回执可能确认这次投递。 -->
+            receipt_poll_due_at = current_timestamp,
+            receipt_poll_attempt = 0,
+            receipt_poll_claim_token = null,
+            receipt_poll_claim_until = null,
             updated_at = current_timestamp
         where tenant_id = #{tenantId}
           and file_id = #{fileId}
@@ -263,8 +279,8 @@
 
     <update id="markAcked">
         update batch.file_dispatch_record
-        set dispatch_status = #{dispatchStatus},
-            receipt_status = #{receiptStatus},
+        set dispatch_status = 'ACKED',
+            receipt_status = 'SUCCESS',
             receipt_code = #{receiptCode},
             ack_at = current_timestamp,
             updated_at = current_timestamp
@@ -285,6 +301,9 @@
             receipt_status = #{receiptStatus},
             error_code = #{errorCode},
             error_message = #{errorMessage},
+            receipt_poll_due_at = null,
+            receipt_poll_claim_token = null,
+            receipt_poll_claim_until = null,
             updated_at = current_timestamp
         where tenant_id = #{tenantId}
           and file_id = #{fileId}
@@ -300,18 +319,103 @@
             <arg column="file_id" javaType="java.lang.Long"/>
             <arg column="channel_code" javaType="java.lang.String"/>
             <arg column="external_request_id" javaType="java.lang.String"/>
+            <arg column="dispatch_attempt" javaType="java.lang.Integer"/>
         </constructor>
     </resultMap>
 
-    <select id="listPendingReceiptPolls" resultMap="pendingReceiptPollRowMap">
-        select tenant_id, file_id, channel_code, external_request_id
+    <!-- 回执轮询领取：短事务内按「下次可查时间 + 投递时间」选取到期行并写入领取标识与到期时间。
+         状态条件写成常量：V398 部分索引的谓词必须能在通用计划下被证明匹配，参数化状态会退回顺序扫描。
+         未确认行由 deferReceiptPoll 改期后让出批次，慢渠道不再长期占位。
+         for update skip locked 让多副本各领各的行；领取到期后其他副本可重新领取。 -->
+    <!-- 领取分两步并在同一事务内完成：
+         1) 用 V398 部分索引按到期顺序取出候选行并 FOR UPDATE SKIP LOCKED；
+         2) 按主键回写领取标识，外层只探测少量主键。
+         不用单条 UPDATE ... WHERE id IN (子查询)：通用计划下外层会退化为整表 Seq Scan。 -->
+    <select id="selectReceiptPollCandidateIds" resultType="long">
+        select id
         from batch.file_dispatch_record
-        where dispatch_status = #{dispatchStatus}
-          and receipt_status = #{receiptStatus}
+        where dispatch_status = 'SENT'
+          and receipt_status = 'PENDING'
           and dispatched_at &gt; now() - make_interval(secs =&gt; #{maxAgeSeconds})
-        order by dispatched_at asc nulls last
+          and (receipt_poll_due_at is null or receipt_poll_due_at &lt;= now())
+          and (receipt_poll_claim_until is null or receipt_poll_claim_until &lt;= now())
+        order by receipt_poll_due_at asc nulls first,
+                 dispatched_at asc,
+                 tenant_id, file_id, channel_code
         limit #{limit}
+        for update skip locked
     </select>
+
+    <select id="claimReceiptPollByIds" resultMap="pendingReceiptPollRowMap"
+            affectData="true" flushCache="true">
+        update batch.file_dispatch_record
+        set receipt_poll_claim_token = #{claimToken},
+            receipt_poll_claim_until = current_timestamp + make_interval(secs =&gt; #{claimLeaseSeconds}),
+            updated_at = current_timestamp
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          and dispatch_status = 'SENT'
+          and receipt_status = 'PENDING'
+        returning tenant_id, file_id, channel_code, external_request_id, dispatch_attempt
+    </select>
+
+    <!-- 异步回执确认：必须持有当前领取标识，且仍处 SENT；进入补偿/失败后旧查询自然 0 行。 -->
+    <update id="markReceiptPollAcked">
+        update batch.file_dispatch_record
+        set dispatch_status = 'ACKED',
+            receipt_status = 'SUCCESS',
+            receipt_code = #{receiptCode},
+            ack_at = current_timestamp,
+            receipt_poll_due_at = null,
+            receipt_poll_claim_token = null,
+            receipt_poll_claim_until = null,
+            updated_at = current_timestamp
+        where tenant_id = #{tenantId}
+          and file_id = #{fileId}
+          and channel_code = #{channelCode}
+          and external_request_id is not distinct from #{externalRequestId}
+          and dispatch_attempt = #{dispatchAttempt}
+          and receipt_poll_claim_token = #{claimToken}
+          and dispatch_status = 'SENT'
+    </update>
+
+    <!-- 未确认/暂时失败/缺少轮询配置：释放领取并按有上限的指数退避改期，下一次轮询让出位置。 -->
+    <update id="deferReceiptPoll">
+        update batch.file_dispatch_record
+        set receipt_poll_due_at = current_timestamp + make_interval(
+                secs =&gt; LEAST(
+                    #{backoffBaseSeconds} * power(2, LEAST(coalesce(receipt_poll_attempt, 0), 10)),
+                    #{backoffMaxSeconds}
+                )::double precision),
+            receipt_poll_attempt = coalesce(receipt_poll_attempt, 0) + 1,
+            receipt_poll_claim_token = null,
+            receipt_poll_claim_until = null,
+            updated_at = current_timestamp
+        where tenant_id = #{tenantId}
+          and file_id = #{fileId}
+          and channel_code = #{channelCode}
+          and external_request_id is not distinct from #{externalRequestId}
+          and dispatch_attempt = #{dispatchAttempt}
+          and receipt_poll_claim_token = #{claimToken}
+          and dispatch_status = 'SENT'
+          and receipt_status = 'PENDING'
+    </update>
+
+    <!-- 停机/预算耗尽时释放尚未开始查询的行：不推进退避，保持立即可领。 -->
+    <update id="releaseReceiptPoll">
+        update batch.file_dispatch_record
+        set receipt_poll_claim_token = null,
+            receipt_poll_claim_until = null,
+            updated_at = current_timestamp
+        where tenant_id = #{tenantId}
+          and file_id = #{fileId}
+          and channel_code = #{channelCode}
+          and receipt_poll_claim_token = #{claimToken}
+          and dispatch_status = 'SENT'
+          and receipt_status = 'PENDING'
+    </update>
 
     <update id="markCompensated">
         update batch.file_dispatch_record
@@ -322,6 +426,9 @@
             end,
             error_code = #{errorCode},
             error_message = #{errorMessage},
+            receipt_poll_due_at = null,
+            receipt_poll_claim_token = null,
+            receipt_poll_claim_until = null,
             updated_at = current_timestamp
         where tenant_id = #{tenantId}
           and file_id = #{fileId}

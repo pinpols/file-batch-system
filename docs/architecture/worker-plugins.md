@@ -55,7 +55,7 @@
 - **渠道配置**：表字段 + **`config_json`** 合并（**`ChannelConfigMerge`**），密钥与 `sftp_*` / `smtp_*` / `receipt_poll_url` 等放在 **`config_json`**；`channel_type` / `channel_code` 等治理保留键不允许被 JSON 覆盖。
 - **HTTP 自动重试**：`API` / `API_PUSH` 只有在 `config_json.receiver_idempotency_supported=true` 明确声明且接收端按请求 `Idempotency-Key` 去重时，才把发送后的 HTTP/传输失败作为可自动重试的已知失败；缺省或 `false` 时按 `EXTERNAL_OUTCOME_UNKNOWN` 处理并停止自动重试。仅发送幂等键不代表接收端兑现了该契约。
 - **NAS / OSS 配置**：`nas_remote_directory` / `nas_remote_file_name` 用于共享目录落盘；`oss_bucket` / `oss_object_prefix` 用于对象存储落盘，兼容 `batch.storage.s3` 默认连接信息。
-- **异步回执**：投递成功但回执待确认时，分发记录保留 `SENT` + `PENDING`；回执码本身不表示接收方已确认。任务可以完成，回执状态仍需单独查看。启用 **`DispatchReceiptPollScheduler`** 并配置 `receipt_poll_url` 后，调度器查询时效窗口内的待确认记录，通过 GET `receipt_poll_url?externalRequestId=` 获取确认结果；接收方确认后才将记录更新为 `ACKED`、回执更新为 `SUCCESS`、文件更新为 `DISPATCHED`。未配置地址、停用轮询或超过查询时效的记录不会由该轮询器自动收口。
+- **异步回执**：投递成功但回执待确认时，分发记录保留 `SENT` + `PENDING`；回执码本身不表示接收方已确认。任务可以完成，回执状态仍需单独查看。启用 **`DispatchReceiptPollScheduler`** 并配置 `receipt_poll_url` 后，调度器按「下次可查时间」在短事务内领取时效窗口内的待确认记录（领取标识 + 到期时间，`for update skip locked` 支持多副本），提交后通过 GET `receipt_poll_url?externalRequestId=` 查询；未确认、暂时失败或缺少轮询配置的记录会释放领取并按有上限的指数退避改期，让出批次给其他渠道，单轮受时间预算约束。接收方确认后才按「领取标识 + 外部请求号 + 投递代次」CAS 将记录更新为 `ACKED`、回执更新为 `SUCCESS`、文件更新为 `DISPATCHED`；重发、补偿或失败会清空旧领取与退避状态，旧领取或旧代次的迟到回执返回 0 行，不能把重发后的新投递改回 `ACKED`。ACK 与文件状态在同一事务内提交，文件更新失败会回滚 ACK 并在下一轮重新领取；单轮预算不超过排他期限，也不会短于一次调用而空转。未配置地址、停用轮询或超过查询时效的记录不会由该轮询器自动收口。
 - **健康治理**：`DispatchChannelHealthService` 维护 `batch.file_channel_health`，对 NAS/OSS 做主动探测和失败退避，网关在 dispatch 前会做健康短路。
 - **扩展**：替换 NAS/OSS = 新 `DispatchChannelAdapter` 独占类型。
 

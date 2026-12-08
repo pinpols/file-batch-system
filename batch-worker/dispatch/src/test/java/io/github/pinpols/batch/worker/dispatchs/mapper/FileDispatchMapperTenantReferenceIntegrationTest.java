@@ -51,6 +51,7 @@ import io.github.pinpols.batch.worker.dispatchs.domain.DispatchJobContext;
 import io.github.pinpols.batch.worker.dispatchs.domain.DispatchPayload;
 import io.github.pinpols.batch.worker.dispatchs.domain.DispatchRecordSnapshot;
 import io.github.pinpols.batch.worker.dispatchs.domain.DispatchStageResult;
+import io.github.pinpols.batch.worker.dispatchs.domain.PendingReceiptPollRow;
 import io.github.pinpols.batch.worker.dispatchs.infrastructure.DispatchDeliveryMetrics;
 import io.github.pinpols.batch.worker.dispatchs.infrastructure.DispatchFileContentResolver;
 import io.github.pinpols.batch.worker.dispatchs.infrastructure.DispatchRuntimeKeys;
@@ -65,6 +66,7 @@ import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchBeginVerifiedA
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchInsertParam;
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkAttemptFailedParam;
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkSentParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollClaimByIdsParam;
 import io.github.pinpols.batch.worker.dispatchs.stage.DeliverDispatchStep;
 
 @DisplayName("分发记录 Mapper:数据库拒绝跨租户文件或 Pipeline 引用")
@@ -162,6 +164,8 @@ class FileDispatchMapperTenantReferenceIntegrationTest {
           dispatch_attempt integer, receipt_code varchar(128), receipt_status varchar(32),
           external_request_id varchar(128), error_code varchar(64), error_message varchar(1024),
           dispatched_at timestamptz, ack_at timestamptz, updated_at timestamptz default now(),
+          receipt_poll_due_at timestamptz, receipt_poll_attempt integer default 0,
+          receipt_poll_claim_token varchar(64), receipt_poll_claim_until timestamptz,
           constraint uq_file_dispatch_record_tenant_file_channel
             unique (tenant_id, file_id, channel_code)
         )
@@ -578,21 +582,26 @@ class FileDispatchMapperTenantReferenceIntegrationTest {
             assertThat(sent.dispatchStatus()).isEqualTo("SENT");
             assertThat(sent.receiptCode()).isEqualTo("receipt");
             assertThat(sent.externalRequestId()).isEqualTo("sent-request");
-            assertThat(repository.listPendingReceiptPolls(10, 3600))
-                    .singleElement()
-                    .satisfies(row -> {
-                        assertThat(row.tenantId()).isEqualTo("t1");
-                        assertThat(row.fileId()).isEqualTo(10L);
-                        assertThat(row.channelCode()).isEqualTo("CH_TEST");
-                        assertThat(row.externalRequestId()).isEqualTo("sent-request");
-                    });
+            List<Long> candidateIds = repository.selectReceiptPollCandidateIds(10, 3600);
+            List<PendingReceiptPollRow> claimed =
+                    repository.claimReceiptPollByIds(FileDispatchReceiptPollClaimByIdsParam.builder()
+                            .ids(candidateIds)
+                            .claimToken("claim-token-1")
+                            .claimLeaseSeconds(60)
+                            .build());
+            assertThat(claimed).singleElement().satisfies(row -> {
+                assertThat(row.tenantId()).isEqualTo("t1");
+                assertThat(row.fileId()).isEqualTo(10L);
+                assertThat(row.channelCode()).isEqualTo("CH_TEST");
+                assertThat(row.externalRequestId()).isEqualTo("sent-request");
+            });
 
             assertThat(repository.markSent("t1", 10L, "CH_TEST", "stale", "stale", "NONE"))
                     .isZero();
             assertThat(repository.markAcked("t1", 10L, "CH_TEST", "ack-receipt"))
                     .isEqualTo(1);
             assertThat(repository.markAcked("t1", 10L, "CH_TEST", "stale-ack")).isZero();
-            assertThat(repository.listPendingReceiptPolls(10, 3600)).isEmpty();
+            assertThat(repository.selectReceiptPollCandidateIds(10, 3600)).isEmpty();
             assertThat(repository.markCompensated("t1", 10L, "CH_TEST", null, null))
                     .isEqualTo(1);
             DispatchRecordSnapshot compensated =

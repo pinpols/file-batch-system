@@ -49,6 +49,8 @@ CAPACITY_MAX_ERROR_PCT="${CAPACITY_MAX_ERROR_PCT:-0.0}"
 # 容量画像衡量持续吞吐与端到端排空，不复用常规接口的 500ms 低延迟门槛。5s 是本机
 # 单节点高压下的硬上限；更严格的交互延迟仍由常规 control-plane profile 守护。
 CAPACITY_WRITE_P95_MS="${CAPACITY_WRITE_P95_MS:-5000}"
+# 业务窗口截止时刻（ISO 时间），用于计算窗口内成功率；默认未配置，报告标为 NOT_EVALUATED。
+CAPACITY_WINDOW_DEADLINE="${CAPACITY_WINDOW_DEADLINE:-}"
 PG_SAMPLE_INTERVAL_SECONDS="${PG_SAMPLE_INTERVAL_SECONDS:-5}"
 # SQL 画像需显式开启，并要求 PostgreSQL 已预加载 pg_stat_statements 且打开 I/O 计时。
 # 默认关闭，保证普通容量基线与历史口径一致。
@@ -1000,6 +1002,7 @@ write_report_header() {
     echo "- Strict capacity validation: $([[ "$CAPACITY_STRICT" == "1" ]] && echo enabled || echo disabled)"
     echo "- Maximum failed request rate: ${CAPACITY_MAX_ERROR_PCT}%"
     echo "- Capacity write p95 budget: ${CAPACITY_WRITE_P95_MS}ms"
+    echo "- Capacity window deadline: ${CAPACITY_WINDOW_DEADLINE:-<unset>}"
     echo "- Capacity job hard timeout: ${CAPACITY_JOB_TIMEOUT_SECONDS}s"
     echo "- PostgreSQL pressure sample interval: ${PG_SAMPLE_INTERVAL_SECONDS}s"
     echo "- PostgreSQL statement report: $([[ "$CAPACITY_PG_STATEMENTS_PROFILE_ENABLED" == "1" ]] && echo enabled || echo disabled)"
@@ -1059,6 +1062,7 @@ append_sql_summary() {
       -v tenant_id="$CAPACITY_TENANT_ID" \
       -v biz_date="$BIZ_DATE" \
       -v biz_date_cardinality="$CAPACITY_BIZ_DATE_CARDINALITY" \
+      -v deadline="$CAPACITY_WINDOW_DEADLINE" \
       -f "$LOAD_DIR/sql/p2-run-end-to-end-summary.sql"
     echo '```'
     echo

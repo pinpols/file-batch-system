@@ -6,6 +6,7 @@
 
 | 文档 | 用途 |
 |---|---|
+| [分布式批量调度整改方案](distributed-batch-remediation-2026-12-08.md) | 宽 DAG 启动、回执轮询公平性、容量统计修复，以及首派发拆分的实验条件 |
 | [API/Redis/Key 收口与门禁](convention-closure-api-redis-governance-2026-12-04.md) | 10 个 Console schema、Redis/Header/MDC/Map 边界与 5 份空基线收口；含门禁、验证与剩余边界 |
 | [开发环境 Console 演示数据方案](local-console-demo-data-2026-12-04.md) | 通过真实接口和运行准备逐页演示数据，按演示归属保留、切换和清理 |
 | [下一阶段前后端全场景验收清单](full-scenario-acceptance-plan-2026-12-04.md) | 32 个场景组的输入、入口和独立结果断言，映射现有 G01–G09 放行签收 |

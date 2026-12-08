@@ -13,11 +13,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -34,6 +36,7 @@ import io.github.pinpols.batch.worker.dispatchs.domain.DispatchPayload;
 import io.github.pinpols.batch.worker.dispatchs.domain.DispatchStageResult;
 import io.github.pinpols.batch.worker.dispatchs.infrastructure.channel.DispatchResult;
 import io.github.pinpols.batch.worker.dispatchs.stage.AckDispatchStep;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @SpringBootTest(
@@ -51,15 +54,21 @@ class DispatchReceiptPollIntegrationTest extends AbstractIntegrationTest {
     private final FileDispatchRepository dispatchRepository;
     private final PlatformFileRecordRepository fileRecords;
     private final AckDispatchStep ackStep;
+    private final PlatformTransactionManager transactionManager;
+    private final MeterRegistry meterRegistry;
 
     @Autowired
     DispatchReceiptPollIntegrationTest(
             FileDispatchRepository dispatchRepository,
             PlatformFileRecordRepository fileRecords,
-            AckDispatchStep ackStep) {
+            AckDispatchStep ackStep,
+            @Qualifier("transactionManager") PlatformTransactionManager transactionManager,
+            MeterRegistry meterRegistry) {
         this.dispatchRepository = dispatchRepository;
         this.fileRecords = fileRecords;
         this.ackStep = ackStep;
+        this.transactionManager = transactionManager;
+        this.meterRegistry = meterRegistry;
     }
 
     @Test
@@ -81,10 +90,18 @@ class DispatchReceiptPollIntegrationTest extends AbstractIntegrationTest {
         });
         server.start();
         DispatchReceiptPollProperties properties = new DispatchReceiptPollProperties();
+        // 本用例连续两轮立即轮询，不需要退避等待：零退避让未确认记录在下一轮立即可再领。
+        properties.setBackoffBaseSeconds(0);
         BatchSecurityProperties security = new BatchSecurityProperties();
         security.setBypassMode(true);
         DispatchReceiptPollScheduler scheduler = new DispatchReceiptPollScheduler(
-                properties, dispatchRepository, new ObjectMapper(), fileRecords, new SimpleMeterRegistry(), security);
+                properties,
+                dispatchRepository,
+                new ObjectMapper(),
+                fileRecords,
+                new SimpleMeterRegistry(),
+                security,
+                transactionManager);
         scheduler.initializeMeters();
         try {
             JdbcTemplate jdbc = new JdbcTemplate(
@@ -94,29 +111,7 @@ class DispatchReceiptPollIntegrationTest extends AbstractIntegrationTest {
             String channelCode = "async-" + suffix;
             String requestId = "request-" + suffix;
             String endpoint = "http://127.0.0.1:" + server.getAddress().getPort() + "/receipt";
-            String insertChannelSql = """
-          insert into batch.file_channel_config (
-            tenant_id, channel_code, channel_name, channel_type, target_endpoint, auth_type,
-            config_json, receipt_policy, timeout_seconds, enabled, is_deleted
-          ) values (?, ?, '异步回执测试', 'API', ?, 'NONE',
-            jsonb_build_object('receipt_poll_url', ?), 'POLLING', 30, true, false)
-          """;
-            jdbc.update(insertChannelSql, tenantId, channelCode, endpoint, endpoint);
-            String insertFileSql = """
-          insert into batch.file_record (
-            tenant_id, file_code, biz_type, file_category, file_name, file_format_type,
-            file_size_bytes, checksum_type, storage_type, storage_path, source_type, file_status
-          ) values (?, ?, 'OUTPUT', 'OUTPUT', 'receipt.json', 'JSON', 1, 'NONE',
-            'LOCAL', ?, 'SYSTEM', 'DISPATCHING') returning id
-          """;
-            Long fileId = jdbc.queryForObject(insertFileSql, Long.class, tenantId, suffix, "/" + suffix);
-            String insertDispatchSql = """
-          insert into batch.file_dispatch_record (
-            tenant_id, file_id, channel_code, dispatch_status, receipt_code, receipt_status,
-            external_request_id, dispatched_at
-          ) values (?, ?, ?, 'SENT', 'receipt-initial', 'PENDING', ?, now())
-          """;
-            jdbc.update(insertDispatchSql, tenantId, fileId, channelCode, requestId);
+            Long fileId = seedPendingDispatch(jdbc, tenantId, channelCode, requestId, endpoint, suffix);
             DispatchPayload payload =
                     new DispatchPayload(fileId.toString(), null, channelCode, null, null, null, null, null, null, null);
             DispatchJobContext context = new DispatchJobContext();
@@ -161,5 +156,112 @@ class DispatchReceiptPollIntegrationTest extends AbstractIntegrationTest {
             scheduler.shutdown();
             server.stop(0);
         }
+    }
+
+    @Test
+    @DisplayName("回执确认后文件状态写入失败时整笔回滚,下一轮重新领取并收尾")
+    void shouldRollbackAckAndRetry_whenFileStatusUpdateFails() throws Exception {
+        AtomicInteger receiptRequests = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/receipt", exchange -> {
+            receiptRequests.incrementAndGet();
+            byte[] body = "{\"acknowledged\":true,\"receiptCode\":\"receipt-final\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (var response = exchange.getResponseBody()) {
+                response.write(body);
+            }
+        });
+        server.start();
+        DispatchReceiptPollProperties properties = new DispatchReceiptPollProperties();
+        properties.setBackoffBaseSeconds(0);
+        BatchSecurityProperties security = new BatchSecurityProperties();
+        security.setBypassMode(true);
+        DispatchReceiptPollScheduler scheduler = new DispatchReceiptPollScheduler(
+                properties,
+                dispatchRepository,
+                new ObjectMapper(),
+                fileRecords,
+                new SimpleMeterRegistry(),
+                security,
+                transactionManager);
+        scheduler.initializeMeters();
+        try {
+            JdbcTemplate jdbc = new JdbcTemplate(
+                    new DriverManagerDataSource(platformJdbcUrl(), platformJdbcUsername(), platformJdbcPassword()));
+            String suffix = UUID.randomUUID().toString();
+            String tenantId = "receipt-retry-" + suffix;
+            String channelCode = "async-retry-" + suffix;
+            String requestId = "request-retry-" + suffix;
+            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort() + "/receipt";
+            Long fileId = seedPendingDispatch(jdbc, tenantId, channelCode, requestId, endpoint, suffix);
+            double acknowledgedBefore = acknowledgedReceiptCount();
+            // 构造非法文件状态迁移（ARCHIVED → DISPATCHED 不允许），让 ACK 后的文件更新抛出业务异常。
+            final String markFileArchivedSql = "update batch.file_record set file_status = 'ARCHIVED' where id = ?";
+            jdbc.update(markFileArchivedSql, fileId);
+
+            // 第一次：ACK 写入成功但文件状态更新抛错，事务回滚后分发记录仍是待确认。
+            scheduler.poll();
+            assertThat(receiptRequests).hasValue(1);
+            assertThat(dispatchStatus(jdbc, tenantId, fileId, channelCode)).isEqualTo("SENT");
+            assertThat(fileStatus(jdbc, fileId)).isEqualTo("ARCHIVED");
+            assertThat(acknowledgedReceiptCount()).isEqualTo(acknowledgedBefore);
+
+            // 修正文件状态后重试：重新领取并同时完成 ACK 与文件状态推进。
+            final String restoreFileDispatchingSql =
+                    "update batch.file_record set file_status = 'DISPATCHING' where id = ?";
+            jdbc.update(restoreFileDispatchingSql, fileId);
+            scheduler.poll();
+            assertThat(receiptRequests).hasValue(2);
+            assertThat(dispatchStatus(jdbc, tenantId, fileId, channelCode)).isEqualTo("ACKED");
+            assertThat(fileStatus(jdbc, fileId)).isEqualTo("DISPATCHED");
+            assertThat(acknowledgedReceiptCount()).isEqualTo(acknowledgedBefore + 1.0);
+        } finally {
+            scheduler.shutdown();
+            server.stop(0);
+        }
+    }
+
+    private Long seedPendingDispatch(
+            JdbcTemplate jdbc, String tenantId, String channelCode, String requestId, String endpoint, String suffix) {
+        final String insertChannelSql = """
+          insert into batch.file_channel_config (
+            tenant_id, channel_code, channel_name, channel_type, target_endpoint, auth_type,
+            config_json, receipt_policy, timeout_seconds, enabled, is_deleted
+          ) values (?, ?, '异步回执测试', 'API', ?, 'NONE',
+            jsonb_build_object('receipt_poll_url', ?), 'POLLING', 30, true, false)
+          """;
+        jdbc.update(insertChannelSql, tenantId, channelCode, endpoint, endpoint);
+        final String insertFileSql = """
+          insert into batch.file_record (
+            tenant_id, file_code, biz_type, file_category, file_name, file_format_type,
+            file_size_bytes, checksum_type, storage_type, storage_path, source_type, file_status
+          ) values (?, ?, 'OUTPUT', 'OUTPUT', 'receipt.json', 'JSON', 1, 'NONE',
+            'LOCAL', ?, 'SYSTEM', 'DISPATCHING') returning id
+          """;
+        Long fileId = jdbc.queryForObject(insertFileSql, Long.class, tenantId, suffix, "/" + suffix);
+        final String insertDispatchSql = """
+          insert into batch.file_dispatch_record (
+            tenant_id, file_id, channel_code, dispatch_status, receipt_code, receipt_status,
+            external_request_id, dispatched_at
+          ) values (?, ?, ?, 'SENT', 'receipt-initial', 'PENDING', ?, now())
+          """;
+        jdbc.update(insertDispatchSql, tenantId, fileId, channelCode, requestId);
+        return fileId;
+    }
+
+    private String dispatchStatus(JdbcTemplate jdbc, String tenantId, Long fileId, String channelCode) {
+        final String selectDispatchStatusSql = """
+          select dispatch_status from batch.file_dispatch_record
+          where tenant_id = ? and file_id = ? and channel_code = ?
+          """;
+        return jdbc.queryForObject(selectDispatchStatusSql, String.class, tenantId, fileId, channelCode);
+    }
+
+    private double acknowledgedReceiptCount() {
+        return meterRegistry.get("dispatch.receipt.total").counter().count();
+    }
+
+    private String fileStatus(JdbcTemplate jdbc, Long fileId) {
+        return jdbc.queryForObject("select file_status from batch.file_record where id = ?", String.class, fileId);
     }
 }

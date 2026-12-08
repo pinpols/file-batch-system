@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,6 +18,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -27,8 +29,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.support.StaticApplicationContext;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -37,6 +44,9 @@ import io.github.pinpols.batch.common.config.BatchSecurityProperties;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformFileRecordRepository;
 import io.github.pinpols.batch.worker.dispatchs.config.DispatchReceiptPollProperties;
 import io.github.pinpols.batch.worker.dispatchs.domain.PendingReceiptPollRow;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollAckParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollClaimByIdsParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollDeferParam;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 /** 单元测试：{@link DispatchReceiptPollScheduler#poll()} 的互斥与守卫行为。 */
@@ -61,7 +71,8 @@ class DispatchReceiptPollSchedulerTest {
                 new ObjectMapper(),
                 fileRecords,
                 new SimpleMeterRegistry(),
-                securityProperties);
+                securityProperties,
+                new NoopTransactionManager());
         scheduler.initializeMeters();
     }
 
@@ -72,7 +83,7 @@ class DispatchReceiptPollSchedulerTest {
 
         scheduler.poll();
 
-        verify(fileDispatchRepository, never()).listPendingReceiptPolls(anyInt(), anyLong());
+        verify(fileDispatchRepository, never()).selectReceiptPollCandidateIds(anyInt(), anyLong());
     }
 
     @Test
@@ -83,19 +94,18 @@ class DispatchReceiptPollSchedulerTest {
         scheduler.stopOnContextClosed(new ContextClosedEvent(new StaticApplicationContext()));
         scheduler.poll();
 
-        verify(fileDispatchRepository, never()).listPendingReceiptPolls(anyInt(), anyLong());
+        verify(fileDispatchRepository, never()).selectReceiptPollCandidateIds(anyInt(), anyLong());
     }
 
     @Test
     @DisplayName("无待轮询行时只查询一次列表,不加载任何渠道配置")
     void shouldDoNothingWhenNoPendingRows() {
         properties.setEnabled(true);
-        when(fileDispatchRepository.listPendingReceiptPolls(anyInt(), anyLong()))
-                .thenReturn(List.of());
+        stubClaim(List.of());
 
         scheduler.poll();
 
-        verify(fileDispatchRepository).listPendingReceiptPolls(anyInt(), anyLong());
+        verify(fileDispatchRepository).selectReceiptPollCandidateIds(anyInt(), anyLong());
         verify(fileDispatchRepository, never()).loadChannel(anyString(), anyString());
     }
 
@@ -104,9 +114,8 @@ class DispatchReceiptPollSchedulerTest {
     void shouldSkipRowWhenFileIdIsNull() {
         properties.setEnabled(true);
         // 有意不放 file_id
-        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", null, "CH1", "req-001");
-        when(fileDispatchRepository.listPendingReceiptPolls(anyInt(), anyLong()))
-                .thenReturn(List.of(row));
+        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", null, "CH1", "req-001", 0);
+        stubClaim(List.of(row));
 
         scheduler.poll();
 
@@ -117,9 +126,8 @@ class DispatchReceiptPollSchedulerTest {
     @DisplayName("待轮询行渠道号为空时跳过该行,不加载渠道配置")
     void shouldSkipRowWhenChannelCodeIsBlank() {
         properties.setEnabled(true);
-        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", 100L, "", "req-001");
-        when(fileDispatchRepository.listPendingReceiptPolls(anyInt(), anyLong()))
-                .thenReturn(List.of(row));
+        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", 100L, "", "req-001", 0);
+        stubClaim(List.of(row));
 
         scheduler.poll();
 
@@ -130,9 +138,8 @@ class DispatchReceiptPollSchedulerTest {
     @DisplayName("待轮询行外部请求号为空时跳过该行,不加载渠道配置")
     void shouldSkipRowWhenExternalRequestIdIsNull() {
         properties.setEnabled(true);
-        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", 200L, "CH1", null);
-        when(fileDispatchRepository.listPendingReceiptPolls(anyInt(), anyLong()))
-                .thenReturn(List.of(row));
+        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", 200L, "CH1", null, 0);
+        stubClaim(List.of(row));
 
         scheduler.poll();
 
@@ -143,24 +150,22 @@ class DispatchReceiptPollSchedulerTest {
     @DisplayName("渠道查不到时只查询一次渠道,不把该行标记为已确认")
     void shouldSkipRowWhenChannelNotFound() {
         properties.setEnabled(true);
-        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", 300L, "NONEXISTENT", "req-999");
-        when(fileDispatchRepository.listPendingReceiptPolls(anyInt(), anyLong()))
-                .thenReturn(List.of(row));
+        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", 300L, "NONEXISTENT", "req-999", 0);
+        stubClaim(List.of(row));
         when(fileDispatchRepository.loadChannel("t1", "NONEXISTENT")).thenReturn(Map.of());
 
         scheduler.poll();
 
         verify(fileDispatchRepository).loadChannel("t1", "NONEXISTENT");
-        verify(fileDispatchRepository, never()).markAcked(anyString(), anyLong(), anyString(), anyString());
+        verify(fileDispatchRepository, never()).markReceiptPollAcked(any(FileDispatchReceiptPollAckParam.class));
     }
 
     @Test
     @DisplayName("渠道未配置回执轮询地址时,不把该行标记为已确认")
     void shouldSkipRowWhenPollUrlNotConfigured() {
         properties.setEnabled(true);
-        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", 400L, "CH1", "req-123");
-        when(fileDispatchRepository.listPendingReceiptPolls(anyInt(), anyLong()))
-                .thenReturn(List.of(row));
+        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", 400L, "CH1", "req-123", 0);
+        stubClaim(List.of(row));
         // channel 配置没有 receipt_poll_url
         when(fileDispatchRepository.loadChannel("t1", "CH1"))
                 .thenReturn(Map.of(
@@ -169,7 +174,87 @@ class DispatchReceiptPollSchedulerTest {
 
         scheduler.poll();
 
-        verify(fileDispatchRepository, never()).markAcked(anyString(), anyLong(), anyString(), anyString());
+        verify(fileDispatchRepository, never()).markReceiptPollAcked(any(FileDispatchReceiptPollAckParam.class));
+    }
+
+    @Test
+    @DisplayName("调用超时与预算都被夹在锁余量内,零超时退化为最小值")
+    void shouldClampCallTimeoutAndBudgetToLockDeadline() {
+        properties.setRoundBudgetMillis(240_000L);
+        assertThat(scheduler.effectiveBudgetMillis(30_000L)).isEqualTo(150_000L);
+
+        properties.setRoundBudgetMillis(10_000L);
+        assertThat(scheduler.effectiveBudgetMillis(30_000L)).isEqualTo(35_000L);
+
+        // 超长调用被压到 120s，预算仍不超过 150s。
+        properties.setCallTimeoutMillis(200_000L);
+        assertThat(scheduler.effectiveCallTimeoutMillis()).isEqualTo(120_000L);
+        properties.setRoundBudgetMillis(240_000L);
+        assertThat(scheduler.effectiveBudgetMillis(scheduler.effectiveCallTimeoutMillis()))
+                .isEqualTo(150_000L);
+
+        // 零/负超时退化为 1s。
+        properties.setCallTimeoutMillis(0L);
+        assertThat(scheduler.effectiveCallTimeoutMillis()).isEqualTo(1_000L);
+    }
+
+    @Test
+    @DisplayName("预算短于单次调用超时时仍领取一行,避免每轮都不领取")
+    void shouldClaimOneRow_whenBudgetShorterThanCallTimeout() {
+        properties.setEnabled(true);
+        properties.setRoundBudgetMillis(1L);
+        properties.setCallTimeoutMillis(30_000L);
+        stubClaim(List.of());
+
+        scheduler.poll();
+
+        verify(fileDispatchRepository).selectReceiptPollCandidateIds(eq(1), anyLong());
+    }
+
+    @Test
+    @DisplayName("领取租约至少覆盖整批行的最坏查询耗时")
+    void shouldUseLeaseCoveringWholeChunk() {
+        properties.setEnabled(true);
+        properties.setClaimLeaseSeconds(10L);
+        properties.setClaimChunkSize(1);
+        properties.setCallTimeoutMillis(30_000L);
+        PendingReceiptPollRow row = new PendingReceiptPollRow("t1", 500L, "CH1", "req-lease", 1);
+        stubClaim(List.of(row));
+        when(fileDispatchRepository.loadChannel("t1", "CH1")).thenReturn(Map.of());
+
+        scheduler.poll();
+
+        ArgumentCaptor<FileDispatchReceiptPollClaimByIdsParam> claims =
+                ArgumentCaptor.forClass(FileDispatchReceiptPollClaimByIdsParam.class);
+        verify(fileDispatchRepository, atLeastOnce()).claimReceiptPollByIds(claims.capture());
+        assertThat(claims.getAllValues()).allMatch(claim -> claim.claimLeaseSeconds() >= 35L);
+    }
+
+    @Test
+    @DisplayName("批处理中途停机时,尚未开始查询的行按本轮领取标识立即释放")
+    void shouldReleaseUnstartedClaims_whenStoppingMidBatch() {
+        properties.setEnabled(true);
+        properties.setClaimChunkSize(4);
+        PendingReceiptPollRow first = new PendingReceiptPollRow("t1", 600L, "CH1", "req-1", 1);
+        PendingReceiptPollRow second = new PendingReceiptPollRow("t1", 601L, "CH1", "req-2", 1);
+        stubClaim(List.of(first, second));
+        when(fileDispatchRepository.loadChannel("t1", "CH1")).thenAnswer(invocation -> {
+            scheduler.stopOnContextClosed(new ContextClosedEvent(new StaticApplicationContext()));
+            return Map.of();
+        });
+
+        scheduler.poll();
+
+        ArgumentCaptor<FileDispatchReceiptPollDeferParam> deferred =
+                ArgumentCaptor.forClass(FileDispatchReceiptPollDeferParam.class);
+        verify(fileDispatchRepository).deferReceiptPoll(deferred.capture());
+        assertThat(deferred.getValue()).satisfies(update -> {
+            assertThat(update.fileId()).isEqualTo(600L);
+            assertThat(update.externalRequestId()).isEqualTo("req-1");
+            assertThat(update.dispatchAttempt()).isEqualTo(1);
+            assertThat(update.claimToken()).isNotBlank();
+        });
+        verify(fileDispatchRepository).releaseReceiptPoll(eq("t1"), eq(601L), eq("CH1"), anyString());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -188,23 +273,61 @@ class DispatchReceiptPollSchedulerTest {
         try {
             properties.setEnabled(true);
             securityProperties.setBypassMode(true);
-            PendingReceiptPollRow row = new PendingReceiptPollRow("tenant-1", 42L, "channel-1", "req-1");
-            when(fileDispatchRepository.listPendingReceiptPolls(anyInt(), anyLong()))
-                    .thenReturn(List.of(row));
+            PendingReceiptPollRow row = new PendingReceiptPollRow("tenant-1", 42L, "channel-1", "req-1", 1);
+            stubClaim(List.of(row));
             String pollUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/receipt";
             when(fileDispatchRepository.loadChannel("tenant-1", "channel-1"))
                     .thenReturn(Map.of("receipt_poll_url", pollUrl));
-            when(fileDispatchRepository.markAcked("tenant-1", 42L, "channel-1", "receipt-1"))
-                    .thenReturn(1);
+            when(fileDispatchRepository.markReceiptPollAcked(any())).thenReturn(1);
 
             scheduler.poll();
 
-            verify(fileDispatchRepository).markAcked("tenant-1", 42L, "channel-1", "receipt-1");
+            ArgumentCaptor<FileDispatchReceiptPollAckParam> acknowledged =
+                    ArgumentCaptor.forClass(FileDispatchReceiptPollAckParam.class);
+            verify(fileDispatchRepository).markReceiptPollAcked(acknowledged.capture());
+            assertThat(acknowledged.getValue()).satisfies(ack -> {
+                assertThat(ack.tenantId()).isEqualTo("tenant-1");
+                assertThat(ack.fileId()).isEqualTo(42L);
+                assertThat(ack.channelCode()).isEqualTo("channel-1");
+                assertThat(ack.externalRequestId()).isEqualTo("req-1");
+                assertThat(ack.dispatchAttempt()).isEqualTo(1);
+                assertThat(ack.claimToken()).isNotBlank();
+                assertThat(ack.receiptCode()).isEqualTo("receipt-1");
+            });
             verify(fileRecords).updateFileStatus(eq(42L), eq("DISPATCHED"), any());
         } finally {
             scheduler.shutdown();
             server.stop(0);
         }
+    }
+
+    private void stubClaim(List<PendingReceiptPollRow> rows) {
+        if (rows.isEmpty()) {
+            when(fileDispatchRepository.selectReceiptPollCandidateIds(anyInt(), anyLong()))
+                    .thenReturn(List.of());
+            return;
+        }
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            ids.add((long) (i + 1));
+        }
+        when(fileDispatchRepository.selectReceiptPollCandidateIds(anyInt(), anyLong()))
+                .thenReturn(ids)
+                .thenReturn(List.of());
+        when(fileDispatchRepository.claimReceiptPollByIds(any())).thenReturn(rows);
+    }
+
+    private static final class NoopTransactionManager implements PlatformTransactionManager {
+        @Override
+        public TransactionStatus getTransaction(TransactionDefinition definition) {
+            return new SimpleTransactionStatus();
+        }
+
+        @Override
+        public void commit(TransactionStatus status) {}
+
+        @Override
+        public void rollback(TransactionStatus status) {}
     }
 
     private static Stream<Arguments> acknowledgedResponses() {

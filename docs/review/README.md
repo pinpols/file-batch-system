@@ -19,6 +19,7 @@
 
 | 文件 | 范围 | 一句话 |
 |---|---|---|
+| [分布式批量调度整改代码复核](distributed-batch-remediation-code-review-2026-12-08.md) | Dispatch、容量 SQL、宽 DAG 与迁移 | 核验旧回执串单、统计分母、轮询预算和索引执行计划 |
 | [system-design-capacity-code-review-2026-11-10.md](system-design-capacity-code-review-2026-11-10.md) | 系统设计与容量整改代码复核 | 记录历史文件清单例外、部署顺序及静态复核边界 |
 | [file-wait-trigger-review-2026-11-09.md](file-wait-trigger-review-2026-11-09.md) | 文件等待、触发与预期 | 对渠道过滤、扫描范围、延迟和预期满足语义的源码核查 |
 | [frontend-backend-bug-review-2026-10-27.md](frontend-backend-bug-review-2026-10-27.md#backend-review-record) | 前后端Bug及分层验证汇总 | 原14项风险片段复核、问题/首红/命令、历史运行证据及当前未验边界；合并三份原报告 |

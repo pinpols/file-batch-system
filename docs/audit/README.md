@@ -4,6 +4,7 @@
 
 | 文档 | 范围 |
 |---|---|
+| [分布式批量调度架构演进评审](distributed-batch-architecture-evolution-2026-12-08.md) | 根启动与首派发、容量统计分母、回执轮询公平性、五类 Worker 恢复及分片条件，含隔离 PostgreSQL 最小反例与三项可重复代码复现 |
 | [后端可读性审查完整性报告](backend-readability-2026-12-05.md) | 生产 Java 分模块覆盖、六项扩围整改、79 处规则候选裁定及尚未逐文件审读的范围 |
 | [前后端测试与验收覆盖评审](cross-repo-test-coverage-review-2026-12-04.md) | 两仓主干的测试收集、发布门禁、场景数据及剩余联合验收证据 |
 | [Spring AI 2.1 与 Boot 4.2 升级评估](spring-ai-2-1-boot-4-2-upgrade-assessment-2026-11-23.md) | Anthropic 认证、缓存计费、根 BOM 与平台回归条件 |

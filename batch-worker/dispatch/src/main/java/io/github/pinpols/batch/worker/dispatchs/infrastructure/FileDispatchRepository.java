@@ -25,6 +25,9 @@ import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkAttemptFai
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkCompensatedParam;
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkFailedParam;
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkSentParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollAckParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollClaimByIdsParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollDeferParam;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 
@@ -246,11 +249,33 @@ public class FileDispatchRepository {
         return fileDispatchMapper.markCompensated(update);
     }
 
-    public List<PendingReceiptPollRow> listPendingReceiptPolls(int limit, long maxAgeSeconds) {
-        int safe = Math.max(1, Math.min(limit, MAX_DISPATCH_BATCH_SIZE));
-        String sentDispatchStatus = FileDispatchStatus.SENT.name();
-        String pendingReceiptStatus = FileReceiptStatus.PENDING.name();
-        return fileDispatchMapper.listPendingReceiptPolls(
-                safe, sentDispatchStatus, pendingReceiptStatus, maxAgeSeconds);
+    /** 领取第一步：按到期顺序锁定候选行；必须与 {@link #claimReceiptPollByIds} 在同一事务内调用。 */
+    public List<Long> selectReceiptPollCandidateIds(int limit, long maxAgeSeconds) {
+        int safeLimit = Math.max(1, Math.min(limit, MAX_DISPATCH_BATCH_SIZE));
+        return fileDispatchMapper.selectReceiptPollCandidateIds(safeLimit, maxAgeSeconds);
+    }
+
+    /** 领取第二步：按主键回写领取标识；与候选查询同事务提交后才算领取成功。 */
+    public List<PendingReceiptPollRow> claimReceiptPollByIds(FileDispatchReceiptPollClaimByIdsParam claim) {
+        return fileDispatchMapper.claimReceiptPollByIds(claim);
+    }
+
+    public int markReceiptPollAcked(FileDispatchReceiptPollAckParam update) {
+        return fileDispatchMapper.markReceiptPollAcked(update);
+    }
+
+    /** 回执确认提交成功后再计数，避免事务回滚也累计成功次数。 */
+    public void recordAcknowledgedReceipt() {
+        if (acknowledgedReceipts != null) {
+            acknowledgedReceipts.increment();
+        }
+    }
+
+    public int deferReceiptPoll(FileDispatchReceiptPollDeferParam update) {
+        return fileDispatchMapper.deferReceiptPoll(update);
+    }
+
+    public int releaseReceiptPoll(String tenantId, Long fileId, String channelCode, String claimToken) {
+        return fileDispatchMapper.releaseReceiptPoll(tenantId, fileId, channelCode, claimToken);
     }
 }

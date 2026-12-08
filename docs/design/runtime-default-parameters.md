@@ -49,6 +49,13 @@ Import `jdbc_mapped_import` 的 `BATCH_UPSERT` 必须配置 `conflictColumns`，
 | `circuit-breaker.cooldown-millis` | `60000` | `BATCH_DISPATCH_CB_COOLDOWN_MS` |
 | `receipt-poll.interval-millis` | `60000` | `BATCH_DISPATCH_RECEIPT_POLL_MS` |
 | `receipt-poll.batch-size` | `50` | `BATCH_DISPATCH_RECEIPT_POLL_BATCH` |
+| `receipt-poll.claim-chunk-size` | `4` | `BATCH_DISPATCH_RECEIPT_POLL_CHUNK` |
+| `receipt-poll.claim-lease-seconds` | `180` | `BATCH_DISPATCH_RECEIPT_POLL_LEASE_SECONDS` |
+| `receipt-poll.backoff-base-seconds` | `60` | `BATCH_DISPATCH_RECEIPT_POLL_BACKOFF_BASE_SECONDS` |
+| `receipt-poll.backoff-max-seconds` | `1800` | `BATCH_DISPATCH_RECEIPT_POLL_BACKOFF_MAX_SECONDS` |
+| `receipt-poll.round-budget-millis` | `120000` | `BATCH_DISPATCH_RECEIPT_POLL_BUDGET_MS` |
+
+回执轮询的单次调用总超时实际夹在 1–120 秒；单轮预算夹在「一次调用 + 5 秒」与 150 秒之间（ShedLock 排他期限 180 秒）。配置越界会记录告警并使用安全值。
 
 ## 上传文件大小上限
 
