@@ -15,6 +15,9 @@ import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkAttemptFai
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkCompensatedParam;
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkFailedParam;
 import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchMarkSentParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollAckParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollClaimByIdsParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollDeferParam;
 
 /** 文件分发 MyBatis Mapper 接口，对应 file_dispatch_record 及 file_channel_config 相关 SQL 操作。 */
 public interface FileDispatchMapper {
@@ -45,9 +48,17 @@ public interface FileDispatchMapper {
 
     int markCompensated(FileDispatchMarkCompensatedParam params);
 
-    List<PendingReceiptPollRow> listPendingReceiptPolls(
-            @Param("limit") int limit,
-            @Param("dispatchStatus") String dispatchStatus,
-            @Param("receiptStatus") String receiptStatus,
-            @Param("maxAgeSeconds") long maxAgeSeconds);
+    List<Long> selectReceiptPollCandidateIds(@Param("limit") int limit, @Param("maxAgeSeconds") long maxAgeSeconds);
+
+    List<PendingReceiptPollRow> claimReceiptPollByIds(FileDispatchReceiptPollClaimByIdsParam params);
+
+    int markReceiptPollAcked(FileDispatchReceiptPollAckParam params);
+
+    int deferReceiptPoll(FileDispatchReceiptPollDeferParam params);
+
+    int releaseReceiptPoll(
+            @Param("tenantId") String tenantId,
+            @Param("fileId") Long fileId,
+            @Param("channelCode") String channelCode,
+            @Param("claimToken") String claimToken);
 }

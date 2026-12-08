@@ -7,7 +7,7 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3138 |
+| 生产 Java 源文件 | 3141 |
 | CGLIB 自注入类 | 0 |
 | `Map<String, Object>` 出现次数 | 2237 |
 | 含 Map 的源文件 | 419 |
@@ -37,7 +37,7 @@
 | `batch-console-api` | 1268 |
 | `batch-orchestrator` | 801 |
 | `batch-trigger` | 135 |
-| `batch-worker` | 461 |
+| `batch-worker` | 464 |
 | `sdk` | 96 |
 | `security-scan` | 9 |
 
@@ -119,7 +119,7 @@
 | `batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/mapper/PlatformFileTemplateConfigView.java` | `L61: public Map<String, Object> toPluginValues` |
 | `batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/support/FrozenFileTemplateResolver.java` | `L35: public Map<String, Object> resolve` |
 | `batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/ChannelConfigMerge.java` | `L108: public static Map<String, Object> merge` |
-| `batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/FileDispatchRepository.java` | `L55: public Map<String, Object> loadFile`<br>`L63: public Map<String, Object> loadFile`<br>`L71: public Map<String, Object> loadChannel` |
+| `batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/infrastructure/FileDispatchRepository.java` | `L58: public Map<String, Object> loadFile`<br>`L66: public Map<String, Object> loadFile`<br>`L74: public Map<String, Object> loadChannel` |
 | `batch-worker/dispatch/src/main/java/io/github/pinpols/batch/worker/dispatchs/mapper/DispatchChannelConfigView.java` | `L25: public Map<String, Object> toPluginValues` |
 | `batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/config/ExportConfigValueSupport.java` | `L20: public static Map<String, Object> toMap` |
 | `batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/plugin/GenericJdbcMappedExportDataPlugin.java` | `L88: public Map<String, Object> loadBatch` |

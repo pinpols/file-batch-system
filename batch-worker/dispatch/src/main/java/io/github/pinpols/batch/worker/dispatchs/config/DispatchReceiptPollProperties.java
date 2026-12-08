@@ -30,4 +30,22 @@ public class DispatchReceiptPollProperties {
      * 天,生产可调更短(如 24h);超时未确认的 PENDING 应由独立的 zombie-archive 任务处理。
      */
     private long pendingMaxAgeSeconds = 7L * 24 * 60 * 60;
+
+    /**
+     * 领取租约（秒）：领取后此时间内其他副本不得重复领取；进程退出后到期自动可再领。 应覆盖一批行的最长处理时间（行数 ×
+     * HTTP 总超时）。
+     */
+    private long claimLeaseSeconds = 180L;
+
+    /** 每次领取的行数；有效值还会被「单轮预算 ÷ 单次调用超时」进一步限制，避免一批行超出预算或租约。 */
+    private int claimChunkSize = 4;
+
+    /** 未确认/暂时失败/缺少轮询配置后的首次退避秒数，按 2 的幂递增。 */
+    private long backoffBaseSeconds = 60L;
+
+    /** 退避上限秒数。 */
+    private long backoffMaxSeconds = 1_800L;
+
+    /** 单轮处理时间预算（毫秒）；超过后不再领取新行，把剩余工作留给下一轮。 */
+    private long roundBudgetMillis = 120_000L;
 }

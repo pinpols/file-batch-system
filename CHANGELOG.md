@@ -86,7 +86,14 @@
 
 - 集中更新 Maven 依赖和 GitHub Actions，并同步依赖物料清单；OpenTelemetry appender 暂保留与 Spring Boot 管理版本兼容的版本。
 
+### Changed
+- Dispatch 回执轮询改为「按下次可查时间领取 + 领取租约 + 有上限退避」：新增迁移 `V397__dispatch_receipt_poll_claim.sql`（下次可查时间、查询次数、领取标识、领取到期）与 `V398__dispatch_receipt_poll_due_index.sql`（`NULLS FIRST` 部分索引）；领取在同一事务内先锁定候选行再按主键回写，ACK 与文件状态同事务，异步 ACK/改期按「领取标识 + 外部请求号 + 投递代次」CAS；新增配置 `claim-chunk-size`、`claim-lease-seconds`、`backoff-base-seconds`、`backoff-max-seconds`、`round-budget-millis`，单次调用超时与单轮预算限制在排他锁余量内。
+
 ### Fixed
+- 宽 DAG 启动：迁移 `V396__workflow_run_current_node_code_text.sql` 把 `batch.workflow_run.current_node_code` 与归档镜像扩为 TEXT，首层多节点编码拼接超过 128 字符不再导致根运行启动失败；新增 32 路长编码、127/128/129 边界与重投单根回归。
+- Dispatch 回执：慢渠道未确认时不再长期占满轮询批次；补偿/重发后旧回执无法确认新投递；ACK 后文件状态更新失败会回滚 ACK 并可重新领取。
+- 容量汇总 SQL：区分未建根、拒绝（REJECTED/GIVE_UP/DUPLICATE）、可恢复等待（FORWARD_FAILED）和演练终态；新增截止窗口成功率、样本覆盖率与重复分母检测（`MISMATCH: duplicate request rows`）；容量脚本透传可选 `CAPACITY_WINDOW_DEADLINE`。
+
 - 对象存储对账登记 `ingress/{tenantId}/` 时按路径中的租户写入，且该租户必须仍为 ACTIVE；路径无法识别或租户未激活时仍使用对账默认租户。
 - Compose 将同一平台共享 Worker 池配置传给 Console API 和 Orchestrator，业务租户可在 Worker 页面看到已启用的共享池在线节点。
 - 修正 Console API 的认证契约说明，记录 HttpOnly JWT Cookie、写请求 CSRF 和 EventSource 一次性票据。

@@ -101,6 +101,15 @@ batch:
         interval-millis: ${BATCH_DISPATCH_RECEIPT_POLL_MS:60000}
         # 单次轮询批大小
         batch-size: ${BATCH_DISPATCH_RECEIPT_POLL_BATCH:50}
+        # 单次领取行数（应小于 batch-size）
+        claim-chunk-size: ${BATCH_DISPATCH_RECEIPT_POLL_CHUNK:4}
+        # 领取租约（秒）：到期后其他副本可重新领取
+        claim-lease-seconds: ${BATCH_DISPATCH_RECEIPT_POLL_LEASE_SECONDS:180}
+        # 未确认后的退避：base * 2^n，上限 max（秒）
+        backoff-base-seconds: ${BATCH_DISPATCH_RECEIPT_POLL_BACKOFF_BASE_SECONDS:60}
+        backoff-max-seconds: ${BATCH_DISPATCH_RECEIPT_POLL_BACKOFF_MAX_SECONDS:1800}
+        # 单轮处理时间预算（毫秒）
+        round-budget-millis: ${BATCH_DISPATCH_RECEIPT_POLL_BUDGET_MS:120000}
         connect-timeout-millis: ${BATCH_DISPATCH_RECEIPT_POLL_CONNECT_TIMEOUT_MS:5000}
         read-timeout-millis: ${BATCH_DISPATCH_RECEIPT_POLL_READ_TIMEOUT_MS:15000}
         write-timeout-millis: ${BATCH_DISPATCH_RECEIPT_POLL_WRITE_TIMEOUT_MS:5000}

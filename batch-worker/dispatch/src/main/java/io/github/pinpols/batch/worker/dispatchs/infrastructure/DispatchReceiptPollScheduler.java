@@ -12,21 +12,26 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import io.github.pinpols.batch.common.config.BatchSecurityProperties;
+import io.github.pinpols.batch.common.enums.FileDispatchStatus;
 import io.github.pinpols.batch.common.enums.FileReceiptStatus;
 import io.github.pinpols.batch.common.enums.FileStatus;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
@@ -35,6 +40,9 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformFileRecordRepository;
 import io.github.pinpols.batch.worker.dispatchs.config.DispatchReceiptPollProperties;
 import io.github.pinpols.batch.worker.dispatchs.domain.PendingReceiptPollRow;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollAckParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollClaimByIdsParam;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollDeferParam;
 import io.micrometer.core.instrument.MeterRegistry;
 
 import jakarta.annotation.PostConstruct;
@@ -58,11 +66,19 @@ import okhttp3.Response;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class DispatchReceiptPollScheduler {
 
     // L-4：receipt 响应体上限（1MB）。正常 ACK payload 在 KB 级；超过说明上游异常。
     private static final int MAX_RECEIPT_BODY_BYTES = 1_048_576;
+
+    // @SchedulerLock(lockAtMostFor = PT3M) 的排他期限 180s；预算硬上限留 30s 余量。
+    static final long MAX_ROUND_BUDGET_MILLIS = 150_000L;
+
+    // 单次 HTTP 总超时也必须在锁余量内：超长调用会把整轮预算推过排他期限。
+    static final long MAX_CALL_TIMEOUT_MILLIS = 120_000L;
+    static final long MIN_CALL_TIMEOUT_MILLIS = 1_000L;
+
+    private static final long BUDGET_MARGIN_MILLIS = 5_000L;
 
     private final DispatchReceiptPollProperties properties;
     private final FileDispatchRepository fileDispatchRepository;
@@ -78,8 +94,26 @@ public class DispatchReceiptPollScheduler {
     // 因 guardedDns 依赖注入的 securityProperties,httpClient 改在 @PostConstruct 构造(字段初始化器拿不到)。
     private OkHttpClient httpClient;
     private final AtomicBoolean stopping = new AtomicBoolean(false);
+    private final TransactionTemplate pollTransaction;
     private final AtomicLong pollFailures = new AtomicLong();
     private final AtomicLong pollSuccesses = new AtomicLong();
+
+    public DispatchReceiptPollScheduler(
+            DispatchReceiptPollProperties properties,
+            FileDispatchRepository fileDispatchRepository,
+            ObjectMapper objectMapper,
+            PlatformFileRecordRepository fileRecords,
+            MeterRegistry meterRegistry,
+            BatchSecurityProperties securityProperties,
+            @Qualifier("transactionManager") PlatformTransactionManager transactionManager) {
+        this.properties = properties;
+        this.fileDispatchRepository = fileDispatchRepository;
+        this.objectMapper = objectMapper;
+        this.fileRecords = fileRecords;
+        this.meterRegistry = meterRegistry;
+        this.securityProperties = securityProperties;
+        this.pollTransaction = new TransactionTemplate(transactionManager);
+    }
 
     @PostConstruct
     void initializeMeters() {
@@ -93,7 +127,7 @@ public class DispatchReceiptPollScheduler {
         long writeTimeoutMillis = properties.getWriteTimeoutMillis();
         Duration writeTimeout = Duration.ofMillis(writeTimeoutMillis);
         httpClientBuilder.writeTimeout(writeTimeout);
-        long callTimeoutMillis = properties.getCallTimeoutMillis();
+        long callTimeoutMillis = effectiveCallTimeoutMillis();
         Duration callTimeout = Duration.ofMillis(callTimeoutMillis);
         httpClientBuilder.callTimeout(callTimeout);
         httpClientBuilder.dns(guardedDns());
@@ -158,32 +192,129 @@ public class DispatchReceiptPollScheduler {
         if (!properties.isEnabled() || stopping.get()) {
             return;
         }
-        List<PendingReceiptPollRow> rows;
-        try {
-            rows = fileDispatchRepository.listPendingReceiptPolls(
-                    properties.getBatchSize(), properties.getPendingMaxAgeSeconds());
-        } catch (RuntimeException exception) {
-            if (stopping.get()) {
-                log.info(
-                        "dispatch receipt poll skipped during shutdown: error={}",
-                        SwallowedExceptionLogger.summary(exception));
+        // 每轮一个领取标识：迟到回执按该标识做 CAS，旧领取不能把记录改回 ACKED。
+        String claimToken = UUID.randomUUID().toString();
+        long perCallMillis = effectiveCallTimeoutMillis();
+        long budgetMillis = effectiveBudgetMillis(perCallMillis);
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budgetMillis);
+        int batchSize = Math.max(1, properties.getBatchSize());
+        // 一批行必须能在单轮预算内处理完，否则会在持有 ShedLock 时超时；预留一次调用作为余量，
+        // 避免「预算恰好等于一批最坏耗时」时连第一批都领不到。
+        int budgetBoundedChunk = (int) Math.max(1L, (budgetMillis - perCallMillis) / perCallMillis);
+        int boundedByBudgetChunk = Math.min(properties.getClaimChunkSize(), budgetBoundedChunk);
+        int chunkSize = Math.min(boundedByBudgetChunk, batchSize);
+        if (chunkSize < 1) {
+            chunkSize = 1;
+        }
+        long leaseSeconds = effectiveLeaseSeconds(chunkSize, perCallMillis);
+        int processed = 0;
+        while (processed < batchSize && !stopping.get()) {
+            int claimLimit = Math.min(chunkSize, batchSize - processed);
+            // 只有剩余预算放得下这一批的最坏耗时才领取；否则本轮立即结束，避免超过排他期限。
+            long chunkWorstCaseNanos = TimeUnit.MILLISECONDS.toNanos(perCallMillis * claimLimit);
+            if (deadlineNanos - System.nanoTime() < chunkWorstCaseNanos) {
                 return;
             }
-            throw exception;
-        }
-        for (PendingReceiptPollRow row : rows) {
-            if (!pollReceiptWhileRunning(row)) {
+            List<PendingReceiptPollRow> rows = claimOrRethrow(claimLimit, claimToken, leaseSeconds);
+            if (EmptyValues.isEmpty(rows)) {
+                return;
+            }
+            for (int i = 0; i < rows.size(); i++) {
+                if (!pollReceiptWhileRunning(rows.get(i), claimToken)) {
+                    releaseUnstarted(rows.subList(i, rows.size()), claimToken);
+                    return;
+                }
+                processed++;
+            }
+            if (rows.size() < claimLimit) {
+                // 本轮到期行已取完（或剩余行被其他副本锁住），留给下一轮。
                 return;
             }
         }
     }
 
-    private boolean pollReceiptWhileRunning(PendingReceiptPollRow row) {
+    /**
+     * 单次调用总超时夹在 [1s, 120s]：零/负值退化为 1s，超长值压到 120s，保证「调用 + 余量」不超过 150s 预算上限。
+     */
+    long effectiveCallTimeoutMillis() {
+        long configured = properties.getCallTimeoutMillis();
+        long clamped = Math.min(Math.max(configured, MIN_CALL_TIMEOUT_MILLIS), MAX_CALL_TIMEOUT_MILLIS);
+        if (clamped != configured) {
+            log.warn(
+                    "dispatch receipt poll call timeout clamped: configuredMs={}, effectiveMs={}", configured, clamped);
+        }
+        return clamped;
+    }
+
+    /**
+     * 单轮预算：至少容纳一次完整调用（避免预算短于超时时永不领取），且不超过排他期限（避免越过 ShedLock）。
+     *
+     * <p>调用超时已由 {@link #effectiveCallTimeoutMillis()} 限制在 120s 内，因此「调用 + 5s 余量」不会超过 150s 上限。
+     */
+    long effectiveBudgetMillis(long perCallMillis) {
+        long configured = Math.max(1L, properties.getRoundBudgetMillis());
+        long minimumForOneCall = perCallMillis + BUDGET_MARGIN_MILLIS;
+        return Math.min(Math.max(configured, minimumForOneCall), MAX_ROUND_BUDGET_MILLIS);
+    }
+
+    /** 租约至少覆盖整批行的最坏查询耗时，避免后排尚未开始查询就被其他副本重新领取。 */
+    private long effectiveLeaseSeconds(int chunkSize, long perCallMillis) {
+        long chunkWorstCaseSeconds = (perCallMillis * chunkSize + 999L) / 1000L;
+        return Math.max(properties.getClaimLeaseSeconds(), chunkWorstCaseSeconds + 5L);
+    }
+
+    /** 停机或预算中断：把本轮尚未开始查询的行按领取标识释放，保持立即可领。 */
+    private void releaseUnstarted(List<PendingReceiptPollRow> rows, String claimToken) {
+        for (PendingReceiptPollRow row : rows) {
+            if (row.fileId() == null || !EmptyValues.hasText(row.channelCode())) {
+                continue;
+            }
+            int released = fileDispatchRepository.releaseReceiptPoll(
+                    row.tenantId(), row.fileId(), row.channelCode(), claimToken);
+            if (released == 0) {
+                log.debug(
+                        "dispatch receipt poll release skipped (claim lost): tenantId={}, fileId={}, channelCode={}",
+                        row.tenantId(),
+                        row.fileId(),
+                        row.channelCode());
+            }
+        }
+    }
+
+    private List<PendingReceiptPollRow> claimOrRethrow(int claimLimit, String claimToken, long claimLeaseSeconds) {
+        try {
+            // 候选锁定与按主键回写必须在同一事务内完成；仓储不再暴露无事务的合并领取方法。
+            List<PendingReceiptPollRow> claimed = pollTransaction.execute(status -> {
+                List<Long> candidateIds = fileDispatchRepository.selectReceiptPollCandidateIds(
+                        claimLimit, properties.getPendingMaxAgeSeconds());
+                if (EmptyValues.isEmpty(candidateIds)) {
+                    return List.of();
+                }
+                FileDispatchReceiptPollClaimByIdsParam claim = FileDispatchReceiptPollClaimByIdsParam.builder()
+                        .ids(candidateIds)
+                        .claimToken(claimToken)
+                        .claimLeaseSeconds(claimLeaseSeconds)
+                        .build();
+                return fileDispatchRepository.claimReceiptPollByIds(claim);
+            });
+            return claimed == null ? List.of() : claimed;
+        } catch (RuntimeException exception) {
+            if (stopping.get()) {
+                log.info(
+                        "dispatch receipt poll skipped during shutdown: error={}",
+                        SwallowedExceptionLogger.summary(exception));
+                return List.of();
+            }
+            throw exception;
+        }
+    }
+
+    private boolean pollReceiptWhileRunning(PendingReceiptPollRow row, String claimToken) {
         if (stopping.get()) {
             return false;
         }
         try {
-            pollOne(row);
+            pollOne(row, claimToken);
         } catch (Exception exception) {
             if (stopping.get()) {
                 log.info(
@@ -192,8 +323,34 @@ public class DispatchReceiptPollScheduler {
                 return false;
             }
             recordPollFailure(row, exception);
+            deferReceiptPoll(row, claimToken);
         }
         return true;
+    }
+
+    /** 未确认、暂时失败或缺少轮询配置：释放领取并改期，让出批次给其他渠道。 */
+    private void deferReceiptPoll(PendingReceiptPollRow row, String claimToken) {
+        if (row.fileId() == null || !EmptyValues.hasText(row.channelCode())) {
+            return;
+        }
+        FileDispatchReceiptPollDeferParam update = FileDispatchReceiptPollDeferParam.builder()
+                .tenantId(row.tenantId())
+                .fileId(row.fileId())
+                .channelCode(row.channelCode())
+                .externalRequestId(row.externalRequestId())
+                .dispatchAttempt(row.dispatchAttempt())
+                .claimToken(claimToken)
+                .backoffBaseSeconds(properties.getBackoffBaseSeconds())
+                .backoffMaxSeconds(properties.getBackoffMaxSeconds())
+                .build();
+        int updated = fileDispatchRepository.deferReceiptPoll(update);
+        if (updated == 0) {
+            log.debug(
+                    "dispatch receipt poll defer skipped (claim lost): tenantId={}, fileId={}, channelCode={}",
+                    row.tenantId(),
+                    row.fileId(),
+                    row.channelCode());
+        }
     }
 
     private void recordPollFailure(PendingReceiptPollRow row, Exception exception) {
@@ -226,7 +383,7 @@ public class DispatchReceiptPollScheduler {
         return false;
     }
 
-    private void pollOne(PendingReceiptPollRow row) throws Exception {
+    private void pollOne(PendingReceiptPollRow row, String claimToken) throws Exception {
         String tenantId = row.tenantId();
         Long fileId = row.fileId();
         String channelCode = row.channelCode();
@@ -234,16 +391,19 @@ public class DispatchReceiptPollScheduler {
         boolean receiptPollIdentityIsIncomplete =
                 fileId == null || !EmptyValues.hasText(channelCode) || !EmptyValues.hasText(externalRequestId);
         if (receiptPollIdentityIsIncomplete) {
+            deferReceiptPoll(row, claimToken);
             return;
         }
         Map<String, Object> channelRow = fileDispatchRepository.loadChannel(tenantId, channelCode);
         if (channelRow.isEmpty()) {
+            deferReceiptPoll(row, claimToken);
             return;
         }
         Map<String, Object> channel = ChannelConfigMerge.merge(channelRow, objectMapper);
         Object pollUrlValue = channel.get("receipt_poll_url");
         String pollUrl = pollUrlValue == null ? null : String.valueOf(pollUrlValue);
         if (!EmptyValues.hasText(pollUrl)) {
+            deferReceiptPoll(row, claimToken);
             return;
         }
         String sep = pollUrl.contains("?") ? "&" : "?";
@@ -264,13 +424,15 @@ public class DispatchReceiptPollScheduler {
                         externalRequestId,
                         channelCode);
                 pollFailures.incrementAndGet();
+                deferReceiptPoll(row, claimToken);
                 return;
             }
             JsonNode root = readReceiptBody(response, externalRequestId);
             if (!isAcknowledged(root)) {
+                deferReceiptPoll(row, claimToken);
                 return;
             }
-            recordAcknowledgement(root, tenantId, fileId, channelCode, externalRequestId);
+            recordAcknowledgement(root, row, claimToken);
         }
     }
 
@@ -289,20 +451,44 @@ public class DispatchReceiptPollScheduler {
         }
     }
 
-    private void recordAcknowledgement(
-            JsonNode root, String tenantId, Long fileId, String channelCode, String externalRequestId) {
+    private void recordAcknowledgement(JsonNode root, PendingReceiptPollRow row, String claimToken) {
+        String tenantId = row.tenantId();
+        Long fileId = row.fileId();
+        String channelCode = row.channelCode();
+        String externalRequestId = row.externalRequestId();
         String receiptCode = root.path(DispatchRuntimeKeys.RECEIPT_CODE).asText(null);
         if (!EmptyValues.hasText(receiptCode)) {
             receiptCode = externalRequestId;
         }
-        int n = fileDispatchRepository.markAcked(tenantId, fileId, channelCode, receiptCode);
+        final String acknowledgedReceiptCode = receiptCode;
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put(DispatchRuntimeKeys.CHANNEL_CODE, channelCode);
+        meta.put(DispatchRuntimeKeys.EXTERNAL_REQUEST_ID, externalRequestId);
+        meta.put(DispatchRuntimeKeys.RECEIPT_CODE, acknowledgedReceiptCode);
+        // ACK 与文件状态同一事务：文件更新失败会回滚 ACK，下一轮仍可领取并重试。
+        int[] acknowledged = {0};
+        pollTransaction.executeWithoutResult(status -> {
+            FileDispatchReceiptPollAckParam update = FileDispatchReceiptPollAckParam.builder()
+                    .tenantId(tenantId)
+                    .fileId(fileId)
+                    .channelCode(channelCode)
+                    .externalRequestId(externalRequestId)
+                    .dispatchAttempt(row.dispatchAttempt())
+                    .claimToken(claimToken)
+                    .receiptCode(acknowledgedReceiptCode)
+                    .dispatchStatus(FileDispatchStatus.ACKED.name())
+                    .receiptStatus(FileReceiptStatus.SUCCESS.name())
+                    .build();
+            int updated = fileDispatchRepository.markReceiptPollAcked(update);
+            if (updated > 0) {
+                fileRecords.updateFileStatus(fileId, FileStatus.DISPATCHED.code(), meta);
+                acknowledged[0] = updated;
+            }
+        });
+        int n = acknowledged[0];
         if (n > 0) {
             pollSuccesses.incrementAndGet();
-            Map<String, Object> meta = new LinkedHashMap<>();
-            meta.put(DispatchRuntimeKeys.CHANNEL_CODE, channelCode);
-            meta.put(DispatchRuntimeKeys.EXTERNAL_REQUEST_ID, externalRequestId);
-            meta.put(DispatchRuntimeKeys.RECEIPT_CODE, receiptCode);
-            fileRecords.updateFileStatus(fileId, FileStatus.DISPATCHED.code(), meta);
+            fileDispatchRepository.recordAcknowledgedReceipt();
             log.info(
                     "dispatch receipt acknowledged: tenantId={}, fileId={}, channelCode={}, receiptCode={}",
                     tenantId,
@@ -311,7 +497,7 @@ public class DispatchReceiptPollScheduler {
                     receiptCode);
         } else {
             log.warn(
-                    "dispatch receipt ack skipped by state conflict: tenantId={}, fileId={},"
+                    "dispatch receipt ack skipped by claim or state conflict: tenantId={}, fileId={},"
                             + " channelCode={}, receiptCode={}",
                     tenantId,
                     fileId,
