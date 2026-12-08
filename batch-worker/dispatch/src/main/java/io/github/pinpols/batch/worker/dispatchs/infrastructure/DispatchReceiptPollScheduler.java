@@ -201,7 +201,11 @@ public class DispatchReceiptPollScheduler {
         // 一批行必须能在单轮预算内处理完，否则会在持有 ShedLock 时超时；预留一次调用作为余量，
         // 避免「预算恰好等于一批最坏耗时」时连第一批都领不到。
         int budgetBoundedChunk = (int) Math.max(1L, (budgetMillis - perCallMillis) / perCallMillis);
-        int chunkSize = Math.max(1, Math.min(Math.min(properties.getClaimChunkSize(), budgetBoundedChunk), batchSize));
+        int boundedByBudgetChunk = Math.min(properties.getClaimChunkSize(), budgetBoundedChunk);
+        int chunkSize = Math.min(boundedByBudgetChunk, batchSize);
+        if (chunkSize < 1) {
+            chunkSize = 1;
+        }
         long leaseSeconds = effectiveLeaseSeconds(chunkSize, perCallMillis);
         int processed = 0;
         while (processed < batchSize && !stopping.get()) {
