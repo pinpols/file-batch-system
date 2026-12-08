@@ -211,7 +211,7 @@ public class DispatchReceiptPollScheduler {
                 return;
             }
             List<PendingReceiptPollRow> rows = claimOrRethrow(claimLimit, claimToken, leaseSeconds);
-            if (rows.isEmpty()) {
+            if (EmptyValues.isEmpty(rows)) {
                 return;
             }
             for (int i = 0; i < rows.size(); i++) {
@@ -282,7 +282,7 @@ public class DispatchReceiptPollScheduler {
             List<PendingReceiptPollRow> claimed = pollTransaction.execute(status -> {
                 List<Long> candidateIds = fileDispatchRepository.selectReceiptPollCandidateIds(
                         claimLimit, properties.getPendingMaxAgeSeconds());
-                if (candidateIds.isEmpty()) {
+                if (EmptyValues.isEmpty(candidateIds)) {
                     return List.of();
                 }
                 FileDispatchReceiptPollClaimByIdsParam claim = FileDispatchReceiptPollClaimByIdsParam.builder()
