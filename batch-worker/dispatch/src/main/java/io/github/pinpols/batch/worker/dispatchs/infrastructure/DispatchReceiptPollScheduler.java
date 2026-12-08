@@ -31,6 +31,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 
 import io.github.pinpols.batch.common.config.BatchSecurityProperties;
+import io.github.pinpols.batch.common.enums.FileDispatchStatus;
 import io.github.pinpols.batch.common.enums.FileReceiptStatus;
 import io.github.pinpols.batch.common.enums.FileStatus;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
@@ -471,6 +472,8 @@ public class DispatchReceiptPollScheduler {
                     .dispatchAttempt(row.dispatchAttempt())
                     .claimToken(claimToken)
                     .receiptCode(acknowledgedReceiptCode)
+                    .dispatchStatus(FileDispatchStatus.ACKED.name())
+                    .receiptStatus(FileReceiptStatus.SUCCESS.name())
                     .build();
             int updated = fileDispatchRepository.markReceiptPollAcked(update);
             if (updated > 0) {

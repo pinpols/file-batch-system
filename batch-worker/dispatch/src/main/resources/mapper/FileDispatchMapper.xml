@@ -279,8 +279,8 @@
 
     <update id="markAcked">
         update batch.file_dispatch_record
-        set dispatch_status = 'ACKED',
-            receipt_status = 'SUCCESS',
+        set dispatch_status = #{dispatchStatus},
+            receipt_status = #{receiptStatus},
             receipt_code = #{receiptCode},
             ack_at = current_timestamp,
             updated_at = current_timestamp
@@ -364,8 +364,8 @@
     <!-- 异步回执确认：必须持有当前领取标识，且仍处 SENT；进入补偿/失败后旧查询自然 0 行。 -->
     <update id="markReceiptPollAcked">
         update batch.file_dispatch_record
-        set dispatch_status = 'ACKED',
-            receipt_status = 'SUCCESS',
+        set dispatch_status = #{dispatchStatus},
+            receipt_status = #{receiptStatus},
             receipt_code = #{receiptCode},
             ack_at = current_timestamp,
             receipt_poll_due_at = null,

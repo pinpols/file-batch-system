@@ -436,6 +436,8 @@ class FileDispatchReceiptPollClaimIntegrationTest {
                             .dispatchAttempt(row.dispatchAttempt())
                             .claimToken(claimToken)
                             .receiptCode(receiptCode)
+                            .dispatchStatus("ACKED")
+                            .receiptStatus("SUCCESS")
                             .build());
         }
     }
