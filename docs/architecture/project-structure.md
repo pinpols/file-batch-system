@@ -51,6 +51,16 @@ file-batch-system/
 
 质量规则源码统一维护在 [config/quality/](../../config/quality/README.md)，根 Maven 和参数规则回归引用同一份文件；`build/` 不再保留受版本控制的规则文件。工程配置与部署资源的职责入口分别为 [config/README.md](../../config/README.md)、[deploy/README.md](../../deploy/README.md)。
 
+### 结构报告与归属查询
+
+```bash
+python3 scripts/ci/report-project-structure.py
+python3 scripts/ci/report-project-structure.py --path batch-worker/dispatch/src/main/resources/mapper/FileDispatchMapper.xml
+python3 scripts/ci/report-project-structure.py --check
+```
+
+报告从 Maven reactor 递归发现模块，结合 Git 跟踪文件回答“路径归哪个模块、构建入口是什么、属于哪个资产域”。`--check` 只校验新模块/顶层目录/构建产物是否登记，不替代本文的模块职责和依赖方向说明。流程入口见[工程流程 Harness](../runbook/engineering-flow-harness.md)。
+
 ## 模块结构图
 
 以下两图分别展示运行主链和数据访问，均为简化视图。具体协议、readiness 查询及 Worker 注册/心跳见[运行时模块通信拓扑](runtime-module-communication.md)。图中模块分工不代表所有环境均采用相同部署或启用可选能力。

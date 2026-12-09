@@ -18,7 +18,7 @@
 | `config` | env、应用配置、Compose、部署配置 | 配置同步、环境变量和部署守护 |
 | `api` | OpenAPI、Controller、codegen | API 路由和破坏性变更检查 |
 | `sdk` | 五语言 SDK、共享契约和 fixture | SDK contract/parity/live transport |
-| `ci` | workflow、composite action、CI 脚本 | actionlint、zizmor、CI 自检 |
+| `ci` | workflow、composite action、CI 脚本、PR Worker Maven settings | actionlint、zizmor、CI 自检 |
 | `workflow-only` | 全部改动都落在 `.github/workflows/**` | 收窄 Java 编译、静态分析和 CodeQL；不覆盖语法、策略与安全扫描 |
 | `tests` | 测试源码、E2E 模块 | 受影响测试和测试覆盖守护 |
 | `docker` / `helm` | Dockerfile、镜像编排、Helm | 镜像、容器和生产 overlay 检查 |
@@ -27,7 +27,7 @@
 | `unit-required` | 四个单元分片输出的兼容汇总 | 兼容旧消费者，不用于精确路由 |
 | `unit-a-required` | Orchestrator、Java SDK 及其共享依赖 | PR gate 的 A 分片 |
 | `unit-b1-required` | Trigger、Process、Dispatch 及其共享依赖 | PR gate 的 B1 分片 |
-| `unit-b2-workers-required` | Import、Export、Atomic 及其共享依赖 | PR gate 的 Worker B2 分片 |
+| `unit-b2-workers-required` | Import、Export、Atomic 及其共享依赖、PR Worker Maven settings | PR gate 的 Worker B2 分片 |
 | `unit-b2-console-required` | Console API 及其共享依赖 | PR gate 的 Console B2 分片 |
 
 域可以重叠。`database` 是历史 workflow 的兼容输出，不要删除；新消费者优先使用

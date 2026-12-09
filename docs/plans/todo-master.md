@@ -4,7 +4,9 @@
 
 ## 后端执行顺序
 
-2026-12-09 钩子与 CI 按需触发阶段 1–3 有本地实现，复核后仍需修正推送静态门禁的输入快照、提交 Mapper 守卫和旧钩子回归，再验证选测范围。阶段 4 的 CI 耗时对照待 PR 运行。见 [本地钩子与 CI 门禁按需触发方案](ci-on-demand-gates-plan-2026-12-09.md)及[代码复核](../review/ci-on-demand-gates-code-review-2026-12-09.md)。
+2026-12-09 工程流程 Harness 已实施：项目结构报告与 `--check`、变更预检计划、生成物/双仓契约漂移、本地运行态报告、PR 收尾报告、批量调度验收 runner。单测覆盖结构/计划/漂移/场景注册；业务验收已在本机执行失租恢复、重复回报、跨租户拒绝三场景共 58 例通过；PR 收尾已核对仓库/精确 ref/tip，业务验收要求每个指定测试类有本轮报告，运行态记录实际打开制品与前端 SHA。运行态与 PR 收尾仍为只读报告。入口见[工程流程 Harness](../runbook/engineering-flow-harness.md)。
+
+2026-12-09 钩子与 CI 按需触发已随 #1547 合并，主干 Full CI 首轮成功。复核发现的三项钩子问题已在本地修复并复验。Worker 分片的 Google Cloud 镜像和退避预算已在本地实施。待取得 GitHub runner 的冷、热缓存运行结果，再决定是否补预热。见 [按需触发与 Maven 429 方案](ci-on-demand-gates-plan-2026-12-09.md)及[代码复核](../review/ci-on-demand-gates-code-review-2026-12-09.md)。
 
 2026-12-09 后端规约复核五项整改已在本地完成验证。Mapper 守卫覆盖 195 份 XML，测试代码门禁拦截 JDBC 内联多行 SQL。远端门禁状态待验证。见[整改与门禁复验](../audit/backend-convention-audit-2026-12-09.md#2026-12-09-整改与门禁复验)。
 

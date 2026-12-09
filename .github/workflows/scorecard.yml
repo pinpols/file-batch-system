@@ -16,6 +16,7 @@ concurrency:
 jobs:
   scorecard:
     name: scorecard-report
+    if: vars.CI_ENABLE_SCORECARD != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

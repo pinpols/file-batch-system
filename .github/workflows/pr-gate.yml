@@ -93,6 +93,19 @@ jobs:
 
       # 治理守卫只在输入可能影响 Java 架构/约定/数据/API 契约时运行；
       # 纯 workflow、普通 CI 脚本与纯文档不再启动 Maven 治理构建。
+      - name: Check project structure registry
+        shell: bash
+        run: python3 scripts/ci/report-project-structure.py --check
+
+      - name: Publish change precheck plan
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 scripts/ci/plan-change-precheck.py --base "$BASE_SHA" --head "$HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Decide governance test necessity
         id: governance
         shell: bash
@@ -152,6 +165,67 @@ jobs:
       - name: Test repository text encoding checker
         shell: bash
         run: bash scripts/ci/run-gate.sh PR_UTF8_ENCODING_TEST "UTF-8 编码门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_utf8_encoding.py
+
+      - name: Verify project structure report
+        shell: bash
+        run: bash scripts/ci/run-gate.sh PR_PROJECT_STRUCTURE "项目结构登记" -- python3 scripts/ci/report-project-structure.py --check
+
+      - name: Resolve paired frontend revision
+        if: needs.changes.outputs.api == 'true'
+        id: frontend-contract
+        shell: bash
+        env:
+          FRONTEND_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          frontend_repo=https://github.com/pinpols/batch-console.git
+          frontend_ref=refs/heads/main
+          if [[ -n "$FRONTEND_BRANCH" ]]; then
+            paired_ref="refs/heads/$FRONTEND_BRANCH"
+            git check-ref-format "$paired_ref"
+            if revision=$(git ls-remote --exit-code "$frontend_repo" "$paired_ref"); then
+              frontend_ref="$paired_ref"
+            elif [[ $? -ne 2 ]]; then
+              echo "无法查询配对前端分支" >&2
+              exit 1
+            fi
+          fi
+          if [[ "$frontend_ref" == refs/heads/main ]]; then
+            revision=$(git ls-remote --exit-code "$frontend_repo" "$frontend_ref")
+          fi
+          read -r sha resolved_ref extra <<< "$revision"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ && "$resolved_ref" == "$frontend_ref" && -z "$extra" && "$revision" != *$'\n'* ]]
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+          printf '配对前端契约 %s · %s\n' "$frontend_ref" "$sha" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Checkout paired frontend for API drift
+        if: needs.changes.outputs.api == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: pinpols/batch-console
+          ref: ${{ steps.frontend-contract.outputs.sha }}
+          path: batch-console-frontend
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+
+      - name: Setup paired frontend Node
+        if: needs.changes.outputs.api == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: batch-console-frontend/.nvmrc
+
+      - name: Install paired frontend contract toolchain
+        if: needs.changes.outputs.api == 'true'
+        working-directory: batch-console-frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+
+      - name: Verify generated contract drift
+        shell: bash
+        run: |
+          args=(--check)
+          if [[ "${{ needs.changes.outputs.api }}" == "true" ]]; then
+            args+=(--frontend-root "$GITHUB_WORKSPACE/batch-console-frontend" --require-frontend)
+          fi
+          bash scripts/ci/run-gate.sh PR_GENERATED_CONTRACT_DRIFT "生成物与双仓契约同步" -- python3 scripts/ci/check-generated-contract-drift.py "${args[@]}"
 
       - name: Test gate failure aggregation
         shell: bash
@@ -299,6 +373,12 @@ jobs:
             scripts/ci/tests/test_pre_push_module_selection.py \
             scripts/ci/tests/test_pre_push_environment.py \
             scripts/ci/tests/test_git_hooks.py \
+            scripts/ci/tests/test_project_structure_report.py \
+            scripts/ci/tests/test_change_precheck_plan.py \
+            scripts/ci/tests/test_generated_contract_drift.py \
+            scripts/ci/tests/test_report_pr_closure.py \
+            scripts/local/tests/test_business_acceptance.py \
+            scripts/local/tests/test_report_runtime_state.py \
             scripts/ci/tests/test_pr_coverage_integration.py \
             scripts/ci/tests/test_full_orchestrator_shards.py \
             scripts/ci/tests/test_report_ci_quality_trends.py \
@@ -1201,6 +1281,11 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      MAVEN_ARGS: >-
+        ${{ vars.CI_PR_WORKER_CENTRAL_MIRROR != 'false' &&
+        '--settings .github/ci-maven-settings.xml --strict-checksums -Daether.transport.http.retryHandler.count.google-maven-central=3 -Daether.transport.http.retryHandler.interval.google-maven-central=3000 -Daether.transport.http.retryHandler.intervalMax.google-maven-central=15000'
+        || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1210,11 +1295,21 @@ jobs:
 
       - name: Setup build environment
         uses: ./.github/actions/setup-build-env
+        with:
+          maven-cache-dependency-path: |
+            **/pom.xml
+            **/.mvn/wrapper/maven-wrapper.properties
+            **/.mvn/extensions.xml
+            ${{ vars.CI_PR_WORKER_CENTRAL_MIRROR != 'false' && '.github/ci-maven-settings.xml' || '' }}
 
       - name: Run unit tests (worker-import + worker-export + worker-atomic)
         shell: bash
         run: |
           MODULES="batch-worker/import,batch-worker/export,batch-worker/atomic"
+          MAVEN_RESOLUTION_RETRY_ATTEMPTS=4 \
+          MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS=20 \
+          MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS=300 \
+          MAVEN_RESOLUTION_RETRY_JITTER_SECONDS=10 \
           bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw install -pl "$MODULES" -am -DskipTests \
             -Dspotless.check.skip=true -Dpmd.skip=true -B
           bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw test -pl "$MODULES" \

@@ -87,6 +87,34 @@
    - 本地重建基础件、后端 jar、前端 dev server、镜像和 smoke 应有固定脚本。
    - 换机器时 Java、Maven、Node、Docker、PostgreSQL、Kafka、MinIO、Valkey 等版本来源可追踪。
 
+## 可固化的工程流程
+
+以下为待评估的自动化增量。确定性步骤应产出可复验结果，Agent 负责解释异常、判断业务风险和设计验证场景。
+
+| 优先级 | 流程 | 复用来源与验收条件 |
+|---|---|---|
+| 1 | 项目结构与模块归属 | 递归读取 Maven reactor，结合 Git 跟踪文件和各类资产已有索引，产出稳定目录树和结构差异。独立 reactor 与运行时角色从相应权威源读取，职责说明保留人工维护。移动模块或遗漏子模块时要定位具体路径，构建产物不得进入清单。先以只读报告验证，稳定后在 POM、目录或索引变更时检查漂移。 |
+| 1 | 变更预检计划 | 在现有分类器与选测器上补充只读执行计划，输入暂存索引或 base/head，输出命中的路径、受影响模块、生成物、门禁、建议命令和原因。用 Mapper XML、文档、共享 Action、新模块及重命名验证本地与 PR 路由，未知路径沿用保守规则。 |
+| 2 | 生成物与双仓契约同步 | 复用现有 SBOM、配置目录、错误码和 OpenAPI 生成器，按权威输入识别受影响输出。CI 对同输入执行差异检查。涉及前端生成类型时记录两仓 SHA 及检查状态。破坏性契约变更由相应负责人审阅。 |
+| 2 | 本地重启与验收 | 复用后端构建、启停和健康检查命令，记录前后端 revision、运行包摘要、进程与端口、健康检查和一条业务 smoke 的独立结果。只针对获授权的目标执行启停。 |
+| 2 | PR、主干与发布证据 | 从 GitHub 和现有发布清单读取 head SHA、检查状态、合并 SHA、主干运行及制品摘要。自动报告缺失证据与未执行项。合并、删除分支和部署遵守现有授权。 |
+| 3 | 业务验收与演练 | 复用 SIM、strict 和恢复验收入口，固定场景、fixture 隔离、可观察断言及报告字段。业务状态语义、容量目标和目标环境放行条件由领域负责人确认。 |
+
+结构盘点以 [项目结构](project-structure.md) 为入口，变更路由以 [变更范围契约](../runbook/change-scope-contract.md) 为准。
+
+### 2026-12-09 实施记录
+
+| 流程 | 状态 | 入口与证据 |
+|---|---|---|
+| 项目结构与模块归属 | 已实施只读报告与 `--check` | `scripts/ci/report-project-structure.py`；`docs/architecture/project-structure.md`；6 例单测 |
+| 变更预检计划 | 已实施只读计划 | `scripts/ci/plan-change-precheck.py`；复用 `detect-change-scope.py`；5 例单测 |
+| 生成物与双仓契约同步 | 已实施漂移报告 | `scripts/ci/check-generated-contract-drift.py`；OpenAPI→前端类型、配置、LOC、可读性、schema 五项 |
+| 本地重启与验收 | 已实施只读运行态报告；启停仍复用 `restart.sh` | `scripts/local/report-runtime-state.py` |
+| PR、主干与发布证据 | 已实施只读收尾报告 | `scripts/ci/report-pr-closure.py --pr <N>` |
+| 业务验收与演练 | 已实施固定场景 runner；2026-12-09 执行 3 场景 58 例通过 | `scripts/local/run-business-acceptance.py`；`build/business-acceptance/` 日志 |
+
+边界：运行态、业务验收和远端 PR 证据依赖环境；本地未执行的项目在待办中保留。流程说明见[工程流程 Harness](../runbook/engineering-flow-harness.md)。
+
 ## 近期执行顺序
 
 | 优先级 | 动作 | 证据 |

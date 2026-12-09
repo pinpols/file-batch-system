@@ -1,6 +1,7 @@
 # 用途：验证 Maven 重试包装只对依赖解析类瞬态失败重试，编译/测试失败立即失败。
 # 用法：在仓库根目录执行 python3 -m unittest scripts.ci.tests.test_run_maven_with_resolution_retry。
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -8,11 +9,16 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run-maven-with-resolution-retry.sh"
+HAS_TIMEOUT = shutil.which("gtimeout") or shutil.which("timeout")
 
 
 class MavenResolutionRetryTest(unittest.TestCase):
     def run_wrapper(
-        self, command: str, attempts: int = 3, maven_args: str | None = None
+        self,
+        command: str,
+        attempts: int = 3,
+        maven_args: str | None = None,
+        overrides: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         environment = dict(os.environ)
         environment.pop("MAVEN_ARGS", None)
@@ -20,6 +26,9 @@ class MavenResolutionRetryTest(unittest.TestCase):
             environment["MAVEN_ARGS"] = maven_args
         environment["MAVEN_RESOLUTION_RETRY_ATTEMPTS"] = str(attempts)
         environment["MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS"] = "0"
+        environment.pop("MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS", None)
+        environment.pop("MAVEN_RESOLUTION_RETRY_JITTER_SECONDS", None)
+        environment.update(overrides or {})
         return subprocess.run(
             ["bash", str(SCRIPT), "--", "bash", "-c", command],
             env=environment,
@@ -64,6 +73,61 @@ class MavenResolutionRetryTest(unittest.TestCase):
         self.assertEqual(1, result.stderr.count("依赖解析类瞬态失败"))
         self.assertIn("放弃重试", result.stderr)
 
+    def test_retry_does_not_start_when_backoff_exceeds_budget(self) -> None:
+        result = self.run_wrapper(
+            "echo '[ERROR] Could not transfer artifact x:y:pom:1: HTTP Status: 429'; exit 5",
+            overrides={
+                "MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS": "2",
+                "MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS": "1",
+            },
+        )
+        self.assertEqual(5, result.returncode)
+        self.assertIn("TRANSIENT_RESOLUTION_EXHAUSTED", result.stderr)
+        self.assertNotIn("后重试", result.stderr)
+
+    @unittest.skipUnless(HAS_TIMEOUT, "requires GNU timeout")
+    def test_retry_budget_limits_a_retry_that_does_not_finish(self) -> None:
+        result = self.run_wrapper(
+            'if [[ "${MAVEN_ARGS:-}" == *-U* ]]; then sleep 10; fi; '
+            "echo '[ERROR] Could not transfer artifact x:y:pom:1: HTTP Status: 429'; exit 5",
+            overrides={"MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS": "2"},
+        )
+        self.assertEqual(5, result.returncode)
+        self.assertIn("TRANSIENT_RESOLUTION_EXHAUSTED", result.stderr)
+        self.assertIn("retry_timeout", result.stderr)
+
+    @unittest.skipUnless(HAS_TIMEOUT, "requires GNU timeout")
+    def test_retry_budget_preserves_test_failure_after_recovery(self) -> None:
+        result = self.run_wrapper(
+            'if [[ "${MAVEN_ARGS:-}" == *-U* ]]; then '
+            "echo '[ERROR] There are test failures'; exit 7; fi; "
+            "echo '[ERROR] Could not transfer artifact x:y:pom:1: HTTP Status: 429'; exit 5",
+            overrides={"MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS": "10"},
+        )
+        self.assertEqual(7, result.returncode)
+        self.assertNotIn("TRANSIENT_RESOLUTION_EXHAUSTED", result.stderr)
+
+    @unittest.skipUnless(HAS_TIMEOUT, "requires GNU timeout")
+    def test_budgeted_backoff_doubles_between_attempts(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mvn-retry-") as workdir:
+            sleep = Path(workdir) / "sleep"
+            sleep.write_text('#!/bin/sh\nprintf "backoff=%s\\n" "$1"\n', encoding="utf-8")
+            sleep.chmod(0o755)
+            result = self.run_wrapper(
+                "echo '[ERROR] Could not transfer artifact x:y:pom:1: HTTP Status: 429'; exit 5",
+                attempts=4,
+                overrides={
+                    "PATH": os.pathsep.join((workdir, os.environ["PATH"])),
+                    "MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS": "30",
+                    "MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS": "2",
+                },
+            )
+        self.assertEqual(5, result.returncode)
+        self.assertIn("reason=attempts", result.stderr)
+        self.assertEqual(
+            ["backoff=2", "backoff=4", "backoff=8"],
+            [line for line in result.stdout.splitlines() if line.startswith("backoff=")],
+        )
 
     def test_plain_missing_artifact_fails_without_retry(self) -> None:
         result = self.run_wrapper(

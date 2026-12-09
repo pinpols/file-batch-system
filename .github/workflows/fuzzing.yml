@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   jazzer:
+    if: vars.CI_ENABLE_FUZZING != 'false'
     name: Jazzer cursor and logging boundaries
     runs-on: ubuntu-24.04
     timeout-minutes: 10

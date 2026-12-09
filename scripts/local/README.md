@@ -158,6 +158,8 @@ Full CI / Staging 将恢复 E2E 类按方法分片，其中包含 Spark 场景�
 | [repair-local-flyway-history.sh](repair-local-flyway-history.sh) | 本地开发库 Flyway history 修复工具。 |
 | [replay-forensic-bundle.sh](replay-forensic-bundle.sh) | 拉 forensic 证据包 → 本地 sim 回放 → SQL 比对。 |
 | [restart.sh](restart.sh) | 按模块重启当前工作树的本地 Java 服务。 |
+| [report-runtime-state.py](report-runtime-state.py) | 只读记录源码 SHA、运行 jar 摘要、进程/端口、健康检查和可选 smoke，回答“现在跑的是不是最新代码”。 |
+| [run-business-acceptance.py](run-business-acceptance.py) | 复用 Maven 测试入口执行固定批量调度验收场景（失租恢复、重复回报、跨租户拒绝），输出独立测试报告和证据。 |
 | [restore-script-execute-bits.sh](restore-script-execute-bits.sh) | 恢复登记脚本在 Git 索引中的可执行权限。 |
 | [run-tests.sh](run-tests.sh) | 本地统一测试入口。 |
 | [rustfs-poc.sh](rustfs-poc.sh) | 验证 RustFS 的 S3 兼容能力与本地接入。 |

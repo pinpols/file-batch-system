@@ -95,6 +95,8 @@ CodeQL 的 `CodeQL Java security analysis` 只有在 `codeql.yml` 已于 main �
 - **feature 分支自己 push 不跑任何 gate** — 开发可频繁推送无成本,门禁压力全在 PR 时
 - **直推 main 跳过 pr-gate**(无审查),但 `full-ci-gate` 仍回退回归
 - **Maven 依赖解析瞬态失败统一重试**。已有重试调用、PR/Full 的 Java 静态门禁、Java 治理以及 E2E 准备复用 `run-maven-with-resolution-retry.sh`。只有 Maven 明确报告依赖传输层可恢复错误时才重试，后续尝试用 `-U` 刷新解析。缺失坐标、编译和测试失败立即保留原退出码。E2E 的上游安装、插件预热和测试编译分别执行。
+- **工程结构与生成物检查**。PR 和 Full 检查模块及目录登记、配置目录、LOC、可读性和 schema 资产。涉及 API 的 PR 以解析出的配对前端提交校验生成类型，Full 对照前端主干。共享 Action 可配置缓存，门禁名称、分片和执行条件由受版本控制的工作流及变更分类器维护。[工程流程 Harness](engineering-flow-harness.md)
+- **可选 CI 开关**。用仓库 Actions Variables 启停 OpenSSF Scorecard、Jazzer、季度依赖盘点和 Sonar，运行记录显示条件跳过。变量名、默认值和适用事件见 [CI 定时策略](ci-schedule-governance.md#后端可选-ci-开关)。
 - **`concurrency.group + cancel-in-progress`** 全配 — 同分支并发 push / 同 PR 多次推时,旧 run 自动取消省 runner
 - **pr-gate 与 full-ci-gate 检查项不完全相同**:见下表(pr-gate 重快速反馈,full-ci-gate 重深度回归 + 安全扫描)
 - **main 红线独立于 PR 绿灯**:PR gate 通过只代表候选变更可合入；合入后的 main 只有最新 `full-ci-gate` 通过才可作为发布基线。
@@ -156,6 +158,7 @@ gh pr create --base main --head revert/main-broken-<short-sha> --title "revert: 
 | Worker Core | A、B1、B2 Worker |
 | Trigger、Process、Dispatch | B1 |
 | Import、Export、Atomic | B2 Worker |
+| `.github/ci-maven-settings.xml` | B2 Worker |
 | Console API | B2 Console |
 | Common、Test Support、数据库迁移、任意 POM、Maven Wrapper、未知路径或未登记 `batch-*` 模块 | 全部 |
 
@@ -164,6 +167,12 @@ gh pr create --base main --head revert/main-broken-<short-sha> --title "revert: 
 编排补充片复用现有文件治理和文件到达集成类中的六个方法，覆盖入口保护、对账重试及回扫、渠道匹配与历史回退。它们加入现有 Maven 组，不新增测试片；本地隔离依赖的一次定向执行耗时 1 分 03 秒，远端增量覆盖和作业耗时仍以实际 CI 为准。
 
 更改 `scripts/ci/run-pr-coverage-integration.sh` 或 `scripts/ci/check-diff-coverage.py` 时，范围探测会启动四个测试范围，确保执行器和覆盖率汇总的变更得到真实 CI 验证；其他不影响业务测试的 CI 改动仍不启动 Maven 单测。
+
+### PR Worker Maven 镜像试点
+
+`unit-it-b2-workers` 通过 [CI Maven settings](../../.github/ci-maven-settings.xml) 将 `central` 指向 Google Cloud 的 Central 镜像，并启用严格校验和。Maven 缓存键包含镜像 settings、POM、Wrapper properties 和 Maven 扩展配置。Wrapper 发行包沿用 setup-java 的独立缓存。设置仓库 Actions 变量 `CI_PR_WORKER_CENTRAL_MIRROR=false` 可让该分片恢复默认 Maven 源和缓存键。
+
+该分片的安装阶段在首次瞬态失败后给予 300 秒重试预算，最多尝试 4 次，退避从 20 秒起翻倍，每轮增加 0–10 秒随机等待。分片继续受 20 分钟 job 超时约束。镜像的 Resolver HTTP 层最多重试 3 次，并处理 `Retry-After`。出现 `TRANSIENT_RESOLUTION_EXHAUSTED` 时按外部依赖传输失败调查，保留首次日志。汇总试点运行的仓库地址、缓存命中、重试次数、校验和错误和分片总耗时，作为后续预热依据。
 
 ## 非代码提交触发吗?
 
@@ -288,8 +297,8 @@ Shell 可移植性守卫（`check-shell-portability.py`，Bash 3.2 + Linux 一�
 避免路径迁移后读取仍在索引中的已删除文件而中断；本地显式文件检查采用相同边界。
 此过滤不改变兼容规则或未跟踪文件覆盖，回归入口见 [CI 脚本说明](../../scripts/ci/README.md)。合并后的守卫额外覆盖无扩展名的 `.githooks/pre-commit` 和 `.githooks/pre-push`。
 
-- `pre-commit` 的 Mapper 状态守卫在 `git write-tree` 生成的索引快照 worktree 中执行，覆盖 `src/main/resources/mapper/**` 共享片段；`pre-commit` 以 Git 索引为准路由，尽量只扫暂存命中的文件；删除与改名两侧都参与分域。Java 文件存在同路径未暂存修改时明确失败并提示 `git add` 或 `git stash push --keep-index`，Spotless 只格式化暂存 Java 所属模块并仅回写暂存路径。CI 仍保留全量扫描。
-- `pre-push` 的静态检查在待推 SHA 的隔离 worktree 中执行，Maven 构建使用独立工作树；可读性清单从快照生成，仅当主工作树就是该提交时写回。读取 stdin 中每条待推 ref 的实际 SHA：已有远端分支以远端 tip 为基线，新分支以 `origin/main` 共同祖先为基线，同一 SHA/基线只检查一次；检查器接受显式 `--head` 与 `PRE_PUSH_HEAD/PRE_PUSH_BASE`，不再固定当前 `HEAD`。无法读取基线或基线不是祖先时中止。
+- `pre-commit` 的 Mapper 状态守卫在 `git write-tree` 生成的独立临时 worktree 中执行，覆盖 `src/main/resources/mapper/**` 共享片段，并要求生成本次 Surefire 测试报告。提交路由读取索引，删除与改名两侧都参与分域。Java 文件存在同路径未暂存修改时中止，可用 `git add` 或 `git stash push --keep-index` 处理。Spotless 只格式化并重新暂存本次暂存的 Java 文件。CI 仍保留全量扫描。
+- `pre-push` 在待推 SHA 的独立临时 worktree 检查，配置注解触发对照待推树与基线。可读性清单只有在当前 worktree 已检出同一提交且清单没有暂存或未暂存改动时写回。已有远端分支以远端 tip 为基线，新分支以 `origin/main` 共同祖先为基线，同一 SHA/基线只检查一次。检查器接受显式 `--head` 与 `PRE_PUSH_HEAD/PRE_PUSH_BASE`。无法读取基线或基线不是祖先时中止。
 - pre-push 的 Java 全限定类型检查使用提交版源码识别实际代码，注释、普通字符串和文本块不视为类型引用；扫描失败按门禁失败处理。
 - 两个 hook 复用 `detect-change-scope.py`：pre-commit 使用 `--staged`，pre-push 使用 `--base/--head`；相同 scope 名称作为按需路由依据，不再独立维护第二套域分类。
 - hook 统一使用 `run-gate.sh` / `gate-result.sh` 的 `enforce`、`report`、`ignore` 控制；分组或单门禁覆盖只影响本地 hook，不得用于放宽 CI required checks。
@@ -303,7 +312,7 @@ Shell 可移植性守卫（`check-shell-portability.py`，Bash 3.2 + Linux 一�
 | 所有提交 | `git diff --cached --check` | 暂存区 |
 | 所有提交 | `check-utf8-encoding.py --staged` 及编码门禁单测 | **增量**：暂存文件严格 UTF-8 解码，含 NUL 的文本也会检查；已登记二进制后缀跳过，Full Gate 另做全仓扫描 |
 | 所有提交 | `check-comment-language.py --staged` | **增量预检**：仅检查暂存 diff 新增说明性注释；当前不作为 PR / Full CI 阻断项 |
-| Java 暂存文件 | `spotless:apply` | 受 Maven 插件能力限制，执行仓库 Spotless apply；随后重新暂存 Java 文件 |
+| Java 暂存文件 | `spotless:apply` | 通过 `spotlessFiles` 将格式化和重新暂存限定在本次暂存的 Java 路径 |
 | Java 暂存文件 | Java 日志治理及扫描器自测、可读性约定、文本块格式、抑制项注册表、`Map/List/Set.of` 空值风险 | **增量**：仅传入暂存 Java 文件；日志门禁禁止直接标准输出、`printStackTrace()` 和生产日志中的原始异常 message；对应 CI 无参全量 |
 | Java 暂存文件 | Lombok 与依赖注入规约及其扫描器单测 | **增量**：pre-commit 检查暂存区涉及的生产 Java 文件并运行扫描器单测；PR 对目标分支变更文件检查并运行单测；Full Gate 全量基线与单测 |
 | MyBatis Mapper XML 暂存文件 | PostgreSQL generated key 列约束、禁止位置式 `INSERT ... SELECT *` | **增量**：仅传入暂存 Mapper 文件；对应 CI 无参全量 |

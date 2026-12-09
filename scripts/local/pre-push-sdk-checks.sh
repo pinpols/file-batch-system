@@ -133,9 +133,15 @@ CHANGED_CONFIG_DEFAULTS=$(echo "$CHANGED_FILES" | grep -E "(^|/)(application[^/]
 CHANGED_FEATURE_SWITCH=$(echo "$CHANGED_FILES" | grep -E "^docs/runbook/feature-switch|(^|/)(application[^/]*\.ya?ml|docker-compose.*\.ya?ml|values[^/]*\.ya?ml)$|^helm/" || true)
 CHANGED_CONFIG_GOVERNANCE=$(echo "$CHANGED_FILES" | grep -E "(docs/runbook/config-governance-registry\.yml|batch-console-api/src/main/resources/config-governance-registry\.json|pom\.xml$)" || true)
 while IFS= read -r java_file; do
-  [[ -z "$java_file" || ! -f "$java_file" ]] && continue
-  if git show "$HEAD_COMMIT:$java_file" 2>/dev/null | grep -qE "@ConfigurationProperties|@RefreshScope|ConfigurationPropertiesRebinder"; then
+  [[ -n "$java_file" ]] || continue
+  # 对照待推树和基线，包含新增文件、删除和移除配置注解。
+  if git grep -qE '@ConfigurationProperties|@RefreshScope|ConfigurationPropertiesRebinder' \
+    "$HEAD_COMMIT" "$BASE_REF" -- ":(literal)$java_file"; then
     CHANGED_CONFIG_GOVERNANCE+="$java_file"$'\n'
+    break
+  elif [[ $? -ne 1 ]]; then
+    printf '无法读取待推提交或基线的配置源码：%s\n' "$java_file" >&2
+    exit 2
   fi
 done <<< "$CHANGED_JAVA"
 CHANGED_ENV_GOVERNANCE=$(echo "$CHANGED_FILES" | grep -E "^(\.env\.example|docs/runbook/(environment-variable-governance|feature-switch|config-ops-tiering)|scripts/ci/check-(feature-switch-registry|config-defaults-sync|helm-env-sync|config-governance)\.py|deploy/docker/compose/|helm/)" || true)
@@ -171,21 +177,26 @@ errors=0
 
 # 所有读取源码/工作树的静态检查在待推提交的隔离快照中执行，避免“当前工作树通过、待推提交失败”
 # 或反之。Maven 构建随后复用独立的构建工作树。
-SNAPSHOT_WORKTREE="$ROOT/.git/pre-push-snapshot-checks"
+SNAPSHOT_WORKTREE="$(mktemp -d "${TMPDIR:-/tmp}/fbs-pre-push.XXXXXX")" || exit 2
+if ! git worktree add --detach -q "$SNAPSHOT_WORKTREE" "$HEAD_COMMIT"; then
+  rmdir "$SNAPSHOT_WORKTREE" 2>/dev/null || true
+  printf '无法创建待推提交快照工作树：%s\n' "$HEAD_COMMIT" >&2
+  exit 2
+fi
 cleanup_snapshot_worktree() {
-  cd "$ROOT" 2>/dev/null || true
-  git worktree remove --force "$SNAPSHOT_WORKTREE" >/dev/null 2>&1 || true
+  local status=$?
+  cd "$ROOT" || exit 2
+  if ! git worktree remove --force "$SNAPSHOT_WORKTREE"; then
+    printf '无法移除本次待推快照：%s\n' "$SNAPSHOT_WORKTREE" >&2
+    if ((status == 0)); then status=2; fi
+  fi
+  exit "$status"
 }
 trap cleanup_snapshot_worktree EXIT
-if [[ -e "$SNAPSHOT_WORKTREE" ]]; then
-  git worktree remove --force "$SNAPSHOT_WORKTREE" >/dev/null 2>&1 || rm -rf "$SNAPSHOT_WORKTREE"
-fi
-if ! git worktree add --detach -q "$SNAPSHOT_WORKTREE" "$HEAD_COMMIT"; then
-  fail "无法创建待推提交快照工作树"
-else
-  info "静态检查快照: $HEAD_COMMIT"
-  cd "$SNAPSHOT_WORKTREE" || fail "无法进入待推提交快照工作树"
-fi
+trap 'exit 130' INT
+trap 'exit 143' TERM
+info "静态检查快照: $HEAD_COMMIT"
+cd "$SNAPSHOT_WORKTREE" || exit 2
 
 # ═════════════════════════════════════════════════════════
 # 检查 0:轻量契约门禁(与 CI static-checks 对齐)
@@ -272,16 +283,20 @@ fi
 READABILITY_INVENTORY="docs/stats/java-readability-inventory.md"
 if [[ -n "$CHANGED_JAVA" || "$CHANGED_FILES" == *"$READABILITY_INVENTORY"* ]]; then
   if [[ -f "scripts/ci/report-java-readability-inventory.py" && -f "$READABILITY_INVENTORY" ]]; then
-    # 在待推快照内生成并与该提交比较；仅当主工作树就在同一提交时，才把刷新结果写回供提交。
+    # 仅在当前工作树检出待推提交且清单无本地修改时回写。
     if ( cd "$SNAPSHOT_WORKTREE" && "$PYTHON_BIN" scripts/ci/report-java-readability-inventory.py \
         --output "$READABILITY_INVENTORY" ); then
       if git -C "$SNAPSHOT_WORKTREE" diff --quiet -- "$READABILITY_INVENTORY"; then
         ok "Java readability inventory 已同步"
       else
-        if [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$HEAD_COMMIT" ]]; then
-          cp "$SNAPSHOT_WORKTREE/$READABILITY_INVENTORY" "$ROOT/$READABILITY_INVENTORY"
+        if [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$HEAD_COMMIT" ]] &&
+           git -C "$ROOT" diff --quiet -- "$READABILITY_INVENTORY" &&
+           git -C "$ROOT" diff --cached --quiet -- "$READABILITY_INVENTORY" &&
+           cp "$SNAPSHOT_WORKTREE/$READABILITY_INVENTORY" "$ROOT/$READABILITY_INVENTORY"; then
+          fail "Java readability inventory 已刷新，请暂存并提交后再推送：$READABILITY_INVENTORY"
+        else
+          fail "Java readability inventory 有漂移，请在待推分支重新生成并提交：$READABILITY_INVENTORY"
         fi
-        fail "Java readability inventory 已自动刷新,请 git add/commit 后再 push:$READABILITY_INVENTORY"
       fi
     else
       fail "Java readability inventory 生成失败"
@@ -325,9 +340,8 @@ if [[ -n "$CHANGED_JAVA" ]]; then
   info "检查 1:Java 编码反例自查(仅扫本 PR 新增行)"
   info "──────────────────────────────────────"
 
-  # 生成只含"本 PR 新增行"的临时 diff 文件
-  TMP_DIFF=$(mktemp)
-  trap 'rm -f "$TMP_DIFF"' EXIT
+  # 临时 diff 随本次快照清理，保留工作树的 EXIT trap。
+  TMP_DIFF=$(mktemp "$SNAPSHOT_WORKTREE/.pre-push-java-diff.XXXXXX") || exit 2
   # 用 git diff -w -U0 + 解析 hunk header 得到"文件:行号:内容"；-w 忽略纯空白变更
   # (整仓格式化不应把既有代码判成"新增违规")。
   # 只保留 + 行(新增),过滤掉 +++ 头部

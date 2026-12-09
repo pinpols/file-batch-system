@@ -60,6 +60,36 @@ jobs:
         with:
           cache-testcontainers: 'false'
 
+      - name: Verify project structure registry
+        shell: bash
+        run: bash scripts/ci/run-gate.sh FULL_PROJECT_STRUCTURE "项目结构登记" -- python3 scripts/ci/report-project-structure.py --check
+
+      - name: Checkout paired frontend for API drift
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: pinpols/batch-console
+          ref: main
+          path: batch-console-frontend
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+
+      - name: Setup paired frontend Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: batch-console-frontend/.nvmrc
+
+      - name: Install paired frontend contract toolchain
+        working-directory: batch-console-frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+
+      - name: Verify generated contract drift
+        shell: bash
+        run: bash scripts/ci/run-gate.sh FULL_GENERATED_CONTRACT_DRIFT "生成物与双仓契约同步" -- python3 scripts/ci/check-generated-contract-drift.py --check --frontend-root "$GITHUB_WORKSPACE/batch-console-frontend" --require-frontend
+
+      - name: Test engineering flow harness
+        shell: bash
+        run: bash scripts/ci/run-gate.sh FULL_ENGINEERING_FLOW_HARNESS_TEST "工程流程 Harness 自测" -- python3 -m unittest scripts/ci/tests/test_project_structure_report.py scripts/ci/tests/test_change_precheck_plan.py scripts/ci/tests/test_generated_contract_drift.py scripts/ci/tests/test_report_pr_closure.py scripts/local/tests/test_business_acceptance.py scripts/local/tests/test_report_runtime_state.py
+
       - name: Verify Console OpenAPI matches controllers
         run: bash scripts/ci/run-gate.sh --group contract FULL_CONSOLE_OPENAPI "Console controller 与 OpenAPI 路由同步" -- python3 scripts/ci/check-console-openapi-paths.py
 
@@ -192,6 +222,12 @@ jobs:
             scripts/ci/tests/test_pre_push_module_selection.py \
             scripts/ci/tests/test_pre_push_environment.py \
             scripts/ci/tests/test_git_hooks.py \
+            scripts/ci/tests/test_project_structure_report.py \
+            scripts/ci/tests/test_change_precheck_plan.py \
+            scripts/ci/tests/test_generated_contract_drift.py \
+            scripts/ci/tests/test_report_pr_closure.py \
+            scripts/local/tests/test_business_acceptance.py \
+            scripts/local/tests/test_report_runtime_state.py \
             scripts/ci/tests/test_pr_coverage_integration.py \
             scripts/ci/tests/test_full_orchestrator_shards.py \
             scripts/ci/tests/test_report_ci_quality_trends.py \

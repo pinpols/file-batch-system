@@ -42,6 +42,7 @@ UNIT_SHARD_NAMES = (
 )
 ALL_UNIT_SHARDS = frozenset(UNIT_SHARD_NAMES)
 CODE_SCOPES = set(SCOPE_NAMES) - {"docs", "unknown"}
+PR_WORKER_MAVEN_SETTINGS = ".github/ci-maven-settings.xml"
 ROOT_TOOL_CONFIG_FILES = {
     ".gitleaks.toml",
     ".gitleaksignore",
@@ -101,6 +102,7 @@ def classify_path(path: str) -> set[str]:
     if normalized.startswith((".github/workflows/", ".github/actions/")) or under(
         normalized, "scripts/ci"
     ) or normalized in GOVERNANCE_CONTRACT_FILES | {
+        PR_WORKER_MAVEN_SETTINGS,
         "docs/governance/java-contract-governance.json",
         "docs/governance/java-contract-governance-baseline.json",
     }:
@@ -181,6 +183,8 @@ def classify_path(path: str) -> set[str]:
 def required_unit_shards(path: str) -> set[str]:
     """保守确定一个路径所影响的单元测试分片。"""
     normalized = path.removeprefix("./")
+    if normalized == PR_WORKER_MAVEN_SETTINGS:
+        return {"unit-b2-workers-required"}
     # E2E 源码由 static-java-quality 的全 reactor test-compile 保证可编译，并在 main / nightly
     # 的 E2E 分片中执行；PR 单元分片不重复启动。
     if under(normalized, "batch-e2e-tests/src"):

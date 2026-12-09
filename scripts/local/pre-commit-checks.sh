@@ -207,24 +207,16 @@ if ((${#java_files[@]} > 0)); then
   else
     spotless_command=(./mvnw -q spotless:apply)
   fi
-  # Spotless 会格式化模块内所有 Java；备份并恢复未暂存文件，保证提交快照之外的字节不变。
-  unstaged_java_backup=$(mktemp -d "${TMPDIR:-/tmp}/pre-commit-unstaged.XXXXXX")
-  restore_unstaged_java() {
-    local file
-    while IFS= read -r file; do
-      [[ -n "$file" && -f "$unstaged_java_backup/$file" ]] || continue
-      cp -p "$unstaged_java_backup/$file" "$file"
-    done < <( { git diff --name-only -- '*.java'; git ls-files --others --exclude-standard -- '*.java'; } | sort -u )
-    rm -rf "$unstaged_java_backup"
-  }
-  while IFS= read -r file; do
-    [[ -n "$file" && -f "$file" ]] || continue
-    mkdir -p "$unstaged_java_backup/$(dirname "$file")"
-    cp -p "$file" "$unstaged_java_backup/$file"
-  done < <( { git diff --name-only -- '*.java'; git ls-files --others --exclude-standard -- '*.java'; } | sort -u )
+  # Spotless 对绝对路径匹配正则，逗号用于分隔多个路径。
+  spotless_files=$("$PYTHON_BIN" -c '
+import re
+import sys
+from pathlib import Path
+
+print(",".join(re.escape(str(Path(path).absolute())).replace(",", r"\x2c") for path in sys.argv[1:]))
+' "${java_files[@]}")
   gate_run PRE_COMMIT_SPOTLESS "Java Spotless 格式化（${#java_files[@]} 个文件）" \
-    "${spotless_command[@]}"
-  restore_unstaged_java
+    "${spotless_command[@]}" "-DspotlessFiles=$spotless_files"
   gate_run PRE_COMMIT_JAVA_LOGGING "Java 日志与异常输出治理" \
     "$PYTHON_BIN" scripts/ci/check-java-logging-governance.py "${java_files[@]}"
   gate_run PRE_COMMIT_JAVA_CONTRACT "Java 固定契约与协议值治理" \
@@ -299,22 +291,36 @@ if ((${#mapper_resource_files[@]} > 0)); then
     "$PYTHON_BIN" scripts/ci/check-mybatis-generated-key-columns.py "${mapper_resource_files[@]}"
   gate_run PRE_COMMIT_NO_POSITIONAL_INSERT_SELECT_STAR "禁止位置式 INSERT SELECT *" \
     "$PYTHON_BIN" scripts/ci/check-no-positional-insert-select-star.py "${mapper_resource_files[@]}"
-  check_mapper_status_write_on_index() {
-    local tree commit snapshot
+  check_mapper_status_write_on_index() (
+    local tree commit snapshot variable
     tree=$(git write-tree) || return 1
     commit=$(git commit-tree "$tree" -p HEAD -m "pre-commit mapper snapshot") || return 1
-    snapshot="$ROOT/.git/pre-commit-mapper-snapshot"
-    git worktree remove --force "$snapshot" >/dev/null 2>&1 || rm -rf "$snapshot"
+    # 树已从提交索引取出。后续 Git 和 Maven 子进程使用新工作树自己的索引。
+    while IFS= read -r variable; do
+      unset "$variable"
+    done < <(git rev-parse --local-env-vars)
+    snapshot="$(mktemp -d "${TMPDIR:-/tmp}/fbs-pre-commit-mapper.XXXXXX")" || return 1
     if ! git worktree add --detach -q "$snapshot" "$commit"; then
-      rm -rf "$snapshot"
+      rmdir "$snapshot" 2>/dev/null || true
       return 1
     fi
-    local status=0
-    ( cd "$snapshot" && ./mvnw -q -pl batch-test-support \
-        -Dtest=MapperStatusWriteConventionTest -DfailIfNoTests=false test ) || status=$?
-    git worktree remove --force "$snapshot" >/dev/null 2>&1 || rm -rf "$snapshot"
-    return "$status"
-  }
+    cleanup_mapper_snapshot() {
+      local status=$?
+      cd "$ROOT" || exit 1
+      if ! git worktree remove --force "$snapshot"; then
+        printf '无法移除本次 Mapper 快照：%s\n' "$snapshot" >&2
+        if ((status == 0)); then status=1; fi
+      fi
+      exit "$status"
+    }
+    trap cleanup_mapper_snapshot EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    cd "$snapshot" &&
+      ./mvnw -q -pl batch-test-support -am \
+        -Dtest=MapperStatusWriteConventionTest -Dsurefire.failIfNoSpecifiedTests=false test &&
+      test -s batch-test-support/target/surefire-reports/TEST-io.github.pinpols.batch.common.arch.MapperStatusWriteConventionTest.xml
+  )
   gate_run PRE_COMMIT_MAPPER_STATUS_WRITE "Mapper 状态写入约定（暂存快照）" \
     check_mapper_status_write_on_index
 fi

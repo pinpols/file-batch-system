@@ -16,6 +16,8 @@ Actions 展示名按 `Backend /`、`SDK /`、`Platform /` 区分职责；工作�
 | [orchestrator-internal-openapi-drift.yml](orchestrator-internal-openapi-drift.yml) | 内部 OpenAPI、Controller 或本工作流变更的 PR；手动 | 检查文档声明的路径是否存在于 Controller；当前是登记的报告型软门禁，不核对反向全集及字段 schema |
 | [sonar-gate.yml](sonar-gate.yml) | main 的 Java/构建/扫描工具变更、每天 18:23 UTC、手动 | 独立执行 Sonar 分析与 Quality Gate 校验；结果与 Full Gate 分开判断 |
 
+PR 的 import/export/atomic Worker 分片试用 [Google Cloud Central 镜像](../ci-maven-settings.xml)，并为安装步骤设置累计重试预算。回退开关和观察指标见 [CI 运行手册](../../docs/runbook/ci.md#pr-worker-maven-镜像试点)。
+
 ## SDK 验证与发布
 
 | 工作流 | 触发条件 | 用途与结果边界 |
@@ -54,3 +56,5 @@ Actions 展示名按 `Backend /`、`SDK /`、`Platform /` 区分职责；工作�
 | [quarterly-dependency-review.yml](quarterly-dependency-review.yml) | 季度首日 03:00 UTC、手动 | 生成多生态依赖盘点 artifact 与 Summary；不自动创建 Issue 或 PR |
 
 上述时间均为工作流 cron 的 UTC 时间。路径过滤和 job 条件可能造成跳过；跳过不等于通过。required checks 与 Environment 审批以 GitHub 当前配置为准，本页不把文件名、检查成功或存在某个 workflow 当作已启用保护规则的证据。
+
+仓库变量可控制 OpenSSF Scorecard、Jazzer、季度依赖盘点和 Sonar 的 job。开关名和恢复方式见 [CI 定时策略](../../docs/runbook/ci-schedule-governance.md#后端可选-ci-开关)。

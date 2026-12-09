@@ -12,14 +12,14 @@ git config core.hooksPath .githooks
 
 每次 `git commit` 前，按暂存文件范围运行所有适用检查；一个检查失败不会阻止其他独立检查继续，最后集中列出失败门禁：
 1. 始终检查暂存区空白错误和冲突标记
-2. Java 变更执行 Spotless 并重新暂存原 Java 文件
+2. Spotless 只格式化并重新暂存本次暂存的 Java 文件。同一路径有未暂存改动时，先处理部分暂存再提交
 3. Shell 变更执行 `bash -n` 和 ShellCheck warning 零容忍
 4. Workflow / composite action 变更执行 actionlint
 5. 文档、脚本分别执行结构和登记守护；仓库卫生守护始终执行
 
 变更范围复用 `scripts/ci/detect-change-scope.py --staged`，门禁分组为 `hygiene`、`quality`、`docs`、`config`、`supply-chain` 和 `governance`。支持全局、分组、单门禁模式开关（总开关关闭 > 单门禁 > 分组 > 全局 > 默认阻断）；例如 `BATCH_GATE_GROUP_MODES='quality=report,docs=ignore' git commit`。`report` 会实际执行并汇总失败但不阻断，`ignore` 不执行对应检查。仅对明确选定的本地 hook 使用这些模式；CI required checks 必须阻断。
 
-Maven 单测、Helm、Zizmor、镜像和依赖扫描保留在 pre-push / CI，避免每次提交过重。
+Mapper XML 变更在按索引创建的独立临时 worktree 中执行状态写入守卫。其他 Maven 单测、Helm、Zizmor、镜像和依赖扫描保留在 pre-push / CI。
 
 ### `pre-push` — PR 静态门禁预检
 

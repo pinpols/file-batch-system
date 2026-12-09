@@ -32,6 +32,15 @@ class DetectChangeScopeTest(unittest.TestCase):
         self.assertTrue(result["governance"])
         self.assertFalse(result["workflow-only"])
 
+    def test_maven_mirror_settings_require_only_worker_shard(self) -> None:
+        result = MODULE.classify_paths([".github/ci-maven-settings.xml"])
+        self.assertTrue(result["ci"])
+        self.assertFalse(result["unknown"])
+        self.assertEqual(
+            {"unit-b2-workers-required"},
+            {shard for shard in MODULE.UNIT_SHARD_NAMES if result[shard]},
+        )
+
     def test_quality_rule_xml_triggers_java_static_gate(self) -> None:
         for path in ("config/quality/pmd-ruleset.xml", "config/quality/spotbugs-npe-filter.xml"):
             with self.subTest(path=path):
