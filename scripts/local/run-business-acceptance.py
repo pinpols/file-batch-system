@@ -38,6 +38,31 @@ SCENARIOS: dict[str, dict[str, object]] = {
             "batch-orchestrator": ["MultiTenantIsolationIntegrationTest", "WaitingPartitionDispatchSchedulerTenantIsolationTest"],
         },
     },
+    "dual-tenant-routing": {
+        "description": "双租户各自正常查询/派发与越权拒绝；告警升级与等待分区按租户隔离",
+        "module_tests": {
+            "batch-orchestrator": [
+                "MultiTenantIsolationIntegrationTest",
+                "AlertEscalationTenantIsolationIntegrationTest",
+                "WaitingPartitionDispatchSchedulerTenantIsolationTest",
+            ],
+            "batch-console-api": ["TenantScopeTest"],
+        },
+    },
+    "lease-reclaim-old-report-rejected": {
+        "description": "失租重领后旧 invocation 不得开始执行或上报，租约围栏只放行新领取者",
+        "module_tests": {
+            "batch-worker/core": ["QueuedBatchClaimLeaseFenceTest", "WorkerTaskLeaseRenewerTest"],
+            "batch-orchestrator": ["PartitionLeaseReclaimSchedulerTest"],
+        },
+    },
+    "batch-day-close-catch-up": {
+        "description": "业务日关闭后补跑：结算调度与 Console 补跑申请/审批按租户和批日对账",
+        "module_tests": {
+            "batch-orchestrator": ["BatchDaySettleSchedulerTest"],
+            "batch-console-api": ["ConsoleBatchDayCatchUpHttpIntegrationTest", "BatchDayCatchUpOperationSchemaIntegrationTest"],
+        },
+    },
 }
 
 

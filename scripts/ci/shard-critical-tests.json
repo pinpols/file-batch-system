@@ -1,0 +1,66 @@
+{
+  "unit-it-a-main": [
+    {
+      "class": "io.github.pinpols.batch.orchestrator.infrastructure.lease.PartitionLeaseReclaimSchedulerTest",
+      "reason": "分区租约回收与重派边界"
+    },
+    {
+      "class": "io.github.pinpols.batch.orchestrator.application.service.workflow.DefaultWorkflowNodeDispatchServiceTest",
+      "reason": "Workflow 节点派发主链路"
+    },
+    {
+      "class": "io.github.pinpols.batch.worker.core.infrastructure.WorkerTaskLeaseRenewerTest",
+      "reason": "Worker 租约续约与失租"
+    },
+    {
+      "class": "io.github.pinpols.batch.worker.core.infrastructure.QueuedBatchClaimLeaseFenceTest",
+      "reason": "失租重领后旧调用围栏"
+    }
+  ],
+  "unit-it-b1-main": [
+    {
+      "class": "io.github.pinpols.batch.worker.dispatchs.infrastructure.DispatchTaskExecutorTest",
+      "reason": "Dispatch 任务执行与延迟策略"
+    },
+    {
+      "class": "io.github.pinpols.batch.worker.dispatchs.infrastructure.channel.DispatchChannelGatewayTest",
+      "reason": "分发通道网关"
+    },
+    {
+      "class": "io.github.pinpols.batch.worker.processes.sql.SqlTransformComputeSqlValidatorTest",
+      "reason": "Process SQL 变换参数校验"
+    }
+  ],
+  "unit-it-b2-workers": [
+    {
+      "class": "io.github.pinpols.batch.worker.atomic.runtime.AtomicExecutorProductionGuardTest",
+      "reason": "原子执行器生产白名单守卫"
+    },
+    {
+      "class": "io.github.pinpols.batch.worker.atomic.spark.SparkSubmitTaskExecutorTest",
+      "reason": "Spark 参数白名单拒绝"
+    },
+    {
+      "class": "io.github.pinpols.batch.worker.exports.stage.StoreStepTest",
+      "reason": "Export 存储与失败边界"
+    },
+    {
+      "class": "io.github.pinpols.batch.worker.imports.runtime.ImportScanLeaseKeepaliveTest",
+      "reason": "Import 扫描租约保活"
+    }
+  ],
+  "unit-it-b2-console": [
+    {
+      "class": "io.github.pinpols.batch.console.domain.rbac.service.ConsoleTenantReadinessServiceTest",
+      "reason": "租户就绪自检"
+    },
+    {
+      "class": "io.github.pinpols.batch.console.application.ops.ConsoleOpsQueryServiceTest",
+      "reason": "运维查询共享池回退"
+    },
+    {
+      "class": "io.github.pinpols.batch.console.domain.ops.infrastructure.DefaultConsoleOutboxOpsApplicationServiceTest",
+      "reason": "Console outbox 运维链路"
+    }
+  ]
+}

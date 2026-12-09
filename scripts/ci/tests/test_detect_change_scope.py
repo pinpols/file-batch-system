@@ -128,6 +128,17 @@ class DetectChangeScopeTest(unittest.TestCase):
                 for name in MODULE.UNIT_SHARD_NAMES:
                     self.assertTrue(result[name], name)
 
+    def test_shard_execution_contract_changes_require_all_unit_shards(self) -> None:
+        for path in (
+            "scripts/ci/check-shard-test-execution.py",
+            "scripts/ci/shard-critical-tests.json",
+            "scripts/ci/shard-test-exemptions.json",
+        ):
+            with self.subTest(path=path):
+                result = MODULE.classify_paths([path])
+                self.assertTrue(result["unit-required"])
+                self.assertTrue(all(result[name] for name in MODULE.UNIT_SHARD_NAMES))
+
     def test_sdk_test_capture_and_workflow_require_sdk_checks(self) -> None:
         for path in ("scripts/ci/capture-sdk-test.sh", "scripts/ci/report-sdk-test-summary.py",
                      ".github/workflows/sdk-contract-parity.yml"):

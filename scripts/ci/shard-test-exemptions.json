@@ -1,0 +1,6 @@
+{
+  "unit-it-b1-main": [
+    {"class": "io.github.pinpols.batch.common.security.SecurityBoundaryFuzzTest", "reason": "@Tag(\"fuzz\")，由 fuzzing.yml 运行，不在普通单元分片"},
+    {"class": "io.github.pinpols.batch.common.tenant.routing.BusinessMultiShardRoutingLiveTest", "reason": "需要 BIZ_SHARD_0_URL 实库环境，由 verify-biz-shard.sh 运行"}
+  ]
+}

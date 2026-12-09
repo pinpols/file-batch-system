@@ -64,6 +64,9 @@ jobs:
         shell: bash
         run: bash scripts/ci/run-gate.sh FULL_PROJECT_STRUCTURE "项目结构登记" -- python3 scripts/ci/report-project-structure.py --check
 
+      - name: Verify Java guard boundaries
+        run: bash scripts/ci/run-gate.sh --group governance FULL_JAVA_GUARD_BOUNDARIES "四个边界的治理守卫" -- python3 scripts/ci/check-guard-boundaries.py
+
       - name: Checkout paired frontend for API drift
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -88,7 +91,7 @@ jobs:
 
       - name: Test engineering flow harness
         shell: bash
-        run: bash scripts/ci/run-gate.sh FULL_ENGINEERING_FLOW_HARNESS_TEST "工程流程 Harness 自测" -- python3 -m unittest scripts/ci/tests/test_project_structure_report.py scripts/ci/tests/test_change_precheck_plan.py scripts/ci/tests/test_generated_contract_drift.py scripts/ci/tests/test_report_pr_closure.py scripts/local/tests/test_business_acceptance.py scripts/local/tests/test_report_runtime_state.py
+        run: bash scripts/ci/run-gate.sh FULL_ENGINEERING_FLOW_HARNESS_TEST "工程流程 Harness 自测" -- python3 -m unittest scripts/ci/tests/test_project_structure_report.py scripts/ci/tests/test_change_precheck_plan.py scripts/ci/tests/test_check_shard_test_execution.py scripts/ci/tests/test_check_guard_boundaries.py scripts/ci/tests/test_generated_contract_drift.py scripts/ci/tests/test_report_pr_closure.py scripts/local/tests/test_business_acceptance.py scripts/local/tests/test_report_runtime_state.py
 
       - name: Verify Console OpenAPI matches controllers
         run: bash scripts/ci/run-gate.sh --group contract FULL_CONSOLE_OPENAPI "Console controller 与 OpenAPI 路由同步" -- python3 scripts/ci/check-console-openapi-paths.py
@@ -224,6 +227,8 @@ jobs:
             scripts/ci/tests/test_git_hooks.py \
             scripts/ci/tests/test_project_structure_report.py \
             scripts/ci/tests/test_change_precheck_plan.py \
+            scripts/ci/tests/test_check_shard_test_execution.py \
+            scripts/ci/tests/test_check_guard_boundaries.py \
             scripts/ci/tests/test_generated_contract_drift.py \
             scripts/ci/tests/test_report_pr_closure.py \
             scripts/local/tests/test_business_acceptance.py \

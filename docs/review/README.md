@@ -20,6 +20,7 @@
 | 文件 | 范围 | 一句话 |
 |---|---|---|
 | [本地钩子与 CI 按需触发代码复核](ci-on-demand-gates-code-review-2026-12-09.md) | 暂存索引、待推提交、Mapper 与 PR 路由 | 记录快照错读、已有回归失败和选测漏项 |
+| [工程流程 Harness 增量代码复核](harness-governance-increment-code-review-2026-12-09.md) | 预检、测试报告对账与四边界守卫 | 记录真实制品路径复现、计划与执行差异及守卫漏检 |
 | [分布式批量调度整改代码复核](distributed-batch-remediation-code-review-2026-12-08.md) | Dispatch、容量 SQL、宽 DAG 与迁移 | 核验旧回执串单、统计分母、轮询预算和索引执行计划 |
 | [system-design-capacity-code-review-2026-11-10.md](system-design-capacity-code-review-2026-11-10.md) | 系统设计与容量整改代码复核 | 记录历史文件清单例外、部署顺序及静态复核边界 |
 | [file-wait-trigger-review-2026-11-09.md](file-wait-trigger-review-2026-11-09.md) | 文件等待、触发与预期 | 对渠道过滤、扫描范围、延迟和预期满足语义的源码核查 |

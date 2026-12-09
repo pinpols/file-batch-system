@@ -9,6 +9,11 @@ cd "$ROOT"
 # shellcheck source=../lib/python-runtime.sh
 source "$ROOT/scripts/lib/python-runtime.sh"
 source "$ROOT/scripts/lib/gate-result.sh"
+# 只读决策模式：复用本脚本的条件路由，只记录门禁 ID 与原因，不执行检查、不写索引。
+if [[ "${PRE_COMMIT_DECISION_ONLY:-0}" == "1" ]]; then
+  gate_run() { gate_decision_record "$1" planned "${2:-}"; }
+  gate_skip() { gate_decision_record "$1" skipped "${3:-${2:-}}"; }
+fi
 batch_require_python
 export BATCH_GATE_GROUP="${BATCH_GATE_GROUP:-local-pre-commit}"
 
@@ -21,17 +26,27 @@ run_python_unit_tests() (
 )
 
 staged_files=()
-while IFS= read -r -d '' file; do
-  staged_files+=("$file")
-done < <(git diff --cached --name-only --diff-filter=ACMRD --no-renames -z)
+if [[ "${PRE_COMMIT_DECISION_ONLY:-0}" == "1" && -n "${PRE_COMMIT_PLAN_FILE:-}" ]]; then
+  while IFS= read -r file; do
+    [[ -n "$file" ]] && staged_files+=("$file")
+  done < "$PRE_COMMIT_PLAN_FILE"
+else
+  while IFS= read -r -d '' file; do
+    staged_files+=("$file")
+  done < <(git diff --cached --name-only --diff-filter=ACMRD --no-renames -z)
+fi
 
 if ((${#staged_files[@]} == 0)); then
   gate_skip PRE_COMMIT_NO_STAGED_FILES pre-commit 暂存区为空
   exit 0
 fi
 
-staged_scopes_json="$($PYTHON_BIN scripts/ci/detect-change-scope.py --staged --json)"
-staged_scopes="$(printf '%s' "$staged_scopes_json" | "$PYTHON_BIN" -c 'import json,sys; print(" ".join(json.load(sys.stdin)["scopes"]))')"
+if [[ "${PRE_COMMIT_DECISION_ONLY:-0}" == "1" && -n "${PRE_COMMIT_PLAN_FILE:-}" ]]; then
+  staged_scopes="${PRE_COMMIT_PLAN_SCOPES:-}"
+else
+  staged_scopes_json="$($PYTHON_BIN scripts/ci/detect-change-scope.py --staged --json)"
+  staged_scopes="$(printf '%s' "$staged_scopes_json" | "$PYTHON_BIN" -c 'import json,sys; print(" ".join(json.load(sys.stdin)["scopes"]))')"
+fi
 scope_has() {
   [[ " ${staged_scopes} " == *" $1 "* ]]
 }
@@ -53,6 +68,19 @@ java_files=()
 suppression_files=()
 shell_files=()
 mapper_resource_files=()
+plan_head=""
+if [[ "${PRE_COMMIT_DECISION_ONLY:-0}" == "1" ]]; then
+  plan_head="${PRE_COMMIT_PLAN_HEAD:-}"
+fi
+
+source_exists() {
+  if [[ -n "$plan_head" ]]; then
+    git cat-file -e "$plan_head:$1" 2>/dev/null
+  else
+    [[ -f "$1" ]]
+  fi
+}
+
 docs_changed=0
 scripts_changed=0
 contract_governance_changed=0
@@ -75,13 +103,13 @@ for file in "${staged_files[@]}"; do
       contract_governance_changed=1
       ;;
   esac
-  if [[ "$file" == *.java && -f "$file" ]]; then
+  if [[ "$file" == *.java ]] && source_exists "$file"; then
     java_files+=("$file")
   fi
-  if [[ -f "$file" ]] && [[ "$file" == */src/main/resources/application*.yml || "$file" == */src/main/resources/application*.yaml ]]; then
+  if [[ "$file" == */src/main/resources/application*.yml || "$file" == */src/main/resources/application*.yaml ]] && source_exists "$file"; then
     suppression_files+=("$file")
   fi
-  if [[ -f "$file" ]] && [[ "$file" == *.sh || "$file" == .githooks/pre-commit || "$file" == .githooks/pre-push ]]; then
+  if [[ "$file" == *.sh || "$file" == .githooks/pre-commit || "$file" == .githooks/pre-push ]] && source_exists "$file"; then
     shell_files+=("$file")
   fi
   if [[ "$file" == */src/main/resources/mapper/*.xml || "$file" == */src/main/resources/mapper/**/*.xml ]]; then
@@ -156,7 +184,11 @@ if scope_has docs; then
   docs_changed=1
 fi
 
-if git diff --cached -G'@ConfigurationProperties' --name-only -- '*.java' | grep . >/dev/null; then
+config_diff=(--cached)
+if [[ "${PRE_COMMIT_DECISION_ONLY:-0}" == "1" && -n "${PRE_COMMIT_PLAN_BASE:-}" ]]; then
+  config_diff=("$PRE_COMMIT_PLAN_BASE" "$PRE_COMMIT_PLAN_HEAD")
+fi
+if git diff "${config_diff[@]}" -G'@ConfigurationProperties' --name-only -- '*.java' | grep . >/dev/null; then
   config_registry_changed=1
 fi
 
@@ -164,12 +196,13 @@ if ((${#java_files[@]} > 0)); then
   suppression_files+=("${java_files[@]}")
   # 部分暂存时无法安全地把格式化结果回写到索引而不带入未暂存修改：明确失败并提示处置。
   partial_java=()
-  while IFS= read -r file; do
-    [[ -n "$file" ]] || continue
-    if ! git diff --quiet -- "$file"; then
-      partial_java+=("$file")
-    fi
-  done < <(printf '%s\n' "${java_files[@]}")
+  if [[ -z "$plan_head" ]]; then
+    for file in "${java_files[@]}"; do
+      if ! git diff --quiet -- "$file"; then
+        partial_java+=("$file")
+      fi
+    done
+  fi
   if ((${#partial_java[@]} > 0)); then
     printf '❌ 不通过 | code=PRE_COMMIT_PARTIAL_STAGE | gate=暂存快照完整性 | group=quality | mode=enforce | exit_code=1 | action=fix_and_retry | reason=Java 文件存在同路径未暂存修改，格式化会污染暂存快照
 ' >&2
@@ -192,7 +225,7 @@ if ((${#java_files[@]} > 0)); then
       unique_java_modules+=("$module")
     done < <(printf '%s\n' "${java_modules[@]}" | sort -u)
     for module in "${unique_java_modules[@]}"; do
-      if [[ ! -f "$module/pom.xml" ]]; then
+      if ! source_exists "$module/pom.xml"; then
         module_fallback=1
         break
       fi
@@ -239,9 +272,11 @@ print(",".join(re.escape(str(Path(path).absolute())).replace(",", r"\x2c") for p
   # 按 Git 测试源码清单扫描全仓，口径见 docs/coding-conventions.md §14。
   gate_run PRE_COMMIT_TEST_CONVENTIONS "测试代码约定" \
     "$PYTHON_BIN" scripts/ci/check-test-conventions.py --check-baseline docs/governance/test-conventions-baseline.txt
-  for file in "${java_files[@]}"; do
-    [[ -f "$file" ]] && git add -- "$file"
-  done
+  if [[ "${PRE_COMMIT_DECISION_ONLY:-0}" != "1" ]]; then
+    for file in "${java_files[@]}"; do
+      [[ -f "$file" ]] && git add -- "$file"
+    done
+  fi
 fi
 
 if ((${#suppression_files[@]} > 0 && ${#java_files[@]} == 0)); then
@@ -621,6 +656,10 @@ if ((loc_affecting_changed == 1)); then
 fi
 gate_run PRE_COMMIT_REPOSITORY_HYGIENE "仓库卫生" \
   "$PYTHON_BIN" scripts/ci/check-repository-hygiene.py
+
+if [[ "${PRE_COMMIT_DECISION_ONLY:-0}" == "1" ]]; then
+  exit 0
+fi
 
 if ! gate_assert_collected; then
   exit 1

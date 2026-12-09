@@ -170,6 +170,9 @@ jobs:
         shell: bash
         run: bash scripts/ci/run-gate.sh PR_PROJECT_STRUCTURE "项目结构登记" -- python3 scripts/ci/report-project-structure.py --check
 
+      - name: Verify Java guard boundaries
+        run: bash scripts/ci/run-gate.sh --group governance PR_JAVA_GUARD_BOUNDARIES "四个边界的治理守卫" -- python3 scripts/ci/check-guard-boundaries.py
+
       - name: Resolve paired frontend revision
         if: needs.changes.outputs.api == 'true'
         id: frontend-contract
@@ -375,6 +378,8 @@ jobs:
             scripts/ci/tests/test_git_hooks.py \
             scripts/ci/tests/test_project_structure_report.py \
             scripts/ci/tests/test_change_precheck_plan.py \
+            scripts/ci/tests/test_check_shard_test_execution.py \
+            scripts/ci/tests/test_check_guard_boundaries.py \
             scripts/ci/tests/test_generated_contract_drift.py \
             scripts/ci/tests/test_report_pr_closure.py \
             scripts/local/tests/test_business_acceptance.py \
@@ -1071,25 +1076,37 @@ jobs:
             [[ "$A_MAIN_RESULT" == "success" && "$A_EXTRA_RESULT" == "success" ]] || exit 1
           fi
       - name: Checkout for combined coverage
-        if: needs.changes.outputs.unit-a-required == 'true'
+        if: needs.unit-it-a-main.result == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Download primary coverage reports
-        if: needs.changes.outputs.unit-a-required == 'true'
+        if: needs.unit-it-a-main.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pr-a-coverage-main
           path: ci-coverage/a-main-download
       - name: Download extra orchestrator coverage
-        if: needs.changes.outputs.unit-a-required == 'true'
+        if: needs.unit-it-a-main.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pr-a-coverage-extra
           path: ci-coverage/a-extra
+      - name: Download orchestration shard reports
+        if: needs.unit-it-a-main.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pr-gate-unit-it-a-reports
+          path: build/ci-test-reports/pr-gate-unit-it-a-reports
+      - name: Verify orchestration shard executed expected tests
+        if: needs.unit-it-a-main.result == 'success'
+        shell: bash
+        run: |
+          python3 scripts/ci/check-shard-test-execution.py --reports-root build/ci-test-reports \
+            --shard unit-it-a-main=pr-gate-unit-it-a-reports=batch-orchestrator,batch-worker/core,sdk/java/core,sdk/java/spring,sdk/java/testkit
       - name: Verify combined changed-line coverage
-        if: needs.changes.outputs.unit-a-required == 'true'
+        if: needs.unit-it-a-main.result == 'success'
         shell: bash
         run: |
           for module in batch-orchestrator batch-worker/core sdk/java/core sdk/java/spring sdk/java/testkit; do
@@ -1235,25 +1252,37 @@ jobs:
             [[ "$MAIN_RESULT" == "success" && "$EXTRA_RESULT" == "success" ]] || exit 1
           fi
       - name: Checkout for combined coverage
-        if: needs.changes.outputs.unit-b1-required == 'true'
+        if: needs.unit-it-b1-main.result == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Download primary coverage reports
-        if: needs.changes.outputs.unit-b1-required == 'true'
+        if: needs.unit-it-b1-main.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pr-b1-coverage-main
           path: ci-coverage/b1-main
       - name: Download integration coverage reports
-        if: needs.changes.outputs.unit-b1-required == 'true'
+        if: needs.unit-it-b1-main.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pr-b1-coverage-extra
           path: ci-coverage/b1-extra
+      - name: Download Trigger and worker unit shard reports
+        if: needs.unit-it-b1-main.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pr-gate-unit-it-b1-main-reports
+          path: build/ci-test-reports/pr-gate-unit-it-b1-main-reports
+      - name: Verify Trigger and worker shard executed expected tests
+        if: needs.unit-it-b1-main.result == 'success'
+        shell: bash
+        run: |
+          python3 scripts/ci/check-shard-test-execution.py --reports-root build/ci-test-reports \
+            --shard unit-it-b1-main=pr-gate-unit-it-b1-main-reports=batch-common,batch-test-support,batch-trigger,batch-worker/process,batch-worker/dispatch
       - name: Verify combined changed-line coverage
-        if: needs.changes.outputs.unit-b1-required == 'true'
+        if: needs.unit-it-b1-main.result == 'success'
         shell: bash
         run: |
           for module in batch-common batch-trigger batch-worker/process batch-worker/dispatch; do
@@ -1522,26 +1551,55 @@ jobs:
             [[ "$GOVERNANCE_RESULT" == "success" || "$GOVERNANCE_RESULT" == "skipped" ]]
           fi
 
+      - name: Checkout for test report verification
+        if: needs.unit-it-b2-workers.result == 'success' || needs.unit-it-b2-console.result == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Download worker unit shard reports
+        if: needs.unit-it-b2-workers.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pr-gate-unit-it-b2-workers-reports
+          path: build/ci-test-reports/pr-gate-unit-it-b2-workers-reports
+      - name: Download Console unit shard reports
+        if: needs.unit-it-b2-console.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pr-gate-unit-it-b2-console-reports
+          path: build/ci-test-reports/pr-gate-unit-it-b2-console-reports
+      - name: Verify worker shard executed expected tests
+        if: needs.unit-it-b2-workers.result == 'success'
+        shell: bash
+        run: |
+          python3 scripts/ci/check-shard-test-execution.py --reports-root build/ci-test-reports \
+            --shard unit-it-b2-workers=pr-gate-unit-it-b2-workers-reports=batch-worker/import,batch-worker/export,batch-worker/atomic
+      - name: Verify Console shard executed expected tests
+        if: needs.unit-it-b2-console.result == 'success'
+        shell: bash
+        run: |
+          python3 scripts/ci/check-shard-test-execution.py --reports-root build/ci-test-reports \
+            --shard unit-it-b2-console=pr-gate-unit-it-b2-console-reports=batch-console-api
       - name: Checkout for Console coverage
-        if: needs.changes.outputs.unit-b2-console-required == 'true'
+        if: needs.unit-it-b2-console.result == 'success'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Download main Console coverage
-        if: needs.changes.outputs.unit-b2-console-required == 'true'
+        if: needs.unit-it-b2-console.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pr-console-coverage-main
           path: batch-console-api/target/site/jacoco
       - name: Download extra Console coverage
-        if: needs.changes.outputs.unit-b2-console-required == 'true'
+        if: needs.unit-it-b2-console.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pr-console-coverage-extra
           path: .coverage/console-extra
       - name: Verify combined Console changed-line coverage
-        if: needs.changes.outputs.unit-b2-console-required == 'true'
+        if: needs.unit-it-b2-console.result == 'success'
         shell: bash
         run: |
           BASE="${{ github.event.pull_request.base.sha }}"
