@@ -9,6 +9,7 @@
 - 新增 `scripts/ci/report-pr-closure.py`：只读核对 PR head、仓库来源、精确 ref、本地/远端 tip、必需检查、合并 SHA、主干 Full CI 和分支/worktree 占用；tip 偏离或查询失败不给出清理候选。
 - 新增 `scripts/local/run-business-acceptance.py`：固定失租恢复、重复回报、跨租户拒绝场景，按模块和执行标识归集 Surefire 报告，逐类验证实际运行用例。
 - 后端 PR 的 API 漂移检查优先使用同名配对前端分支并固定到解析出的提交。PR 收尾对来源仓库和查询失败作明确校验。运行态报告以启动参数和打开文件的 inode 核对应用制品。
+- OpenSSF Scorecard、Jazzer、季度依赖盘点和 Sonar 可通过仓库 Actions Variables 启停，默认运行。
 
 ## 2026-12-09 本地钩子与 CI 按需触发
 

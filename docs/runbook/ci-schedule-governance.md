@@ -2,6 +2,19 @@
 
 本文是 `file-batch-system` 与配对前端 `batch-console` 的 CI 定时策略权威记录。具体 job 内容和 required 状态仍以各仓库 workflow、Ruleset 及 [CI Runbook](./ci.md) 为准。
 
+## 后端可选 CI 开关
+
+在 GitHub 后端仓库的 **Settings → Secrets and variables → Actions → Variables** 配置下列变量。变量为 `false` 时，对应 job 在后续运行中显示为跳过，定时、提交和手动触发均适用。删除变量或改回 `true` 即可恢复执行。开关生效需要包含该工作流定义的分支版本。
+
+| 仓库变量 | 对应工作流 |
+|---|---|
+| `CI_ENABLE_SCORECARD` | OpenSSF Scorecard |
+| `CI_ENABLE_FUZZING` | Jazzer 边界模糊测试 |
+| `CI_ENABLE_DEPENDENCY_INVENTORY` | 季度依赖盘点 |
+| `CI_ENABLE_SONAR` | SonarQube Quality Gate |
+
+这些工作流在引入开关时未列入主干 required checks。后续如要将其中一项升级为 required，先移除该项的可选开关并核对实际触发条件。PR Gate、Full Gate、合并规则和分片仍通过受版本控制的工作流与 Ruleset 维护。
+
 ## 原则
 
 1. **代码变更优先触发**：PR 执行变更范围内的必需检查；合入后由 main push 验证主干。重型端到端测试如不适合阻塞 PR，应至少对相关 main 路径变更触发，并保留手动入口。

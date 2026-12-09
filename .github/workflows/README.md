@@ -56,3 +56,5 @@ PR 的 import/export/atomic Worker 分片试用 [Google Cloud Central 镜像](..
 | [quarterly-dependency-review.yml](quarterly-dependency-review.yml) | 季度首日 03:00 UTC、手动 | 生成多生态依赖盘点 artifact 与 Summary；不自动创建 Issue 或 PR |
 
 上述时间均为工作流 cron 的 UTC 时间。路径过滤和 job 条件可能造成跳过；跳过不等于通过。required checks 与 Environment 审批以 GitHub 当前配置为准，本页不把文件名、检查成功或存在某个 workflow 当作已启用保护规则的证据。
+
+仓库变量可控制 OpenSSF Scorecard、Jazzer、季度依赖盘点和 Sonar 的 job。开关名和恢复方式见 [CI 定时策略](../../docs/runbook/ci-schedule-governance.md#后端可选-ci-开关)。
