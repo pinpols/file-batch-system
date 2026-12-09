@@ -1,5 +1,11 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-09 全仓代码规约整改
+
+- Mapper 状态写入守卫按 Git 生产资源清单扫描 Mapper XML，展开跨模块 SQL 片段，覆盖动态 SET 和 UPSERT，保留固定业务谓词。
+- Workflow 降额测试按 PostgreSQL 的锁阻塞条件推进，宽 DAG 测试验收首节点派发数量。15 个集成测试类提取 46 处具名 SQL。Console 审批统一引用领域状态枚举。
+- 本地提交前、PR Gate 和 Full Gate 的测试代码约定增加拦截直接传入 JDBC 方法的多行 SQL 文本块。
+
 ## 2026-12-08 分布式调度整改三项落地
 
 - 宽 DAG：V396 把 `batch.workflow_run.current_node_code` 与归档镜像同名列扩为 TEXT，启动时「全部首节点编码逗号拼接」不再受 128 字符限制；单节点编码仍受 `workflow_node` 原宽度约束。

@@ -77,20 +77,24 @@ class EndToEndSummarySqlIntegrationTest {
         runPrefix = "run-" + suffix;
         jdbc.update(
                 "insert into batch.tenant(tenant_id, tenant_name, status) values (?, ?, 'ACTIVE')", tenantId, tenantId);
-        workflowDefinitionId = jdbc.queryForObject("""
+        String insertWorkflowDefinitionSql = """
         insert into batch.workflow_definition(
           tenant_id, workflow_code, workflow_name, workflow_type, version, enabled,
           calendar_code)
         values (?, ?, ?, 'DAG', 1, true, 'CAL')
         returning id
-        """, Long.class, tenantId, "WF-" + suffix, "Summary workflow");
-        jobDefinitionId = jdbc.queryForObject("""
+        """;
+        workflowDefinitionId = jdbc.queryForObject(
+                insertWorkflowDefinitionSql, Long.class, tenantId, "WF-" + suffix, "Summary workflow");
+        String insertJobDefinitionSql = """
         insert into batch.job_definition(
           tenant_id, job_code, job_name, job_type, schedule_type, timezone, enabled,
           created_by, updated_by)
         values (?, ?, ?, 'GENERAL', 'MANUAL', 'UTC', true, 'it', 'it')
         returning id
-        """, Long.class, tenantId, "JOB-" + suffix, "Summary job");
+        """;
+        jobDefinitionId =
+                jdbc.queryForObject(insertJobDefinitionSql, Long.class, tenantId, "JOB-" + suffix, "Summary job");
     }
 
     @Test
@@ -348,24 +352,39 @@ class EndToEndSummarySqlIntegrationTest {
     }
 
     private Long insertWorkflowRoot(String requestId) {
-        return jdbc.queryForObject("""
+        String insertWorkflowTriggerRequestSql = """
         insert into batch.trigger_request(
           tenant_id, request_id, trigger_type, workflow_definition_id, biz_date,
           dedup_key, request_status, created_at)
         values (?, ?, 'API', ?, ?, ?, 'LAUNCHED', now() - interval '10 seconds')
         returning id
-        """, Long.class, tenantId, requestId, workflowDefinitionId, BIZ_DATE, requestId);
+        """;
+        return jdbc.queryForObject(
+                insertWorkflowTriggerRequestSql,
+                Long.class,
+                tenantId,
+                requestId,
+                workflowDefinitionId,
+                BIZ_DATE,
+                requestId);
     }
 
     private Long insertWorkflowRun(Long requestId) {
-        return jdbc.queryForObject(
-                """
+        String insertWorkflowRunSql = """
         insert into batch.workflow_run(
           tenant_id, workflow_definition_id, biz_date, run_status, current_node_code,
           trace_id, trigger_request_id, created_at)
         values (?, ?, ?, 'RUNNING', 'START', ?, ?, now() - interval '9 seconds')
         returning id
-        """, Long.class, tenantId, workflowDefinitionId, BIZ_DATE, "trace-" + requestId, requestId);
+        """;
+        return jdbc.queryForObject(
+                insertWorkflowRunSql,
+                Long.class,
+                tenantId,
+                workflowDefinitionId,
+                BIZ_DATE,
+                "trace-" + requestId,
+                requestId);
     }
 
     private Long insertWorkflowRootAt(String requestId, Instant requestedAt) {
@@ -441,23 +460,26 @@ class EndToEndSummarySqlIntegrationTest {
     }
 
     private void finishWorkflowRun(Long runId) {
-        jdbc.update("""
+        String finishWorkflowRunSql = """
         update batch.workflow_run
         set run_status = 'SUCCESS', finished_at = now() - interval '1 second'
         where tenant_id = ? and id = ?
-        """, tenantId, runId);
+        """;
+        jdbc.update(finishWorkflowRunSql, tenantId, runId);
     }
 
     private void insertChildJob(Long rootRunId, String status) {
         String requestId = "child-" + UUID.randomUUID();
-        Long request = jdbc.queryForObject("""
+        String insertDirectJobRequestSql = """
             insert into batch.trigger_request(
               tenant_id, request_id, trigger_type, job_code, biz_date, dedup_key,
               request_status, parent_workflow_run_id, created_at)
             values (?, ?, 'EVENT', 'CHILD_JOB', ?, ?, 'LAUNCHED', ?,
                     now() - interval '8 seconds')
             returning id
-            """, Long.class, tenantId, requestId, BIZ_DATE, requestId, rootRunId);
+            """;
+        Long request = jdbc.queryForObject(
+                insertDirectJobRequestSql, Long.class, tenantId, requestId, BIZ_DATE, requestId, rootRunId);
         insertJobInstance(request, "CHILD_JOB", "EVENT", status);
     }
 
@@ -465,13 +487,14 @@ class EndToEndSummarySqlIntegrationTest {
         // 直接 Job 入口是历史/兼容路径：当前批次日围栏要求 Workflow 身份，这里只构造汇总 SQL 需要的遗留行。
         jdbc.execute("alter table batch.trigger_request disable trigger trg_trigger_request_batch_day_admission");
         try {
-            return jdbc.queryForObject("""
+            String insertChildJobRequestSql = """
         insert into batch.trigger_request(
           tenant_id, request_id, trigger_type, job_code, biz_date, dedup_key,
           request_status, created_at)
         values (?, ?, 'API', 'DIRECT_JOB', ?, ?, 'LAUNCHED', now() - interval '6 seconds')
         returning id
-        """, Long.class, tenantId, requestId, BIZ_DATE, requestId);
+        """;
+            return jdbc.queryForObject(insertChildJobRequestSql, Long.class, tenantId, requestId, BIZ_DATE, requestId);
         } finally {
             jdbc.execute("alter table batch.trigger_request enable trigger trg_trigger_request_batch_day_admission");
         }
@@ -479,8 +502,7 @@ class EndToEndSummarySqlIntegrationTest {
 
     private void insertJobInstance(Long requestId, String jobCode, String triggerType, String status) {
         String dedupKey = "dedup-" + UUID.randomUUID();
-        jdbc.update(
-                """
+        String insertJobInstanceSql = """
         insert into batch.job_instance(
           tenant_id, job_definition_id, trigger_request_id, job_code, instance_no,
           biz_date, trigger_type, instance_status, dedup_key, queue_code, worker_group,
@@ -488,7 +510,9 @@ class EndToEndSummarySqlIntegrationTest {
           failed_partition_count, params_snapshot, created_at, finished_at)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'q', 'wg', 5, 1, 0, 1, 1, 0, '{}'::jsonb,
                 now() - interval '7 seconds', now() - interval '2 seconds')
-        """,
+        """;
+        jdbc.update(
+                insertJobInstanceSql,
                 tenantId,
                 jobDefinitionId,
                 requestId,

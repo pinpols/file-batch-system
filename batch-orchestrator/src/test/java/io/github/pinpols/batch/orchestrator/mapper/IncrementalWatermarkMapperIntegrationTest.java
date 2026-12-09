@@ -188,12 +188,13 @@ class IncrementalWatermarkMapperIntegrationTest {
     }
 
     private Long insertDefinition(String tenant, String jobCode) {
-        return jdbc.queryForObject("""
+        String insertWatermarkJobDefinitionSql = """
         insert into batch.job_definition(
           tenant_id, job_code, job_name, job_type, schedule_type, timezone, calendar_code)
         values (?, ?, 'Incremental watermark', 'GENERAL', 'MANUAL', 'UTC', 'CAL')
         returning id
-        """, Long.class, tenant, jobCode);
+        """;
+        return jdbc.queryForObject(insertWatermarkJobDefinitionSql, Long.class, tenant, jobCode);
     }
 
     private Long insertSuccess(String watermark, int finishedHoursAgo) {
@@ -202,8 +203,7 @@ class IncrementalWatermarkMapperIntegrationTest {
 
     private Long insertInstance(
             String status, String watermark, Long replaySessionId, boolean rerun, int finishedHoursAgo) {
-        return jdbc.queryForObject(
-                """
+        String insertWatermarkJobInstanceSql = """
         insert into batch.job_instance(
           tenant_id, job_definition_id, job_code, instance_no, biz_date, trigger_type,
           instance_status, dedup_key, rerun_flag, high_water_mark_out, replay_session_id,
@@ -211,7 +211,9 @@ class IncrementalWatermarkMapperIntegrationTest {
         values (?, ?, 'INC_WATERMARK_JOB', ?, ?, 'MANUAL', ?, ?, ?, ?, ?,
                 now() - (? * interval '1 hour'), now() - (? * interval '1 hour'))
         returning id
-        """,
+        """;
+        return jdbc.queryForObject(
+                insertWatermarkJobInstanceSql,
                 Long.class,
                 tenantId,
                 jobDefinitionId,

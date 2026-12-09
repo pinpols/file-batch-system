@@ -250,20 +250,22 @@ class LocalFlywayPlatformMigrationsIntegrationTest {
         try (SingleConnectionDataSource dataSource = new SingleConnectionDataSource(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true)) {
             JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-            jdbc.update("""
+            String insertNotificationChannelsSql = """
                     INSERT INTO batch.notification_channel
                         (tenant_id, channel_code, channel_name, channel_type, enabled, is_deleted)
                     VALUES ('tenant-a', 'online', 'Online', 'EMAIL', true, false),
                            ('tenant-a', 'paused', 'Paused', 'EMAIL', false, false),
                            ('tenant-a', 'deleted', 'Deleted', 'EMAIL', true, true)
-                    """);
-            jdbc.update("""
+                    """;
+            jdbc.update(insertNotificationChannelsSql);
+            String insertLegacySubscriptionRuleSql = """
                     INSERT INTO batch.subscription_rule (tenant_id, channel_code, rule_name, event_types)
                     VALUES ('tenant-a', 'online', 'online-rule', 'JOB_SUCCESS'),
                            ('tenant-a', 'paused', 'paused-rule', 'JOB_SUCCESS'),
                            ('tenant-a', 'deleted', 'deleted-rule', 'JOB_SUCCESS'),
                            ('tenant-b', 'online', 'orphan-rule', 'JOB_SUCCESS')
-                    """);
+                    """;
+            jdbc.update(insertLegacySubscriptionRuleSql);
             Flyway version394 = Flyway.configure()
                     .configuration(flyway.getConfiguration())
                     .target("394")

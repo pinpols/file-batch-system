@@ -53,13 +53,14 @@ class WebhookDeliveryLogTenantReferenceIntegrationTest extends AbstractIntegrati
     @Test
     @DisplayName("只保留已验证的同租户复合外键，不再保留 subscription_id 单列外键")
     void shouldKeepOnlyValidatedTenantSubscriptionForeignKey() {
-        Map<String, Object> constraint = jdbcTemplate.queryForMap("""
+        String selectForeignKeySql = """
                 select c.convalidated, c.confdeltype::text as delete_action,
                        pg_get_constraintdef(c.oid) as definition
                   from pg_constraint c
                  where c.conrelid = 'batch.webhook_delivery_log'::regclass
                    and c.conname = ?
-                """, FK_NAME);
+                """;
+        Map<String, Object> constraint = jdbcTemplate.queryForMap(selectForeignKeySql, FK_NAME);
         assertThat(constraint).containsEntry("convalidated", true).containsEntry("delete_action", "r");
         assertThat(constraint.get("definition").toString())
                 .contains(
@@ -67,12 +68,13 @@ class WebhookDeliveryLogTenantReferenceIntegrationTest extends AbstractIntegrati
                         "REFERENCES batch.webhook_subscription(tenant_id, id)",
                         "ON DELETE RESTRICT");
 
-        Long legacyConstraints = jdbcTemplate.queryForObject("""
+        String countLegacyForeignKeysSql = """
                 select count(*)
                   from pg_constraint
                  where conrelid = 'batch.webhook_delivery_log'::regclass
                    and conname = ?
-                """, Long.class, LEGACY_FK_NAME);
+                """;
+        Long legacyConstraints = jdbcTemplate.queryForObject(countLegacyForeignKeysSql, Long.class, LEGACY_FK_NAME);
         assertThat(legacyConstraints).isZero();
     }
 
@@ -176,22 +178,25 @@ class WebhookDeliveryLogTenantReferenceIntegrationTest extends AbstractIntegrati
     }
 
     private long insertSubscription(String tenantId) {
-        Long id = jdbcTemplate.queryForObject("""
+        String insertWebhookSubscriptionSql = """
                 insert into batch.webhook_subscription
                     (tenant_id, name, callback_url, event_types, enabled)
                 values (?, ?, 'https://example.invalid/webhook', 'JOB_FAILED', true)
                 returning id
-                """, Long.class, tenantId, "sub-" + UUID.randomUUID());
+                """;
+        Long id = jdbcTemplate.queryForObject(
+                insertWebhookSubscriptionSql, Long.class, tenantId, "sub-" + UUID.randomUUID());
         return id == null ? 0L : id;
     }
 
     private long insertDeliveryLog(String tenantId, long subscriptionId) {
-        Long id = jdbcTemplate.queryForObject("""
+        String insertWebhookDeliverySql = """
                 insert into batch.webhook_delivery_log
                     (tenant_id, subscription_id, event_type, payload_json, delivery_status)
                 values (?, ?, 'JOB_FAILED', '{}'::jsonb, 'PENDING')
                 returning id
-                """, Long.class, tenantId, subscriptionId);
+                """;
+        Long id = jdbcTemplate.queryForObject(insertWebhookDeliverySql, Long.class, tenantId, subscriptionId);
         return id == null ? 0L : id;
     }
 }

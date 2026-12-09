@@ -2,12 +2,15 @@ package io.github.pinpols.batch.orchestrator.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -112,13 +115,13 @@ class WorkflowActiveRunLimitConcurrencyIntegrationTest extends AbstractIntegrati
         try {
             // 顺序 A: 准入先持 FOR SHARE 并占用槽 2（槽 1 空闲，形成槽位空洞），降额 FOR NO KEY UPDATE 阻塞并在提交后检出高槽。
             CountDownLatch shareLocked = new CountDownLatch(1);
-            CountDownLatch downgradeStarted = new CountDownLatch(1);
+            CompletableFuture<Integer> downgradeBackendPid = new CompletableFuture<>();
             Future<Integer> highSlotAfterWait = pool.submit(() -> {
                 assertThat(shareLocked.await(5, TimeUnit.SECONDS)).isTrue();
                 try (Connection consoleConn = dataSource.getConnection()) {
                     consoleConn.setAutoCommit(false);
                     consoleConn.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
-                    downgradeStarted.countDown();
+                    downgradeBackendPid.complete(queryInt(consoleConn, "SELECT pg_backend_pid()", null, null));
                     queryInt(
                             consoleConn,
                             "SELECT max_active_runs_per_biz_date FROM batch.workflow_definition"
@@ -142,9 +145,17 @@ class WorkflowActiveRunLimitConcurrencyIntegrationTest extends AbstractIntegrati
                 orchConn.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
                 assertThat(queryInt(orchConn, "SELECT batch.lock_workflow_active_run_limit(?, ?)", tenantId, defId))
                         .isEqualTo(2);
+                Integer admissionBackendPid = queryInt(orchConn, "SELECT pg_backend_pid()", null, null);
                 shareLocked.countDown();
-                assertThat(downgradeStarted.await(5, TimeUnit.SECONDS)).isTrue();
-                Thread.sleep(150);
+                Integer blockedBackendPid = downgradeBackendPid.get(5, TimeUnit.SECONDS);
+                String isBlockedByAdmissionSql = "SELECT ? = ANY(pg_blocking_pids(?))";
+                await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+                    Boolean blockedByAdmission = jdbcTemplate.queryForObject(
+                            isBlockedByAdmissionSql, Boolean.class, admissionBackendPid, blockedBackendPid);
+                    assertThat(blockedByAdmission)
+                            .as("降额连接 %s 正在等待准入连接 %s 持有的锁", blockedBackendPid, admissionBackendPid)
+                            .isTrue();
+                });
                 // 仅插入槽 2（槽 1 空闲），验证空洞场景仍被降额检出。
                 try (PreparedStatement ps = orchConn.prepareStatement(
                         "INSERT INTO batch.workflow_run (tenant_id, workflow_definition_id, biz_date,"

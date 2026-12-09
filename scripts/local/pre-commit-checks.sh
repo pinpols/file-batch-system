@@ -155,9 +155,8 @@ if ((${#java_files[@]} > 0)); then
   # 摘要键契约是跨文件的(回灌键 ↔ buildOutputSummary ↔ 前端计数键),不做单文件裁剪,直接全仓扫描。
   gate_run PRE_COMMIT_PIPELINE_SUMMARY_KEYS "Pipeline 摘要键契约" \
     "$PYTHON_BIN" scripts/ci/check-pipeline-summary-keys.py
-  # 测试 @DisplayName 约定是跨文件的（类树 + 注解归属），不做单文件裁剪，直接全仓扫描；
-  # 只对相对基线新增的缺口失败，口径见 docs/coding-conventions.md §14.5。
-  gate_run PRE_COMMIT_TEST_CONVENTIONS "测试 @DisplayName 约定" \
+  # 按 Git 测试源码清单扫描全仓，口径见 docs/coding-conventions.md §14。
+  gate_run PRE_COMMIT_TEST_CONVENTIONS "测试代码约定" \
     "$PYTHON_BIN" scripts/ci/check-test-conventions.py --check-baseline docs/governance/test-conventions-baseline.txt
   for file in "${java_files[@]}"; do
     [[ -f "$file" ]] && git add -- "$file"
@@ -281,7 +280,7 @@ if ((scripts_changed == 1)); then
     run_python_unit_tests scripts/ci/tests/test_check_java_suppression_registry.py
   gate_run PRE_COMMIT_PIPELINE_SUMMARY_KEYS_TEST "Pipeline 摘要键契约门禁测试" \
     run_python_unit_tests scripts/ci/tests/test_check_pipeline_summary_keys.py
-  gate_run PRE_COMMIT_TEST_CONVENTIONS_TEST "测试 @DisplayName 约定门禁测试" \
+  gate_run PRE_COMMIT_TEST_CONVENTIONS_TEST "测试代码约定门禁测试" \
     run_python_unit_tests scripts/ci/tests/test_check_test_conventions.py
   gate_run PRE_COMMIT_SCRIPT_GOVERNANCE "脚本治理" \
     "$PYTHON_BIN" scripts/ci/check-script-governance.py

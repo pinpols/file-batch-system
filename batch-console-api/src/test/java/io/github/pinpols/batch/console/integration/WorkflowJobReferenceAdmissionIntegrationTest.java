@@ -382,13 +382,15 @@ class WorkflowJobReferenceAdmissionIntegrationTest extends AbstractMutationInteg
         TenantConfigBatchInitResponse created = initService.batchInit(request, "ref-admin", prefix);
         assertThat(created.results().getFirst().workflowDefinitions().created()).isOne();
 
-        Map<String, Object> lengths = jdbcTemplate.queryForMap("""
+        String selectStoredTextLengthsSql = """
         select char_length(n.node_name) as node_length, char_length(e.condition_expr) as edge_length
         from batch.workflow_definition d
         join batch.workflow_node n on n.workflow_definition_id = d.id and n.node_code = 'start'
         join batch.workflow_edge e on e.workflow_definition_id = d.id
         where d.tenant_id = ? and d.workflow_code = ?
-        """, TENANT, spec.getWorkflowCode());
+        """;
+        Map<String, Object> lengths =
+                jdbcTemplate.queryForMap(selectStoredTextLengthsSql, TENANT, spec.getWorkflowCode());
         assertThat(lengths).containsEntry("node_length", 256).containsEntry("edge_length", 1024);
 
         spec.getNodes().getFirst().setNodeName("😀".repeat(257));

@@ -57,13 +57,14 @@ class ConsoleJobDependencyTenantContextIntegrationTest extends AbstractIntegrati
         var postgres = AbstractIntegrationTest.PLATFORM_POSTGRES;
         owner = new JdbcTemplate(
                 new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
-        owner.execute("""
+        String createApplicationRoleSql = """
         DO $$ BEGIN
           IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'job_dependency_app_test') THEN
             CREATE ROLE job_dependency_app_test NOSUPERUSER NOBYPASSRLS;
           END IF;
         END $$
-        """);
+        """;
+        owner.execute(createApplicationRoleSql);
         for (String schema : new String[] {"batch", "archive", "quartz"}) {
             owner.execute("GRANT USAGE ON SCHEMA " + schema + " TO " + APPLICATION_ROLE);
             owner.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA " + schema + " TO "
@@ -194,10 +195,11 @@ class ConsoleJobDependencyTenantContextIntegrationTest extends AbstractIntegrati
     }
 
     private void insertJob(String jobCode) {
-        owner.update("""
+        String insertJobSql = """
         INSERT INTO batch.job_definition (tenant_id, job_code, job_name, job_type, schedule_type, timezone)
         VALUES (?, ?, ?, 'GENERAL', 'MANUAL', 'Asia/Shanghai')
-        """, TENANT, jobCode, jobCode);
+        """;
+        owner.update(insertJobSql, TENANT, jobCode, jobCode);
     }
 
     private String dependencies(String downstream) {

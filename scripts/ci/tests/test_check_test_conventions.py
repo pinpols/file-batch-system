@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 用途：测试 @DisplayName 约定门禁测试。
+# 用途：验证测试代码约定门禁。
 # 用法：在仓库根目录执行 python3 -m unittest scripts/ci/tests/test_check_test_conventions.py。
 """check-test-conventions.py 的契约规则回归测试。
 
@@ -10,7 +10,8 @@
 3. 字面量不干扰解析 —— 文本块/字符串里的 ``{`` ``}`` 不能让类树或方法归属错位；
 4. 注释掉的 ``@Test`` 不算测试方法；
 5. 每个含测试方法的类都要有**类级** ``@DisplayName``（含 ``@Nested`` 内部类）；
-6. 基线增量拦截：已登记缺口不失败，新增缺口必须失败。
+6. 基线增量拦截：已登记缺口不失败，新增缺口必须失败；
+7. JDBC 多行 SQL 直接传参时拦截，具名值和文档示例放行。
 """
 
 from __future__ import annotations
@@ -94,6 +95,84 @@ class TestSourceDiscoveryTest(unittest.TestCase):
         write(self.root, ".gitignore", "module/\n")
         self.assertEqual(MODULE.test_java_files(), [source])
         self.assertEqual(kinds(MODULE.scan()), [MODULE.MISSING_CLASS, MODULE.MISSING_METHOD])
+
+    def test_inline_jdbc_sql_fails_empty_baseline(self) -> None:
+        write(
+            self.root,
+            "module/src/test/java/QueriesTest.java",
+            '''class QueriesTest {
+  JdbcTemplate template;
+
+  void prepare(JdbcOperations operations) {
+    this.template.update(/* fixture */ """
+        insert into task (id) values (?)
+        """, 1);
+    operations.queryForObject("""
+        select id from task where id = ?
+        """, Long.class, 1);
+  }
+}
+''',
+        )
+        findings = MODULE.scan()
+        self.assertEqual(
+            sorted((item.kind, item.line) for item in findings),
+            [("inline-jdbc-sql", 5), ("inline-jdbc-sql", 8)],
+        )
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(MODULE.check_baseline(self.root / "baseline.txt", findings), 1)
+
+    def test_named_jdbc_sql_and_documentation_pass_empty_baseline(self) -> None:
+        write(
+            self.root,
+            "module/src/test/java/QueriesTest.java",
+            r'''class QueriesTest {
+  JdbcTemplate jdbc;
+  Renderer renderer;
+
+  void prepare() {
+    // jdbc.update("""
+    /* jdbc.execute("""
+       select 1
+       """); */
+    String example = """
+        jdbc.update(\"""
+        select 1
+        \""");
+        """;
+    String selectTaskSql = """
+        select id from task where id = ?
+        """;
+    jdbc.queryForObject(selectTaskSql, Long.class, 1);
+    renderer.execute("""
+        a multi-line fixture
+        """);
+  }
+}
+''',
+        )
+        findings = MODULE.scan()
+        self.assertEqual(findings, [])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(MODULE.check_baseline(self.root / "baseline.txt", findings), 0)
+
+    def test_inline_sql_on_inherited_console_fixture_is_detected(self) -> None:
+        write(
+            self.root,
+            "batch-console-api/src/test/java/io/github/pinpols/batch/console/integration/FixtureTest.java",
+            '''class FixtureTest extends AbstractMutationIntegrationTest {
+  void prepare() {
+    jdbcTemplate.update("""
+        insert into task (id) values (1)
+        """);
+  }
+}
+''',
+        )
+        self.assertEqual(
+            [(item.kind, item.line) for item in MODULE.scan()],
+            [("inline-jdbc-sql", 3)],
+        )
 
     def test_deleted_tracked_source_is_not_read(self) -> None:
         source = write(self.root, "module/src/test/java/DeletedTest.java", "class DeletedTest {}")

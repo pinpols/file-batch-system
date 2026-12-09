@@ -151,18 +151,20 @@ class WaitRelationshipMapperIntegrationTest {
         values (?, ?, ?, date '2026-10-26', '{}'::jsonb)
         """;
         jdbc.update(capacitySql, tenant, request, definition);
-        jdbc.update("""
+        String insertCalendarWaitSql = """
         insert into batch.calendar_dependency_wait
           (tenant_id, calendar_code, biz_date, blocked_reason, first_waiting_at, last_checked_at,
            timezone_snapshot, dst_policy_snapshot, dependency_snapshot)
         values (?, 'WAIT_READ', date '2026-10-26', 'waiting', now(), now(), 'UTC', 'default',
                 '[{"upstreamCode":"CAL_UP","rule":"WAIT_SETTLED"}]'::jsonb)
-        """, tenant);
-        jdbc.update("""
+        """;
+        jdbc.update(insertCalendarWaitSql, tenant);
+        String insertJobWaitSql = """
         insert into batch.job_dependency_waiting_launch
           (tenant_id, request_id, job_code, biz_date, dependency_snapshot, launch_payload)
         values (?, ?, 'JOB_DOWN', date '2026-10-26',
                 '[{"upstreamJobCode":"JOB_UP","bizDateAlignment":"SAME_DAY"}]'::jsonb, '{}'::jsonb)
-        """, tenant, request);
+        """;
+        jdbc.update(insertJobWaitSql, tenant, request);
     }
 }

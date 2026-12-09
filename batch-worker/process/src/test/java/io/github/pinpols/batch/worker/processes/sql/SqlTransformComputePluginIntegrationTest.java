@@ -745,21 +745,23 @@ class SqlTransformComputePluginIntegrationTest {
     @Test
     @DisplayName("增量业务 SQL:42 起点只处理 43,空批不产生 OUT,下一轮 43 继续处理 44")
     void shouldConsumeIncrementalBusinessSqlWithoutWatermarkRegression() {
-        jdbcTemplate.execute("""
+        String createIncrementalSourceSql = """
         create table biz.incremental_event (
           event_id bigint primary key,
           tenant_id text not null,
           amount numeric(12,2) not null
         )
-        """);
-        jdbcTemplate.execute("""
+        """;
+        jdbcTemplate.execute(createIncrementalSourceSql);
+        String createIncrementalTargetSql = """
         create table biz.incremental_target (
           event_id bigint primary key,
           tenant_id text not null,
           amount numeric(12,2) not null,
           high_water_mark bigint not null
         )
-        """);
+        """;
+        jdbcTemplate.execute(createIncrementalTargetSql);
         jdbcTemplate.update("insert into biz.incremental_event(event_id, tenant_id, amount)"
                 + " values (41, 't1', 1.00), (42, 't1', 2.00), (43, 't1', 3.00)");
 

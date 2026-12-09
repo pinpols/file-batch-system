@@ -3208,10 +3208,11 @@ class JobNodeDispatchIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("多槽位准入跳过已占槽，满载时复查新释放的槽位后决定是否等待")
     void capacityWait_shouldAllowMultipleActiveRuns_whenDefinitionLimitRaised(boolean releaseAfterSnapshot) {
         DirectWorkflowSeed seed = seedDirectWorkflow(seedChildJob("WG_MULTI_ACTIVE_" + System.nanoTime()));
-        jdbcTemplate.update("""
+        String increaseActiveRunLimitSql = """
         update batch.workflow_definition set max_active_runs_per_biz_date = 2
         where tenant_id = ? and id = ?
-        """, testTenantId, seed.workflowDefinitionId());
+        """;
+        jdbcTemplate.update(increaseActiveRunLimitSql, testTenantId, seed.workflowDefinitionId());
         String insertRequestSql = """
         insert into batch.trigger_request (
             tenant_id, request_id, trigger_type, workflow_definition_id, biz_date, dedup_key, request_status)
@@ -3285,10 +3286,11 @@ class JobNodeDispatchIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("上限 2、仅释放 1 个槽时，原等待请求可以启动且不超限")
     void capacityWait_shouldClaimWaitingRequestWhenOneOfTwoSlotsIsReleased() {
         DirectWorkflowSeed seed = seedDirectWorkflow(seedChildJob("WG_SLOT_RELEASE_" + System.nanoTime()));
-        jdbcTemplate.update("""
+        String increaseActiveRunLimitSql = """
         update batch.workflow_definition set max_active_runs_per_biz_date = 2
         where tenant_id = ? and id = ?
-        """, testTenantId, seed.workflowDefinitionId());
+        """;
+        jdbcTemplate.update(increaseActiveRunLimitSql, testTenantId, seed.workflowDefinitionId());
         String secondRequestId = seed.requestId() + "-second";
         String waitingRequestId = seed.requestId() + "-waiting";
         String insertRequestSql = """
@@ -3343,17 +3345,19 @@ class JobNodeDispatchIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(jdbcTemplate.queryForObject(waitStatusSql, String.class, testTenantId, waitingRequestId))
                 .isEqualTo("RESUMED");
-        Long activeCount =
-                jdbcTemplate.queryForObject("""
+        String countActiveRunsSql = """
         select count(*) from batch.workflow_run where tenant_id = ? and workflow_definition_id = ?
             and biz_date = ? and dry_run = false and run_status in ('CREATED', 'RUNNING')
-        """, Long.class, testTenantId, seed.workflowDefinitionId(), BIZ_DATE);
+        """;
+        Long activeCount = jdbcTemplate.queryForObject(
+                countActiveRunsSql, Long.class, testTenantId, seed.workflowDefinitionId(), BIZ_DATE);
         assertThat(activeCount).isEqualTo(2L);
-        Long waitingRunCount =
-                jdbcTemplate.queryForObject("""
+        String countRunsForWaitingRequestSql = """
         select count(*) from batch.workflow_run where tenant_id = ? and trigger_request_id = (
             select id from batch.trigger_request where tenant_id = ? and request_id = ?)
-        """, Long.class, testTenantId, testTenantId, waitingRequestId);
+        """;
+        Long waitingRunCount = jdbcTemplate.queryForObject(
+                countRunsForWaitingRequestSql, Long.class, testTenantId, testTenantId, waitingRequestId);
         assertThat(waitingRunCount).isEqualTo(1L);
     }
 

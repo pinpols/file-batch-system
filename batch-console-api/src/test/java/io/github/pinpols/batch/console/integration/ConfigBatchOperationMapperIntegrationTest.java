@@ -66,10 +66,11 @@ class ConfigBatchOperationMapperIntegrationTest {
         jdbc = new JdbcTemplate(dataSource);
         jdbc.execute("CREATE ROLE config_batch_receipt_test NOLOGIN NOSUPERUSER NOBYPASSRLS");
         jdbc.execute("GRANT USAGE ON SCHEMA batch TO config_batch_receipt_test");
-        jdbc.execute("""
+        String grantConfigBatchAccessSql = """
         GRANT SELECT, INSERT ON batch.config_batch_operation, batch.config_batch_target_receipt
         TO config_batch_receipt_test
-        """);
+        """;
+        jdbc.execute(grantConfigBatchAccessSql);
         Environment environment = new Environment("config-batch", new JdbcTransactionFactory(), dataSource);
         Configuration configuration = new Configuration(environment);
         configuration.addMapper(ConfigBatchOperationMapper.class);

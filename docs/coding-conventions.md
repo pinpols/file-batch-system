@@ -1203,6 +1203,7 @@ assertThatThrownBy(() -> service.doSth()).isInstanceOf(BizException.class);
 - `scripts/ci/check-test-config-sources.py` 校验各模块的 `application-test.yml` 已导入共享配置，且未重复声明共享配置项；它不禁止 Java 测试为验证行为而显式覆盖配置。修改共享测试配置、模块测试 profile 或该门禁时，应运行其自测和全量扫描。
 - E2E 需要建立或核对数据库状态时，使用 `JdbcTemplate` 对真实测试数据库做场景准备与持久化结果回读；主业务动作仍通过被测 API、调度或 Worker 链路执行，不得直接 SQL 改状态来替代业务行为。Mapper SQL 本身应由真实数据库 Mapper 集成测试覆盖。
 - Java 测试中的 `JdbcTemplate` SQL 应先赋给语义明确的局部变量（如 `selectJobInstanceSql`），再传入 `update`、`query`、`execute` 等调用；多行 SQL 使用 Java text block，避免把 SQL 直接嵌在断言/调用参数中或用字符串拼接组装。动态表名、角色名等无法使用绑定参数的片段，应在调用点附近单独构造具名 SQL，并保持原有求值时机。
+- `scripts/ci/check-test-conventions.py` 拦截以文本块作为 SQL 首参的调用，覆盖显式声明的 `JdbcTemplate`、`JdbcOperations` 变量及 Console 变更测试继承的 `jdbcTemplate`。具名 SQL 与注释、文档示例可通过。动态 SQL 的拼接、求值时机和断言语义继续由评审核对。
 - JDBC 查询结果和写入行数也应先用准确类型的具名局部变量承接，再进行断言。`untilAsserted`、事务和异常回调中的查询应保留在原回调内；不得为了提取变量而提前执行查询、缓存轮询结果或改变异常时机。需要固定数据库会话身份、显式事务或锁竞争窗口的故障探针保留其专用连接生命周期，普通场景准备与状态回读仍使用 `JdbcTemplate`。
 
 ---

@@ -4,6 +4,7 @@
 
 | 文档 | 范围 |
 |---|---|
+| [后端全仓代码规约复核](backend-convention-audit-2026-12-09.md) | 25 个工作包与 6 项补充，含核心链路抽查、五项整改与门禁复验 |
 | [分布式批量调度架构演进评审](distributed-batch-architecture-evolution-2026-12-08.md) | 根启动与首派发、容量统计分母、回执轮询公平性、五类 Worker 恢复及分片条件，含隔离 PostgreSQL 最小反例与三项可重复代码复现 |
 | [后端可读性审查完整性报告](backend-readability-2026-12-05.md) | 生产 Java 分模块覆盖、六项扩围整改、79 处规则候选裁定及尚未逐文件审读的范围 |
 | [前后端测试与验收覆盖评审](cross-repo-test-coverage-review-2026-12-04.md) | 两仓主干的测试收集、发布门禁、场景数据及剩余联合验收证据 |

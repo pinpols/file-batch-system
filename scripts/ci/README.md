@@ -31,7 +31,7 @@
 | 数据库与 SQL | `check-biz-table-tenant-rls.py`、`check-db-comment-coverage.sh`、`check-db-scripts-safety.sh`、`check-migration-safety.sh`、`check-mybatis-generated-key-columns.py`、`check-new-table-doc-coverage.py`、`check-no-positional-insert-select-star.py`、`check-postgres-client-fallback.sh`、`check-schema-governance-assets.py`、`check-sql-config-boundaries.py`、`check-sql-config-boundaries.sh`、`validate-flyway-schema.sh` |
 | API 与兼容 | `check-console-openapi-paths.py`、`check-openapi-breaking.sh`、`check-api-field-naming.py` |
 | Java 质量 | `check-empty-checks.py`、`check-java-control-flow.py`、`check-java-lombok-injection.py`、`check-java-logging-governance.py`、`check-java-readability.py`、`check-java-text-block-style.py`、`check-java-structured-string-concat.py`（增量阻止结构化多行模板拼接）、`check-java-suppression-registry.py`、`check-mapof-null-values.py`、`check-pipeline-summary-keys.py`（stage 摘要键 / 续跑回灌键 / 前端计数键契约）、`check-required-java-docs.sh` |
-| 测试完整性 | `check-e2e-run-completeness.sh`、`check-e2e-shard-coverage.sh`、`check-integration-test-coverage.py`、`check-module-test-coverage.sh`、`check-no-silent-disabled-tests.sh`、`check-test-conventions.py`（中文 `@DisplayName` 类级/方法级 + 测试方法命名，增量拦截）、`check-flaky-test-governance.py`、`check-diff-coverage.py`、`run-critical-mutation.sh`、`report-ci-quality-trends.py`、`scripts/sim/fix-fixture-xlsx.py --check`（四份 Sim 配置包 Excel schema 与内容约束） |
+| 测试完整性 | `check-e2e-run-completeness.sh`、`check-e2e-shard-coverage.sh`、`check-integration-test-coverage.py`、`check-module-test-coverage.sh`、`check-no-silent-disabled-tests.sh`、`check-test-conventions.py`（中文 `@DisplayName`、测试方法命名与 JDBC 多行 SQL，增量拦截）、`check-flaky-test-governance.py`、`check-diff-coverage.py`、`run-critical-mutation.sh`、`report-ci-quality-trends.py`、`scripts/sim/fix-fixture-xlsx.py --check`（四份 Sim 配置包 Excel schema 与内容约束） |
 | 安全与许可 | `check-dependency-licenses.sh`、`license-allowlist.sh`、`check-license-compliance.sh`、`check-sbom-sync.sh`、`check-trivy-ignore-expiry.py` |
 | 观测 | `check-helm-prometheusrule-sync.sh`、`check-log-lifecycle.sh`、`check-observability-contract.py` |
 
@@ -614,7 +614,7 @@ python3 -m unittest scripts.ci.tests.test_validate_flyway_schema
 
 ## `check-test-conventions.py`
 
-按 `docs/coding-conventions.md` §14.4 / §14.5 检查 `src/test/java` 下 Java 测试的两族约定：
+按 `docs/coding-conventions.md` §14.4、§14.5 和 §14.8 检查 `src/test/java` 下的 Java 测试代码。
 
 源码范围取 Git 已跟踪和未跟踪但未忽略的 Java 文件，覆盖新模块与嵌套 SDK；忽略目录中的本地备份不参与扫描。已跟踪源码不会因新增 `.gitignore` 规则漏检，Git 枚举失败会使检查失败。
 
@@ -625,11 +625,14 @@ python3 -m unittest scripts.ci.tests.test_validate_flyway_schema
 | `non-chinese-display` | `@DisplayName` 文本不含中文 |
 | `banned-method-name` | 方法名被禁形状：`test` / `test1` / `testXxx` / `test_xxx` / `xxx_test`（**硬失败，存量 0**） |
 | `non-preferred-method-name` | 方法名既不是 `shouldXxx...` 也不含下划线（纯 camelCase，走基线） |
+| `inline-jdbc-sql` | 显式声明的 `JdbcTemplate`、`JdbcOperations` 变量或 Console 的 `AbstractMutationIntegrationTest.jdbcTemplate` 调用 SQL 方法时，首参直接使用文本块 |
 
 实现要点：先把注释、字符串、字符与文本块掩码成等长空白（保留换行），再做括号配对与方法归属，
 因此 SQL 文本块里的 `{` / `}`、注释掉的 `@Test` 都不会干扰判定；注解块边界只认**括号深度为 0** 的
 `}` / `;` / `{`，否则 `@ValueSource(strings = {...})` 这类注解参数里的数组大括号会让已标注的方法
 被误报为缺失。`@DisplayName` 说明范围严格截止到注解右括号，不能借方法正文中的中文放过英文说明。只判形状与是否存在，不评判措辞质量。
+
+JDBC 规则利用掩码前记录的文本块起点，覆盖 `query`、`queryForObject`、`queryForList`、`queryForMap`、`queryForRowSet`、`update`、`batchUpdate` 和 `execute`。具名 SQL、注释和文档示例可通过。门禁自测验证新增违规会退出 1，合规样例退出 0。
 
 ```bash
 python3 scripts/ci/check-test-conventions.py --report
@@ -733,8 +736,9 @@ Full 和 Staging Gate 的 `java-governance` job 单独执行这些测试；业�
 忽略规则仍会检查，当前工作区已删除的文件不再要求报告。未跟踪的忽略目录（包括验证快照）不计入，
 真实源码的重复全限定名继续失败。该检查要求可用的 Git 工作树；Git 枚举失败时明确报错，不回退为目录扫描。
 `MyBatisSqlAnnotationConventionTest` 扫描 Java 生产和测试源码，禁止 MyBatis SQL 注解、Provider 注解及 `@SelectKey`；注释、字符串和其他同名注解不计入。
-`MapperStatusWriteConventionTest` 在该分片扫描全部 Mapper XML，禁止写语句的
-`SET`（包括 `ON CONFLICT ... DO UPDATE SET`）回退为固定状态字面量；查询中的共享生命周期集合另由 Mapper 契约测试与枚举精确对照。
+`MapperStatusWriteConventionTest` 由该分片执行，按 Git 文件清单扫描各模块的生产 Mapper XML，包含共享资源和 SQL 片段。
+守卫展开 `include`，识别动态 `set`、`trim prefix="SET"` 及常规 `UPDATE SET` 和 `ON CONFLICT ... DO UPDATE SET`。
+写入目标状态由 Java 参数提供。固定业务谓词可保留在 `WHERE` 或 `SELECT`，共享生命周期集合由 Mapper 契约测试与枚举精确对照。
 
 ```bash
 python3 scripts/ci/check-java-governance-test-coverage.py
@@ -1060,7 +1064,7 @@ Stage 5b 只启用具有专属名称 `[SIM:dispatch-stage5b]` 的 `tb/tb_api_fai
 | [check-sql-config-boundaries.sh](check-sql-config-boundaries.sh) | SQL 与配置边界。 |
 | [check-terminology-doc-sync.py](check-terminology-doc-sync.py) | 核心术语文档同步。 |
 | [check-test-config-sources.py](check-test-config-sources.py) | 测试配置事实来源。 |
-| [check-test-conventions.py](check-test-conventions.py) | 测试 @DisplayName 约定。 |
+| [check-test-conventions.py](check-test-conventions.py) | 检查测试显示名、方法命名和 JDBC 多行 SQL 传参。 |
 | [check-testcontainers-reuse-label.py](check-testcontainers-reuse-label.py) | Testcontainers 复用标签判定。 |
 | [check-trivy-ignore-expiry.py](check-trivy-ignore-expiry.py) | Trivy 忽略项有效期。 |
 | [check-utf8-encoding.py](check-utf8-encoding.py) | 仓库文本 UTF-8 编码。 |
