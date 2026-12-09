@@ -85,9 +85,24 @@ ok()    { printf "${GREEN}✅ %s${RESET}\n" "$*"; }
 info()  { printf "${BLUE}→  %s${RESET}\n" "$*"; }
 
 # ── 前置：所有增量检查共用同一个分支点 ────────────────────
-if ! BASE_COMMIT=$(git rev-parse --verify --end-of-options "${BASE_REF}^{commit}") ||
-   ! BASE_REF=$(git merge-base "$BASE_COMMIT" HEAD) ||
-   ! CHANGED_FILES=$(git diff --no-renames --name-only "$BASE_REF" HEAD --); then
+# pre-push hook 会传入实际待推提交与比较基线；直接调用时回退到当前 HEAD 与 --base 分支的合并基点。
+HEAD_COMMIT="${PRE_PUSH_HEAD:-$(git rev-parse HEAD)}"
+if ! git rev-parse --verify --end-of-options "${HEAD_COMMIT}^{commit}" >/dev/null 2>&1; then
+  printf '❌ 不通过 | code=PRE_PUSH_SCOPE | gate=推送变更范围识别 | group=governance | mode=enforce | exit_code=2 | action=fix_and_retry | reason=无法解析待推提交 %s\n' "$HEAD_COMMIT" >&2
+  exit 2
+fi
+if [[ -n "${PRE_PUSH_BASE:-}" ]]; then
+  BASE_COMMIT=$(git rev-parse --verify --end-of-options "${PRE_PUSH_BASE}^{commit}") || BASE_COMMIT=""
+  BASE_REF="$BASE_COMMIT"
+else
+  BASE_COMMIT=$(git rev-parse --verify --end-of-options "${BASE_REF}^{commit}") || BASE_COMMIT=""
+  [[ -n "$BASE_COMMIT" ]] && BASE_REF=$(git merge-base "$BASE_COMMIT" "$HEAD_COMMIT")
+fi
+if [[ -n "${BASE_REF:-}" ]] && ! git merge-base --is-ancestor "$BASE_REF" "$HEAD_COMMIT" 2>/dev/null; then
+  printf '❌ 不通过 | code=PRE_PUSH_SCOPE | gate=推送变更范围识别 | group=governance | mode=enforce | exit_code=2 | action=fix_and_retry | reason=比较基线 %s 不是待推提交 %s 的祖先，请先同步目标分支\n' "$BASE_REF" "$HEAD_COMMIT" >&2
+  exit 2
+fi
+if [[ -z "${BASE_REF:-}" ]] || ! CHANGED_FILES=$(git diff --no-renames --name-only "$BASE_REF" "$HEAD_COMMIT" --); then
   printf '❌ 不通过 | code=PRE_PUSH_SCOPE | gate=推送变更范围识别 | group=governance | mode=enforce | exit_code=2 | action=fix_and_retry | reason=无法计算分支差异，请同步目标分支或传入可用的 --base\n' >&2
   exit 2
 fi
@@ -98,7 +113,7 @@ if [[ -z "$CHANGED_FILES" ]]; then
 fi
 
 if ! SCOPE_JSON="$("$PYTHON_BIN" scripts/ci/detect-change-scope.py \
-  --base "$BASE_REF" --head HEAD --event-name pull_request --json)"; then
+  --base "$BASE_REF" --head "$HEAD_COMMIT" --event-name pull_request --json)"; then
   printf '❌ 不通过 | code=PRE_PUSH_SCOPE | gate=推送变更范围识别 | group=governance | mode=enforce | exit_code=2 | action=fix_and_retry | reason=无法安全计算增量门禁范围\n' >&2
   exit 2
 fi
@@ -119,7 +134,7 @@ CHANGED_FEATURE_SWITCH=$(echo "$CHANGED_FILES" | grep -E "^docs/runbook/feature-
 CHANGED_CONFIG_GOVERNANCE=$(echo "$CHANGED_FILES" | grep -E "(docs/runbook/config-governance-registry\.yml|batch-console-api/src/main/resources/config-governance-registry\.json|pom\.xml$)" || true)
 while IFS= read -r java_file; do
   [[ -z "$java_file" || ! -f "$java_file" ]] && continue
-  if grep -qE "@ConfigurationProperties|@RefreshScope|ConfigurationPropertiesRebinder" "$java_file"; then
+  if git show "$HEAD_COMMIT:$java_file" 2>/dev/null | grep -qE "@ConfigurationProperties|@RefreshScope|ConfigurationPropertiesRebinder"; then
     CHANGED_CONFIG_GOVERNANCE+="$java_file"$'\n'
   fi
 done <<< "$CHANGED_JAVA"
@@ -133,7 +148,7 @@ if scope_has java || scope_has maven; then
 fi
 # 治理入口自身的改动需要本地复跑架构/约定测试。PR/Full 工作流的接线改动不再触发本地全量
 # 治理：这些 YAML 不参与 Java 编译或测试执行，对应的在线 job 会在同一 PR 里真实运行。
-CHANGED_JAVA_GOVERNANCE_EXPLICIT=$(echo "$CHANGED_FILES" | grep -E "^scripts/ci/(check-java-governance-test-coverage\.py|run-java-governance-tests\.sh)$" || true)
+CHANGED_JAVA_GOVERNANCE_EXPLICIT=$(echo "$CHANGED_FILES" | grep -E "^scripts/ci/(check-java-governance-test-coverage\.py|run-java-governance-tests\.sh)$|^.*/src/main/resources/mapper/.*\.xml$" || true)
 if [[ -n "$CHANGED_JAVA_GOVERNANCE_EXPLICIT" ]]; then
   if [[ -n "$CHANGED_JAVA_GOVERNANCE" ]]; then
     CHANGED_JAVA_GOVERNANCE+=$'\n'"$CHANGED_JAVA_GOVERNANCE_EXPLICIT"
@@ -153,6 +168,24 @@ info "  统一变更分组: ${CHANGE_SCOPES}"
 echo ""
 
 errors=0
+
+# 所有读取源码/工作树的静态检查在待推提交的隔离快照中执行，避免“当前工作树通过、待推提交失败”
+# 或反之。Maven 构建随后复用独立的构建工作树。
+SNAPSHOT_WORKTREE="$ROOT/.git/pre-push-snapshot-checks"
+cleanup_snapshot_worktree() {
+  cd "$ROOT" 2>/dev/null || true
+  git worktree remove --force "$SNAPSHOT_WORKTREE" >/dev/null 2>&1 || true
+}
+trap cleanup_snapshot_worktree EXIT
+if [[ -e "$SNAPSHOT_WORKTREE" ]]; then
+  git worktree remove --force "$SNAPSHOT_WORKTREE" >/dev/null 2>&1 || rm -rf "$SNAPSHOT_WORKTREE"
+fi
+if ! git worktree add --detach -q "$SNAPSHOT_WORKTREE" "$HEAD_COMMIT"; then
+  fail "无法创建待推提交快照工作树"
+else
+  info "静态检查快照: $HEAD_COMMIT"
+  cd "$SNAPSHOT_WORKTREE" || fail "无法进入待推提交快照工作树"
+fi
 
 # ═════════════════════════════════════════════════════════
 # 检查 0:轻量契约门禁(与 CI static-checks 对齐)
@@ -239,10 +272,15 @@ fi
 READABILITY_INVENTORY="docs/stats/java-readability-inventory.md"
 if [[ -n "$CHANGED_JAVA" || "$CHANGED_FILES" == *"$READABILITY_INVENTORY"* ]]; then
   if [[ -f "scripts/ci/report-java-readability-inventory.py" && -f "$READABILITY_INVENTORY" ]]; then
-    if "$PYTHON_BIN" scripts/ci/report-java-readability-inventory.py --output "$READABILITY_INVENTORY"; then
-      if git diff --quiet -- "$READABILITY_INVENTORY"; then
+    # 在待推快照内生成并与该提交比较；仅当主工作树就在同一提交时，才把刷新结果写回供提交。
+    if ( cd "$SNAPSHOT_WORKTREE" && "$PYTHON_BIN" scripts/ci/report-java-readability-inventory.py \
+        --output "$READABILITY_INVENTORY" ); then
+      if git -C "$SNAPSHOT_WORKTREE" diff --quiet -- "$READABILITY_INVENTORY"; then
         ok "Java readability inventory 已同步"
       else
+        if [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$HEAD_COMMIT" ]]; then
+          cp "$SNAPSHOT_WORKTREE/$READABILITY_INVENTORY" "$ROOT/$READABILITY_INVENTORY"
+        fi
         fail "Java readability inventory 已自动刷新,请 git add/commit 后再 push:$READABILITY_INVENTORY"
       fi
     else
@@ -296,7 +334,7 @@ if [[ -n "$CHANGED_JAVA" ]]; then
   for f in $CHANGED_JAVA; do
     [[ -f "$f" ]] || continue
     # 跳过 test 文件的某些检查会单独标记
-    git diff -w -U0 "$BASE_REF...HEAD" -- "$f" 2>/dev/null | \
+    git diff -w -U0 "$BASE_REF...$HEAD_COMMIT" -- "$f" 2>/dev/null | \
       awk -v file="$f" '
         /^@@/ {
           # @@ -a,b +c,d @@ 格式
@@ -449,7 +487,7 @@ if [[ -n "$CHANGED_CTL" ]]; then
   API_CONTRACT_CTL=""
   while IFS= read -r ctl; do
     [[ -z "$ctl" ]] && continue
-    if git diff -w -U0 "$BASE_REF...HEAD" -- "$ctl" | grep -E \
+    if git diff -w -U0 "$BASE_REF...$HEAD_COMMIT" -- "$ctl" | grep -E \
           '^[+-][^+-].*@(RequestMapping|GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping|RequestBody|PathVariable|RequestParam|RequestHeader)|^[+-][^+-].*public[[:space:]]+(void|[A-Za-z_][A-Za-z0-9_]*(<[^(){};]*>)?(\[\])?)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(' \
           >/dev/null; then
       API_CONTRACT_CTL+="$ctl"$'\n'
@@ -532,6 +570,9 @@ if [[ -n "$CHANGED_FLYWAY" ]]; then
   echo ""
 fi
 
+# 静态检查结束，回到主工作树执行 Maven 构建。
+cd "$ROOT" || exit 2
+
 # ═════════════════════════════════════════════════════════
 # 检查 4：增量编译与架构/约定守卫
 # ═════════════════════════════════════════════════════════
@@ -593,7 +634,7 @@ run_maven_checks() {
     export MAVEN_ARGS="${MAVEN_ARGS:-} -T 1C"
   fi
 
-  revision=$(git rev-parse HEAD) || { fail "无法读取待构建提交"; return; }
+  revision="$HEAD_COMMIT"
   common_dir=$(git rev-parse --path-format=absolute --git-common-dir) || { fail "无法定位 Git 公共目录"; return; }
   common_dir=$(cd "$common_dir" && pwd -P) || { fail "无法访问 Git 公共目录"; return; }
   cache_worktree="$common_dir/pre-push-maven-worktree"

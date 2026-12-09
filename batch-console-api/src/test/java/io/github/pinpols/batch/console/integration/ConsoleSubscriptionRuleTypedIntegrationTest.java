@@ -118,10 +118,11 @@ class ConsoleSubscriptionRuleTypedIntegrationTest extends AbstractMutationIntegr
     @DisplayName("停用或软删除渠道时保留并停用规则，数据库拒绝跨租户和缺失渠道引用")
     void shouldPreserveRulesWithoutDeliveryWhenChannelBecomesUnavailable(boolean delete) {
         String tenant = "rule-channel-" + Long.toUnsignedString(System.nanoTime());
-        jdbcTemplate.update("""
+        String insertNotificationChannelSql = """
                 INSERT INTO batch.notification_channel (tenant_id, channel_code, channel_name, channel_type)
                 VALUES (?, 'ops', '通知渠道', 'EMAIL')
-                """, tenant);
+                """;
+        jdbcTemplate.update(insertNotificationChannelSql, tenant);
         String ruleSql = """
                 INSERT INTO batch.subscription_rule (tenant_id, rule_name, channel_code, event_types)
                 VALUES (?, 'ops-rule', ?, 'JOB_SUCCESS')

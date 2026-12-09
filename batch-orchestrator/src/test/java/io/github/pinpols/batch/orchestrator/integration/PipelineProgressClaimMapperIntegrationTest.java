@@ -130,50 +130,59 @@ class PipelineProgressClaimMapperIntegrationTest extends AbstractIntegrationTest
     @DisplayName("同阶段并行分片共享 step_code 时两分片均可见；较新分片先完成后仍在跑的较旧分片不漏报")
     void shouldKeepAllParallelShardsVisible_evenAfterNewerShardCompletes() {
         String tenant = "parallel-shards-" + UUID.randomUUID();
-        Long definition = jdbc.queryForObject("""
+        String insertJobDefinitionSql = """
                 insert into batch.job_definition(tenant_id,job_code,job_name,job_type,schedule_type,timezone)
                 values (?,'SHARD_JOB','ShardJob','GENERAL','MANUAL','Asia/Shanghai') returning id
-                """, Long.class, tenant);
-        Long job = jdbc.queryForObject("""
+                """;
+        Long definition = jdbc.queryForObject(insertJobDefinitionSql, Long.class, tenant);
+        String insertJobInstanceSql = """
                 insert into batch.job_instance(tenant_id,job_definition_id,job_code,instance_no,biz_date,
                   trigger_type,instance_status,priority,dedup_key)
                 values (?,?,'SHARD_JOB','SHARD_JOB',current_date,'MANUAL','RUNNING',5,'SHARD_JOB') returning id
-                """, Long.class, tenant, definition);
-        Long partition1 = jdbc.queryForObject("""
+                """;
+        Long job = jdbc.queryForObject(insertJobInstanceSql, Long.class, tenant, definition);
+        String insertFirstPartitionSql = """
                 insert into batch.job_partition(tenant_id,job_instance_id,job_instance_biz_date,partition_no,
                   partition_status,worker_code,lease_expire_at,current_invocation_id)
                 values (?,?,current_date,0,'RUNNING','worker-a',current_timestamp+interval '5 minutes','inv-1')
                 returning id
-                """, Long.class, tenant, job);
-        Long partition2 = jdbc.queryForObject("""
+                """;
+        Long partition1 = jdbc.queryForObject(insertFirstPartitionSql, Long.class, tenant, job);
+        String insertSecondPartitionSql = """
                 insert into batch.job_partition(tenant_id,job_instance_id,job_instance_biz_date,partition_no,
                   partition_status,worker_code,lease_expire_at,current_invocation_id)
                 values (?,?,current_date,1,'RUNNING','worker-b',current_timestamp+interval '5 minutes','inv-2')
                 returning id
-                """, Long.class, tenant, job);
-        Long task1 = jdbc.queryForObject("""
+                """;
+        Long partition2 = jdbc.queryForObject(insertSecondPartitionSql, Long.class, tenant, job);
+        String insertFirstTaskSql = """
                 insert into batch.job_task(tenant_id,job_instance_id,job_instance_biz_date,job_partition_id,
                   task_type,task_seq,task_status,assigned_worker_code)
                 values (?,?,current_date,?,'EXECUTION',1,'RUNNING','worker-a') returning id
-                """, Long.class, tenant, job, partition1);
-        Long task2 = jdbc.queryForObject("""
+                """;
+        Long task1 = jdbc.queryForObject(insertFirstTaskSql, Long.class, tenant, job, partition1);
+        String insertSecondTaskSql = """
                 insert into batch.job_task(tenant_id,job_instance_id,job_instance_biz_date,job_partition_id,
                   task_type,task_seq,task_status,assigned_worker_code)
                 values (?,?,current_date,?,'EXECUTION',2,'RUNNING','worker-b') returning id
-                """, Long.class, tenant, job, partition2);
-        Long pipeline = jdbc.queryForObject("""
+                """;
+        Long task2 = jdbc.queryForObject(insertSecondTaskSql, Long.class, tenant, job, partition2);
+        String insertPipelineInstanceSql = """
                 insert into batch.pipeline_instance(tenant_id,system_pipeline_code,system_pipeline_version,
                   job_code,pipeline_type,related_job_instance_id,run_status)
                 values (?,'IMPORT',1,'SHARD_JOB','IMPORT',?,'RUNNING') returning id
-                """, Long.class, tenant, job);
-        Long stepRun1 = jdbc.queryForObject("""
+                """;
+        Long pipeline = jdbc.queryForObject(insertPipelineInstanceSql, Long.class, tenant, job);
+        String insertFirstStepRunSql = """
                 insert into batch.pipeline_step_run(pipeline_instance_id,step_code,stage_code,run_seq,step_status)
                 values (?,'load','LOAD',1,'RUNNING') returning id
-                """, Long.class, pipeline);
-        Long stepRun2 = jdbc.queryForObject("""
+                """;
+        Long stepRun1 = jdbc.queryForObject(insertFirstStepRunSql, Long.class, pipeline);
+        String insertSecondStepRunSql = """
                 insert into batch.pipeline_step_run(pipeline_instance_id,step_code,stage_code,run_seq,step_status)
                 values (?,'load','LOAD',2,'RUNNING') returning id
-                """, Long.class, pipeline);
+                """;
+        Long stepRun2 = jdbc.queryForObject(insertSecondStepRunSql, Long.class, pipeline);
 
         cache.publish(
                 tenant,

@@ -100,13 +100,14 @@ class FileDispatchReceiptPollClaimIntegrationTest {
         """;
         jdbc.execute(createDispatchRecordSql);
         // 与 V398 相同的部分索引：用于验证强制通用计划时的实际领取计划。
-        jdbc.execute("""
+        String createReceiptPollDueIndexSql = """
         create index idx_file_dispatch_record_receipt_poll_due
             on batch.file_dispatch_record (
                 receipt_poll_due_at asc nulls first, dispatched_at asc,
                 tenant_id, file_id, channel_code)
             where dispatch_status = 'SENT' and receipt_status = 'PENDING'
-        """);
+        """;
+        jdbc.execute(createReceiptPollDueIndexSql);
         Configuration configuration =
                 new Configuration(new Environment("it", new JdbcTransactionFactory(), dataSource));
         try (InputStream xml = Resources.getResourceAsStream("mapper/FileDispatchMapper.xml")) {
@@ -212,11 +213,13 @@ class FileDispatchReceiptPollClaimIntegrationTest {
         int updated = withRepository(r -> r.markAcked(SLOW_TENANT, fileId, "CH-SLOW", "receipt-sync"));
 
         assertThat(updated).isEqualTo(1);
-        assertThat(jdbc.queryForObject("""
+        String selectDispatchStatusSql = """
         select dispatch_status from batch.file_dispatch_record
         where tenant_id = ? and file_id = ? and channel_code = ?
-        """, String.class, SLOW_TENANT, fileId, "CH-SLOW"))
-                .isEqualTo("ACKED");
+        """;
+        String dispatchStatus =
+                jdbc.queryForObject(selectDispatchStatusSql, String.class, SLOW_TENANT, fileId, "CH-SLOW");
+        assertThat(dispatchStatus).isEqualTo("ACKED");
     }
 
     @Test

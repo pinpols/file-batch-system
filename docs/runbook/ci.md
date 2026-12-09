@@ -90,7 +90,7 @@ CodeQL 的 `CodeQL Java security analysis` 只有在 `codeql.yml` 已于 main �
 ## 关键设计
 
 - **新增静态检查脚本准入**：新增 `scripts/ci/check-*.py` 必须声明 `# 扫描域：...` 和 `# 独立规则：...` 或 `# 合并组：...`；`check-script-governance.py` 在 PR/Full Gate 拦截未声明的新脚本，一次性问题优先扩展现有检查。
-- **治理基线扩张必须显式审批**：已清零的 JCON、直接配置 Key 与测试 @DisplayName 基线已删除，缺少基线时按 0 增量硬门禁执行；新增/调高基线仍须在 `check-governance-baseline-expansion.py` 的审批清单登记 owner、理由、复核日期和移除条件，且 JSON 计数必须匹配批准值；空基线必须删除。精确治理文件变更进入 `ci` 范围，普通 Markdown 不因此触发 CI 专项守卫。
+- **治理基线扩张必须显式审批**：已清零的 JCON、直接配置 Key 与测试代码约定基线已删除，缺少基线时按 0 增量硬门禁执行；新增/调高基线仍须在 `check-governance-baseline-expansion.py` 的审批清单登记 owner、理由、复核日期和移除条件，且 JSON 计数必须匹配批准值；空基线必须删除。精确治理文件变更进入 `ci` 范围，普通 Markdown 不因此触发 CI 专项守卫。
 
 - **feature 分支自己 push 不跑任何 gate** — 开发可频繁推送无成本,门禁压力全在 PR 时
 - **直推 main 跳过 pr-gate**(无审查),但 `full-ci-gate` 仍回退回归
@@ -142,7 +142,7 @@ gh pr create --base main --head revert/main-broken-<short-sha> --title "revert: 
 | **E2E suite** | 不运行，由合入后门禁回退 | Full 和 Staging 的 49 个测试类分别拆为 19 个 shard，E2E 矩阵最多同时运行 16 片；Push 进程恢复与启动崩溃恢复分别执行，Workflow 补跑和恢复长类按方法分片，filesystem 后端独立片显式启用对应配置；分片耗时和排队情况待 CI 验证 |
 | **Hadolint / Trivy SBOM 与配置扫描** | ❌ 不跑 | ✅ 跑 |
 | **文本 UTF-8 编码** | PR 相对目标分支扫描变更文本 | 全仓扫描 |
-| **测试约定（`@DisplayName` + 方法命名）** | 缺少基线时按 0 增量硬门禁（中文 `@DisplayName` 类级/方法级；方法名只接受 `shouldXxx_whenYyy` / `方法名_条件_预期`，禁用形状直接失败） | 同一门禁全量复核 |
+| **Java 测试代码约定** | 缺少基线时按零缺口执行。检查类级和方法级中文 `@DisplayName`、测试方法命名，以及 JDBC 调用直接传入多行 SQL 文本块 | 同一门禁全量复核 |
 | **运行时 UTF-8 配置** | Java / SDK / config / CI 变更时核对 Compose、Dockerfile、Helm、Testcontainers | 全量核对 |
 
 ### PR 单元分片路由
@@ -233,10 +233,10 @@ Console 认证契约勘误把 OpenAPI 中的旧 Bearer／Basic 声明改为现�
 | Sim 配置包 Excel schema | `python3 scripts/sim/fix-fixture-xlsx.py --check` | 本地：权威 Java schema、四份工作簿或生成/修复脚本变更；PR：Java/test/script/CI 域；Full Gate：全量 |
 
 > 约定/架构守护（`*ArchTest`、`*ConventionTest`，如 `RepositoryMapReturnConventionTest`、`PositionalArgsConventionTest`）
-> 由 PR / Full / Staging 的 `java-governance` job 独立执行，业务 unit/IT 显式排除这两类后缀。
+> 由 PR / Full / Staging 的 `java-governance` job 独立执行，业务 unit/IT 显式排除这两类后缀。PR 由 `governance-required` 决定是否运行（Java、构建输入、迁移、API、测试、配置与未知路径）；纯 workflow 或普通 CI 脚本不再启动 Maven 治理。聚合 job 对“应运行但 skipped”判失败。
 > `check-java-governance-test-coverage.py --verify-reports` 要求每个源码类都产生 Surefire XML，零用例或漏跑会阻断。
 > E2E 静态与运行完整性守卫的正反例由 `PR_E2E_SHARD_COVERAGE_TEST` 在 Java/CI 域触发，`FULL_E2E_SHARD_COVERAGE_TEST` 在 Full Gate 执行；方法分片还核对每个指定方法的报告与跳过状态；参数化调用检查报告中序号连续，但不推断参数源预期总次数。
-> `MapperStatusWriteConventionTest` 扫描各应用模块的 Mapper XML，禁止普通 `UPDATE SET` 与 `ON CONFLICT ... DO UPDATE SET` 固定写入状态字面量；使用 `bash scripts/ci/run-java-governance-tests.sh` 执行。它不审查 `WHERE` / `SELECT` 的业务状态集合，共享生命周期还需 Mapper 契约测试，专项业务筛选由专项测试维护。
+> 使用 `bash scripts/ci/run-java-governance-tests.sh` 运行 `MapperStatusWriteConventionTest`。执行入口从 Git 中的治理测试源码推导 Maven 模块并核对每个测试的报告。Mapper 守卫从 Git 清单读取各模块的生产 Mapper XML，展开共享 SQL 片段，校验普通和动态 `SET` 的目标状态由 Java 参数传入。共享生命周期条件由 Mapper 契约测试验证，专用业务筛选由专项测试维护。
 > `ServiceEntryGuardArchTest` 按入口语义验证核心服务入口 fail-safe 行为；Orchestrator `ControllerPersistenceBoundaryArchTest` 与 Console `LayerBoundaryArchTest` 分别禁止 Controller/Web 直连 Mapper/Repository；Orchestrator 与 Console 的 `EntityModelNamingArchTest` 强制领域 `entity` 包只含 `XxxEntity`；`EntityApiBoundaryArchTest` 强制 Orchestrator 与 Console HTTP 方法签名不暴露 Entity，零豁免。Controller/Service/Entity 分层规范见 `docs/coding-conventions.md` §4.1.1、§6.3、§8.2.10。执行入口：`bash scripts/ci/run-java-governance-tests.sh`。
 > `PositionalArgsConventionTest` 还守护已治理 Query 不回退为多 `null` 位置构造，并确保状态型参数对象不重新暴露通用 Builder 或公共全参构造器；语义上是否应纳入受控工厂集合仍由代码审查决定。
 > 同一测试还按当前 PR 的变更行检查生产 Java 方法实参与 `return` 的三层以上嵌套调用；短 fluent receiver、lambda 函数体、测试代码和未变更历史代码排除。
@@ -288,8 +288,8 @@ Shell 可移植性守卫（`check-shell-portability.py`，Bash 3.2 + Linux 一�
 避免路径迁移后读取仍在索引中的已删除文件而中断；本地显式文件检查采用相同边界。
 此过滤不改变兼容规则或未跟踪文件覆盖，回归入口见 [CI 脚本说明](../../scripts/ci/README.md)。合并后的守卫额外覆盖无扩展名的 `.githooks/pre-commit` 和 `.githooks/pre-push`。
 
-- `pre-commit` 按暂存文件域路由，尽量只扫暂存命中的文件；CI 仍保留全量扫描。
-- `pre-push` 使用目标分支与 HEAD 的共同祖先，增量 Java 约定守卫沿用这一基线。无法读取目标或共同祖先时中止，提示同步目标分支或显式传入 `--base`。
+- `pre-commit` 的 Mapper 状态守卫在 `git write-tree` 生成的索引快照 worktree 中执行，覆盖 `src/main/resources/mapper/**` 共享片段；`pre-commit` 以 Git 索引为准路由，尽量只扫暂存命中的文件；删除与改名两侧都参与分域。Java 文件存在同路径未暂存修改时明确失败并提示 `git add` 或 `git stash push --keep-index`，Spotless 只格式化暂存 Java 所属模块并仅回写暂存路径。CI 仍保留全量扫描。
+- `pre-push` 的静态检查在待推 SHA 的隔离 worktree 中执行，Maven 构建使用独立工作树；可读性清单从快照生成，仅当主工作树就是该提交时写回。读取 stdin 中每条待推 ref 的实际 SHA：已有远端分支以远端 tip 为基线，新分支以 `origin/main` 共同祖先为基线，同一 SHA/基线只检查一次；检查器接受显式 `--head` 与 `PRE_PUSH_HEAD/PRE_PUSH_BASE`，不再固定当前 `HEAD`。无法读取基线或基线不是祖先时中止。
 - pre-push 的 Java 全限定类型检查使用提交版源码识别实际代码，注释、普通字符串和文本块不视为类型引用；扫描失败按门禁失败处理。
 - 两个 hook 复用 `detect-change-scope.py`：pre-commit 使用 `--staged`，pre-push 使用 `--base/--head`；相同 scope 名称作为按需路由依据，不再独立维护第二套域分类。
 - hook 统一使用 `run-gate.sh` / `gate-result.sh` 的 `enforce`、`report`、`ignore` 控制；分组或单门禁覆盖只影响本地 hook，不得用于放宽 CI required checks。

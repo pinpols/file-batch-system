@@ -191,6 +191,7 @@ jobs:
             scripts/ci/tests/test_console_api_readiness.py \
             scripts/ci/tests/test_pre_push_module_selection.py \
             scripts/ci/tests/test_pre_push_environment.py \
+            scripts/ci/tests/test_git_hooks.py \
             scripts/ci/tests/test_pr_coverage_integration.py \
             scripts/ci/tests/test_full_orchestrator_shards.py \
             scripts/ci/tests/test_report_ci_quality_trends.py \
@@ -340,13 +341,13 @@ jobs:
         shell: bash
         run: bash scripts/ci/run-gate.sh FULL_PIPELINE_SUMMARY_KEYS_TEST "Pipeline 摘要键契约门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_pipeline_summary_keys.py
 
-      - name: Verify test @DisplayName conventions
+      - name: Verify Java test code conventions
         shell: bash
-        run: bash scripts/ci/run-gate.sh FULL_TEST_CONVENTIONS "测试 @DisplayName 约定" -- python3 scripts/ci/check-test-conventions.py --check-baseline docs/governance/test-conventions-baseline.txt
+        run: bash scripts/ci/run-gate.sh FULL_TEST_CONVENTIONS "测试代码约定" -- python3 scripts/ci/check-test-conventions.py --check-baseline docs/governance/test-conventions-baseline.txt
 
       - name: Test test-convention checker
         shell: bash
-        run: bash scripts/ci/run-gate.sh FULL_TEST_CONVENTIONS_TEST "测试 @DisplayName 约定门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_test_conventions.py
+        run: bash scripts/ci/run-gate.sh FULL_TEST_CONVENTIONS_TEST "测试代码约定门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_test_conventions.py
 
       - name: Verify Java text block style
         shell: bash

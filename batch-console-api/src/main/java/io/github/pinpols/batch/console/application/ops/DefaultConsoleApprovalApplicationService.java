@@ -92,7 +92,7 @@ public class DefaultConsoleApprovalApplicationService implements ConsoleApproval
         ApprovalRecord approvalRecord = recordResponse.getRecord();
         String status = approvalRecord.getApprovalStatus();
         // EXECUTED:已完成,幂等返回。REJECTED:反动作冲突 → 409。
-        if ("EXECUTED".equalsIgnoreCase(status)) {
+        if (ApprovalCommandStatus.EXECUTED.code().equalsIgnoreCase(status)) {
             return approvalNo;
         }
         if (ApprovalCommandStatus.REJECTED.code().equalsIgnoreCase(status)) {
@@ -107,10 +107,10 @@ public class DefaultConsoleApprovalApplicationService implements ConsoleApproval
             ApprovalDecision decision = approveRemote(tenantId, approvalNo, operatorId, reason);
             requireMatchingDecision(tenantId, approvalNo, approvalRecord, decision);
             String actualStatus = decision.approvalStatus();
-            if ("EXECUTED".equalsIgnoreCase(actualStatus)) {
+            if (ApprovalCommandStatus.EXECUTED.code().equalsIgnoreCase(actualStatus)) {
                 return approvalNo;
             }
-            if (!"APPROVED".equalsIgnoreCase(actualStatus)) {
+            if (!ApprovalCommandStatus.APPROVED.code().equalsIgnoreCase(actualStatus)) {
                 throw decisionConflict(approvalNo, actualStatus);
             }
             approvalRecord.setApproverId(decision.approverId());
@@ -256,13 +256,19 @@ public class DefaultConsoleApprovalApplicationService implements ConsoleApproval
     @Override
     public List<ConsoleBatchApprovalResultResponse> batchApprove(
             String tenantId, List<String> approvalNos, String operatorId, String reason) {
-        return decideBatch(approvalNos, "APPROVED", approvalNo -> approve(tenantId, approvalNo, operatorId, reason));
+        return decideBatch(
+                approvalNos,
+                ApprovalCommandStatus.APPROVED.code(),
+                approvalNo -> approve(tenantId, approvalNo, operatorId, reason));
     }
 
     @Override
     public List<ConsoleBatchApprovalResultResponse> batchReject(
             String tenantId, List<String> approvalNos, String operatorId, String reason) {
-        return decideBatch(approvalNos, "REJECTED", approvalNo -> reject(tenantId, approvalNo, operatorId, reason));
+        return decideBatch(
+                approvalNos,
+                ApprovalCommandStatus.REJECTED.code(),
+                approvalNo -> reject(tenantId, approvalNo, operatorId, reason));
     }
 
     private List<ConsoleBatchApprovalResultResponse> decideBatch(

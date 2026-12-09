@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-# 用途：测试 @DisplayName 约定。
+# 用途：检查 Java 测试代码约定。
 # 用法：在仓库根目录执行 python3 scripts/ci/check-test-conventions.py；参数与前置环境见下方说明及所属 README。
-"""测试约定守护：``@DisplayName`` 与方法命名的存量报告与增量拦截。
+"""测试代码约定的存量报告与增量拦截。
 
 口径见 ``docs/coding-conventions.md`` §14.4 / §14.5 —— 全项目统一：类级与方法级都要中文
 ``@DisplayName``；测试方法名只接受 ``shouldXxx_whenYyy`` 或 ``方法名_条件_预期结果`` 两种形状。
-覆盖 ``src/test/java`` 下的 Java 测试源码，检查五类缺口：
+覆盖 ``src/test/java`` 下的 Java 测试源码：
 
 * ``missing-class-display``     —— 含测试方法的类没有类级 ``@DisplayName``；
 * ``missing-method-display``    —— ``@Test`` / ``@ParameterizedTest`` / ``@RepeatedTest`` /
   ``@TestFactory`` 方法没有 ``@DisplayName``；
 * ``non-chinese-display``       —— ``@DisplayName`` 文本不含中文；
 * ``banned-method-name``        —— 方法名是被禁形状（``testXxx`` / ``test1`` / ``xxx_test``）；
-* ``non-preferred-method-name`` —— 方法名既不是 ``shouldXxx...`` 也不含下划线（纯 camelCase）。
+* ``non-preferred-method-name`` —— 方法名既不是 ``shouldXxx...`` 也不含下划线（纯 camelCase）；
+* ``inline-jdbc-sql`` —— JDBC 测试调用的第一个实参直接使用 SQL 文本块（§14.8）。
 
-两类缺口都要求**最终全部补齐**（终态基线为空）；``docs/governance/test-conventions-baseline.txt``
+所有缺口都要求**最终全部补齐**（终态基线为空）；``docs/governance/test-conventions-baseline.txt``
 只是分批实施的顺序装置，避免历史存量阻断无关 PR（标识忽略行号漂移）。
 
 * ``--report``（默认行为）输出人读快照，恒以 0 退出，不阻断历史存量；
@@ -38,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+from bisect import bisect_left
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,6 +61,26 @@ MISSING_METHOD = "missing-method-display"
 NON_CHINESE = "non-chinese-display"
 BANNED_NAME = "banned-method-name"
 NON_PREFERRED_NAME = "non-preferred-method-name"
+INLINE_JDBC_SQL = "inline-jdbc-sql"
+
+JAVA_IDENTIFIER = r"[A-Za-z_$][\w$]*"
+JDBC_TYPE = r"(?:JdbcTemplate|JdbcOperations)"
+JDBC_DECLARATION = re.compile(
+    rf"\b{JDBC_TYPE}\s+({JAVA_IDENTIFIER})\s*(?=[,;)=])"
+)
+INHERITABLE_JDBC_FIELD = re.compile(
+    rf"\b(?:public|protected)\s+(?:(?:static|final|volatile|transient)\s+)*"
+    rf"(?:org\.springframework\.jdbc\.core\.)?{JDBC_TYPE}\s+({JAVA_IDENTIFIER})\s*(?=[;=])"
+)
+JAVA_PACKAGE = re.compile(r"\bpackage\s+([\w.]+)\s*;")
+JAVA_IMPORT = re.compile(r"\bimport\s+([\w.]+)\s*;")
+JAVA_SUPERCLASS = re.compile(
+    rf"\bclass\s+({JAVA_IDENTIFIER})(?:\s*<[^{{}};]*?>)?\s+extends\s+([\w.$]+)"
+)
+JDBC_SQL_CALL = re.compile(
+    rf"(?<![\w$])({JAVA_IDENTIFIER})\s*\.\s*"
+    r"(query|queryForObject|queryForList|queryForMap|queryForRowSet|update|batchUpdate|execute)\s*\("
+)
 
 # 禁用形状：test / test1 / testXxx / test_xxx / xxx_test（docs/coding-conventions.md §14.4）。
 BANNED_METHOD_NAME = re.compile(r"^(?:test|test\d+|test_.+|test[A-Z].*|.+_test)$")
@@ -71,6 +93,7 @@ KIND_LABEL = {
     NON_CHINESE: "@DisplayName 不含中文",
     BANNED_NAME: "测试方法名是被禁形状",
     NON_PREFERRED_NAME: "测试方法名非首选形状(纯 camelCase)",
+    INLINE_JDBC_SQL: "JDBC 多行 SQL 应先赋给具名变量",
 }
 
 
@@ -106,7 +129,7 @@ class ClassNode:
     parent: int | None
 
 
-def mask_java(text: str) -> str:
+def mask_java(text: str, text_block_starts: list[int] | None = None) -> str:
     """把注释/字符串/字符/文本块替换成等长空白（保留换行），使括号匹配与位置扫描不被字面量干扰。"""
     out = list(text)
     i, n = 0, len(text)
@@ -126,6 +149,8 @@ def mask_java(text: str) -> str:
                 i += 2
                 continue
             if text[i : i + 3] == '"""':
+                if text_block_starts is not None:
+                    text_block_starts.append(i)
                 out[i] = out[i + 1] = out[i + 2] = " "
                 state = "textblock"
                 i += 3
@@ -151,6 +176,10 @@ def mask_java(text: str) -> str:
             continue
 
         if state == "textblock":
+            if ch == "\\" and nxt and nxt != "\n":
+                out[i] = out[i + 1] = " "
+                i += 2
+                continue
             if text[i : i + 3] == '"""':
                 out[i] = out[i + 1] = out[i + 2] = " "
                 state = "code"
@@ -317,14 +346,93 @@ def line_of(text: str, position: int) -> int:
     return text.count("\n", 0, position) + 1
 
 
-def scan_file(path: Path, rel: str) -> list[Finding]:
-    text = path.read_text(encoding="utf-8")
-    masked = mask_java(text)
-    nodes = class_nodes(masked)
-    if not nodes:
-        return []
+def superclass_names(masked: str) -> dict[str, str]:
+    package = JAVA_PACKAGE.search(masked)
+    prefix = f"{package.group(1)}." if package else ""
+    imports = {name.rsplit(".", 1)[-1]: name for name in JAVA_IMPORT.findall(masked)}
+    return {
+        child: name if "." in name else imports.get(name, prefix + name)
+        for child, name in JAVA_SUPERCLASS.findall(masked)
+    }
 
+
+def inherited_jdbc_fields(
+    masked: str, sources: dict[str, list[Path]], cache: dict[Path, tuple[set[str], str | None]]
+) -> set[str]:
+    receivers: set[str] = set()
+    pending = list(superclass_names(masked).values())
+    visited: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        matches = sources.get(name, [])
+        if len(matches) != 1:
+            continue
+        parent = matches[0]
+        if parent not in cache:
+            declaration = mask_java(parent.read_text(encoding="utf-8"))
+            fields = set()
+            for node in class_nodes(declaration):
+                if node.parent is not None or node.name != parent.stem:
+                    continue
+                for field in INHERITABLE_JDBC_FIELD.finditer(declaration, node.body_start, node.body_end):
+                    before = declaration[node.body_start : field.start()]
+                    if before.count("{") - before.count("}") == 1:
+                        fields.add(field.group(1))
+            cache[parent] = (fields, superclass_names(declaration).get(parent.stem))
+        fields, ancestor = cache[parent]
+        receivers.update(fields)
+        if ancestor is not None:
+            pending.append(ancestor)
+    return receivers
+
+
+def inline_jdbc_sql_findings(
+    masked: str, text_block_starts: list[int], rel: str, inherited_receivers: set[str]
+) -> list[Finding]:
+    if not text_block_starts:
+        return []
+    receivers = set(JDBC_DECLARATION.findall(masked)) | inherited_receivers
+    if not receivers:
+        return []
     findings: list[Finding] = []
+    occurrences: dict[str, int] = {}
+    for call in JDBC_SQL_CALL.finditer(masked):
+        receiver, method = call.groups()
+        if receiver not in receivers:
+            continue
+        block_index = bisect_left(text_block_starts, call.end())
+        if block_index == len(text_block_starts):
+            break
+        block_start = text_block_starts[block_index]
+        if masked[call.end() : block_start].strip():
+            continue
+        name = f"{receiver}.{method}"
+        occurrences[name] = occurrences.get(name, 0) + 1
+        qualified = f"{name}#{occurrences[name]}"
+        findings.append(Finding(INLINE_JDBC_SQL, rel, qualified, line_of(masked, call.start())))
+    return findings
+
+
+def scan_file(
+    path: Path,
+    rel: str,
+    sources: dict[str, list[Path]] | None = None,
+    cache: dict[Path, tuple[set[str], str | None]] | None = None,
+) -> list[Finding]:
+    text = path.read_text(encoding="utf-8")
+    text_block_starts: list[int] = []
+    masked = mask_java(text, text_block_starts)
+    nodes = class_nodes(masked)
+
+    inherited = (
+        inherited_jdbc_fields(masked, sources, cache)
+        if text_block_starts and sources is not None and cache is not None
+        else set()
+    )
+    findings = inline_jdbc_sql_findings(masked, text_block_starts, rel, inherited)
     seen_methods: set[tuple[int, str]] = set()
     tests_by_class: dict[int, list[str]] = {}
 
@@ -373,7 +481,19 @@ def scan_file(path: Path, rel: str) -> list[Finding]:
     return findings
 
 
-def test_java_files() -> list[Path]:
+def java_source_end(relative: Path) -> int | None:
+    parts = relative.parts
+    return next(
+        (
+            index + 3
+            for index in range(len(parts) - 3)
+            if parts[index] == "src" and parts[index + 1] in {"main", "test"} and parts[index + 2] == "java"
+        ),
+        None,
+    )
+
+
+def java_source_files() -> dict[Path, int]:
     # 工作区备份也可能含 src/test/java；以 Git 资产范围保留新源码并排除忽略的副本。
     result = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.java"],
@@ -381,26 +501,40 @@ def test_java_files() -> list[Path]:
         check=True,
         capture_output=True,
     )
-    files: set[Path] = set()
+    files: dict[Path, int] = {}
     for raw in result.stdout.split(b"\0"):
         if not raw:
             continue
         relative = Path(os.fsdecode(raw))
-        if "/src/test/java/" not in f"/{relative.as_posix()}":
+        source_end = java_source_end(relative)
+        if source_end is None:
             continue
         if any(part in SKIP_DIRS for part in relative.parts):
             continue
         source = ROOT / relative
         if source.is_file():
-            files.add(source)
-    return sorted(files)
+            files[relative] = source_end
+    return files
+
+
+def test_java_files() -> list[Path]:
+    return sorted(
+        ROOT / path for path, end in java_source_files().items() if path.parts[end - 2] == "test"
+    )
 
 
 def scan() -> list[Finding]:
+    files = java_source_files()
+    sources: dict[str, list[Path]] = {}
+    for path, end in files.items():
+        name = ".".join((*path.parts[end:-1], path.stem))
+        sources.setdefault(name, []).append(ROOT / path)
+
     findings: list[Finding] = []
-    for path in test_java_files():
-        rel = path.relative_to(ROOT).as_posix()
-        findings.extend(scan_file(path, rel))
+    cache: dict[Path, tuple[set[str], str | None]] = {}
+    for path, end in files.items():
+        if path.parts[end - 2] == "test":
+            findings.extend(scan_file(ROOT / path, path.as_posix(), sources, cache))
     return sorted(findings, key=lambda f: (f.path, f.kind, f.qualified))
 
 
@@ -419,7 +553,7 @@ def read_baseline(path: Path) -> set[str]:
 def write_baseline(path: Path, findings: list[Finding]) -> None:
     identities = sorted({finding.identity for finding in findings})
     body = [
-        "# 测试 @DisplayName 缺口基线（类级/方法级中文 @DisplayName，口径见 coding-conventions §14.5）。",
+        "# 测试代码约定缺口基线（口径见 docs/coding-conventions.md §14）。",
         "# 由 scripts/ci/check-test-conventions.py --write-baseline 生成。",
         "# PR Gate PR_TEST_CONVENTIONS 据此只对新增缺口失败；收敛一项即从本文件删除对应行。",
         "# 标识格式：<相对路径>#<缺口类型>#<class|member>:<限定名>，忽略行号漂移。",
@@ -438,9 +572,9 @@ def summarize(findings: list[Finding]) -> dict[str, int]:
 
 def report(findings: list[Finding], limit: int) -> None:
     summary = summarize(findings)
-    print("测试约定快照（@DisplayName 类级 + 方法级中文；方法命名两种形状）")
+    print("测试代码约定快照")
     print(f"  缺口合计: {len(findings)}")
-    for kind in (MISSING_CLASS, MISSING_METHOD, NON_CHINESE, BANNED_NAME, NON_PREFERRED_NAME):
+    for kind in KIND_LABEL:
         print(f"    {KIND_LABEL[kind]}: {summary.get(kind, 0)}")
 
     by_module: dict[str, int] = {}
@@ -469,13 +603,13 @@ def check_baseline(path: Path, findings: list[Finding]) -> int:
     added = sorted(current - baseline)
     if not added:
         print(
-            f"✅ 通过 | code=TEST_CONVENTIONS | gate=测试 @DisplayName 约定 "
+            f"✅ 通过 | code=TEST_CONVENTIONS | gate=测试代码约定 "
             f"（基线 {len(baseline)} 项，当前 {len(current)} 项，新增 0 项）"
         )
         return 0
 
     print(
-        f"❌ 新增 {len(added)} 处测试 @DisplayName 缺口（基线 {len(baseline)} 项，当前 {len(current)} 项）",
+        f"❌ 新增 {len(added)} 处测试代码约定缺口（基线 {len(baseline)} 项，当前 {len(current)} 项）",
         file=sys.stderr,
     )
     lookup = {finding.identity: finding for finding in findings}
@@ -487,19 +621,14 @@ def check_baseline(path: Path, findings: list[Finding]) -> int:
     if len(added) > 40:
         print(f"    ...（其余 {len(added) - 40} 处省略）", file=sys.stderr)
     print(
-        "  修复：按 docs/coding-conventions.md §14.5 为测试类补类级中文 @DisplayName、"
-        "为每个测试方法补方法级中文 @DisplayName；",
-        file=sys.stderr,
-    )
-    print(
-        f"  收敛基线：python3 scripts/ci/check-test-conventions.py --write-baseline {path}",
+        "  修复：按上方缺口说明和 docs/coding-conventions.md §14 修改测试代码。",
         file=sys.stderr,
     )
     return 1
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="测试 @DisplayName 约定守护")
+    parser = argparse.ArgumentParser(description="Java 测试代码约定守护")
     parser.add_argument(
         "--report",
         action="store_true",

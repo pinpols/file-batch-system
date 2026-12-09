@@ -78,6 +78,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--verify-reports", action="store_true")
     parser.add_argument("--reports-after-ns", type=int, default=0)
+    parser.add_argument("--print-modules", action="store_true", help="输出 Maven -pl 模块选择器")
     args = parser.parse_args()
 
     root = args.root.resolve()
@@ -109,7 +110,10 @@ def main() -> int:
                 print(f"   - {test.source}", file=sys.stderr)
             return 1
 
-    modules = sorted({str(test.module.relative_to(root)) for test in tests})
+    modules = sorted({test.module.relative_to(root).as_posix() for test in tests})
+    if args.print_modules:
+        print(",".join(modules))
+        return 0
     mode = "执行完整性" if args.verify_reports else "源码清单"
     print(f"✅ Java 治理测试{mode}通过: tests={len(tests)}, modules={len(modules)}")
     return 0

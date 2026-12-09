@@ -348,12 +348,13 @@ class AlertEscalationNotifyMapperIntegrationTest extends AbstractIntegrationTest
         long outboxId =
                 insertOutbox(tenantId, alertId, 1, OutboxPublishStatus.NEW.code(), 0, BatchDateTimeSupport.utcNow());
         String claimA = UUID.randomUUID().toString();
-        jdbcTemplate.update("""
+        String claimEscalationOutboxSql = """
         update batch.alert_escalation_notification_outbox
         set publish_status = 'PUBLISHING', claim_token = ?::uuid,
             updated_at = CURRENT_TIMESTAMP - interval '200 seconds'
         where id = ?
-        """, claimA, outboxId);
+        """;
+        jdbcTemplate.update(claimEscalationOutboxSql, claimA, outboxId);
 
         // B 先回收 A 的超时租约并重新领取。
         assertThat(outboxMapper.resetStalePublishing(AlertEscalationNotificationOutboxResetStaleParam.builder()

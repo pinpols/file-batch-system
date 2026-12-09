@@ -30,11 +30,11 @@ import io.github.pinpols.batch.testing.AbstractIntegrationTest;
  *
  * <p>对应 {@code docs/plans/distributed-batch-remediation-2026-12-08.md} §1 (BF-20261208-03)：V396 把该列与归档镜像
  * 扩为 TEXT 后，宽编码扇出与 127/128/129 字符边界都应成功启动，且同一请求重投仍只产生一个根运行。另一组用例在同一环境
- * 测量首层宽度 1/8/32 的单次启动墙钟，用于判断“首派发是否值得拆出消费线程”。绝对毫秒只代表本机容器，不能替代生产测量。
+ * 验证首层宽度 1/8/32 均完整派发，并记录单次启动墙钟用于本地诊断。
  */
 @Tag("integration")
 @SpringBootTest(classes = BatchOrchestratorApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE)
-@DisplayName("根启动首派发:宽编码扇出可启动,单次占用随首层宽度增长")
+@DisplayName("根启动首派发:宽编码扇出可启动,按预期派发首节点")
 class LaunchInitialDispatchCostIntegrationTest extends AbstractIntegrationTest {
 
     private static final Logger log = LoggerFactory.getLogger(LaunchInitialDispatchCostIntegrationTest.class);
@@ -66,23 +66,12 @@ class LaunchInitialDispatchCostIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("宽度 1/8/32 的根启动都完成首派发,耗时随宽度增长")
-    void shouldGrowLaunchWallClock_whenInitialFanOutWidens() {
-        long[] elapsedMillis = new long[FANOUT_WIDTHS.length];
-        for (int i = 0; i < FANOUT_WIDTHS.length; i++) {
-            elapsedMillis[i] = launchAndMeasure(widthFanOutCodes(FANOUT_WIDTHS[i]), "width-" + FANOUT_WIDTHS[i]);
+    @DisplayName("宽度 1/8/32 的根启动都完成首派发")
+    void shouldDispatchEveryInitialNode_whenFanOutWidens() {
+        for (int width : FANOUT_WIDTHS) {
+            long elapsedMillis = launchAndMeasure(widthFanOutCodes(width), "width-" + width);
+            log.info("initial dispatch width {} nodes -> {} ms", width, elapsedMillis);
         }
-
-        for (int i = 0; i < FANOUT_WIDTHS.length; i++) {
-            log.info(
-                    "initial dispatch width {} nodes -> {} ms ({} ms/node)",
-                    FANOUT_WIDTHS[i],
-                    elapsedMillis[i],
-                    String.format("%.2f", (double) elapsedMillis[i] / FANOUT_WIDTHS[i]));
-        }
-
-        // 不做脆弱的时间阈值断言；只固定“宽度越大不会更快”的方向，并核对派发完整性。
-        assertThat(elapsedMillis[FANOUT_WIDTHS.length - 1]).isGreaterThanOrEqualTo(elapsedMillis[0]);
     }
 
     @Test

@@ -69,11 +69,13 @@ jobs:
       api: ${{ steps.scope.outputs.api }}
       sdk: ${{ steps.scope.outputs.sdk }}
       ci: ${{ steps.scope.outputs.ci }}
+      governance: ${{ steps.scope.outputs.governance }}
       tests: ${{ steps.scope.outputs.tests }}
       docker: ${{ steps.scope.outputs.docker }}
       helm: ${{ steps.scope.outputs.helm }}
       maven: ${{ steps.scope.outputs.maven }}
       unknown: ${{ steps.scope.outputs.unknown }}
+      governance-required: ${{ steps.governance.outputs.required }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -88,6 +90,26 @@ jobs:
           event-name: ${{ github.event_name }}
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.sha }}
+
+      # 治理守卫只在输入可能影响 Java 架构/约定/数据/API 契约时运行；
+      # 纯 workflow、普通 CI 脚本与纯文档不再启动 Maven 治理构建。
+      - name: Decide governance test necessity
+        id: governance
+        shell: bash
+        run: |
+          if [[ "${{ steps.scope.outputs.governance }}" == "true" ||
+                "${{ steps.scope.outputs.java }}" == "true" ||
+                "${{ steps.scope.outputs.maven }}" == "true" ||
+                "${{ steps.scope.outputs.tests }}" == "true" ||
+                "${{ steps.scope.outputs.database }}" == "true" ||
+                "${{ steps.scope.outputs.sql }}" == "true" ||
+                "${{ steps.scope.outputs.api }}" == "true" ||
+                "${{ steps.scope.outputs.config }}" == "true" ||
+                "${{ steps.scope.outputs.unknown }}" == "true" ]]; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "required=false" >> "$GITHUB_OUTPUT"
+          fi
 
   # ===========================================================================
   # Job 1a: static-policy — Python/Shell/契约/配置等轻量守卫
@@ -276,6 +298,7 @@ jobs:
             scripts/ci/tests/test_console_api_readiness.py \
             scripts/ci/tests/test_pre_push_module_selection.py \
             scripts/ci/tests/test_pre_push_environment.py \
+            scripts/ci/tests/test_git_hooks.py \
             scripts/ci/tests/test_pr_coverage_integration.py \
             scripts/ci/tests/test_full_orchestrator_shards.py \
             scripts/ci/tests/test_report_ci_quality_trends.py \
@@ -517,17 +540,16 @@ jobs:
         shell: bash
         run: bash scripts/ci/run-gate.sh PR_PIPELINE_SUMMARY_KEYS_TEST "Pipeline 摘要键契约门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_pipeline_summary_keys.py
 
-      - name: Verify test @DisplayName conventions
+      - name: Verify Java test code conventions
         if: needs.changes.outputs.java == 'true' || needs.changes.outputs.ci == 'true'
         shell: bash
-        # 口径见 docs/coding-conventions.md §14.5：类级 + 方法级都要中文 @DisplayName。
-        # 历史存量走 docs/governance/test-conventions-baseline.txt，只拦新增缺口，不阻断无关 PR。
-        run: bash scripts/ci/run-gate.sh PR_TEST_CONVENTIONS "测试 @DisplayName 约定" -- python3 scripts/ci/check-test-conventions.py --check-baseline docs/governance/test-conventions-baseline.txt
+        # 口径见 docs/coding-conventions.md §14，基线缺失按零缺口执行。
+        run: bash scripts/ci/run-gate.sh PR_TEST_CONVENTIONS "测试代码约定" -- python3 scripts/ci/check-test-conventions.py --check-baseline docs/governance/test-conventions-baseline.txt
 
       - name: Test test-convention checker
         if: needs.changes.outputs.java == 'true' || needs.changes.outputs.ci == 'true'
         shell: bash
-        run: bash scripts/ci/run-gate.sh PR_TEST_CONVENTIONS_TEST "测试 @DisplayName 约定门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_test_conventions.py
+        run: bash scripts/ci/run-gate.sh PR_TEST_CONVENTIONS_TEST "测试代码约定门禁测试" -- python3 -m unittest scripts/ci/tests/test_check_test_conventions.py
 
       - name: Enforce centralized empty checks
         if: needs.changes.outputs.java == 'true' || needs.changes.outputs.ci == 'true'
@@ -772,8 +794,7 @@ jobs:
     name: PR checks / Java code quality
     needs: changes
     if: |
-      (needs.changes.outputs.java == 'true' ||
-       (needs.changes.outputs.ci == 'true' && needs.changes.outputs.workflow-only != 'true')) &&
+      (needs.changes.outputs.java == 'true' || needs.changes.outputs.maven == 'true') &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -1334,7 +1355,7 @@ jobs:
     name: PR tests / Java architecture and conventions
     needs: changes
     if: |
-      (needs.changes.outputs.unit-required == 'true' || needs.changes.outputs.ci == 'true') &&
+      needs.changes.outputs.governance-required == 'true' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -1389,6 +1410,7 @@ jobs:
           CONSOLE_EXTRA_RESULT: ${{ needs.unit-it-b2-console-extra.result }}
           CONSOLE_REQUIRED: ${{ needs.changes.outputs.unit-b2-console-required }}
           GOVERNANCE_RESULT: ${{ needs.java-governance.result }}
+          GOVERNANCE_REQUIRED: ${{ needs.changes.outputs.governance-required }}
         shell: bash
         run: |
           [[ "$SCOPE_RESULT" == "success" ]]
@@ -1398,7 +1420,12 @@ jobs:
           if [[ "$CONSOLE_REQUIRED" == "true" ]]; then
             [[ "$CONSOLE_RESULT" == "success" && "$CONSOLE_EXTRA_RESULT" == "success" ]] || exit 1
           fi
-          [[ "$GOVERNANCE_RESULT" == "success" || "$GOVERNANCE_RESULT" == "skipped" ]]
+          # 该跑却 skipped 视为漏跑；不应跑时 skipped 合法。
+          if [[ "$GOVERNANCE_REQUIRED" == "true" ]]; then
+            [[ "$GOVERNANCE_RESULT" == "success" ]] || exit 1
+          else
+            [[ "$GOVERNANCE_RESULT" == "success" || "$GOVERNANCE_RESULT" == "skipped" ]]
+          fi
 
       - name: Checkout for Console coverage
         if: needs.changes.outputs.unit-b2-console-required == 'true'

@@ -1,5 +1,20 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-09 本地钩子与 CI 按需触发
+
+- `pre-commit` 以 Git 索引为准：部分暂存 Java 明确失败并提示处置，Spotless 限定到暂存文件所属模块，删除与改名两侧参与分域，workflow 文件不再触发应用配置/开关检查，脚本自测按变更脚本与共享 helper 的消费者选择。
+- `pre-push` 读取每条待推 ref 的实际 SHA 与远端基线，新分支使用共同祖先，多 ref 去重；检查器支持显式 `--head`/基线，不再固定当前 `HEAD`。
+- PR `java-governance` 改由 `governance-required` 决定，聚合 job 对“应跑但 skipped”判失败；`static-java-quality` 仅由 Java/构建输入触发。
+- 新增 `scripts/ci/tests/test_git_hooks.py` 覆盖待推 SHA、多 ref、真实基线与暂存快照；PR/Full 自测清单同步。
+- 推送静态检查改在待推提交隔离快照中执行；Mapper 守卫读取索引快照并覆盖共享片段；Spotless 备份/恢复未暂存 Java；治理执行器与共享构建 Action 纳入 `governance` scope；脚本选测覆盖 Shell、非同名测试和保守回退。
+
+## 2026-12-09 全仓代码规约整改
+
+- Mapper 状态写入守卫按 Git 生产资源清单扫描 Mapper XML，展开跨模块 SQL 片段，覆盖动态 SET 和 UPSERT，保留固定业务谓词。
+- Workflow 降额测试按 PostgreSQL 的锁阻塞条件推进，宽 DAG 测试验收首节点派发数量。15 个集成测试类提取 46 处具名 SQL。Console 审批统一引用领域状态枚举。
+- 本地提交前、PR Gate 和 Full Gate 的测试代码约定增加拦截直接传入 JDBC 方法的多行 SQL 文本块。
+- Java 治理测试从 Git 源码清单推导 Maven 模块，JDBC 门禁从仓内基类识别继承字段。Mapper 资源枚举用独立 Git 样例验证新模块、嵌套目录和改名资源。
+
 ## 2026-12-08 分布式调度整改三项落地
 
 - 宽 DAG：V396 把 `batch.workflow_run.current_node_code` 与归档镜像同名列扩为 TEXT，启动时「全部首节点编码逗号拼接」不再受 128 字符限制；单节点编码仍受 `workflow_node` 原宽度约束。
