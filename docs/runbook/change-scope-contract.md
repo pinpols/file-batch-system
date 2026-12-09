@@ -40,6 +40,8 @@
   `true`，保证发布、合并队列和手工验证不会漏扫。
 - `unknown=true` 或非文档域命中：`docs-only=false`。
 - 四个单元分片信号按模块边界保守路由；`unit-required=true` 表示至少一个分片必须执行。
+- 分片对账脚本、关键类清单或环境豁免清单发生变更时，触发全部四个分片及其报告对账。
+- 分支比较和暂存区检查均将重命名视为旧路径删除和新路径新增，两侧路径共同参与路由。
 - 公共模块、测试支持、数据库迁移、任意 POM、Maven Wrapper、未登记的 `batch-*` 源码模块和
   `unknown=true` 必须运行全部单元分片。CI、脚本、文档和部署配置可以只走对应专项门禁。
 - `batch-e2e-tests` 变更由静态 job 的全 reactor `test-compile` 保证编译，并由 main push / 每周

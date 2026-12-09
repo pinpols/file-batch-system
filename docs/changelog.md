@@ -1,5 +1,12 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-09 Harness 对标实践落地
+
+- 提交/推送钩子新增决策模式（`PRE_COMMIT_DECISION_ONLY` / `PRE_PUSH_DECISION_ONLY`），输出真实门禁 ID、决策与原因；`plan-change-precheck.py` 直接消费，不再维护第二套钩子条件，报告不再声明不存在的门禁。
+- 新增 `check-shard-test-execution.py` 与 `shard-critical-tests.json`，在 PR 必需聚合 job 核对 Worker/Console 等关键测试的 Surefire 报告：缺报告、全跳过、零用例、错模块、失败或旧报告均阻断；`shard-test-exemptions.json` 登记 fuzz 标签和实库门控类。
+- 新增 `check-guard-boundaries.py`，校验 Controller、Worker、Mapper、SDK 四个边界的治理守卫仍在登记且仍在 Java 治理执行范围。
+- 业务验收新增双租户正常与越权、失租重领旧回报拒绝、业务日关闭后补跑三个场景，复用既有集成测试并逐类核对报告。
+
 ## 2026-12-09 工程流程 Harness
 
 - 新增 `scripts/ci/report-project-structure.py`：递归发现 Maven reactor 与独立工具链，按 Git 跟踪文件映射模块/资产域，`--check` 检查未登记顶层路径、缺失 POM 和被跟踪的构建产物。

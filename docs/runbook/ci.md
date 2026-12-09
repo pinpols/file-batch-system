@@ -95,6 +95,8 @@ CodeQL 的 `CodeQL Java security analysis` 只有在 `codeql.yml` 已于 main �
 - **feature 分支自己 push 不跑任何 gate** — 开发可频繁推送无成本,门禁压力全在 PR 时
 - **直推 main 跳过 pr-gate**(无审查),但 `full-ci-gate` 仍回退回归
 - **Maven 依赖解析瞬态失败统一重试**。已有重试调用、PR/Full 的 Java 静态门禁、Java 治理以及 E2E 准备复用 `run-maven-with-resolution-retry.sh`。只有 Maven 明确报告依赖传输层可恢复错误时才重试，后续尝试用 `-U` 刷新解析。缺失坐标、编译和测试失败立即保留原退出码。E2E 的上游安装、插件预热和测试编译分别执行。
+- **分片执行对账**。PR 必需聚合 job `unit-it-a` / `unit-it-b1` / `unit-it-b2` 按 Surefire 制品核对关键测试清单（`scripts/ci/shard-critical-tests.json`）。四个具名制品分别下载到 `build/ci-test-reports/<制品名>`，Worker B2 与 Console B2 各自保留目录。关键清单缺失或为空、缺报告、全跳过、零用例、错模块或报告失败均阻断。环境门控类在 `shard-test-exemptions.json` 显式登记理由；`--all-classes` 用于全量盘点。
+- **边界守卫登记**。本地推送和 PR / Full CI 的静态策略门禁运行 `check-guard-boundaries.py`，要求 Controller、Worker、Mapper、SDK 四个边界齐全，并按实际治理测试清单核对全限定类名。
 - **工程结构与生成物检查**。PR 和 Full 检查模块及目录登记、配置目录、LOC、可读性和 schema 资产。涉及 API 的 PR 以解析出的配对前端提交校验生成类型，Full 对照前端主干。共享 Action 可配置缓存，门禁名称、分片和执行条件由受版本控制的工作流及变更分类器维护。[工程流程 Harness](engineering-flow-harness.md)
 - **可选 CI 开关**。用仓库 Actions Variables 启停 OpenSSF Scorecard、Jazzer、季度依赖盘点和 Sonar，运行记录显示条件跳过。变量名、默认值和适用事件见 [CI 定时策略](ci-schedule-governance.md#后端可选-ci-开关)。
 - **`concurrency.group + cancel-in-progress`** 全配 — 同分支并发 push / 同 PR 多次推时,旧 run 自动取消省 runner

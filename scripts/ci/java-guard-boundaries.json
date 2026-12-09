@@ -1,0 +1,36 @@
+{
+  "boundaries": [
+    {
+      "name": "controller",
+      "description": "控制器不得直接依赖持久层或泄露 Entity",
+      "tests": [
+        "io.github.pinpols.batch.orchestrator.arch.ControllerPersistenceBoundaryArchTest",
+        "io.github.pinpols.batch.console.arch.LayerBoundaryArchTest"
+      ]
+    },
+    {
+      "name": "worker",
+      "description": "Worker 不得写平台任务表，Mapper 查询必须带租户守卫",
+      "tests": [
+        "io.github.pinpols.batch.worker.core.arch.WorkerCoreJobTaskWriteGuardArchTest",
+        "io.github.pinpols.batch.worker.dispatch.arch.WorkerDispatchJobTaskWriteGuardArchTest",
+        "io.github.pinpols.batch.worker.imports.arch.WorkerImportJobTaskWriteGuardArchTest"
+      ]
+    },
+    {
+      "name": "mapper",
+      "description": "各模块 Mapper XML 查询保留租户过滤",
+      "tests": [
+        "io.github.pinpols.batch.orchestrator.arch.MapperXmlTenantGuardArchTest",
+        "io.github.pinpols.batch.console.arch.MapperXmlTenantGuardArchTest",
+        "io.github.pinpols.batch.common.arch.MapperStatusWriteConventionTest"
+      ]
+    },
+    {
+      "name": "sdk",
+      "description": "SDK 模块依赖边界由依赖检查器守护，避免反向依赖服务模块",
+      "tests": [],
+      "scripts": ["scripts/ci/check-dependency-boundaries.py"]
+    }
+  ]
+}

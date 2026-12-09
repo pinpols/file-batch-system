@@ -126,6 +126,30 @@ gate_decode_field() {
   printf -v "$1" '%s' "$value"
 }
 
+gate_decision_file() {
+  printf '%s\n' "${BATCH_GATE_DECISIONS_FILE:-}"
+}
+
+# 门禁决策记录：实际执行器在运行时输出 ID、是否执行和原因，供只读预检计划消费。
+gate_decision_record() {
+  local code="$1" decision="$2" reason="${3:-}"
+  local decision_file
+  decision_file="$(gate_decision_file)"
+  [[ -n "$decision_file" ]] || return 0
+  reason="${reason//$'\n'/ }"
+  reason="${reason//$'\t'/ }"
+  mkdir -p "$(dirname "$decision_file")" 2>/dev/null || return 0
+  printf '%s\t%s\t%s\n' "$code" "$decision" "$reason" >>"$decision_file"
+}
+
+gate_emit_decision() {
+  local code="$1" mode="$2"
+  case "$mode" in
+    ignore) gate_decision_record "$code" skipped "统一控制配置未执行该门禁" ;;
+    *) gate_decision_record "$code" executed "" ;;
+  esac
+}
+
 gate_result() {
   local status="$1" code="$2" name="$3" detail="${4:-0}"
   local group="${5:-${BATCH_GATE_GROUP:-general}}"
@@ -200,6 +224,7 @@ gate_run() {
   fi
   mode="$(gate_resolve_mode "$code" "$group")" || return $?
 
+  gate_emit_decision "$code" "$mode"
   if [[ "$mode" == ignore ]]; then
     gate_result IGNORE "$code" "$name" "统一控制配置未执行该门禁" "$group" "$mode"
     return 0
@@ -262,6 +287,7 @@ gate_assert_collected() {
 }
 
 gate_skip() {
+  gate_decision_record "$1" skipped "${3:-${2:-}}"
   gate_result SKIP "$1" "$2" "$3"
 }
 

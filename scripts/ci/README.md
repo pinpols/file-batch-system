@@ -6,7 +6,9 @@
 | 入口 | 用途 |
 |---|---|
 | [report-project-structure.py](report-project-structure.py) | 递归读取 Maven reactor 与 Git 跟踪文件，查询路径所属模块、构建入口和资产域；`--check` 校验新模块/目录是否登记。 |
-| [plan-change-precheck.py](plan-change-precheck.py) | 对暂存区或 `base/head` 输出命中路径、受影响模块、提交/推送/PR 门禁、生成物和原因；只读预览，实际门禁仍以钩子和 PR job 为准。 |
+| [plan-change-precheck.py](plan-change-precheck.py) | 对暂存区或 `base/head` 输出命中路径、受影响模块、提交/推送/PR 门禁、生成物和原因。提交/推送门禁直接消费钩子决策模式输出的真实 ID 与原因。 |
+| [check-shard-test-execution.py](check-shard-test-execution.py) | 按分片制品核对关键测试是否实际执行：缺报告、全跳过、零用例、错模块、失败或旧报告都失败；`--all-classes` 逐类核对并读取豁免清单。 |
+| [check-guard-boundaries.py](check-guard-boundaries.py) | 核对 Controller、Worker、Mapper、SDK 四个边界的治理守卫仍被登记，并仍在治理测试执行范围内。 |
 | [check-generated-contract-drift.py](check-generated-contract-drift.py) | 检查 OpenAPI→前端生成类型、配置治理、LOC、可读性和 schema 资产是否与权威输入同步。 |
 | [report-pr-closure.py](report-pr-closure.py) | 只读核对 PR head、必需检查、合并 SHA、主干 Full CI、分支/worktree 占用并给出清理候选。 |
 

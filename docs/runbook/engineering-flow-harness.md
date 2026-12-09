@@ -31,7 +31,16 @@ python3 scripts/ci/plan-change-precheck.py --base origin/main --head HEAD --json
 - 需要同步的生成物（LOC、可读性清单、配置注册表、fresh schema、前端生成类型、SBOM）
 - 建议命令
 
-计划是只读预览；实际门禁仍由 `scripts/local/pre-commit-checks.sh`、`scripts/local/pre-push-sdk-checks.sh` 和 PR workflow 执行。未知路径沿用保守路由，不静默跳过。
+提交与推送门禁来自实际执行器的决策模式：`pre-commit-checks.sh` 与
+`pre-push-sdk-checks.sh` 在 `PRE_COMMIT_DECISION_ONLY=1` / `PRE_PUSH_DECISION_ONLY=1`
+下复用自身条件路由，只输出门禁 ID、`planned`/`skipped` 决策和原因，不执行检查、不写索引。
+计划通过 `BATCH_GATE_DECISIONS_FILE` 直接消费该输出，因此报告不会声明不存在的门禁。
+`--staged` 的推送预检读取索引与 `HEAD`，显式 `--base/--head` 则按指定提交树判断配置注解。
+两种预检均只输出配置默认值与 Helm 环境变量同步的门禁决策。
+
+PR job 由工作流范围路由决定，仍是计划的一部分；未知路径沿用保守路由，不静默跳过。
+测试覆盖：`scripts/ci/tests/test_change_precheck_plan.py` 用文档、共享 Mapper、共享 Action、
+新模块、改名、删除、配置注解增删及工作区与索引不一致等用例对账预检与执行 ID。
 
 ## 3. 生成物与双仓契约
 
@@ -83,6 +92,9 @@ python3 scripts/local/run-business-acceptance.py --scenario duplicate-report --j
 | `lease-loss-recovery` | 失租恢复、回收调度、旧持有者续约/完成被拒绝 |
 | `duplicate-report` | 重复回报、节点派发幂等、HTTP 派发幂等 |
 | `cross-tenant-rejection` | 多租户隔离、跨租户调度拒绝 |
+| `dual-tenant-routing` | 双租户正常查询/派发、越权拒绝、告警与等待分区隔离 |
+| `lease-reclaim-old-report-rejected` | 失租重领后旧 invocation 不得执行或上报 |
+| `batch-day-close-catch-up` | 业务日关闭后的结算调度与补跑申请/审批 |
 
 每次运行记录源码 SHA、工作区状态、Docker 可用性、命令、耗时、Surefire 用例统计和原始日志。Surefire 报告按独立运行标识与指定模块归集，每个指定测试类须有至少一个实际执行的用例。退出非零、报告损坏或用例失败都会使验收失败。日志位于 `build/business-acceptance/`。
 

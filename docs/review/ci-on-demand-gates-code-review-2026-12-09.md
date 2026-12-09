@@ -81,7 +81,7 @@
 | P1 业务验收零用例通过 | 新增 `validate_acceptance`：Maven 非零、`tests==0`、缺任一指定测试类、失败/错误都判失败；Surefire 同时记录实际执行类名 | 4 例判定测试；三个场景复跑 21/12/25 例通过 |
 | P2 缺失 Maven 子模块未报错 | reactor 发现保留 `kind=missing` 条目并记录声明 POM；`--check` 输出 `module declared in <pom> is missing: <path>` | 临时 POM 声明 `absent` 的 1 例测试；当前仓库 19 模块 0 错误 |
 | P2 CI 无双仓前端输入 | PR 在 `api` 变化时 checkout 固定 `pinpols/batch-console@main` 到工作区子目录、安装 Node 与依赖并 `--require-frontend`；Full 始终执行同一检查，缺失前端即失败 | `--require-frontend` 缺失输入实跑退出 1；两 workflow actionlint 通过 |
-| P2 预检计划与实际推送门禁漂移 | Mapper 不再列出不存在的 `PRE_PUSH_DATABASE`；迁移改为描述 pre-push 内联 Flyway 检查 | 计划测试断言 Mapper 不含该 gate；其余 gate 保持与脚本一致 |
+| P2 预检计划与实际推送门禁漂移 | 预检改为消费两个钩子的决策模式输出（真实 ID、`planned`/`skipped`、原因），删除脚本内自建门禁列表；Mapper/迁移等只在执行器存在时才出现 | `test_change_precheck_plan.py` 新增文档、共享 Mapper、共享 Action、新模块、改名和删除用例，并断言计划 ID 属于执行器登记集合；两钩子决策模式实跑输出与计划一致 |
 | P2 运行态缺实际制品/前端证据 | 用 `lsof` 读取进程实际打开的 JAR，记录 manifest 版本/构建 SHA、`artifact_matches_open_jar`、`source_sha_verified`；新增配对前端 SHA、package version、dist mtime 和 node 进程 | 本机实跑识别 console 使用 `target/` 而非 `build/runtime-jars`；manifest 缺失 SHA 时明确 `source_sha_verified=false` |
 
 本轮定向测试覆盖结构、计划、漂移、PR 收尾、验收判定和运行态；未提交，远端 CI 与真实目标环境仍待验证。

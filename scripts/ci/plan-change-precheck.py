@@ -8,7 +8,10 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -80,120 +83,57 @@ def script_tests_for(path: str) -> list[str]:
     return [str(candidate.relative_to(ROOT)) for candidate in deduped]
 
 
-def commit_gates(files: list[str]) -> list[dict[str, str]]:
-    gates = [
-        gate("PRE_COMMIT_COMMENT_LANGUAGE", "所有暂存变更的注释语言增量检查"),
-        gate("PRE_COMMIT_DIFF_CHECK", "所有暂存变更的空白与冲突标记检查"),
-        gate("PRE_COMMIT_UTF8_ENCODING", "所有暂存变更的 UTF-8 编码检查"),
-        gate("PRE_COMMIT_REPOSITORY_HYGIENE", "仓库卫生与生成物检查"),
-    ]
-    if any(is_java(path) for path in files):
-        gates.extend(
-            [
-                gate("PRE_COMMIT_SPOTLESS", "暂存 Java 需要格式化并只回写目标文件"),
-                gate("PRE_COMMIT_JAVA_LOGGING", "暂存 Java 的日志与异常输出约定"),
-                gate("PRE_COMMIT_JAVA_CONTRACT", "暂存 Java 的固定契约与协议值"),
-                gate("PRE_COMMIT_JAVA_READABILITY", "暂存 Java 的可读性约定"),
-                gate("PRE_COMMIT_JAVA_LOMBOK_INJECTION", "暂存 Java 的 Lombok/依赖注入规约"),
-                gate("PRE_COMMIT_JAVA_TEXT_BLOCK_STYLE", "暂存 Java 的文本块格式"),
-                gate("PRE_COMMIT_JAVA_STRUCTURED_STRING_CONCAT", "暂存 Java 的结构化多行字符串"),
-                gate("PRE_COMMIT_JAVA_SUPPRESSION_REGISTRY", "暂存 Java 的静态检查抑制项"),
-                gate("PRE_COMMIT_MAPOF_NULL_VALUES", "暂存 Java 的 Map/List/Set.of 空值风险"),
-                gate("PRE_COMMIT_PIPELINE_SUMMARY_KEYS", "摘要键跨文件契约"),
-                gate("PRE_COMMIT_TEST_CONVENTIONS", "测试代码约定"),
-            ]
-        )
-    if any(is_mapper_resource(path) for path in files):
-        gates.extend(
-            [
-                gate("PRE_COMMIT_MYBATIS_GENERATED_KEYS", "Mapper XML 可能影响 generated key"),
-                gate("PRE_COMMIT_NO_POSITIONAL_INSERT_SELECT_STAR", "Mapper XML 位置式 SQL 检查"),
-                gate("PRE_COMMIT_MAPPER_STATUS_WRITE", "暂存索引快照中的 Mapper 状态写入约定"),
-            ]
-        )
-    if any(path.endswith((".sh", ".bash", ".zsh")) for path in files) or any(
-        path.startswith(".githooks/") for path in files
-    ):
-        gates.extend(
-            [
-                gate("PRE_COMMIT_SHELLCHECK", "Shell 语法与 ShellCheck"),
-                gate("PRE_COMMIT_SHELL_PORTABILITY", "Shell 可移植性"),
-            ]
-        )
-    if any(path.startswith(("scripts/", "load-tests/scripts/", ".githooks/")) for path in files):
-        gates.append(gate("PRE_COMMIT_SCRIPT_GOVERNANCE", "脚本治理"))
-        mapped = sorted({test for path in files for test in script_tests_for(path)})
-        if mapped:
-            gates.append(
-                gate(
-                    "PRE_COMMIT_SELECTED_SCRIPT_TESTS",
-                    "变更脚本/测试/共享 helper 的已存在自测",
-                    "python3 -m unittest " + " ".join(mapped),
-                )
+def executor_decisions(
+    kind: str, files: list[str], scopes: list[str], comparison: tuple[str, str] | None = None
+) -> list[dict[str, str]]:
+    """由实际执行器的决策模式输出门禁 ID、执行意图与原因。"""
+    with tempfile.TemporaryDirectory(prefix="change-plan-") as temporary:
+        files_path = Path(temporary) / "files.txt"
+        decisions_path = Path(temporary) / "decisions.tsv"
+        files_path.write_text("\n".join(files) + ("\n" if files else ""), encoding="utf-8")
+        decisions_path.write_bytes(b"")
+        env = dict(os.environ)
+        env["BATCH_GATE_DECISIONS_FILE"] = str(decisions_path)
+        if kind == "commit":
+            script = ROOT / "scripts/local/pre-commit-checks.sh"
+            env.update(
+                PRE_COMMIT_DECISION_ONLY="1",
+                PRE_COMMIT_PLAN_FILE=str(files_path),
+                PRE_COMMIT_PLAN_SCOPES=" ".join(scopes),
+                PRE_COMMIT_PLAN_BASE=comparison[0] if comparison else "",
+                PRE_COMMIT_PLAN_HEAD=comparison[1] if comparison else "",
             )
-    if any(path.startswith("docs/") or path.endswith(".md") for path in files):
-        gates.extend(
-            [
-                gate("PRE_COMMIT_DOCS_STRUCTURE", "文档结构与索引"),
-                gate("PRE_COMMIT_DOC_TIMESTAMP_POLICY", "文档日期命名策略"),
-                gate("PRE_COMMIT_CODE_DOC_REFERENCES", "代码与文档路径引用"),
-                gate("PRE_COMMIT_SLO_SLI_CATALOG", "SLO/SLI 目录治理"),
-            ]
-        )
-    if any(path.startswith((".github/workflows/", ".github/actions/")) for path in files):
-        gates.extend(
-            [
-                gate("PRE_COMMIT_ACTIONLINT", "GitHub Actions 语法"),
-                gate("PRE_COMMIT_ACTION_PINNING", "Actions SHA 固定"),
-                gate("PRE_COMMIT_SOFT_GATES", "门禁报告/忽略模式"),
-                gate("PRE_COMMIT_FLAKY_QUARANTINE", "flaky 测试隔离"),
-                gate("PRE_COMMIT_JAVA_GOVERNANCE_INVENTORY", "Java 治理测试清单"),
-            ]
-        )
-    if any(is_app_config(path) for path in files):
-        gates.extend(
-            [
-                gate("PRE_COMMIT_CONFIG_DEFAULTS_SYNC", "应用配置/Helm/Compose 默认值同步"),
-                gate("PRE_COMMIT_FEATURE_SWITCH_REGISTRY", "功能开关注册表"),
-                gate("PRE_COMMIT_ENV_VARIABLE_GOVERNANCE", "环境变量治理"),
-            ]
-        )
-    if any("/src/main/java/" in path and path.endswith(".java") for path in files):
-        gates.append(gate("PRE_COMMIT_CONFIG_GOVERNANCE_SYNC", "配置治理登记表可能需同步"))
-    if any(path.startswith("db/migration/") for path in files):
-        gates.extend(
-            [
-                gate("PRE_COMMIT_FLYWAY_SCHEMA", "Flyway 文件与版本顺序"),
-                gate("PRE_COMMIT_MIGRATION_SAFETY", "迁移安全 lint"),
-                gate("PRE_COMMIT_SCHEMA_GOVERNANCE_ASSETS", "fresh schema 清单同步"),
-            ]
-        )
-    if any(path == "pom.xml" or path.endswith("/pom.xml") for path in files):
-        gates.append(gate("PRE_COMMIT_DEPENDENCY_BOUNDARIES", "模块依赖边界"))
-    return gates
-
-
-def push_gates(files: list[str]) -> list[dict[str, str]]:
-    gates = [
-        gate("PRE_PUSH_SCOPE", "按待推提交与基线计算差异"),
-        gate("PRE_PUSH_INFRA_SNAPSHOT", "隔离 worktree 中执行静态检查"),
-    ]
-    if any(is_java(path) for path in files) or any(
-        path == "pom.xml" or path.endswith("/pom.xml") for path in files
-    ):
-        gates.append(gate("PRE_PUSH_JAVA_GOVERNANCE", "Java/构建输入变化执行治理测试"))
-    if any(is_mapper_resource(path) for path in files):
-        gates.append(gate("PRE_PUSH_JAVA_GOVERNANCE", "Mapper-only 变化执行治理测试"))
-    if any(path.endswith(".sh") for path in files):
-        gates.append(gate("PRE_PUSH_SHELL_SCRIPTS", "Shell 语法与 ShellCheck"))
-    if any(path.startswith("db/migration/") for path in files):
-        gates.append(
-            gate(
-                "PRE_PUSH_FLYWAY_MIGRATION",
-                "迁移版本顺序、重复版本与 archive 镜像配对（pre-push 内联检查）",
+        else:
+            script = ROOT / "scripts/local/pre-push-sdk-checks.sh"
+            env.update(
+                PRE_PUSH_DECISION_ONLY="1",
+                PRE_PUSH_PLAN_FILES=str(files_path),
+                PRE_PUSH_PLAN_SCOPES=" ".join(scopes),
+                PRE_PUSH_PLAN_STAGED="0" if comparison else "1",
+                PRE_PUSH_HEAD=comparison[1] if comparison else "HEAD",
+                PRE_PUSH_BASE=comparison[0] if comparison else "HEAD",
             )
-        )
-    return gates
+        completed = subprocess.run(["bash", str(script)], cwd=ROOT, env=env, capture_output=True, text=True)
+        if completed.returncode != 0:
+            raise SystemExit(
+                f"{script.name} 决策模式退出 {completed.returncode}: "
+                + (completed.stderr.strip() or completed.stdout.strip() or "无诊断输出")
+            )
+        decisions: list[dict[str, str]] = []
+        seen: dict[str, dict[str, str]] = {}
+        for line in decisions_path.read_text(encoding="utf-8").splitlines():
+            code, _, rest = line.partition("\t")
+            decision, _, reason = rest.partition("\t")
+            if not code:
+                continue
+            if code in seen:
+                if decision == "planned":
+                    seen[code]["decision"] = "planned"
+                continue
+            item = {"id": code, "reason": reason, "decision": decision}
+            seen[code] = item
+            decisions.append(item)
+        return decisions
 
 
 def pr_jobs(files: list[str], result: dict[str, object], modules: list[str]) -> list[dict[str, str]]:
@@ -256,7 +196,7 @@ def generated_artifacts(files: list[str]) -> list[dict[str, str]]:
     return artifacts
 
 
-def plan(files: list[str]) -> dict[str, object]:
+def plan(files: list[str], comparison: tuple[str, str] | None = None) -> dict[str, object]:
     report = STRUCTURE.build_report()
     mapping = report["path_mapping"]
     modules = sorted(
@@ -267,12 +207,13 @@ def plan(files: list[str]) -> dict[str, object]:
         }
     )
     result = SCOPE.classify_paths(files)
+    scopes = list(result["scopes"])
     return {
         "changed_files": files,
-        "scopes": result["scopes"],
+        "scopes": scopes,
         "affected_modules": modules,
-        "commit_gates": commit_gates(files),
-        "push_gates": push_gates(files),
+        "commit_gates": executor_decisions("commit", files, scopes, comparison),
+        "push_gates": executor_decisions("push", files, scopes, comparison),
         "pr_jobs": pr_jobs(files, result, modules),
         "generated_artifacts": generated_artifacts(files),
         "suggested_commands": [
@@ -280,7 +221,7 @@ def plan(files: list[str]) -> dict[str, object]:
             "PRE_COMMIT_DRY_RUN=1 bash scripts/local/pre-commit-checks.sh",
             "git push",
         ],
-        "policy": "未知路径沿用保守路由；本计划为只读预览，实际门禁以钩子和 PR job 为准",
+        "policy": "提交/推送门禁由实际执行器的决策模式输出；PR job 由工作流范围路由；未知路径沿用保守路由",
     }
 
 
@@ -297,7 +238,7 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001 - CLI reports git failures verbatim
         print(f"unable to compute change plan: {exc}", file=sys.stderr)
         return 2
-    result = plan(files)
+    result = plan(files, None if args.staged else (args.base, args.head))
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
         return 0
@@ -307,7 +248,9 @@ def main() -> int:
     for section in ("commit_gates", "push_gates", "pr_jobs", "generated_artifacts"):
         print(f"\n{section}:")
         for item in result[section]:
-            print(f"  - {item['id']}: {item['reason']}")
+            decision = item.get("decision")
+            suffix = f" [{decision}]" if decision else ""
+            print(f"  - {item['id']}{suffix}: {item['reason']}")
     print("\nsuggested commands:")
     for command in result["suggested_commands"]:
         print(f"  {command}")

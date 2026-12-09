@@ -191,7 +191,13 @@ def required_unit_shards(path: str) -> set[str]:
         return set()
     if (
         under(normalized, "db/migration")
-        or normalized in {"scripts/ci/run-pr-coverage-integration.sh", "scripts/ci/check-diff-coverage.py"}
+        or normalized in {
+            "scripts/ci/run-pr-coverage-integration.sh",
+            "scripts/ci/check-diff-coverage.py",
+            "scripts/ci/check-shard-test-execution.py",
+            "scripts/ci/shard-critical-tests.json",
+            "scripts/ci/shard-test-exemptions.json",
+        }
         or normalized == "pom.xml"
         or normalized.endswith("/pom.xml")
         or under(normalized, ".mvn")
@@ -276,7 +282,7 @@ def full_result() -> dict[str, object]:
 
 def changed_paths(base: str, head: str) -> list[str]:
     result = subprocess.run(
-        ["git", "diff", "--name-only", "-z", base, head, "--"],
+        ["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -286,7 +292,7 @@ def changed_paths(base: str, head: str) -> list[str]:
 
 def staged_paths() -> list[str]:
     result = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "-z", "--"],
+        ["git", "diff", "--cached", "--no-renames", "--name-only", "-z", "--"],
         cwd=ROOT,
         check=True,
         capture_output=True,
