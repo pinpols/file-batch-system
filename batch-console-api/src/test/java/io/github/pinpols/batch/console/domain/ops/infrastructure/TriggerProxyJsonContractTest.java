@@ -122,6 +122,21 @@ class TriggerProxyJsonContractTest {
         server.verify();
     }
 
+    @Test
+    @DisplayName("租户恢复动作按租户守卫解析租户并透传下游结果")
+    void shouldResumeByTenant_whenDownstreamReturnsResumedStatus() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://trigger.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://trigger.test/api/triggers/management/resume-tenant?tenantId=ta"))
+                .andRespond(withSuccess(
+                        "{\"code\":\"SUCCESS\",\"data\":{\"tenantId\":\"ta\",\"status\":\"RESUMED\"}}",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(writeService(builder).resumeByTenant("ta"))
+                .isEqualTo(new ConsoleTriggerActionResponse("ta", null, "RESUMED"));
+        server.verify();
+    }
+
     private static Stream<Arguments> tenantCommandCases() {
         return Stream.of(
                 Arguments.of("", ConsoleTriggerActionResponse.empty()),
