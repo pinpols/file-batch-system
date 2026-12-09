@@ -6,6 +6,7 @@
 
 | 文档 | 用途 |
 |---|---|
+| [本地钩子与 CI 门禁按需触发方案](ci-on-demand-gates-plan-2026-12-09.md) | 暂存和推送快照、门禁去重、跨入口路由与全量验收 |
 | [分布式批量调度整改方案](distributed-batch-remediation-2026-12-08.md) | 宽 DAG 启动、回执轮询公平性、容量统计修复，以及首派发拆分的实验条件 |
 | [API/Redis/Key 收口与门禁](convention-closure-api-redis-governance-2026-12-04.md) | 10 个 Console schema、Redis/Header/MDC/Map 边界与 5 份空基线收口；含门禁、验证与剩余边界 |
 | [开发环境 Console 演示数据方案](local-console-demo-data-2026-12-04.md) | 通过真实接口和运行准备逐页演示数据，按演示归属保留、切换和清理 |

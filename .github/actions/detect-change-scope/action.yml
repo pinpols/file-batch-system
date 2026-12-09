@@ -63,6 +63,9 @@ outputs:
   ci:
     description: CI scope was changed
     value: ${{ steps.scope.outputs.ci }}
+  governance:
+    description: Java governance runner, inventory checker or shared build setup was changed
+    value: ${{ steps.scope.outputs.governance }}
   tests:
     description: Test scope was changed
     value: ${{ steps.scope.outputs.tests }}

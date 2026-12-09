@@ -23,7 +23,7 @@ run_python_unit_tests() (
 staged_files=()
 while IFS= read -r -d '' file; do
   staged_files+=("$file")
-done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+done < <(git diff --cached --name-only --diff-filter=ACMRD --no-renames -z)
 
 if ((${#staged_files[@]} == 0)); then
   gate_skip PRE_COMMIT_NO_STAGED_FILES pre-commit 暂存区为空
@@ -52,7 +52,7 @@ gate_run PRE_COMMIT_UTF8_ENCODING "仓库文本 UTF-8 编码" \
 java_files=()
 suppression_files=()
 shell_files=()
-mapper_xml_files=()
+mapper_resource_files=()
 docs_changed=0
 scripts_changed=0
 contract_governance_changed=0
@@ -75,22 +75,30 @@ for file in "${staged_files[@]}"; do
       contract_governance_changed=1
       ;;
   esac
-  [[ "$file" == *.java ]] && java_files+=("$file")
-  if [[ "$file" == */src/main/resources/application*.yml || "$file" == */src/main/resources/application*.yaml ]]; then
+  if [[ "$file" == *.java && -f "$file" ]]; then
+    java_files+=("$file")
+  fi
+  if [[ -f "$file" ]] && [[ "$file" == */src/main/resources/application*.yml || "$file" == */src/main/resources/application*.yaml ]]; then
     suppression_files+=("$file")
   fi
-  [[ "$file" == *.sh || "$file" == .githooks/pre-commit || "$file" == .githooks/pre-push ]] && shell_files+=("$file")
-  [[ "$file" == *Mapper.xml ]] && mapper_xml_files+=("$file")
+  if [[ -f "$file" ]] && [[ "$file" == *.sh || "$file" == .githooks/pre-commit || "$file" == .githooks/pre-push ]]; then
+    shell_files+=("$file")
+  fi
+  if [[ "$file" == */src/main/resources/mapper/*.xml || "$file" == */src/main/resources/mapper/**/*.xml ]]; then
+    mapper_resource_files+=("$file")
+  fi
   [[ "$file" == *.md || "$file" == docs/* ]] && docs_changed=1
   [[ "$file" == scripts/* || "$file" == load-tests/scripts/* || "$file" == .githooks/* ]] && scripts_changed=1
   [[ "$file" == .github/workflows/* || "$file" == .github/actions/* ]] && workflow_changed=1
   [[ "$file" == db/migration/V*__*.sql ]] && migration_changed=1
   [[ "$file" == .env* ]] && env_file_changed=1
-  [[ "$file" == *.yml || "$file" == *.yaml || "$file" == docker-compose*.yml || "$file" == .env* ]] \
-    && config_default_changed=1
+  if [[ "$file" != .github/* ]]; then
+    [[ "$file" == *.yml || "$file" == *.yaml || "$file" == docker-compose*.yml || "$file" == .env* ]] \
+      && config_default_changed=1
+    [[ "$file" == docs/runbook/feature-switch-registry.yml || "$file" == *.yml || "$file" == *.yaml || "$file" == docker-compose*.yml ]] \
+      && feature_switch_changed=1
+  fi
   [[ "$file" == sdk/* ]] && sdk_changed=1
-  [[ "$file" == docs/runbook/feature-switch-registry.yml || "$file" == *.yml || "$file" == *.yaml || "$file" == docker-compose*.yml ]] \
-    && feature_switch_changed=1
   [[ "$file" == .env* || "$file" == docs/runbook/environment-variable-governance.md || "$file" == docs/runbook/feature-switches.md || "$file" == docs/runbook/config-ops-tiering.md || "$file" == scripts/ci/check-env-variable-governance.py ]] \
     && env_governance_changed=1
   [[ "$file" == pom.xml || "$file" == */pom.xml ]] && maven_descriptor_changed=1
@@ -121,8 +129,28 @@ for file in "${staged_files[@]}"; do
   fi
 done
 
-if scope_has scripts || scope_has ci; then
+if scope_has scripts; then
   scripts_changed=1
+fi
+
+# 测试与诊断入口：只验证暂存快照与触发域，不执行门禁、不调用 Maven。
+if [[ "${PRE_COMMIT_DRY_RUN:-0}" == "1" ]]; then
+  dry_run_partial=()
+  for file in "${java_files[@]:-}"; do
+    [[ -n "$file" ]] || continue
+    if ! git diff --quiet -- "$file"; then
+      dry_run_partial+=("$file")
+    fi
+  done
+  if ((${#dry_run_partial[@]} > 0)); then
+    printf '❌ PRE_COMMIT_PARTIAL_STAGE: %s\n' "${dry_run_partial[@]}"
+    exit 1
+  fi
+  printf 'scopes=%s\n' "$staged_scopes"
+  printf 'java=%s scripts=%s workflow=%s docs=%s config=%s migration=%s mapper=%s\n' \
+    "${#java_files[@]}" "$scripts_changed" "$workflow_changed" "$docs_changed" \
+    "$config_default_changed" "$migration_changed" "${#mapper_resource_files[@]}"
+  exit 0
 fi
 if scope_has docs; then
   docs_changed=1
@@ -134,8 +162,69 @@ fi
 
 if ((${#java_files[@]} > 0)); then
   suppression_files+=("${java_files[@]}")
+  # 部分暂存时无法安全地把格式化结果回写到索引而不带入未暂存修改：明确失败并提示处置。
+  partial_java=()
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    if ! git diff --quiet -- "$file"; then
+      partial_java+=("$file")
+    fi
+  done < <(printf '%s\n' "${java_files[@]}")
+  if ((${#partial_java[@]} > 0)); then
+    printf '❌ 不通过 | code=PRE_COMMIT_PARTIAL_STAGE | gate=暂存快照完整性 | group=quality | mode=enforce | exit_code=1 | action=fix_and_retry | reason=Java 文件存在同路径未暂存修改，格式化会污染暂存快照
+' >&2
+    printf '  %s\n' "${partial_java[@]}" >&2
+    printf '请先 git add 该文件，或用 git stash push --keep-index 暂存后再提交。\n' >&2
+    exit 1
+  fi
+  java_modules=()
+  module_fallback=0
+  for file in "${java_files[@]}"; do
+    case "$file" in
+      */src/*) java_modules+=("${file%%/src/*}") ;;
+      *) module_fallback=1; break ;;
+    esac
+  done
+  unique_java_modules=()
+  if ((module_fallback == 0)); then
+    while IFS= read -r module; do
+      [[ -n "$module" ]] || continue
+      unique_java_modules+=("$module")
+    done < <(printf '%s\n' "${java_modules[@]}" | sort -u)
+    for module in "${unique_java_modules[@]}"; do
+      if [[ ! -f "$module/pom.xml" ]]; then
+        module_fallback=1
+        break
+      fi
+    done
+  fi
+  spotless_command=(./mvnw -q)
+  if ((module_fallback == 0)); then
+    for module in "${unique_java_modules[@]}"; do
+      spotless_command+=(-pl "$module")
+    done
+    spotless_command+=(spotless:apply)
+  else
+    spotless_command=(./mvnw -q spotless:apply)
+  fi
+  # Spotless 会格式化模块内所有 Java；备份并恢复未暂存文件，保证提交快照之外的字节不变。
+  unstaged_java_backup=$(mktemp -d "${TMPDIR:-/tmp}/pre-commit-unstaged.XXXXXX")
+  restore_unstaged_java() {
+    local file
+    while IFS= read -r file; do
+      [[ -n "$file" && -f "$unstaged_java_backup/$file" ]] || continue
+      cp -p "$unstaged_java_backup/$file" "$file"
+    done < <( { git diff --name-only -- '*.java'; git ls-files --others --exclude-standard -- '*.java'; } | sort -u )
+    rm -rf "$unstaged_java_backup"
+  }
+  while IFS= read -r file; do
+    [[ -n "$file" && -f "$file" ]] || continue
+    mkdir -p "$unstaged_java_backup/$(dirname "$file")"
+    cp -p "$file" "$unstaged_java_backup/$file"
+  done < <( { git diff --name-only -- '*.java'; git ls-files --others --exclude-standard -- '*.java'; } | sort -u )
   gate_run PRE_COMMIT_SPOTLESS "Java Spotless 格式化（${#java_files[@]} 个文件）" \
-    ./mvnw -q spotless:apply
+    "${spotless_command[@]}"
+  restore_unstaged_java
   gate_run PRE_COMMIT_JAVA_LOGGING "Java 日志与异常输出治理" \
     "$PYTHON_BIN" scripts/ci/check-java-logging-governance.py "${java_files[@]}"
   gate_run PRE_COMMIT_JAVA_CONTRACT "Java 固定契约与协议值治理" \
@@ -205,11 +294,29 @@ if ((worker_grants_changed == 1)); then
     "$PYTHON_BIN" scripts/db/generate-platform-worker-grants.py
 fi
 
-if ((${#mapper_xml_files[@]} > 0)); then
+if ((${#mapper_resource_files[@]} > 0)); then
   gate_run PRE_COMMIT_MYBATIS_GENERATED_KEYS "MyBatis generated key 列限制" \
-    "$PYTHON_BIN" scripts/ci/check-mybatis-generated-key-columns.py "${mapper_xml_files[@]}"
+    "$PYTHON_BIN" scripts/ci/check-mybatis-generated-key-columns.py "${mapper_resource_files[@]}"
   gate_run PRE_COMMIT_NO_POSITIONAL_INSERT_SELECT_STAR "禁止位置式 INSERT SELECT *" \
-    "$PYTHON_BIN" scripts/ci/check-no-positional-insert-select-star.py "${mapper_xml_files[@]}"
+    "$PYTHON_BIN" scripts/ci/check-no-positional-insert-select-star.py "${mapper_resource_files[@]}"
+  check_mapper_status_write_on_index() {
+    local tree commit snapshot
+    tree=$(git write-tree) || return 1
+    commit=$(git commit-tree "$tree" -p HEAD -m "pre-commit mapper snapshot") || return 1
+    snapshot="$ROOT/.git/pre-commit-mapper-snapshot"
+    git worktree remove --force "$snapshot" >/dev/null 2>&1 || rm -rf "$snapshot"
+    if ! git worktree add --detach -q "$snapshot" "$commit"; then
+      rm -rf "$snapshot"
+      return 1
+    fi
+    local status=0
+    ( cd "$snapshot" && ./mvnw -q -pl batch-test-support \
+        -Dtest=MapperStatusWriteConventionTest -DfailIfNoTests=false test ) || status=$?
+    git worktree remove --force "$snapshot" >/dev/null 2>&1 || rm -rf "$snapshot"
+    return "$status"
+  }
+  gate_run PRE_COMMIT_MAPPER_STATUS_WRITE "Mapper 状态写入约定（暂存快照）" \
+    check_mapper_status_write_on_index
 fi
 
 if ((${#shell_files[@]} > 0)); then
@@ -255,8 +362,6 @@ if ((workflow_changed == 1)); then
 fi
 
 if ((scripts_changed == 1 || workflow_changed == 1)); then
-  gate_run PRE_COMMIT_ACTION_PINNING "GitHub Actions SHA 固定" \
-    "$PYTHON_BIN" scripts/ci/check-github-action-pinning.py
   gate_run PRE_COMMIT_SOFT_GATES "软门禁治理" \
     "$PYTHON_BIN" scripts/ci/check-soft-gate-governance.py
   gate_run PRE_COMMIT_FLAKY_QUARANTINE "flaky 测试隔离治理" \
@@ -266,56 +371,106 @@ if ((scripts_changed == 1 || workflow_changed == 1)); then
 fi
 
 if ((scripts_changed == 1)); then
-  gate_run PRE_COMMIT_UTF8_ENCODING_TEST "UTF-8 编码门禁测试" \
-    run_python_unit_tests scripts/ci/tests/test_check_utf8_encoding.py
-  gate_run PRE_COMMIT_JAVA_CONTRACT_TEST "Java 契约治理门禁测试" \
-    run_python_unit_tests scripts/ci/tests/test_check_java_contract_governance.py
-  gate_run PRE_COMMIT_JAVA_LOGGING_TEST "Java 日志治理门禁测试" \
-    run_python_unit_tests scripts/ci/tests/test_check_java_logging_governance.py
-  gate_run PRE_COMMIT_JAVA_LOMBOK_INJECTION_TEST "Java Lombok 与依赖注入门禁测试" \
-    run_python_unit_tests scripts/ci/tests/test_check_java_lombok_injection.py
-  gate_run PRE_COMMIT_JAVA_STRUCTURED_STRING_CONCAT_TEST "Java 结构化多行字符串门禁测试" \
-    run_python_unit_tests scripts/ci/tests/test_check_java_structured_string_concat.py
-  gate_run PRE_COMMIT_JAVA_SUPPRESSION_REGISTRY_TEST "Java 抑制项注册表门禁测试" \
-    run_python_unit_tests scripts/ci/tests/test_check_java_suppression_registry.py
-  gate_run PRE_COMMIT_PIPELINE_SUMMARY_KEYS_TEST "Pipeline 摘要键契约门禁测试" \
-    run_python_unit_tests scripts/ci/tests/test_check_pipeline_summary_keys.py
-  gate_run PRE_COMMIT_TEST_CONVENTIONS_TEST "测试代码约定门禁测试" \
-    run_python_unit_tests scripts/ci/tests/test_check_test_conventions.py
+  # 脚本自测按“变更脚本 ↔ 对应测试/共享 helper 消费者”的关系选择，避免任何脚本改动都跑全量自测。
+  selected_script_tests=()
+  selection_matched=0
+  add_script_test() {
+    local candidate="$1"
+    [[ -f "$candidate" ]] || return 0
+    selection_matched=1
+    local existing
+    for existing in "${selected_script_tests[@]:-}"; do
+      [[ "$existing" == "$candidate" ]] && return 0
+    done
+    selected_script_tests+=("$candidate")
+  }
+  fallback_script_tests=(
+    scripts/ci/tests/test_validate_flyway_schema.py
+    scripts/ci/tests/test_check_migration_safety.py
+    scripts/ci/tests/test_check_github_action_pinning.py
+    scripts/ci/tests/test_check_script_governance.py
+    scripts/ci/tests/test_config_governance.py
+    scripts/ci/tests/test_check_docs_structure.py
+    scripts/ci/tests/test_document_naming_policy.py
+    scripts/ci/tests/test_sql_config_boundaries.py
+    scripts/ci/tests/test_detect_change_scope.py
+    scripts/ci/tests/test_check_flaky_test_governance.py
+    scripts/ci/tests/test_check_soft_gate_governance.py
+    scripts/ci/tests/test_check_shell_portability.py
+    scripts/ci/tests/test_check_diff_coverage.py
+    scripts/ci/tests/test_check_java_governance_test_coverage.py
+    scripts/ci/tests/test_check_java_control_flow.py
+    scripts/ci/tests/test_daily_validation_workflow.py
+    scripts/ci/tests/test_console_api_readiness.py
+    scripts/ci/tests/test_pre_push_module_selection.py
+    scripts/ci/tests/test_pre_push_environment.py
+    scripts/ci/tests/test_pr_coverage_integration.py
+    scripts/ci/tests/test_report_ci_quality_trends.py
+    scripts/ci/tests/test_trim_codeql_sarif_related_locations.py
+    scripts/ci/tests/test_install_upstream_modules.py
+    scripts/ci/tests/test_run_maven_with_resolution_retry.py
+    scripts/ci/tests/test_capture_sdk_test.py
+    scripts/ci/tests/test_report_sdk_test_summary.py
+    scripts/ci/tests/test_sdk_orchestrator_e2e_scripts.py
+    scripts/ci/tests/test_control_plane_benchmark_cleanup.py
+    scripts/ci/tests/test_control_plane_mixed_pressure.py
+    scripts/ci/tests/test_dr_drill_rls_rebuild.py
+    scripts/ci/tests/test_git_hooks.py
+  )
+  fallback_all_script_tests=0
+  for file in "${staged_files[@]}"; do
+    case "$file" in
+      scripts/ci/tests/test_*.py)
+        add_script_test "$file"
+        continue
+        ;;
+      .githooks/*)
+        add_script_test "scripts/ci/tests/test_git_hooks.py"
+        add_script_test "scripts/ci/tests/test_pre_push_environment.py"
+        continue
+        ;;
+      scripts/*|load-tests/scripts/*) ;;
+      *) continue ;;
+    esac
+    selection_matched=0
+    script_name="$(basename "$file")"
+    script_stem="${script_name%.*}"
+    normalized_stem="${script_stem//-/_}"
+    case "$script_name" in
+      pre-commit-checks.sh)
+        add_script_test "scripts/ci/tests/test_git_hooks.py"
+        ;;
+      pre-push-sdk-checks.sh)
+        add_script_test "scripts/ci/tests/test_pre_push_environment.py"
+        add_script_test "scripts/ci/tests/test_git_hooks.py"
+        ;;
+    esac
+    add_script_test "scripts/ci/tests/test_${normalized_stem}.py"
+    # 非同名测试：check-config-governance.py ↔ test_config_governance.py 等。
+    add_script_test "scripts/ci/tests/test_${normalized_stem#check_}.py"
+    # 通过测试内容中的脚本文件名/共享 helper 名识别直接消费者。
+    while IFS= read -r consumer_test; do
+      add_script_test "$consumer_test"
+    done < <(grep -rl --include='*.py' -- "$script_name" scripts/ci/tests 2>/dev/null | grep -v __pycache__ | sort)
+    if ((selection_matched == 0)); then
+      fallback_all_script_tests=1
+    fi
+  done
+  if ((fallback_all_script_tests == 1)); then
+    # 无法可靠建立配对关系时保守执行脚本与 CI 门禁自测清单，避免漏检且不扩大到业务契约测试。
+    echo "未找到部分变更脚本的自测配对，回退执行脚本/CI 门禁自测清单" >&2
+    for candidate_test in "${fallback_script_tests[@]}"; do
+      add_script_test "$candidate_test"
+    done
+  fi
   gate_run PRE_COMMIT_SCRIPT_GOVERNANCE "脚本治理" \
     "$PYTHON_BIN" scripts/ci/check-script-governance.py
-  gate_run PRE_COMMIT_CI_QUALITY_GUARD_TESTS "CI 质量治理门禁测试" \
-    run_python_unit_tests \
-    scripts/ci/tests/test_validate_flyway_schema.py \
-    scripts/ci/tests/test_check_migration_safety.py \
-    scripts/ci/tests/test_check_github_action_pinning.py \
-    scripts/ci/tests/test_check_script_governance.py \
-    scripts/ci/tests/test_config_governance.py \
-    scripts/ci/tests/test_check_docs_structure.py \
-    scripts/ci/tests/test_document_naming_policy.py \
-    scripts/ci/tests/test_sql_config_boundaries.py \
-    scripts/ci/tests/test_detect_change_scope.py \
-    scripts/ci/tests/test_check_flaky_test_governance.py \
-    scripts/ci/tests/test_check_soft_gate_governance.py \
-    scripts/ci/tests/test_check_shell_portability.py \
-    scripts/ci/tests/test_check_diff_coverage.py \
-    scripts/ci/tests/test_check_java_governance_test_coverage.py \
-    scripts/ci/tests/test_check_java_control_flow.py \
-    scripts/ci/tests/test_daily_validation_workflow.py \
-    scripts/ci/tests/test_console_api_readiness.py \
-    scripts/ci/tests/test_pre_push_module_selection.py \
-    scripts/ci/tests/test_pre_push_environment.py \
-    scripts/ci/tests/test_pr_coverage_integration.py \
-    scripts/ci/tests/test_report_ci_quality_trends.py \
-    scripts/ci/tests/test_trim_codeql_sarif_related_locations.py \
-    scripts/ci/tests/test_install_upstream_modules.py \
-    scripts/ci/tests/test_run_maven_with_resolution_retry.py \
-    scripts/ci/tests/test_capture_sdk_test.py \
-    scripts/ci/tests/test_report_sdk_test_summary.py \
-    scripts/ci/tests/test_sdk_orchestrator_e2e_scripts.py \
-    scripts/ci/tests/test_control_plane_benchmark_cleanup.py \
-    scripts/ci/tests/test_control_plane_mixed_pressure.py \
-    scripts/ci/tests/test_dr_drill_rls_rebuild.py
+  if ((${#selected_script_tests[@]} > 0)); then
+    gate_run PRE_COMMIT_SELECTED_SCRIPT_TESTS "变更脚本相关自测（${#selected_script_tests[@]} 个）" \
+      run_python_unit_tests "${selected_script_tests[@]}"
+  else
+    gate_skip PRE_COMMIT_SELECTED_SCRIPT_TESTS pre-commit 本次脚本变更没有匹配的自测
+  fi
   gate_run PRE_COMMIT_TESTCONTAINERS_REUSE_LABEL "Testcontainers 复用标签判定" \
     "$PYTHON_BIN" scripts/ci/check-testcontainers-reuse-label.py
   gate_run PRE_COMMIT_SCHEMA_GOVERNANCE_ASSETS "数据库结构治理资产" \

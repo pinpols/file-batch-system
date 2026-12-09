@@ -30,6 +30,7 @@ SCOPE_NAMES = (
     "tests",
     "docker",
     "helm",
+    "governance",
     "maven",
     "unknown",
 )
@@ -104,6 +105,12 @@ def classify_path(path: str) -> set[str]:
         "docs/governance/java-contract-governance-baseline.json",
     }:
         scopes.add("ci")
+
+    if normalized in {
+        "scripts/ci/run-java-governance-tests.sh",
+        "scripts/ci/check-java-governance-test-coverage.py",
+    } or under(normalized, ".github/actions/setup-build-env"):
+        scopes.add("governance")
 
     if normalized.endswith(".java"):
         scopes.add("java")

@@ -191,6 +191,7 @@ jobs:
             scripts/ci/tests/test_console_api_readiness.py \
             scripts/ci/tests/test_pre_push_module_selection.py \
             scripts/ci/tests/test_pre_push_environment.py \
+            scripts/ci/tests/test_git_hooks.py \
             scripts/ci/tests/test_pr_coverage_integration.py \
             scripts/ci/tests/test_full_orchestrator_shards.py \
             scripts/ci/tests/test_report_ci_quality_trends.py \

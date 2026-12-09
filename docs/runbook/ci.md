@@ -233,7 +233,7 @@ Console 认证契约勘误把 OpenAPI 中的旧 Bearer／Basic 声明改为现�
 | Sim 配置包 Excel schema | `python3 scripts/sim/fix-fixture-xlsx.py --check` | 本地：权威 Java schema、四份工作簿或生成/修复脚本变更；PR：Java/test/script/CI 域；Full Gate：全量 |
 
 > 约定/架构守护（`*ArchTest`、`*ConventionTest`，如 `RepositoryMapReturnConventionTest`、`PositionalArgsConventionTest`）
-> 由 PR / Full / Staging 的 `java-governance` job 独立执行，业务 unit/IT 显式排除这两类后缀。
+> 由 PR / Full / Staging 的 `java-governance` job 独立执行，业务 unit/IT 显式排除这两类后缀。PR 由 `governance-required` 决定是否运行（Java、构建输入、迁移、API、测试、配置与未知路径）；纯 workflow 或普通 CI 脚本不再启动 Maven 治理。聚合 job 对“应运行但 skipped”判失败。
 > `check-java-governance-test-coverage.py --verify-reports` 要求每个源码类都产生 Surefire XML，零用例或漏跑会阻断。
 > E2E 静态与运行完整性守卫的正反例由 `PR_E2E_SHARD_COVERAGE_TEST` 在 Java/CI 域触发，`FULL_E2E_SHARD_COVERAGE_TEST` 在 Full Gate 执行；方法分片还核对每个指定方法的报告与跳过状态；参数化调用检查报告中序号连续，但不推断参数源预期总次数。
 > 使用 `bash scripts/ci/run-java-governance-tests.sh` 运行 `MapperStatusWriteConventionTest`。执行入口从 Git 中的治理测试源码推导 Maven 模块并核对每个测试的报告。Mapper 守卫从 Git 清单读取各模块的生产 Mapper XML，展开共享 SQL 片段，校验普通和动态 `SET` 的目标状态由 Java 参数传入。共享生命周期条件由 Mapper 契约测试验证，专用业务筛选由专项测试维护。
@@ -288,8 +288,8 @@ Shell 可移植性守卫（`check-shell-portability.py`，Bash 3.2 + Linux 一�
 避免路径迁移后读取仍在索引中的已删除文件而中断；本地显式文件检查采用相同边界。
 此过滤不改变兼容规则或未跟踪文件覆盖，回归入口见 [CI 脚本说明](../../scripts/ci/README.md)。合并后的守卫额外覆盖无扩展名的 `.githooks/pre-commit` 和 `.githooks/pre-push`。
 
-- `pre-commit` 按暂存文件域路由，尽量只扫暂存命中的文件；CI 仍保留全量扫描。
-- `pre-push` 使用目标分支与 HEAD 的共同祖先，增量 Java 约定守卫沿用这一基线。无法读取目标或共同祖先时中止，提示同步目标分支或显式传入 `--base`。
+- `pre-commit` 的 Mapper 状态守卫在 `git write-tree` 生成的索引快照 worktree 中执行，覆盖 `src/main/resources/mapper/**` 共享片段；`pre-commit` 以 Git 索引为准路由，尽量只扫暂存命中的文件；删除与改名两侧都参与分域。Java 文件存在同路径未暂存修改时明确失败并提示 `git add` 或 `git stash push --keep-index`，Spotless 只格式化暂存 Java 所属模块并仅回写暂存路径。CI 仍保留全量扫描。
+- `pre-push` 的静态检查在待推 SHA 的隔离 worktree 中执行，Maven 构建使用独立工作树；可读性清单从快照生成，仅当主工作树就是该提交时写回。读取 stdin 中每条待推 ref 的实际 SHA：已有远端分支以远端 tip 为基线，新分支以 `origin/main` 共同祖先为基线，同一 SHA/基线只检查一次；检查器接受显式 `--head` 与 `PRE_PUSH_HEAD/PRE_PUSH_BASE`，不再固定当前 `HEAD`。无法读取基线或基线不是祖先时中止。
 - pre-push 的 Java 全限定类型检查使用提交版源码识别实际代码，注释、普通字符串和文本块不视为类型引用；扫描失败按门禁失败处理。
 - 两个 hook 复用 `detect-change-scope.py`：pre-commit 使用 `--staged`，pre-push 使用 `--base/--head`；相同 scope 名称作为按需路由依据，不再独立维护第二套域分类。
 - hook 统一使用 `run-gate.sh` / `gate-result.sh` 的 `enforce`、`report`、`ignore` 控制；分组或单门禁覆盖只影响本地 hook，不得用于放宽 CI required checks。

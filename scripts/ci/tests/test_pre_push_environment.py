@@ -18,6 +18,19 @@ class PrePushEnvironmentTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             repo = Path(temp) / "repo"
             subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "config", "user.email", "hook@test"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "hook"], cwd=repo, check=True)
+            (repo / "tracked.txt").write_text("tracked\n", encoding="utf-8")
+            subprocess.run(["git", "add", "tracked.txt"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+            subprocess.run(
+                ["git", "update-ref", "refs/remotes/origin/main", base_sha], cwd=repo, check=True
+            )
+            (repo / "feature.txt").write_text("feature\n", encoding="utf-8")
+            subprocess.run(["git", "add", "feature.txt"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "feature"], cwd=repo, check=True)
+            feature_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
             hooks = repo / ".githooks"
             hooks.mkdir()
             shutil.copy(ROOT / ".githooks/pre-push", hooks / "pre-push")
@@ -44,7 +57,7 @@ class PrePushEnvironmentTest(unittest.TestCase):
                         ["bash", str(hooks / "pre-push")],
                         cwd=repo,
                         env=env,
-                        input=f"refs/heads/local abc {target} 000\n",
+                        input=f"refs/heads/local {feature_sha} {target} {'0' * 40}\n",
                         capture_output=True,
                         text=True,
                     )

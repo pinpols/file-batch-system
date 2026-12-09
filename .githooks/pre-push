@@ -12,25 +12,62 @@ while IFS= read -r git_var; do
 done < <(git rev-parse --local-env-vars)
 cd "$ROOT"
 
-# 禁止绕过 PR 直接推送受保护主分支。stdin 每行格式由 Git 定义：
-# <local-ref> <local-sha> <remote-ref> <remote-sha>。
+# stdin 每行格式由 Git 定义：<local-ref> <local-sha> <remote-ref> <remote-sha>。
+# 保护主干拦截与待推提交收集在同一遍读取中完成。
 reject_direct_push=0
-while read -r _local_ref _local_sha remote_ref _remote_sha; do
+pushed_refs=()
+while read -r _local_ref local_sha remote_ref remote_sha; do
   case "$remote_ref" in
     refs/heads/main|refs/heads/master)
       printf '❌ 不通过 | code=PRE_PUSH_PROTECTED_BRANCH | gate=受保护分支推送 | group=governance | mode=enforce | exit_code=1 | action=fix_and_retry | reason=拒绝直接推送 %s，请通过特性分支和 PR 交付\n' "$remote_ref" >&2
       reject_direct_push=1
+      continue
       ;;
   esac
+  # 删除远端分支的推送（local sha 全 0）没有可检查的提交。
+  [[ "$local_sha" =~ ^0+$ ]] && continue
+  pushed_refs+=("$local_sha"$'\t'"$remote_sha"$'\t'"$remote_ref")
 done
 
-if bash "$ROOT/scripts/ci/run-gate.sh" --group local-pre-push PRE_PUSH_CHECKS "推送前静态预检" -- \
-  bash "$ROOT/scripts/local/pre-push-sdk-checks.sh"; then
-  validation_status=0
-else
-  validation_status=$?
-fi
-
-if ((reject_direct_push == 1 || validation_status != 0)); then
+if ((reject_direct_push == 1)); then
   exit 1
 fi
+
+# 允许测试用替身脚本验证“检查的是哪个提交”，生产默认使用仓库检查入口。
+CHECKS_SCRIPT="${PRE_PUSH_CHECKS_SCRIPT:-$ROOT/scripts/local/pre-push-sdk-checks.sh}"
+
+validation_status=0
+checked_keys=$'\n'
+for ref_entry in "${pushed_refs[@]:-}"; do
+  [[ -n "$ref_entry" ]] || continue
+  IFS=$'\t' read -r local_sha remote_sha remote_ref <<< "$ref_entry"
+
+  # 新分支（remote sha 全 0）以默认分支的共同祖先为基线；已有远端分支直接对比远端 tip。
+  if [[ "$remote_sha" =~ ^0+$ ]]; then
+    if ! base_sha=$(git merge-base origin/main "$local_sha" 2>/dev/null); then
+      printf '❌ 不通过 | code=PRE_PUSH_SCOPE | gate=推送变更范围识别 | group=governance | mode=enforce | exit_code=2 | action=fix_and_retry | reason=无法计算 %s 与 origin/main 的共同祖先\n' "$remote_ref" >&2
+      validation_status=2
+      continue
+    fi
+  else
+    base_sha="$remote_sha"
+  fi
+
+  key="${local_sha}:${base_sha}"
+  case "$checked_keys" in
+    *$'\n'"$key"$'\n'*) continue ;;
+  esac
+  checked_keys+="${key}"$'\n'
+
+  printf '→  检查待推提交 %s（%s，基线 %s）\n' "$local_sha" "$remote_ref" "$base_sha"
+  PRE_PUSH_HEAD="$local_sha" PRE_PUSH_BASE="$base_sha" PRE_PUSH_REF="$remote_ref" \
+    bash "$ROOT/scripts/ci/run-gate.sh" --group local-pre-push PRE_PUSH_CHECKS "推送前静态预检" -- \
+    bash "$CHECKS_SCRIPT" || validation_status=$?
+done
+
+# 只有分支删除时没有待检查提交。
+if ((${#pushed_refs[@]} == 0)); then
+  printf '⏭️  跳过 | code=PRE_PUSH_NO_COMMITS | gate=推送前静态预检 | reason=本次推送没有新提交\n'
+fi
+
+exit "$validation_status"

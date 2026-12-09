@@ -15,6 +15,23 @@ SPEC.loader.exec_module(MODULE)
 
 
 class DetectChangeScopeTest(unittest.TestCase):
+    def test_governance_runner_and_inventory_checker_require_governance(self) -> None:
+        paths = [
+            "scripts/ci/run-java-governance-tests.sh",
+            "scripts/ci/check-java-governance-test-coverage.py",
+        ]
+        for path in paths:
+            with self.subTest(path=path):
+                result = MODULE.classify_paths([path])
+                self.assertTrue(result["governance"])
+                self.assertIn("governance", result)
+                self.assertFalse(result["docs-only"])
+
+    def test_shared_build_action_requires_governance(self) -> None:
+        result = MODULE.classify_paths([".github/actions/setup-build-env/action.yml"])
+        self.assertTrue(result["governance"])
+        self.assertFalse(result["workflow-only"])
+
     def test_quality_rule_xml_triggers_java_static_gate(self) -> None:
         for path in ("config/quality/pmd-ruleset.xml", "config/quality/spotbugs-npe-filter.xml"):
             with self.subTest(path=path):

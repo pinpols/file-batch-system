@@ -4,6 +4,8 @@
 
 ## 后端执行顺序
 
+2026-12-09 钩子与 CI 按需触发阶段 1–3 有本地实现，复核后仍需修正推送静态门禁的输入快照、提交 Mapper 守卫和旧钩子回归，再验证选测范围。阶段 4 的 CI 耗时对照待 PR 运行。见 [本地钩子与 CI 门禁按需触发方案](ci-on-demand-gates-plan-2026-12-09.md)及[代码复核](../review/ci-on-demand-gates-code-review-2026-12-09.md)。
+
 2026-12-09 后端规约复核五项整改已在本地完成验证。Mapper 守卫覆盖 195 份 XML，测试代码门禁拦截 JDBC 内联多行 SQL。远端门禁状态待验证。见[整改与门禁复验](../audit/backend-convention-audit-2026-12-09.md#2026-12-09-整改与门禁复验)。
 
 下一阶段联合验收沿用 G01–G09，使用[32 个场景组清单](full-scenario-acceptance-plan-2026-12-04.md)。前端全量收集与配置包用例修复已提交 [PR #436](https://github.com/pinpols/batch-console/pull/436)，目标环境真实回读和异常数据仍在 A09 签收。执行与复跑状态见[测试覆盖评审](../audit/cross-repo-test-coverage-review-2026-12-04.md#2026-12-04-三项问题处理记录)。

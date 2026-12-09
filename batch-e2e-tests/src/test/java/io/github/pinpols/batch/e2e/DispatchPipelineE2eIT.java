@@ -456,6 +456,7 @@ class DispatchPipelineE2eIT extends AbstractIntegrationTest {
         });
         server.start();
         boolean previousPollEnabled = receiptPollProperties.isEnabled();
+        long previousBackoffBaseSeconds = receiptPollProperties.getBackoffBaseSeconds();
         try {
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
             String endpoint = baseUrl + "/dispatch";
@@ -500,6 +501,8 @@ class DispatchPipelineE2eIT extends AbstractIntegrationTest {
             assertThat(beforeStatus).isEqualTo("DISPATCHING");
 
             receiptPollProperties.setEnabled(true);
+            // 未确认记录会按退避改期；本用例连续两轮立即轮询，需零退避才能验证第二次查询。
+            receiptPollProperties.setBackoffBaseSeconds(0);
             DispatchReceiptPollScheduler scheduler = AopTestUtils.getTargetObject(receiptPollScheduler);
             scheduler.poll();
             assertThat(polls).hasValue(1);
@@ -521,6 +524,7 @@ class DispatchPipelineE2eIT extends AbstractIntegrationTest {
             assertThat(deliveries).hasValue(1);
         } finally {
             receiptPollProperties.setEnabled(previousPollEnabled);
+            receiptPollProperties.setBackoffBaseSeconds(previousBackoffBaseSeconds);
             server.stop(0);
         }
     }
