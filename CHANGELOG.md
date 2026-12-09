@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 控制台调度器新增租户级一键暂停与恢复接口（`POST /api/console/scheduler/pause-tenant`、`POST /api/console/scheduler/resume-tenant`，支持平台管理员与租户管理员操作并记录审计），同步更新触发器代理契约、OpenAPI 与控制台侧栏菜单结构。
 - 租户级共享 Worker 回退：V395 增加 `batch.tenant.allow_shared_worker_fallback`（默认 true），与平台 `batch.resource-scheduler.shared-tenant-fallback` 同时配置时，无专属 ONLINE Worker 的租户回退到共享池；Console 对共享池节点只读，OpenAPI 同步 `allowSharedWorkerFallback` 与 `sharedFallback`。
 - V394 为通知订阅增加同租户渠道复合外键。停用或软删渠道时保留并停用规则，恢复渠道后可显式重新启用规则（D2 C02）。
 - Worker 阶段进度区分实时处理量、检查点、心跳和最近推进时间，补充文件流水线里程碑与阶段延迟告警。Dispatch 回执仅在记录进入 ACKED 时计数。
