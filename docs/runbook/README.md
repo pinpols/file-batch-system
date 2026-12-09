@@ -124,6 +124,7 @@
 | [`../testing/release-gate.md`](../testing/release-gate.md) | release 前的 CI 门禁清单（与上线 SOP 互补）|
 | [`../analysis/`](../plans/README.md) | 问题分析 / 硬化 backlog |
 - [CI 变更范围契约](change-scope-contract.md)：按变更域复用 CI 探测结果，避免各 workflow 重复维护路径规则。
+- [工程流程 Harness](engineering-flow-harness.md)：项目结构、变更预检、生成物/双仓契约、本地运行态、PR 收尾和批量调度验收的统一只读入口。
 
 ## 脚本运行环境
 

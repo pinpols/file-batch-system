@@ -14,6 +14,10 @@ inputs:
     description: Whether to restore and save the Maven dependency cache
     required: false
     default: "true"
+  maven-cache-dependency-path:
+    description: Optional cache key files for jobs using a different Maven repository
+    required: false
+    default: ""
   cache-testcontainers:
     description: Whether to restore or populate the Testcontainers image cache
     required: false
@@ -31,6 +35,7 @@ runs:
         distribution: temurin
         java-version: ${{ inputs.java-version }}
         cache: ${{ inputs.cache-maven == 'true' && 'maven' || '' }}
+        cache-dependency-path: ${{ inputs.maven-cache-dependency-path }}
 
     - name: Cache testcontainer Docker images
       if: inputs.cache-testcontainers == 'true'

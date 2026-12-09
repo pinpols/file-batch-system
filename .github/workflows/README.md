@@ -16,6 +16,8 @@ Actions 展示名按 `Backend /`、`SDK /`、`Platform /` 区分职责；工作�
 | [orchestrator-internal-openapi-drift.yml](orchestrator-internal-openapi-drift.yml) | 内部 OpenAPI、Controller 或本工作流变更的 PR；手动 | 检查文档声明的路径是否存在于 Controller；当前是登记的报告型软门禁，不核对反向全集及字段 schema |
 | [sonar-gate.yml](sonar-gate.yml) | main 的 Java/构建/扫描工具变更、每天 18:23 UTC、手动 | 独立执行 Sonar 分析与 Quality Gate 校验；结果与 Full Gate 分开判断 |
 
+PR 的 import/export/atomic Worker 分片试用 [Google Cloud Central 镜像](../ci-maven-settings.xml)，并为安装步骤设置累计重试预算。回退开关和观察指标见 [CI 运行手册](../../docs/runbook/ci.md#pr-worker-maven-镜像试点)。
+
 ## SDK 验证与发布
 
 | 工作流 | 触发条件 | 用途与结果边界 |

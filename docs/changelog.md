@@ -1,12 +1,24 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-09 工程流程 Harness
+
+- 新增 `scripts/ci/report-project-structure.py`：递归发现 Maven reactor 与独立工具链，按 Git 跟踪文件映射模块/资产域，`--check` 检查未登记顶层路径、缺失 POM 和被跟踪的构建产物。
+- 新增 `scripts/ci/plan-change-precheck.py`：复用统一变更分类，输出受影响模块、提交/推送/PR 门禁、生成物与原因；只读预览，不替代钩子。
+- 新增 `scripts/ci/check-generated-contract-drift.py`：OpenAPI→前端生成类型、配置治理、LOC、可读性和 schema 资产漂移报告；前端缺失记为 `not_checked`。
+- 新增 `scripts/local/report-runtime-state.py`：记录源码 SHA、运行 jar 摘要、进程实际打开的 JAR/manifest、前端 SHA/版本/进程、端口、健康/smoke 和旧包运行标记。
+- 新增 `scripts/ci/report-pr-closure.py`：只读核对 PR head、仓库来源、精确 ref、本地/远端 tip、必需检查、合并 SHA、主干 Full CI 和分支/worktree 占用；tip 偏离或查询失败不给出清理候选。
+- 新增 `scripts/local/run-business-acceptance.py`：固定失租恢复、重复回报、跨租户拒绝场景，按模块和执行标识归集 Surefire 报告，逐类验证实际运行用例。
+- 后端 PR 的 API 漂移检查优先使用同名配对前端分支并固定到解析出的提交。PR 收尾对来源仓库和查询失败作明确校验。运行态报告以启动参数和打开文件的 inode 核对应用制品。
+
 ## 2026-12-09 本地钩子与 CI 按需触发
 
 - `pre-commit` 以 Git 索引为准：部分暂存 Java 明确失败并提示处置，Spotless 限定到暂存文件所属模块，删除与改名两侧参与分域，workflow 文件不再触发应用配置/开关检查，脚本自测按变更脚本与共享 helper 的消费者选择。
 - `pre-push` 读取每条待推 ref 的实际 SHA 与远端基线，新分支使用共同祖先，多 ref 去重；检查器支持显式 `--head`/基线，不再固定当前 `HEAD`。
 - PR `java-governance` 改由 `governance-required` 决定，聚合 job 对“应跑但 skipped”判失败；`static-java-quality` 仅由 Java/构建输入触发。
 - 新增 `scripts/ci/tests/test_git_hooks.py` 覆盖待推 SHA、多 ref、真实基线与暂存快照；PR/Full 自测清单同步。
-- 推送静态检查改在待推提交隔离快照中执行；Mapper 守卫读取索引快照并覆盖共享片段；Spotless 备份/恢复未暂存 Java；治理执行器与共享构建 Action 纳入 `governance` scope；脚本选测覆盖 Shell、非同名测试和保守回退。
+- 推送静态检查与 Mapper 守卫分别读取待推提交和暂存索引。每次在独立的临时 worktree 中执行并清理，支持 linked worktree 和并行推送检查。配置注解增删按待推树与基线识别。Spotless 直接限定暂存 Java 路径。
+- PR Worker import/export/atomic 分片试用 Google Cloud Central 镜像。安装阶段对可恢复的 Maven 传输错误采用有预算的指数退避，耗尽时输出独立失败标记。镜像 settings 进入试点的 Maven 缓存键。
+- 治理执行器与共享构建 Action 纳入 `governance` scope。脚本选测覆盖 Shell、非同名测试和保守回退。
 
 ## 2026-12-09 全仓代码规约整改
 

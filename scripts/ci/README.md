@@ -1,5 +1,15 @@
 # CI 脚本说明
 
+
+## 工程结构与变更预检报告
+
+| 入口 | 用途 |
+|---|---|
+| [report-project-structure.py](report-project-structure.py) | 递归读取 Maven reactor 与 Git 跟踪文件，查询路径所属模块、构建入口和资产域；`--check` 校验新模块/目录是否登记。 |
+| [plan-change-precheck.py](plan-change-precheck.py) | 对暂存区或 `base/head` 输出命中路径、受影响模块、提交/推送/PR 门禁、生成物和原因；只读预览，实际门禁仍以钩子和 PR job 为准。 |
+| [check-generated-contract-drift.py](check-generated-contract-drift.py) | 检查 OpenAPI→前端生成类型、配置治理、LOC、可读性和 schema 资产是否与权威输入同步。 |
+| [report-pr-closure.py](report-pr-closure.py) | 只读核对 PR head、必需检查、合并 SHA、主干 Full CI、分支/worktree 占用并给出清理候选。 |
+
 ## Java 固定契约与协议值守卫
 
 `check-java-contract-governance.py` 分三类检查：JCON-1 保护 Controller 和 Application Service 接口的固定返回类型；JCON-2 只复扫注册类及权威枚举 code；JCON-3 只检查同类已有 KEY/PARAM/MDC 常量却在 key 消费点重新写字面量。注释、SQL 文本块、测试 fixture、日志文案和不同类的同值键不混入判断。
@@ -374,6 +384,8 @@ bash scripts/ci/run-full-regression.sh --help
 ## `run-maven-with-resolution-retry.sh`
 
 Maven 的错误日志须同时报告依赖或插件传输失败及可恢复原因（429、指定 5xx 或连接中断）。默认最多尝试 3 次，退避 30s、60s。缺失坐标、编译失败和测试失败保留原退出码并立即结束。第二次起向 `MAVEN_ARGS` 追加 `-U`，让 Maven 重新检查解析，无需删除共享本地仓库标记。`MAVEN_RESOLUTION_RETRY_ATTEMPTS` 和 `MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS` 可覆盖默认值。
+
+设置 `MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS` 后，首次依赖传输失败开始计时。重试间隔以基础退避为起点，每轮翻倍，并附加 0 到 `MAVEN_RESOLUTION_RETRY_JITTER_SECONDS` 秒的抖动。预算覆盖等待及后续 Maven 进程。该模式需要 GNU timeout，超时后最多再给予 5 秒结束进程。达到次数或时间上限会输出 `TRANSIENT_RESOLUTION_EXHAUSTED` 和原因，同时保留最近一次确认的瞬态失败退出码。
 
 ```bash
 bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw test -pl batch-common -B

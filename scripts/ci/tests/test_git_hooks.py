@@ -9,6 +9,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -203,6 +204,127 @@ class PreCommitSnapshotTest(unittest.TestCase):
 
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("java=1", result.stdout)
+
+    def allow_only_gate(self, code: str) -> None:
+        (self.repo / "scripts/lib/gate-result.sh").write_text(
+            f'gate_run() {{ local code="$1"; shift 2; [[ "$code" != {code} ]] || "$@"; }}\n'
+            'gate_skip() { :; }\n'
+            'gate_reset_collected() { :; }\n'
+            'gate_assert_collected() { :; }\n'
+            'gate_result() { :; }\n',
+            encoding="utf-8",
+        )
+
+    def commit_fixture(self) -> str:
+        run(["git", "add", "."], self.repo)
+        run(["git", "commit", "-qm", "prepare fixture"], self.repo)
+        return run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+
+    def test_mapper_check_uses_index_in_linked_worktree(self) -> None:
+        self.allow_only_gate("PRE_COMMIT_MAPPER_STATUS_WRITE")
+        mapper = Path("module/src/main/resources/mapper/Shared.xml")
+        (self.repo / mapper).parent.mkdir(parents=True)
+        (self.repo / mapper).write_text("base\n", encoding="utf-8")
+        wrapper = self.repo / "mvnw"
+        wrapper.write_text(
+            '#!/usr/bin/env bash\nset -eu\n'
+            f'grep -qx staged "{mapper}"\n'
+            'mkdir -p batch-test-support/target/surefire-reports\n'
+            'printf \'<testsuite tests="1"/>\\n\' > batch-test-support/target/surefire-reports/'
+            'TEST-io.github.pinpols.batch.common.arch.MapperStatusWriteConventionTest.xml\n',
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+        self.commit_fixture()
+        linked = self.repo / "linked"
+        run(["git", "worktree", "add", "--detach", str(linked), "HEAD"], self.repo)
+        worktrees_before = run(["git", "worktree", "list", "--porcelain"], self.repo).stdout
+        environment = {**os.environ, "GIT_INDEX_FILE": run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-path", "index"], linked
+        ).stdout.strip()}
+        for staged, expected_status in (("staged\n", 0), ("rejected\n", 1)):
+            with self.subTest(staged=staged):
+                (linked / mapper).write_text(staged, encoding="utf-8")
+                run(["git", "add", str(mapper)], linked)
+                (linked / mapper).write_text("unstaged\n", encoding="utf-8")
+                result = subprocess.run(
+                    ["bash", "scripts/local/pre-commit-checks.sh"], cwd=linked, env=environment,
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(expected_status, result.returncode, result.stdout + result.stderr)
+                self.assertEqual("unstaged\n", (linked / mapper).read_text(encoding="utf-8"))
+                self.assertEqual(worktrees_before, run(["git", "worktree", "list", "--porcelain"], self.repo).stdout)
+
+    def test_spotless_leaves_unstaged_java_outside_selection(self) -> None:
+        self.allow_only_gate("PRE_COMMIT_SPOTLESS")
+        staged = Path("module/src/main/java/with space,1/Selected.java")
+        (self.repo / staged).parent.mkdir(parents=True)
+        (self.repo / staged).write_text("class Selected {}\n", encoding="utf-8")
+        wrapper = self.repo / "mvnw"
+        wrapper.write_text(
+            "#!/usr/bin/env python3\n"
+            "from pathlib import Path\n"
+            "import re, sys\n"
+            "filters = next((a.split('=', 1)[1].split(',') for a in sys.argv "
+            "if a.startswith('-DspotlessFiles=')), [])\n"
+            "for file in Path('module').rglob('*.java'):\n"
+            "    if not filters or any(re.fullmatch(p, str(file.resolve())) for p in filters):\n"
+            "        file.write_text(file.read_text().replace('{}', ' {}').replace('  {}', ' {}'))\n",
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+        self.commit_fixture()
+        (self.repo / staged).write_text("class SelectedChanged{}\n", encoding="utf-8")
+        self.java_file.write_text("class Example{}\n", encoding="utf-8")
+        run(["git", "add", str(staged)], self.repo)
+        result = run(["bash", "scripts/local/pre-commit-checks.sh"], self.repo, check=False)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual("class Example{}\n", self.java_file.read_text(encoding="utf-8"))
+        self.assertEqual(
+            "class SelectedChanged {}\n",
+            run(["git", "show", f":{staged}"], self.repo).stdout,
+        )
+
+    def test_concurrent_push_checks_use_their_own_config_snapshots(self) -> None:
+        self.allow_only_gate("PRE_PUSH_RUNTIME_CONFIG_BOUNDARIES")
+        runner = self.repo / "scripts/local/pre-push-sdk-checks.sh"
+        runner.write_bytes((ROOT / "scripts/local/pre-push-sdk-checks.sh").read_bytes())
+        for name in (
+            "check-empty-checks", "check-java-control-flow", "check-infrastructure-abstraction-boundaries",
+            "check-readiness-doc-sync", "check-direct-client-boundaries", "check-env-file-shell-safety",
+            "check-sdk-config-env-parity", "check-java-fqn-diff",
+        ):
+            (self.repo / f"scripts/ci/{name}.py").write_text("", encoding="utf-8")
+        (self.repo / "scripts/ci/check-config-governance.py").write_text(
+            'print("配置治理已执行")\n', encoding="utf-8"
+        )
+        base = self.commit_fixture()
+        linked = self.repo / "linked"
+        run(["git", "worktree", "add", "--detach", str(linked), base], self.repo)
+        java = self.java_file.with_name("NewProperties.java")
+        java.write_text("@ConfigurationProperties class NewProperties {}\n", encoding="utf-8")
+        run(["git", "add", str(java)], self.repo)
+        run(["git", "commit", "-qm", "add config", "--", str(java)], self.repo)
+        added = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        run(["git", "rm", str(java)], self.repo)
+        run(["git", "commit", "-qm", "delete config", "--", str(java)], self.repo)
+        deleted = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        worktrees_before = run(["git", "worktree", "list", "--porcelain"], self.repo).stdout
+
+        def push(pair: tuple[str, str]) -> subprocess.CompletedProcess[str]:
+            baseline, head = pair
+            return run(
+                ["env", f"PRE_PUSH_HEAD={head}", f"PRE_PUSH_BASE={baseline}", "bash",
+                 "scripts/local/pre-push-sdk-checks.sh", "--skip-build"],
+                linked, check=False,
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(push, [(base, added), (added, deleted)]))
+        for result in results:
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("配置治理已执行", result.stdout)
+        self.assertEqual(worktrees_before, run(["git", "worktree", "list", "--porcelain"], self.repo).stdout)
 
 
 if __name__ == "__main__":

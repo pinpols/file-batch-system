@@ -44,4 +44,24 @@
 
 剩余：Full/Staging 与每周全量的对照、治理 job 的按需子集（当前命中后仍跑全部治理测试）、PR 分片耗时校准。
 
-2026-12-09 代码复核后，阶段 1–3 仍需整改。实际待推 SHA 尚未贯通部分静态门禁，Mapper 检查仍存在快照和路由缺口，旧钩子回归确认失败。具体触发条件和关闭标准见 [代码复核](../review/ci-on-demand-gates-code-review-2026-12-09.md)。
+2026-12-09 收尾复验已关闭本地三个缺陷。两类钩子快照支持 linked worktree，推送侧同时覆盖并发检查及快照清理。Spotless 直接限制到暂存文件；配置治理按待推树和基线识别新增与删除。治理测试按需子集和 CI 耗时校准继续按原计划验证。见 [代码复核](../review/ci-on-demand-gates-code-review-2026-12-09.md)。
+
+## Maven Central 429 后续方案（2026-12-09）
+
+PR #1547 的 Worker import/export/atomic 分片在首轮解析 `maven-install-plugin:3.2.0` 的 POM 时，三次收到 Central HTTP 429。两次外层等待为 30、60 秒。该 runner 已还原约 444 MB Maven 仓库缓存和约 9 MB Wrapper 缓存，同一 PR head 第二轮通过。日志证明了 Central 限流和插件解析阶段，未记录足以定位限流维度的服务端数据。共享出口 IP 和冷缺件并发仍是待验证的解释。[首轮日志](https://github.com/pinpols/file-batch-system/actions/runs/48219919221/attempts/1) · [同提交通过的分片](https://github.com/pinpols/file-batch-system/actions/runs/48219919221/job/148022130741)
+
+| 优先级 | 落地判断与验收 |
+|---|---|
+| 1 · 有预算的重试与日志分类 | 现有外层脚本只重试可恢复的依赖传输异常，保留编译、测试和真实缺失坐标的退出码。Wrapper 实际运行 Maven 3.10.0 / Resolver 2.0.24。使用 `aether.transport.http.retryHandler.*` 验证 Apache HTTP transport 的生效参数。外层指数退避带抖动，用单独的累计时间预算约束并行 job。6 次、30 秒起步、480 秒封顶的样例，仅等待就要 930 秒以上，接近 Worker job 的 20 分钟上限。测试服务模拟 Retry-After、持续 429、恢复和测试失败，并核对最终分类与退出结果。[Resolver 参数](https://maven.apache.org/resolver/configuration.html) |
+| 2 · CI 镜像小范围试验 | 在触发 429 的 Worker 分片先验证 Google Cloud 托管的 Central 镜像，使用 CI 专用 settings 和显式参数。只匹配 `central`，保持调用方已有自定义或发布 settings 的用途。记录实际命中地址、冷缓存成功率、校验和失败和回退开关。镜像参与制品及校验和供应链，校验和通过不能单凭镜像本身证明制品来源等价。Maven 每个仓库只选一面镜像，回退需独立命令或路由；Wrapper 下载 Maven 发行包发生在 Maven 启动前，不受 settings 影响。[Google Cloud 镜像](https://docs.cloud.google.com/docs/buildpacks/java#google-cloud-hosted-maven-central-mirror) · [Maven 镜像规则](https://maven.apache.org/guides/mini/guide-mirror-settings.html) |
+| 3 · 补预热缺件，再决定是否扩到各分片 | Full/Staging 的 E2E 已提供单点预热、第三方依赖/Wrapper 缓存和同提交构建产物分离。先按失败 Worker 命令验证实际安装插件、插件传递依赖和 test provider 是否进入预热产物，再比较有无单点预热的请求数、缓存传输量、失败率和关键路径。长期共享只保存第三方依赖，同仓构建产物限定当前 run/SHA。消费者缺件时仍允许正常在线解析。缓存命中不代表内容完整。[现有 E2E 准备流程](../../.github/workflows/e2e-maven-prepare.yml) · [缓存命中语义](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-hits-and-misses) |
+| 4 · 插件显式锁定与失败兜底 | 当前 pin 的 `setup-java@v6` 已在依赖键中包含 Wrapper properties，并独立缓存 Wrapper 发行包。涉及镜像或新的预热策略时，再把其配置纳入对应缓存失效条件。安装、部署和 Surefire 插件先核对 effective POM，确需显式锁定时保留已验证版本。固定版本只控制解析目标，首次仍需下载。耗尽退避后标记基础设施失败，保留第一轮日志和失败状态，只允许同 SHA 的受限重跑。自建代理暂列长期选项。[固定版本的 setup-java 缓存实现](https://github.com/actions/setup-java/blob/de7274f081f381c8f8158605e0321c36c376e2e6/src/cache.ts#L53-L72) |
+
+### 实施与复验（2026-12-09）
+
+| 项目 | 实施与证据 |
+|---|---|
+| 镜像试点 | 只配置 PR 的 `unit-it-b2-workers`，镜像匹配 `central` 并开启严格校验和。冷缓存 Maven 实际从 Google Cloud 下载并执行 `maven-install-plugin:3.2.0`。通过仓库 Actions 变量 `CI_PR_WORKER_CENTRAL_MIRROR=false` 回退。 |
+| 退避与退出码 | 安装阶段首次确认瞬态失败后，剩余尝试和等待共用 300 秒预算。最多 4 次尝试，退避从 20 秒开始翻倍，每轮增加 0–10 秒抖动。实际 Resolver 在本机 HTTP 服务收到 429 和 `Retry-After: 1` 后约 1 秒重取并成功；Ubuntu 上的 GNU timeout 验证指数间隔、预算耗尽标记以及测试错误退出码。 |
+| 插件与缓存 | Spring Boot 4.2.0 父 POM 已管理 install/deploy 3.2.0 和 Surefire 3.6.1。试点依赖缓存使用默认 POM、Wrapper properties、扩展文件并加入镜像 settings。Wrapper 发行包仍走 setup-java 的缓存。 |
+| 远端验收 | 收集 GitHub runner 的冷、热缓存成功率、校验和、重试次数及分片耗时。Full/Staging 现有单点预热继续作为样本；PR 分片是否补预热，由试点的请求及耗时数据决定。 |
