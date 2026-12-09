@@ -156,14 +156,33 @@ class TestSourceDiscoveryTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(MODULE.check_baseline(self.root / "baseline.txt", findings), 0)
 
-    def test_inline_sql_on_inherited_console_fixture_is_detected(self) -> None:
+    def test_inline_sql_on_renamed_inherited_fixture_is_detected(self) -> None:
         write(
             self.root,
-            "batch-console-api/src/test/java/io/github/pinpols/batch/console/integration/FixtureTest.java",
-            '''class FixtureTest extends AbstractMutationIntegrationTest {
+            "fixtures/src/main/java/sample/DatabaseFixture.java",
+            """package sample;
+public class DatabaseFixture {
+  protected JdbcTemplate database;
+  static class Nested { protected JdbcTemplate renderer; }
+}
+""",
+        )
+        write(
+            self.root,
+            "new-module/src/test/java/IntermediateFixture.java",
+            "import sample.DatabaseFixture; class IntermediateFixture extends DatabaseFixture {}",
+        )
+        write(
+            self.root,
+            "new-module/src/test/java/FixtureTest.java",
+            '''class FixtureTest extends IntermediateFixture {
+  Renderer renderer;
   void prepare() {
-    jdbcTemplate.update("""
+    database.update("""
         insert into task (id) values (1)
+        """);
+    renderer.execute("""
+        a multi-line fixture
         """);
   }
 }
@@ -171,7 +190,7 @@ class TestSourceDiscoveryTest(unittest.TestCase):
         )
         self.assertEqual(
             [(item.kind, item.line) for item in MODULE.scan()],
-            [("inline-jdbc-sql", 3)],
+            [("inline-jdbc-sql", 4)],
         )
 
     def test_deleted_tracked_source_is_not_read(self) -> None:

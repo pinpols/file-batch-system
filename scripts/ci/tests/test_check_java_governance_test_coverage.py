@@ -21,6 +21,32 @@ SPEC.loader.exec_module(MODULE)
 
 
 class JavaGovernanceTestCoverageCheckerTest(unittest.TestCase):
+    def test_print_modules_discovers_new_nested_module_without_duplicate_selectors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._init_git(root)
+            self._write_test(root, "existing", "example.arch", "BoundaryArchTest")
+            self._write_test(root, "new/nested", "example.arch", "NewArchTest")
+            self._write_test(root, "new/nested", "example.rule", "NewConventionTest")
+            self._write_test(root, "unit-only", "example.unit", "BusinessGuardTest")
+
+            exit_code, output, errors = self._run_main(root, "--print-modules")
+
+            self.assertEqual(0, exit_code, errors)
+            self.assertEqual("existing,new/nested\n", output)
+
+    def test_print_modules_fails_if_no_governance_tests_are_discovered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._init_git(root)
+            self._write_test(root, "unit-only", "example.unit", "BusinessGuardTest")
+
+            exit_code, output, errors = self._run_main(root, "--print-modules")
+
+            self.assertEqual(1, exit_code)
+            self.assertEqual("", output)
+            self.assertIn("未发现", errors)
+
     def test_discovers_arch_and_convention_tests_with_expected_reports(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

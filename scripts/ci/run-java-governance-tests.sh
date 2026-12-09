@@ -7,9 +7,8 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 cd "$ROOT"
 
-MODULES="batch-test-support,batch-orchestrator,batch-trigger,batch-worker/core,batch-worker/import,batch-worker/export,batch-worker/process,batch-worker/dispatch,batch-worker/atomic,batch-console-api,batch-e2e-tests"
-
-python3 scripts/ci/check-java-governance-test-coverage.py
+MODULES="$(python3 scripts/ci/check-java-governance-test-coverage.py --print-modules)"
+printf 'Java 治理测试 Maven 模块：%s\n' "$MODULES"
 # 本地重推同一提交时复用编译产物，测试报告仍须由本轮生成。
 MVN_GOALS=(clean test)
 report_options=(--verify-reports)

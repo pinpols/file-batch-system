@@ -236,7 +236,7 @@ Console 认证契约勘误把 OpenAPI 中的旧 Bearer／Basic 声明改为现�
 > 由 PR / Full / Staging 的 `java-governance` job 独立执行，业务 unit/IT 显式排除这两类后缀。
 > `check-java-governance-test-coverage.py --verify-reports` 要求每个源码类都产生 Surefire XML，零用例或漏跑会阻断。
 > E2E 静态与运行完整性守卫的正反例由 `PR_E2E_SHARD_COVERAGE_TEST` 在 Java/CI 域触发，`FULL_E2E_SHARD_COVERAGE_TEST` 在 Full Gate 执行；方法分片还核对每个指定方法的报告与跳过状态；参数化调用检查报告中序号连续，但不推断参数源预期总次数。
-> 使用 `bash scripts/ci/run-java-governance-tests.sh` 运行 `MapperStatusWriteConventionTest`。守卫从 Git 清单读取生产 Mapper XML，展开共享 SQL 片段，校验普通和动态 `SET` 的目标状态由 Java 参数传入。共享生命周期条件由 Mapper 契约测试验证，专用业务筛选由专项测试维护。
+> 使用 `bash scripts/ci/run-java-governance-tests.sh` 运行 `MapperStatusWriteConventionTest`。执行入口从 Git 中的治理测试源码推导 Maven 模块并核对每个测试的报告。Mapper 守卫从 Git 清单读取各模块的生产 Mapper XML，展开共享 SQL 片段，校验普通和动态 `SET` 的目标状态由 Java 参数传入。共享生命周期条件由 Mapper 契约测试验证，专用业务筛选由专项测试维护。
 > `ServiceEntryGuardArchTest` 按入口语义验证核心服务入口 fail-safe 行为；Orchestrator `ControllerPersistenceBoundaryArchTest` 与 Console `LayerBoundaryArchTest` 分别禁止 Controller/Web 直连 Mapper/Repository；Orchestrator 与 Console 的 `EntityModelNamingArchTest` 强制领域 `entity` 包只含 `XxxEntity`；`EntityApiBoundaryArchTest` 强制 Orchestrator 与 Console HTTP 方法签名不暴露 Entity，零豁免。Controller/Service/Entity 分层规范见 `docs/coding-conventions.md` §4.1.1、§6.3、§8.2.10。执行入口：`bash scripts/ci/run-java-governance-tests.sh`。
 > `PositionalArgsConventionTest` 还守护已治理 Query 不回退为多 `null` 位置构造，并确保状态型参数对象不重新暴露通用 Builder 或公共全参构造器；语义上是否应纳入受控工厂集合仍由代码审查决定。
 > 同一测试还按当前 PR 的变更行检查生产 Java 方法实参与 `return` 的三层以上嵌套调用；短 fluent receiver、lambda 函数体、测试代码和未变更历史代码排除。

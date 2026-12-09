@@ -22,12 +22,22 @@
 | CONV-20261209-04 | 审批判断和批量响应统一引用 `ApprovalCommandStatus`，保持远端状态大小写兼容和已有响应码。 |
 | GOV-20261209-01 | Mapper 守卫改用 Git 生产资源清单覆盖 195 份 XML，展开 SQL 引用并归一化动态标签后区分 SET 赋值和 WHERE 谓词。回归用例验证动态 SET 和共享 UPSERT 中的固定赋值被拦截，参数化赋值及固定业务谓词通过。 |
 
-原测试代码门禁只检查 `@DisplayName` 与方法命名。本地提交前、PR Gate 与 Full Gate 的同一入口新增 JDBC 多行 SQL 首参规则。合成样例先复现漏拦。新规则对原始源码识别 46 处，修复后全仓为零。扫描覆盖显式 JDBC 变量和 Console 公共变更 fixture 的继承字段。锁等待、耗时断言和审批状态域依据各自的语义测试和评审判断。
+原测试代码门禁只检查 `@DisplayName` 与方法命名。本地提交前、PR Gate 与 Full Gate 的同一入口新增 JDBC 多行 SQL 首参规则。合成样例先复现漏拦。新规则对原始源码识别 46 处，修复后全仓为零。扫描覆盖显式 JDBC 变量及可解析的仓内基类字段。锁等待、耗时断言和审批状态域依据各自的语义测试和评审判断。
 
 - `python3 -m unittest scripts/ci/tests/test_check_test_conventions.py` 运行 33 例，32 例通过。一例既有基线条目测试因零缺口基线文件不存在而跳过。通过 PR Gate 同款执行入口运行 `check-test-conventions.py --check-baseline docs/governance/test-conventions-baseline.txt`，退出 0。
 - `MAVEN_ARGS=-o BATCH_GOVERNANCE_INCREMENTAL=1 bash scripts/ci/run-java-governance-tests.sh` 通过。45 个治理类、11 个模块，101 例通过，执行完整性验证通过。
 - `./mvnw -o -ntp -pl batch-test-support,batch-orchestrator,batch-worker/dispatch,batch-worker/process,batch-console-api -am -Dtest=<本批变更相关用例> -Dsurefire.failIfNoSpecifiedTests=false -fae test` 通过 129 例。用相同的 Maven 测试入口在 `batch-console-api` 定向复跑 `ConsoleJobDependencyTenantContextIntegrationTest`、`WebhookDeliveryLogTenantReferenceIntegrationTest` 和 `WorkflowJobReferenceAdmissionIntegrationTest#shouldPersistUnicodeBoundariesAndSkipExistingGraph`，追加两次运行分别通过 7 例和 1 例。去重后共 132 例通过，零失败、错误或跳过，覆盖真实 PostgreSQL 的双事务锁竞争、Mapper 写入与查询和租户边界。
 - `actionlint .github/workflows/pr-gate.yml .github/workflows/full-ci-gate.yml`、`shellcheck -S warning scripts/local/pre-commit-checks.sh` 与 `python3 scripts/ci/check-script-governance.py` 通过。验证在本地执行，远端 PR Gate、Full CI 和预发布环境尚待验证。
+
+### CI 清单的维护来源
+
+| 配置 | 来源或保留依据 |
+|---|---|
+| Java 治理测试模块 | `check-java-governance-test-coverage.py --print-modules` 从 Git 的治理测试源码推导 Maven 模块。本地 pre-push、PR、Full 和 Staging 复用同一入口及报告校验。 |
+| JDBC 测试基类和字段名 | 从 Git 枚举仓内 Java 源码，按 Java 继承关系发现公开给子类的 JDBC 字段。模块、基类或字段改名时，门禁跟随源码。 |
+| Mapper 模块与文件名 | 生产资源清单随 Git 文件更新。独立样例验证嵌套新模块、任意 XML 文件名和受忽略备份。 |
+| 常规测试和 E2E 分片 | Workflow 的业务分组、长耗时和故障恢复单独分片仍显式配置。模块与 E2E 覆盖守卫根据实际测试清单拦截漏项、失效项和重复分配。 |
+| 必需检查名称、扫描策略和构建版本 | 显式固定，分别对应分支保护、执行边界和构建可复现性。 |
 
 ### 已复核的合法保留
 

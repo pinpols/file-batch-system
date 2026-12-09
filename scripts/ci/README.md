@@ -625,14 +625,14 @@ python3 -m unittest scripts.ci.tests.test_validate_flyway_schema
 | `non-chinese-display` | `@DisplayName` 文本不含中文 |
 | `banned-method-name` | 方法名被禁形状：`test` / `test1` / `testXxx` / `test_xxx` / `xxx_test`（**硬失败，存量 0**） |
 | `non-preferred-method-name` | 方法名既不是 `shouldXxx...` 也不含下划线（纯 camelCase，走基线） |
-| `inline-jdbc-sql` | 显式声明的 `JdbcTemplate`、`JdbcOperations` 变量或 Console 的 `AbstractMutationIntegrationTest.jdbcTemplate` 调用 SQL 方法时，首参直接使用文本块 |
+| `inline-jdbc-sql` | 显式声明的 `JdbcTemplate`、`JdbcOperations` 变量或从仓内基类继承的同类型 `public` / `protected` 字段调用 SQL 方法时，首参直接使用文本块 |
 
 实现要点：先把注释、字符串、字符与文本块掩码成等长空白（保留换行），再做括号配对与方法归属，
 因此 SQL 文本块里的 `{` / `}`、注释掉的 `@Test` 都不会干扰判定；注解块边界只认**括号深度为 0** 的
 `}` / `;` / `{`，否则 `@ValueSource(strings = {...})` 这类注解参数里的数组大括号会让已标注的方法
 被误报为缺失。`@DisplayName` 说明范围严格截止到注解右括号，不能借方法正文中的中文放过英文说明。只判形状与是否存在，不评判措辞质量。
 
-JDBC 规则利用掩码前记录的文本块起点，覆盖 `query`、`queryForObject`、`queryForList`、`queryForMap`、`queryForRowSet`、`update`、`batchUpdate` 和 `execute`。具名 SQL、注释和文档示例可通过。门禁自测验证新增违规会退出 1，合规样例退出 0。
+JDBC 规则利用掩码前记录的文本块起点，覆盖 `query`、`queryForObject`、`queryForList`、`queryForMap`、`queryForRowSet`、`update`、`batchUpdate` 和 `execute`。继承字段按 Git 枚举的主源码和测试源码、Java 包及显式导入定位，递归追踪可唯一识别的基类。具名 SQL、注释和文档示例可通过。门禁自测验证新增违规会退出 1，合规样例退出 0。
 
 ```bash
 python3 scripts/ci/check-test-conventions.py --report
@@ -742,12 +742,12 @@ Full 和 Staging Gate 的 `java-governance` job 单独执行这些测试；业�
 
 ```bash
 python3 scripts/ci/check-java-governance-test-coverage.py
+python3 scripts/ci/check-java-governance-test-coverage.py --print-modules
 python3 scripts/ci/check-java-governance-test-coverage.py --verify-reports
 ```
 
-第二条命令必须在 Maven 执行后运行，任一源码类没有对应 `TEST-<FQCN>.xml` 就失败。
-实际执行统一使用 `bash scripts/ci/run-java-governance-tests.sh`；该入口同时接入本地 pre-push，
-防止本地与三个在线 workflow 的模块清单和 Maven 参数漂移。pre-commit 只运行源码清单检查，
+报告校验必须在 Maven 执行后运行，任一源码类没有对应 `TEST-<FQCN>.xml` 就失败。
+实际执行统一使用 `bash scripts/ci/run-java-governance-tests.sh`，从同一源码清单生成 Maven `-pl` 参数。本地 pre-push 和三个在线 workflow 共用入口。新增治理测试或模块时随源码发现，无需同步模块列表。pre-commit 只运行源码清单检查，
 避免每次提交承担 Maven 构建成本。
 
 ## `install-upstream-modules.sh`

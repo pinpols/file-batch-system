@@ -23,6 +23,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.xml.sax.InputSource;
@@ -40,14 +41,8 @@ class MapperStatusWriteConventionTest {
     @Test
     @DisplayName("全仓 Mapper 的写语句和引用片段不得固定赋值目标状态")
     void shouldParameterizeTargetStatus_whenMapperUpdatesState() throws Exception {
-        List<Path> paths = mapperPaths();
-        assertThat(paths)
-                .as("须覆盖模块内 Mapper 和共享 SQL 片段")
-                .hasSizeGreaterThan(50)
-                .contains(
-                        Path.of("batch-common/src/main/resources/mapper/ImportIngressOwnershipMapper.xml"),
-                        Path.of("batch-common/src/main/resources/mapper/CommonFragments.xml"),
-                        Path.of("batch-console-api/src/main/resources/mapper/PipelineProgressFragments.xml"));
+        List<Path> paths = mapperPaths(REPO_ROOT);
+        assertThat(paths).as("Git 清单必须包含生产 Mapper 资源").isNotEmpty();
 
         DocumentBuilder parser = mapperParser();
         List<MapperSource> sources = new ArrayList<>();
@@ -59,6 +54,27 @@ class MapperStatusWriteConventionTest {
         assertThat(fixedAssignments(sources))
                 .as("状态写入必须参数化，固定业务谓词可以保留在 WHERE 或 SELECT 中")
                 .isEmpty();
+    }
+
+    @Test
+    @DisplayName("扩展模块中的 Mapper 与共享片段随 Git 清单发现，忽略备份不参与扫描")
+    void shouldDiscoverMapperResources_whenModuleNamesAndFileNamesChange(@TempDir Path repo) throws Exception {
+        Process init = new ProcessBuilder("git", "init", "-q")
+                .directory(repo.toFile())
+                .inheritIO()
+                .start();
+        assertThat(init.waitFor()).isZero();
+        Files.writeString(repo.resolve(".gitignore"), "backup/\n");
+        Path mapper = Path.of("new/nested module/src/main/resources/mapper/custom/Renamed.xml");
+        Path fragment = Path.of("shared/src/main/resources/mapper/SharedQueries.xml");
+        Path ignored = Path.of("backup/src/main/resources/mapper/CopyMapper.xml");
+        for (Path relative : List.of(mapper, fragment, ignored)) {
+            Path file = repo.resolve(relative);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "<mapper namespace=\"test\"/>");
+        }
+
+        assertThat(mapperPaths(repo)).containsExactly(mapper, fragment);
     }
 
     @Test
@@ -132,7 +148,7 @@ class MapperStatusWriteConventionTest {
         assertThat(fixedAssignments(List.of(source))).isEmpty();
     }
 
-    private static List<Path> mapperPaths() throws Exception {
+    private static List<Path> mapperPaths(Path root) throws Exception {
         Process git = new ProcessBuilder(
                         "git",
                         "ls-files",
@@ -142,7 +158,7 @@ class MapperStatusWriteConventionTest {
                         "-z",
                         "--",
                         "**/src/main/resources/mapper/**")
-                .directory(REPO_ROOT.toFile())
+                .directory(root.toFile())
                 .redirectError(ProcessBuilder.Redirect.INHERIT)
                 .start();
         String output = new String(git.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -150,7 +166,7 @@ class MapperStatusWriteConventionTest {
         return Arrays.stream(output.split("\\x00"))
                 .filter(path -> path.endsWith(".xml"))
                 .map(Path::of)
-                .filter(path -> Files.isRegularFile(REPO_ROOT.resolve(path)))
+                .filter(path -> Files.isRegularFile(root.resolve(path)))
                 .distinct()
                 .sorted()
                 .toList();

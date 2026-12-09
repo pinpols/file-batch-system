@@ -5,6 +5,7 @@
 - Mapper 状态写入守卫按 Git 生产资源清单扫描 Mapper XML，展开跨模块 SQL 片段，覆盖动态 SET 和 UPSERT，保留固定业务谓词。
 - Workflow 降额测试按 PostgreSQL 的锁阻塞条件推进，宽 DAG 测试验收首节点派发数量。15 个集成测试类提取 46 处具名 SQL。Console 审批统一引用领域状态枚举。
 - 本地提交前、PR Gate 和 Full Gate 的测试代码约定增加拦截直接传入 JDBC 方法的多行 SQL 文本块。
+- Java 治理测试从 Git 源码清单推导 Maven 模块，JDBC 门禁从仓内基类识别继承字段。Mapper 资源枚举用独立 Git 样例验证新模块、嵌套目录和改名资源。
 
 ## 2026-12-08 分布式调度整改三项落地
 

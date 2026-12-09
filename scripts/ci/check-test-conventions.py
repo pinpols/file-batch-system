@@ -64,10 +64,19 @@ NON_PREFERRED_NAME = "non-preferred-method-name"
 INLINE_JDBC_SQL = "inline-jdbc-sql"
 
 JAVA_IDENTIFIER = r"[A-Za-z_$][\w$]*"
+JDBC_TYPE = r"(?:JdbcTemplate|JdbcOperations)"
 JDBC_DECLARATION = re.compile(
-    rf"\b(?:JdbcTemplate|JdbcOperations)\s+({JAVA_IDENTIFIER})\s*(?=[,;)=])"
+    rf"\b{JDBC_TYPE}\s+({JAVA_IDENTIFIER})\s*(?=[,;)=])"
 )
-CONSOLE_MUTATION_FIXTURE = re.compile(r"\bextends\s+AbstractMutationIntegrationTest\b")
+INHERITABLE_JDBC_FIELD = re.compile(
+    rf"\b(?:public|protected)\s+(?:(?:static|final|volatile|transient)\s+)*"
+    rf"(?:org\.springframework\.jdbc\.core\.)?{JDBC_TYPE}\s+({JAVA_IDENTIFIER})\s*(?=[;=])"
+)
+JAVA_PACKAGE = re.compile(r"\bpackage\s+([\w.]+)\s*;")
+JAVA_IMPORT = re.compile(r"\bimport\s+([\w.]+)\s*;")
+JAVA_SUPERCLASS = re.compile(
+    rf"\bclass\s+({JAVA_IDENTIFIER})(?:\s*<[^{{}};]*?>)?\s+extends\s+([\w.$]+)"
+)
 JDBC_SQL_CALL = re.compile(
     rf"(?<![\w$])({JAVA_IDENTIFIER})\s*\.\s*"
     r"(query|queryForObject|queryForList|queryForMap|queryForRowSet|update|batchUpdate|execute)\s*\("
@@ -337,15 +346,55 @@ def line_of(text: str, position: int) -> int:
     return text.count("\n", 0, position) + 1
 
 
+def superclass_names(masked: str) -> dict[str, str]:
+    package = JAVA_PACKAGE.search(masked)
+    prefix = f"{package.group(1)}." if package else ""
+    imports = {name.rsplit(".", 1)[-1]: name for name in JAVA_IMPORT.findall(masked)}
+    return {
+        child: name if "." in name else imports.get(name, prefix + name)
+        for child, name in JAVA_SUPERCLASS.findall(masked)
+    }
+
+
+def inherited_jdbc_fields(
+    masked: str, sources: dict[str, list[Path]], cache: dict[Path, tuple[set[str], str | None]]
+) -> set[str]:
+    receivers: set[str] = set()
+    pending = list(superclass_names(masked).values())
+    visited: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        matches = sources.get(name, [])
+        if len(matches) != 1:
+            continue
+        parent = matches[0]
+        if parent not in cache:
+            declaration = mask_java(parent.read_text(encoding="utf-8"))
+            fields = set()
+            for node in class_nodes(declaration):
+                if node.parent is not None or node.name != parent.stem:
+                    continue
+                for field in INHERITABLE_JDBC_FIELD.finditer(declaration, node.body_start, node.body_end):
+                    before = declaration[node.body_start : field.start()]
+                    if before.count("{") - before.count("}") == 1:
+                        fields.add(field.group(1))
+            cache[parent] = (fields, superclass_names(declaration).get(parent.stem))
+        fields, ancestor = cache[parent]
+        receivers.update(fields)
+        if ancestor is not None:
+            pending.append(ancestor)
+    return receivers
+
+
 def inline_jdbc_sql_findings(
-    masked: str, text_block_starts: list[int], rel: str
+    masked: str, text_block_starts: list[int], rel: str, inherited_receivers: set[str]
 ) -> list[Finding]:
     if not text_block_starts:
         return []
-    receivers = set(JDBC_DECLARATION.findall(masked))
-    # Console 变更测试从公共 fixture 继承字段，子类中没有重复的类型声明。
-    if rel.startswith("batch-console-api/src/test/java/") and CONSOLE_MUTATION_FIXTURE.search(masked):
-        receivers.add("jdbcTemplate")
+    receivers = set(JDBC_DECLARATION.findall(masked)) | inherited_receivers
     if not receivers:
         return []
     findings: list[Finding] = []
@@ -367,13 +416,23 @@ def inline_jdbc_sql_findings(
     return findings
 
 
-def scan_file(path: Path, rel: str) -> list[Finding]:
+def scan_file(
+    path: Path,
+    rel: str,
+    sources: dict[str, list[Path]] | None = None,
+    cache: dict[Path, tuple[set[str], str | None]] | None = None,
+) -> list[Finding]:
     text = path.read_text(encoding="utf-8")
     text_block_starts: list[int] = []
     masked = mask_java(text, text_block_starts)
     nodes = class_nodes(masked)
 
-    findings = inline_jdbc_sql_findings(masked, text_block_starts, rel)
+    inherited = (
+        inherited_jdbc_fields(masked, sources, cache)
+        if text_block_starts and sources is not None and cache is not None
+        else set()
+    )
+    findings = inline_jdbc_sql_findings(masked, text_block_starts, rel, inherited)
     seen_methods: set[tuple[int, str]] = set()
     tests_by_class: dict[int, list[str]] = {}
 
@@ -422,7 +481,19 @@ def scan_file(path: Path, rel: str) -> list[Finding]:
     return findings
 
 
-def test_java_files() -> list[Path]:
+def java_source_end(relative: Path) -> int | None:
+    parts = relative.parts
+    return next(
+        (
+            index + 3
+            for index in range(len(parts) - 3)
+            if parts[index] == "src" and parts[index + 1] in {"main", "test"} and parts[index + 2] == "java"
+        ),
+        None,
+    )
+
+
+def java_source_files() -> dict[Path, int]:
     # 工作区备份也可能含 src/test/java；以 Git 资产范围保留新源码并排除忽略的副本。
     result = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.java"],
@@ -430,26 +501,40 @@ def test_java_files() -> list[Path]:
         check=True,
         capture_output=True,
     )
-    files: set[Path] = set()
+    files: dict[Path, int] = {}
     for raw in result.stdout.split(b"\0"):
         if not raw:
             continue
         relative = Path(os.fsdecode(raw))
-        if "/src/test/java/" not in f"/{relative.as_posix()}":
+        source_end = java_source_end(relative)
+        if source_end is None:
             continue
         if any(part in SKIP_DIRS for part in relative.parts):
             continue
         source = ROOT / relative
         if source.is_file():
-            files.add(source)
-    return sorted(files)
+            files[relative] = source_end
+    return files
+
+
+def test_java_files() -> list[Path]:
+    return sorted(
+        ROOT / path for path, end in java_source_files().items() if path.parts[end - 2] == "test"
+    )
 
 
 def scan() -> list[Finding]:
+    files = java_source_files()
+    sources: dict[str, list[Path]] = {}
+    for path, end in files.items():
+        name = ".".join((*path.parts[end:-1], path.stem))
+        sources.setdefault(name, []).append(ROOT / path)
+
     findings: list[Finding] = []
-    for path in test_java_files():
-        rel = path.relative_to(ROOT).as_posix()
-        findings.extend(scan_file(path, rel))
+    cache: dict[Path, tuple[set[str], str | None]] = {}
+    for path, end in files.items():
+        if path.parts[end - 2] == "test":
+            findings.extend(scan_file(ROOT / path, path.as_posix(), sources, cache))
     return sorted(findings, key=lambda f: (f.path, f.kind, f.qualified))
 
 
