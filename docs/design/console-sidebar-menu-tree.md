@@ -1,9 +1,23 @@
 # Console Sidebar 菜单树
 
 > 说明：
-> - 这里写的是前端侧边栏的“页面可见性”建议，不是安全边界的最终依据。
+> - 运行时菜单与路由白名单的权威事实源是 [`batch-console-api/src/main/resources/menu.yml`](../../batch-console-api/src/main/resources/menu.yml)（绑定 `ConsoleMenuProperties`），前端侧栏与快捷入口见 `batch-console/src/constants/navigation.ts` 与 `commandSubEntries.ts`。
 > - 后端真实鉴权仍以接口上的 `@PreAuthorize`、租户校验和业务门禁为准。
 > - 同一页面里如果存在“只读可见”和“写操作可用”两种权限，本文件会拆开说明。
+
+## 当前七分组侧栏结构（与 `menu.yml` / 前端 IA 对齐）
+
+| 一级分组（key） | 主菜单项（侧栏可见） | 二级页签 / 隐藏深链 |
+| --- | --- | --- |
+| 工作台（`workspace`） | 控制面板、审批中心、报表中心、自助服务 | 控制面板 6 页签（我的待办 / 今日运行 / 运行趋势 / 状态分布 / SLA 与用量 / 快速开始）；审批中心（通用审批 / 补跑审批）；报表中心（趋势分析 / 导出中心） |
+| 作业编排（`definitions`） | 作业定义、工作流定义 | 编排设计器（`/workflow/designer`）、配置批量导入（`/config/tenant-package`） |
+| 文件管理（`files`） | 文件列表、模板与渠道 | 到达组治理（`/files/arrival-groups`）、流水线观测（`/files/pipeline-obs`）、文件渠道（`/files/channels`，与文件模板同为「模板与渠道」双页签） |
+| 调度资源（`scheduling`） | 调度快照、批次日管理、触发器、Worker 管理、队列与日历（管理员）/ 业务日历（租户管理员）、租户配额 | 调度快照 5 页签（配额策略 / 资源队列 / Worker 节点 / 快照历史 / 依赖等待）；批次日管理（日历视图 / 明细表格 / 批次日重放 `/ops/batch-day-replay`）；Worker 管理（Worker 列表 / Worker 指纹看板 / 自定义任务类型）；队列与日历（资源队列 `/governance/queues` / 批次窗口 `/governance/windows` / 业务日历 `/governance/calendars`） |
+| 运行监控（`monitor`） | 作业运行、工作流运行、综合查询、链路诊断、用量与容量、运维诊断 | 作业步骤（`/monitor/job-steps`）、血缘证据（`/observability/lineage`）、综合查询 4 页签（执行日志 / 死信队列 / 重试记录 / 渠道回执）、用量与容量 2 页签（使用统计 / 容量画像 `/ops/capacity-profile`） |
+| 告警投递（`alerting`） | 告警事件、告警策略、通知投递、Outbox | 告警策略 2 页签（作业监控策略 / 资产新鲜度策略 `/ops/asset-freshness`）、告警路由（预留，`/observability/alert-routings`）、通知投递 7 页签（通知渠道 / 订阅规则 / Webhook / 路由模拟 / 投递日志 / 终态通知恢复 / 事件目录 `/system/event-catalog`）、Outbox 2 页签（重试记录 / 投递记录） |
+| 平台管理（`system`） | 租户实例、登录账户、发布管理、变更与同步、审计中心、平台设置 | 审计中心 2 页签（操作审计 / 文件审计）；变更与同步 4 页签（变更日志 / 密钥管理 / 配置同步 / 同步日志）；平台设置 3 一级页签（基础配置含系统参数 / 标签管理 / 分片目录 / 租户分片、原子节点 `/system/atomic-task-types`、维护设置 `/system/maintenance`）；AI 助手、API Key |
+
+> 以下为早期接口与角色权限细目参考（保留用于核对历史接口映射；新增或调整菜单请直接更新 `menu.yml` 与上表）。
 
 ## 角色约定
 
