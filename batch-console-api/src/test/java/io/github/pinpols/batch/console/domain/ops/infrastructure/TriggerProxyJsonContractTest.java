@@ -132,7 +132,9 @@ class TriggerProxyJsonContractTest {
     }
 
     private static DefaultConsoleTriggerProxyService writeService(RestClient.Builder builder) {
-        return writeService(builder, mock(ConsoleTenantGuard.class));
+        ConsoleTenantGuard guard = mock(ConsoleTenantGuard.class);
+        when(guard.resolveTenant(any(String.class))).thenAnswer(inv -> inv.getArgument(0));
+        return writeService(builder, guard);
     }
 
     private static DefaultConsoleTriggerProxyService writeService(

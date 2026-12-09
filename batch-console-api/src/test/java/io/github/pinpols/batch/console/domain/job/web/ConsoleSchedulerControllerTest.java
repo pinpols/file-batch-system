@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import io.github.pinpols.batch.common.dto.ResponseMeta;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.application.contract.response.ops.ConsoleSchedulerCommandResponse;
+import io.github.pinpols.batch.console.application.contract.response.ops.ConsoleTriggerActionResponse;
 import io.github.pinpols.batch.console.application.ops.ConsoleTriggerProxyService;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 import io.github.pinpols.batch.console.support.web.ConsoleApiExceptionHandler;
@@ -67,5 +68,25 @@ class ConsoleSchedulerControllerTest {
         mockMvc.perform(post("/api/console/scheduler/resume-all")).andExpect(status().isOk());
         verify(proxy).schedulerPauseAll();
         verify(proxy).schedulerResumeAll();
+    }
+
+    @Test
+    @DisplayName("租户粒度暂停与恢复按 tenantId 下发")
+    void shouldPauseTenantAndResumeTenant_whenRequested() throws Exception {
+        when(proxy.pauseByTenant("ta")).thenReturn(new ConsoleTriggerActionResponse("ta", null, "TENANT_PAUSED"));
+        when(proxy.resumeByTenant("ta")).thenReturn(new ConsoleTriggerActionResponse("ta", null, "TENANT_RESUMED"));
+
+        mockMvc.perform(post("/api/console/scheduler/pause-tenant").param("tenantId", "ta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tenantId").value("ta"))
+                .andExpect(jsonPath("$.data.status").value("TENANT_PAUSED"));
+
+        mockMvc.perform(post("/api/console/scheduler/resume-tenant").param("tenantId", "ta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tenantId").value("ta"))
+                .andExpect(jsonPath("$.data.status").value("TENANT_RESUMED"));
+
+        verify(proxy).pauseByTenant("ta");
+        verify(proxy).resumeByTenant("ta");
     }
 }

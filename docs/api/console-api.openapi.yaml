@@ -7712,6 +7712,48 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CommonResponseSchedulerCommand'
+  /api/console/scheduler/pause-tenant:
+    post:
+      tags: [Scheduler]
+      summary: Pause all Quartz triggers for a tenant
+      operationId: pauseTenantTriggers
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - name: tenantId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseTriggerAction'
+  /api/console/scheduler/resume-tenant:
+    post:
+      tags: [Scheduler]
+      summary: Resume all paused Quartz triggers for a tenant
+      operationId: resumeTenantTriggers
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - name: tenantId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseTriggerAction'
 
   # ─── P1: Detail queries ───────────────────────────────────────────────────────
   /api/console/queries/file-channels/{channelCode}:
