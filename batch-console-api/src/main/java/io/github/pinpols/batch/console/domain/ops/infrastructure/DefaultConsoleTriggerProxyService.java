@@ -126,12 +126,14 @@ public class DefaultConsoleTriggerProxyService implements ConsoleTriggerProxySer
 
     @Override
     public ConsoleTriggerActionResponse pauseByTenant(String tenantId) {
-        return downstreamFallback.callOrThrow(SVC, "pause-tenant", () -> tenantCommand("pause-tenant", tenantId));
+        String resolved = tenantGuard.resolveTenant(tenantId);
+        return downstreamFallback.callOrThrow(SVC, "pause-tenant", () -> tenantCommand("pause-tenant", resolved));
     }
 
     @Override
     public ConsoleTriggerActionResponse resumeByTenant(String tenantId) {
-        return downstreamFallback.callOrThrow(SVC, "resume-tenant", () -> tenantCommand("resume-tenant", tenantId));
+        String resolved = tenantGuard.resolveTenant(tenantId);
+        return downstreamFallback.callOrThrow(SVC, "resume-tenant", () -> tenantCommand("resume-tenant", resolved));
     }
 
     private ConsoleSchedulerCommandResponse schedulerCommand(String action) {
