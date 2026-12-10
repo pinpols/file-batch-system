@@ -3,6 +3,7 @@ package io.github.pinpols.batch.console.application.reporting;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -21,6 +22,7 @@ import io.github.pinpols.batch.console.application.observability.ConsoleQueryApp
 import io.github.pinpols.batch.console.domain.audit.application.OperationAuditQueryService;
 import io.github.pinpols.batch.console.domain.audit.application.contract.query.OperationAuditQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
+import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 import io.github.pinpols.batch.console.domain.notification.application.contract.query.AlertEventQueryRequest;
 import io.github.pinpols.batch.console.domain.observability.application.ConsoleReportExcelApplicationService;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.query.WorkflowRunQueryRequest;
@@ -81,6 +83,34 @@ class DefaultConsoleReportExcelExportApplicationServiceTest {
         verify(excelService).exportTable(eq("workflow_runs"), eq("workflow-runs"), eq("workflow runs"), anyList());
         verify(excelService)
                 .exportTable(eq("operation_audits"), eq("operation-audits"), eq("operation audits"), anyList());
+    }
+
+    @Test
+    @DisplayName("查询结果按字段投影为导出表格行")
+    void shouldProjectResponseRows() {
+        ConsoleReportExportQueryRequest request = request(null, null);
+        when(queryService.jobInstances(any()))
+                .thenReturn(new PageResponse<>(
+                        1L,
+                        1,
+                        20,
+                        List.of(ConsoleJobInstanceResponse.builder()
+                                .id(1L)
+                                .tenantId("t1")
+                                .jobCode("job-a")
+                                .build())));
+        when(excelService.exportTable(any(), any(), any(), anyList()))
+                .thenReturn(new ExcelDownload("job.xlsx", out -> {}));
+
+        service.exportJobInstances(request);
+
+        verify(excelService)
+                .exportTable(
+                        eq("job_instances"),
+                        eq("job-instances"),
+                        eq("job instances"),
+                        argThat(rows ->
+                                rows.size() == 1 && "job-a".equals(rows.get(0).get("jobCode"))));
     }
 
     private static ConsoleReportExportQueryRequest request(String startDate, String endDate) {

@@ -4,6 +4,7 @@ import java.beans.BeanInfo;
 import java.beans.IntrospectionException;
 import java.beans.Introspector;
 import java.beans.PropertyDescriptor;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -113,6 +114,14 @@ public class DefaultConsoleReportExcelExportApplicationService implements Consol
 
     private static Map<String, Object> toRow(Object row) {
         try {
+            if (row.getClass().isRecord()) {
+                Map<String, Object> recordValues = new LinkedHashMap<>();
+                for (RecordComponent component : row.getClass().getRecordComponents()) {
+                    recordValues.put(
+                            component.getName(), component.getAccessor().invoke(row));
+                }
+                return recordValues;
+            }
             BeanInfo beanInfo = Introspector.getBeanInfo(row.getClass(), Object.class);
             Map<String, Object> values = new LinkedHashMap<>();
             for (PropertyDescriptor descriptor : beanInfo.getPropertyDescriptors()) {
