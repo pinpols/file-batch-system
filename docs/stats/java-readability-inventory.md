@@ -9,7 +9,7 @@
 |---|---:|
 | 生产 Java 源文件 | 3154 |
 | CGLIB 自注入类 | 0 |
-| `Map<String, Object>` 出现次数 | 2249 |
+| `Map<String, Object>` 出现次数 | 2250 |
 | 含 Map 的源文件 | 422 |
 | public Map 契约候选 | 60 |
 | public Map 契约候选文件 | 44 |
