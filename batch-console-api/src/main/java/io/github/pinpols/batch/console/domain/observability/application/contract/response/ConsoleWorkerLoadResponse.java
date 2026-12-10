@@ -19,12 +19,13 @@ public record ConsoleWorkerLoadResponse(
         WorkerCapacitySummary capacitySummary) {
 
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    private static final String UNKNOWN = "UNKNOWN";
 
     public record StatusCountEntry(String status, Long count) {
 
         static StatusCountEntry from(StatusCountView row) {
             return new StatusCountEntry(
-                    row.status() == null ? "UNKNOWN" : row.status(), row.count() == null ? 0L : row.count());
+                    row.status() == null ? UNKNOWN : row.status(), row.count() == null ? 0L : row.count());
         }
     }
 
@@ -32,8 +33,8 @@ public record ConsoleWorkerLoadResponse(
 
         static GroupStatusCountEntry from(WorkerGroupStatusCountView row) {
             return new GroupStatusCountEntry(
-                    row.workerGroup() == null ? "UNKNOWN" : row.workerGroup(),
-                    row.status() == null ? "UNKNOWN" : row.status(),
+                    row.workerGroup() == null ? UNKNOWN : row.workerGroup(),
+                    row.status() == null ? UNKNOWN : row.status(),
                     row.count() == null ? 0L : row.count());
         }
     }
@@ -42,7 +43,7 @@ public record ConsoleWorkerLoadResponse(
 
         static WorkerActivePartitionsEntry from(ActivePartitionView row) {
             return new WorkerActivePartitionsEntry(
-                    row.workerCode() == null ? "UNKNOWN" : row.workerCode(),
+                    row.workerCode() == null ? UNKNOWN : row.workerCode(),
                     row.activePartitions() == null ? 0L : row.activePartitions());
         }
     }
@@ -59,9 +60,9 @@ public record ConsoleWorkerLoadResponse(
             int current = row.currentLoad() == null ? 0 : Math.max(0, row.currentLoad());
             int max = row.maxConcurrent() == null ? 0 : Math.max(0, row.maxConcurrent());
             return new WorkerCapacityEntry(
-                    row.workerCode() == null ? "UNKNOWN" : row.workerCode(),
-                    row.workerGroup() == null ? "UNKNOWN" : row.workerGroup(),
-                    row.status() == null ? "UNKNOWN" : row.status(),
+                    row.workerCode() == null ? UNKNOWN : row.workerCode(),
+                    row.workerGroup() == null ? UNKNOWN : row.workerGroup(),
+                    row.status() == null ? UNKNOWN : row.status(),
                     current,
                     max,
                     calculateUtilization(current, max));
