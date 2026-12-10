@@ -3449,6 +3449,136 @@ paths:
               schema:
                 type: string
                 format: binary
+  /api/console/reports/excel/job-instances:
+    get:
+      tags: [Reports]
+      summary: Export job instances as Excel
+      operationId: exportJobInstancesReportExcel
+      parameters:
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - name: startDate
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: endDate
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+      responses:
+        '200':
+          description: Excel file download
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+  /api/console/reports/excel/workflow-runs:
+    get:
+      tags: [Reports]
+      summary: Export workflow runs as Excel
+      operationId: exportWorkflowRunsReportExcel
+      parameters:
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - name: workflowCode
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: runStatus
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+      responses:
+        '200':
+          description: Excel file download
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+  /api/console/reports/excel/operation-audits:
+    get:
+      tags: [Reports]
+      summary: Export console user operation audit logs as Excel
+      operationId: exportOperationAuditsReportExcel
+      parameters:
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - name: startTime
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: endTime
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+      responses:
+        '200':
+          description: Excel file download
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+  /api/console/reports/excel/alerts:
+    get:
+      tags: [Reports]
+      summary: Export alert events as Excel
+      operationId: exportAlertsReportExcel
+      parameters:
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - name: startDate
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: endDate
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+      responses:
+        '200':
+          description: Excel file download
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
   /api/console/my-workers:
     get:
       tags: [Workers]

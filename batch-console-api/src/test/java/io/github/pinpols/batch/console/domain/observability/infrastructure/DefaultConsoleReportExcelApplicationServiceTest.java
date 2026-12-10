@@ -92,6 +92,40 @@ class DefaultConsoleReportExcelApplicationServiceTest {
         verify(orchestratorPort).schedulerSnapshotHistory("tenant-a", 10);
     }
 
+    @Test
+    @DisplayName("超长文本单元格超过 Excel 32767 字符上限时安全截断，避免导出失败")
+    void shouldTruncateOversizedCellTextWithoutFailing() throws Exception {
+        ConsoleConfigApplicationService configService = mock(ConsoleConfigApplicationService.class);
+        DefaultConsoleReportExcelApplicationService service = new DefaultConsoleReportExcelApplicationService(
+                configService,
+                mock(ConsoleQueryApplicationService.class),
+                mock(ConsoleOrchestratorPort.class),
+                dateTimeSupport());
+        String hugePayload = "x".repeat(40_000);
+        when(configService.configReleases(any()))
+                .thenReturn(List.of(ConsoleConfigReleaseResponse.builder()
+                        .id(1L)
+                        .tenantId("t1")
+                        .configPayloadJson(hugePayload)
+                        .build()));
+
+        var response = service.exportConfigReleases(new ConfigReleaseQueryRequest());
+        ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        response.writer().writeTo(sink);
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(sink.toByteArray()))) {
+            Row dataRow = workbook.getSheetAt(0).getRow(1);
+            boolean foundTruncated = false;
+            for (int i = 0; i < dataRow.getLastCellNum(); i++) {
+                var cell = dataRow.getCell(i);
+                if (cell != null && cell.toString().endsWith("...(truncated)")) {
+                    assertThat(cell.toString().length()).isEqualTo(32767);
+                    foundTruncated = true;
+                }
+            }
+            assertThat(foundTruncated).isTrue();
+        }
+    }
+
     private static BatchDateTimeSupport dateTimeSupport() {
         return new BatchDateTimeSupport(Clock.systemUTC(), new BatchTimezoneProvider(new BatchTimezoneProperties()));
     }

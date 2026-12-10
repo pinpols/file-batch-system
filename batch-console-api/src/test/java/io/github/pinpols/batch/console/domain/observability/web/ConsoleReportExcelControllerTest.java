@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import io.github.pinpols.batch.console.application.contract.response.ExcelDownload;
+import io.github.pinpols.batch.console.application.reporting.ConsoleReportExcelExportApplicationService;
 import io.github.pinpols.batch.console.domain.observability.application.ConsoleReportExcelApplicationService;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,11 +33,14 @@ class ConsoleReportExcelControllerTest {
     @Mock
     private ConsoleReportExcelApplicationService reportService;
 
+    @Mock
+    private ConsoleReportExcelExportApplicationService reportExportService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleReportExcelController(reportService))
+        mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleReportExcelController(reportService, reportExportService))
                 .build();
     }
 
@@ -69,5 +74,40 @@ class ConsoleReportExcelControllerTest {
         mockMvc.perform(asyncDispatch(snapshotResult))
                 .andExpect(status().isOk())
                 .andExpect(content().bytes(snapshotBytes));
+    }
+
+    @Test
+    @DisplayName("导出接口:作业运行、工作流运行、操作审计与告警事件均以流式响应返回字节内容")
+    void shouldExportRuntimeAuditAndAlertExcel() throws Exception {
+        byte[] jobBytes = "job-instances".getBytes(StandardCharsets.UTF_8);
+        byte[] workflowBytes = "workflow-runs".getBytes(StandardCharsets.UTF_8);
+        byte[] opAuditBytes = "operation-audits".getBytes(StandardCharsets.UTF_8);
+        byte[] alertBytes = "alert-events".getBytes(StandardCharsets.UTF_8);
+        when(reportExportService.exportJobInstances(any()))
+                .thenReturn(new ExcelDownload("job-instances.xlsx", out -> out.write(jobBytes)));
+        when(reportExportService.exportWorkflowRuns(any()))
+                .thenReturn(new ExcelDownload("workflow-runs.xlsx", out -> out.write(workflowBytes)));
+        when(reportExportService.exportOperationAudits(any()))
+                .thenReturn(new ExcelDownload("operation-audits.xlsx", out -> out.write(opAuditBytes)));
+        when(reportExportService.exportAlertEvents(any()))
+                .thenReturn(new ExcelDownload("alert-events.xlsx", out -> out.write(alertBytes)));
+
+        for (var entry : Map.of(
+                        "/api/console/reports/excel/job-instances", jobBytes,
+                        "/api/console/reports/excel/workflow-runs", workflowBytes,
+                        "/api/console/reports/excel/operation-audits", opAuditBytes,
+                        "/api/console/reports/excel/alerts", alertBytes)
+                .entrySet()) {
+            var mvcResult = mockMvc.perform(
+                            get(entry.getKey()).param("tenantId", "t1").param("pageSize", "500"))
+                    .andExpect(request().asyncStarted())
+                    .andReturn();
+            mockMvc.perform(asyncDispatch(mvcResult))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(
+                                    "Content-Type",
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                    .andExpect(content().bytes(entry.getValue()));
+        }
     }
 }

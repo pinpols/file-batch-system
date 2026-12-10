@@ -15,10 +15,12 @@ import lombok.RequiredArgsConstructor;
 import io.github.pinpols.batch.console.application.contract.query.AuditLogQueryRequest;
 import io.github.pinpols.batch.console.application.contract.query.ConfigChangeLogQueryRequest;
 import io.github.pinpols.batch.console.application.contract.query.ConfigReleaseQueryRequest;
+import io.github.pinpols.batch.console.application.contract.query.ConsoleReportExportQueryRequest;
 import io.github.pinpols.batch.console.application.contract.query.OutboxDeliveryLogQueryRequest;
 import io.github.pinpols.batch.console.application.contract.query.OutboxRetryLogQueryRequest;
 import io.github.pinpols.batch.console.application.contract.query.SecretVersionQueryRequest;
 import io.github.pinpols.batch.console.application.contract.query.WorkerRegistryQueryRequest;
+import io.github.pinpols.batch.console.application.reporting.ConsoleReportExcelExportApplicationService;
 import io.github.pinpols.batch.console.domain.observability.application.ConsoleReportExcelApplicationService;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleSecurityExpressions;
 import io.github.pinpols.batch.console.support.web.ConsoleExcelDownloadResponse;
@@ -34,6 +36,7 @@ import jakarta.validation.Valid;
 public class ConsoleReportExcelController {
 
     private final ConsoleReportExcelApplicationService applicationService;
+    private final ConsoleReportExcelExportApplicationService reportExportService;
 
     /** 导出配置发布单 Excel。 */
     @GetMapping("/config-releases")
@@ -91,5 +94,34 @@ public class ConsoleReportExcelController {
     public ResponseEntity<StreamingResponseBody> outboxDeliveries(
             @Valid @ModelAttribute OutboxDeliveryLogQueryRequest request) {
         return ConsoleExcelDownloadResponse.from(applicationService.exportOutboxDeliveries(request));
+    }
+
+    /** 导出作业运行实例明细 Excel。 */
+    @GetMapping("/job-instances")
+    public ResponseEntity<StreamingResponseBody> jobInstances(
+            @Valid @ModelAttribute ConsoleReportExportQueryRequest request) {
+        return ConsoleExcelDownloadResponse.from(reportExportService.exportJobInstances(request));
+    }
+
+    /** 导出工作流运行明细 Excel。 */
+    @GetMapping("/workflow-runs")
+    public ResponseEntity<StreamingResponseBody> workflowRuns(
+            @Valid @ModelAttribute ConsoleReportExportQueryRequest request) {
+        return ConsoleExcelDownloadResponse.from(reportExportService.exportWorkflowRuns(request));
+    }
+
+    /** 导出控制台用户操作审计日志 Excel。 */
+    @GetMapping("/operation-audits")
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
+    public ResponseEntity<StreamingResponseBody> operationAudits(
+            @Valid @ModelAttribute ConsoleReportExportQueryRequest request) {
+        return ConsoleExcelDownloadResponse.from(reportExportService.exportOperationAudits(request));
+    }
+
+    /** 导出告警事件明细 Excel。 */
+    @GetMapping("/alerts")
+    public ResponseEntity<StreamingResponseBody> alerts(
+            @Valid @ModelAttribute ConsoleReportExportQueryRequest request) {
+        return ConsoleExcelDownloadResponse.from(reportExportService.exportAlertEvents(request));
     }
 }

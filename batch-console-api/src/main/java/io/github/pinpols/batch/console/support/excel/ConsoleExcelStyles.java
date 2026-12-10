@@ -48,6 +48,8 @@ public final class ConsoleExcelStyles {
     private static final byte[] HEADER_RGB = {0x1F, 0x4E, 0x78};
     private static final byte[] REQUIRED_HEADER_RGB = {(byte) 0xC6, 0x59, 0x11};
     private static final byte[] READ_ONLY_HEADER_RGB = {0x5B, 0x6B, 0x7A};
+    private static final int MAX_CELL_TEXT_LENGTH = SpreadsheetVersion.EXCEL2007.getMaxTextLength();
+    private static final String TRUNCATED_SUFFIX = "...(truncated)";
 
     /** 模板/导出 workbook 4 类辅助 sheet 的统一中文名,所有写入器走这里,避免英中混用。 */
     public static final String SHEET_NAME_README = "填写说明";
@@ -263,7 +265,7 @@ public final class ConsoleExcelStyles {
             cell.setCellValue(bool);
         } else {
             String cellText = String.valueOf(value);
-            String safeCellText = escapeFormula(cellText);
+            String safeCellText = truncateCellText(escapeFormula(cellText));
             cell.setCellValue(safeCellText);
         }
         if (style != null) {
@@ -286,6 +288,14 @@ public final class ConsoleExcelStyles {
             return "'" + value;
         }
         return value;
+    }
+
+    /** 避免超长文本（如大 JSON/堆栈）触发 Excel 单元格 32,767 字符上限导致导出 500。 */
+    public static String truncateCellText(String value) {
+        if (value == null || value.length() <= MAX_CELL_TEXT_LENGTH) {
+            return value;
+        }
+        return value.substring(0, MAX_CELL_TEXT_LENGTH - TRUNCATED_SUFFIX.length()) + TRUNCATED_SUFFIX;
     }
 
     public static void setWidths(Sheet sheet, List<String> columns) {
