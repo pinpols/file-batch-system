@@ -10,6 +10,7 @@ import static io.github.pinpols.batch.console.support.excel.ConsoleExcelStyles.w
 import java.beans.BeanInfo;
 import java.beans.Introspector;
 import java.beans.PropertyDescriptor;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
@@ -149,6 +150,41 @@ public class DefaultConsoleReportExcelApplicationService implements ConsoleRepor
                 "outbox deliveries",
                 rows,
                 ConsoleOutboxDeliveryLogResponse.class);
+    }
+
+    @Override
+    public ExcelDownload exportTable(
+            String sheetName, String filePrefix, String title, List<Map<String, Object>> rows) {
+        String fileName = filePrefix + "-" + dateTimeSupport.currentFileTimestamp() + ".xlsx";
+        return new ExcelDownload(fileName, out -> writeMapWorkbookTo(out, sheetName, title, rows));
+    }
+
+    private void writeMapWorkbookTo(OutputStream out, String sheetName, String title, List<Map<String, Object>> rows) {
+        try (SXSSFWorkbook workbook = new SXSSFWorkbook(50)) {
+            Sheet dataSheet = workbook.createSheet(sheetName);
+            dataSheet.createFreezePane(0, 1, 0, 1);
+            CellStyle headerStyle = createHeaderStyle(workbook);
+            List<String> headers = EmptyValues.isEmpty(rows)
+                    ? List.of()
+                    : rows.get(0).keySet().stream().map(String::valueOf).toList();
+            writeHeaders(dataSheet, headers, headerStyle);
+            int rowIndex = 1;
+            for (Map<String, Object> row : rows) {
+                Row excelRow = dataSheet.createRow(rowIndex++);
+                for (int column = 0; column < headers.size(); column++) {
+                    writeCell(excelRow, column, row.get(headers.get(column)));
+                }
+            }
+            setWidths(dataSheet, headers);
+            createReadmeSheet(workbook, title);
+            workbook.write(out);
+        } catch (IOException exception) {
+            throw BizException.of(
+                    ResultCode.SYSTEM_ERROR,
+                    ResultCode.SYSTEM_ERROR.detailKey(),
+                    exception,
+                    "导出报表生成失败:" + exception.getMessage());
+        }
     }
 
     private <T> ExcelDownload exportRows(

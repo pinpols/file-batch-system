@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 控制台报表导出新增作业运行实例（`GET /api/console/reports/excel/job-instances`）、工作流运行（`/workflow-runs`）、操作审计（`/operation-audits`）与告警事件（`/alerts`）四个 Excel 端点，操作审计沿用管理员/租户管理员/审计员权限，同步 OpenAPI、协议文档与 Excel 样式。
 - 控制台看板新增亚日级分桶趋势接口 `GET /api/console/dashboard/realtime-trends`（支持 15 分钟 / 1 小时 PostgreSQL `date_bin` 分桶，覆盖作业生命周期状态、告警严重度与 SLA 达标/违约）、周期同比接口 `GET /api/console/dashboard/period-comparison`（今日 vs 昨日或近 N 天 vs 前 N 天的作业/失败/告警/SLA 达标率变化），并在 `GET /api/console/dashboard/worker-load` 非破坏性扩展节点级槽位容量 `workerCapacities`（`currentLoad / maxConcurrent / utilizationPercent`）与在线槽位汇总 `capacitySummary`，同步 OpenAPI、协议文档、单测与真实 PostgreSQL 17 集成测试。
 - 控制台调度器新增租户级一键暂停与恢复接口（`POST /api/console/scheduler/pause-tenant`、`POST /api/console/scheduler/resume-tenant`，支持平台管理员与租户管理员操作并记录审计），同步更新触发器代理契约、OpenAPI 与控制台侧栏菜单结构。
 - 租户级共享 Worker 回退：V395 增加 `batch.tenant.allow_shared_worker_fallback`（默认 true），与平台 `batch.resource-scheduler.shared-tenant-fallback` 同时配置时，无专属 ONLINE Worker 的租户回退到共享池；Console 对共享池节点只读，OpenAPI 同步 `allowSharedWorkerFallback` 与 `sharedFallback`。

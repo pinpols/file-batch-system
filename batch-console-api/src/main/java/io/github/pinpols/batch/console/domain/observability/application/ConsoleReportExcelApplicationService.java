@@ -1,5 +1,8 @@
 package io.github.pinpols.batch.console.domain.observability.application;
 
+import java.util.List;
+import java.util.Map;
+
 import io.github.pinpols.batch.console.application.contract.query.AuditLogQueryRequest;
 import io.github.pinpols.batch.console.application.contract.query.ConfigChangeLogQueryRequest;
 import io.github.pinpols.batch.console.application.contract.query.ConfigReleaseQueryRequest;
@@ -38,4 +41,7 @@ public interface ConsoleReportExcelApplicationService {
 
     /** 导出 Outbox 投递日志。 */
     ExcelDownload exportOutboxDeliveries(OutboxDeliveryLogQueryRequest request);
+
+    /** 导出有序 Map 行，供应用层聚合跨上下文只读查询结果。 */
+    ExcelDownload exportTable(String sheetName, String filePrefix, String title, List<Map<String, Object>> rows);
 }

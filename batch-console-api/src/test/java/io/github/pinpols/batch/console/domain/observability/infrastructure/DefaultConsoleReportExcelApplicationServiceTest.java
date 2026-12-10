@@ -9,7 +9,9 @@ import static org.mockito.Mockito.when;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.Clock;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -90,6 +92,64 @@ class DefaultConsoleReportExcelApplicationServiceTest {
 
         verify(orchestratorPort).schedulerSnapshot("tenant-a");
         verify(orchestratorPort).schedulerSnapshotHistory("tenant-a", 10);
+    }
+
+    @Test
+    @DisplayName("超长文本单元格超过 Excel 32767 字符上限时安全截断，避免导出失败")
+    void shouldTruncateOversizedCellTextWithoutFailing() throws Exception {
+        ConsoleConfigApplicationService configService = mock(ConsoleConfigApplicationService.class);
+        DefaultConsoleReportExcelApplicationService service = new DefaultConsoleReportExcelApplicationService(
+                configService,
+                mock(ConsoleQueryApplicationService.class),
+                mock(ConsoleOrchestratorPort.class),
+                dateTimeSupport());
+        String hugePayload = "x".repeat(40_000);
+        when(configService.configReleases(any()))
+                .thenReturn(List.of(ConsoleConfigReleaseResponse.builder()
+                        .id(1L)
+                        .tenantId("t1")
+                        .configPayloadJson(hugePayload)
+                        .build()));
+
+        var response = service.exportConfigReleases(new ConfigReleaseQueryRequest());
+        ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        response.writer().writeTo(sink);
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(sink.toByteArray()))) {
+            Row dataRow = workbook.getSheetAt(0).getRow(1);
+            boolean foundTruncated = false;
+            for (int i = 0; i < dataRow.getLastCellNum(); i++) {
+                var cell = dataRow.getCell(i);
+                if (cell != null && cell.toString().endsWith("...(truncated)")) {
+                    assertThat(cell.toString().length()).isEqualTo(32767);
+                    foundTruncated = true;
+                }
+            }
+            assertThat(foundTruncated).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("通用表格导出按有序 Map 写入首行表头与数据行")
+    void shouldExportOrderedMapRows() throws Exception {
+        DefaultConsoleReportExcelApplicationService service = new DefaultConsoleReportExcelApplicationService(
+                mock(ConsoleConfigApplicationService.class),
+                mock(ConsoleQueryApplicationService.class),
+                mock(ConsoleOrchestratorPort.class),
+                dateTimeSupport());
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("jobCode", "job-a");
+        row.put("status", "SUCCESS");
+
+        var download = service.exportTable("job_instances", "job-instances", "job instances", List.of(row));
+        ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        download.writer().writeTo(sink);
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(sink.toByteArray()))) {
+            var sheet = workbook.getSheetAt(0);
+            assertThat(sheet.getSheetName()).isEqualTo("job_instances");
+            assertThat(sheet.getRow(0).getCell(0).toString()).isEqualTo("jobCode");
+            assertThat(sheet.getRow(0).getCell(1).toString()).isEqualTo("status");
+            assertThat(sheet.getRow(1).getCell(0).toString()).isEqualTo("job-a");
+        }
     }
 
     private static BatchDateTimeSupport dateTimeSupport() {

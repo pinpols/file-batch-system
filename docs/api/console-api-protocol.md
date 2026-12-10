@@ -7,6 +7,7 @@ API 契约发生变化时，请同步更新本文档与 [console-api.openapi.yam
 
 | 日期       | 变更摘要                                                                                                                                      |
 |------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| 2026-12-11 | **新增** `GET /api/console/reports/excel/job-instances`、`/workflow-runs`、`/operation-audits`、`/alerts`：按租户及日期/状态参数导出作业运行实例、工作流运行、操作审计与告警事件 Excel；`operation-audits` 仅 `ADMIN_OR_TENANT_ADMIN_OR_AUDITOR` 可访问，同步更新 OpenAPI。 |
 | 2026-12-10 | **新增** `POST /api/console/scheduler/pause-tenant` 与 `POST /api/console/scheduler/resume-tenant`（`ADMIN_OR_TENANT_ADMIN`，按 `tenantId` 批量暂停/恢复租户触发器并记录操作审计），同步更新触发器代理 JSON 契约与 `menu.yml` 侧栏菜单结构。 |
 | 2026-12-03 | **认证契约文档对齐**：Console 使用 HttpOnly JWT Cookie，受保护的写请求携带 CSRF 请求头，浏览器 EventSource 使用一次性票据。 |
 | 2026-12-02 | **Worker 阶段进度**：文件进度查询、Pipeline 快照/SSE 和 Job 执行快照新增可空字段 `checkpointRows`、`checkpointUpdatedAt`、`lastAdvanceAt` 和 `milestone`。`rowsProcessed` 取当前尝试的实时计数或成功产出，续跑计数另读 `checkpointRows`。`lastHeartbeatAt` 只表示实际接收心跳的时间。未知分母保持空值；各类型含义见[阶段进度](../design/pipeline-stage-progress-display.md#6-worker--step-支持矩阵)。 |
