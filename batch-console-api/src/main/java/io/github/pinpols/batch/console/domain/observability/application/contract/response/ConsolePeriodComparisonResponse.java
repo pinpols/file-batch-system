@@ -37,12 +37,12 @@ public record ConsolePeriodComparisonResponse(
         if (view == null) {
             return null;
         }
+        MetricDeltaEntry jobTotal = MetricDeltaEntry.from(view.jobTotal());
+        MetricDeltaEntry jobFailed = MetricDeltaEntry.from(view.jobFailed());
+        MetricDeltaEntry alertTotal = MetricDeltaEntry.from(view.alertTotal());
+        MetricDeltaEntry slaBreached = MetricDeltaEntry.from(view.slaBreached());
+        RateDeltaEntry slaAttainmentRate = RateDeltaEntry.from(view.slaAttainmentRate());
         return new ConsolePeriodComparisonResponse(
-                view.periodDays(),
-                MetricDeltaEntry.from(view.jobTotal()),
-                MetricDeltaEntry.from(view.jobFailed()),
-                MetricDeltaEntry.from(view.alertTotal()),
-                MetricDeltaEntry.from(view.slaBreached()),
-                RateDeltaEntry.from(view.slaAttainmentRate()));
+                view.periodDays(), jobTotal, jobFailed, alertTotal, slaBreached, slaAttainmentRate);
     }
 }
