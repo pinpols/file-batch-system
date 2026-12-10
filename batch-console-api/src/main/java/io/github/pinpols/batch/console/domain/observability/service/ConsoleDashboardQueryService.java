@@ -1,22 +1,36 @@
 package io.github.pinpols.batch.console.domain.observability.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import io.github.pinpols.batch.common.enums.BatchLifecycleStatus;
+import io.github.pinpols.batch.common.enums.JobInstanceStatus;
+import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.domain.observability.mapper.ConsoleDashboardQueryMapper;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.ActivePartitionView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.AlertPeriodComparisonRowView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.AlertTrendView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.BucketSeverityCountView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.BucketStatusCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.DayCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.DaySeverityCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.DayStatusCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.ExecutionProgressView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.JobPeriodComparisonRowView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.JobStatsView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.PeriodComparisonView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.RealtimeTrendView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SeverityCountView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaBucketView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaComplianceView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaDayView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaJobReportView;
@@ -26,6 +40,7 @@ import io.github.pinpols.batch.console.domain.observability.view.dashboard.Statu
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.TenantUsageView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.TriggerStatsView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.TypeCountView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.WorkerCapacityView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.WorkerGroupStatusCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.WorkerLoadView;
 import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
@@ -38,6 +53,11 @@ public class ConsoleDashboardQueryService {
     private static final String DASHBOARD_CACHE_PREFIX = "dashboard:";
     // null status 占位，保持历史 dashboard wire 兼容。
     private static final String UNKNOWN = "UNKNOWN";
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    private static final int MIN_WINDOW_HOURS = 1;
+    private static final int MAX_WINDOW_HOURS = 168;
+    private static final int MIN_PERIOD_DAYS = 1;
+    private static final int MAX_PERIOD_DAYS = 30;
 
     private final ConsoleDashboardQueryMapper repository;
     private final TenantIdResolver tenantGuard;
@@ -101,7 +121,8 @@ public class ConsoleDashboardQueryService {
         List<StatusCountView> statusCounts = repository.workerStatusCounts(resolved);
         List<WorkerGroupStatusCountView> workerGroupStatusCounts = repository.workerGroupStatusCounts(resolved);
         List<ActivePartitionView> activePartitions = repository.activePartitionsByWorker(resolved);
-        return new WorkerLoadView(statusCounts, workerGroupStatusCounts, activePartitions);
+        List<WorkerCapacityView> workerCapacities = repository.workerCapacities(resolved);
+        return new WorkerLoadView(statusCounts, workerGroupStatusCounts, activePartitions, workerCapacities);
     }
 
     public AlertTrendView alertTrend(String tenantId, int days) {
@@ -192,5 +213,185 @@ public class ConsoleDashboardQueryService {
         BigDecimal avgDurationSeconds = stats == null ? null : stats.avgDurationSeconds();
         List<SlaDayView> dailyTrend = repository.slaDailyTrend(resolved, days);
         return new SlaComplianceView(breached, onTime, totalWithSla, avgDurationSeconds, dailyTrend);
+    }
+
+    public RealtimeTrendView realtimeTrends(String tenantId, int windowHours, int bucketMinutes) {
+        String resolved = tenantGuard.resolveTenant(tenantId);
+        int boundedHours = Math.clamp(windowHours, MIN_WINDOW_HOURS, MAX_WINDOW_HOURS);
+        // 超过 24 小时强制收敛为 60 分钟桶，避免前端一次渲染数百个点造成拥挤
+        int normalizedBucket = boundedHours <= 24 && bucketMinutes <= 15 ? 15 : 60;
+        return cacheService.getOrLoad(
+                DASHBOARD_CACHE_PREFIX
+                        + ConsoleQueryCacheService.keySegment(resolved)
+                        + ":realtime-trends:"
+                        + boundedHours
+                        + ":"
+                        + normalizedBucket,
+                ConsoleQueryCacheService.DASHBOARD_TTL,
+                RealtimeTrendView.class,
+                () -> loadRealtimeTrends(resolved, boundedHours, normalizedBucket));
+    }
+
+    private RealtimeTrendView loadRealtimeTrends(String resolved, int windowHours, int bucketMinutes) {
+        long bucketSeconds = bucketMinutes * 60L;
+        long nowEpoch = BatchDateTimeSupport.utcNow().getEpochSecond();
+        long endBucketEpoch = Math.floorDiv(nowEpoch, bucketSeconds) * bucketSeconds;
+        int bucketCount = Math.max(1, (int) ((windowHours * 3600L) / bucketSeconds));
+        long startBucketEpoch = endBucketEpoch - (long) (bucketCount - 1) * bucketSeconds;
+
+        Map<Instant, long[]> jobBuckets = initBucketMap(startBucketEpoch, bucketSeconds, bucketCount, 4);
+        for (BucketStatusCountView row : repository.jobBucketTrend(resolved, windowHours, bucketMinutes)) {
+            if (row.bucketStart() == null) {
+                continue;
+            }
+            long[] counts = jobBuckets.get(row.bucketStart());
+            if (counts == null) {
+                continue;
+            }
+            long c = nullToZero(row.count());
+            JobInstanceStatus parsed = JobInstanceStatus.fromCodeOrNull(row.status());
+            if (parsed == null) {
+                counts[3] += c;
+                continue;
+            }
+            BatchLifecycleStatus lifecycle = parsed.lifecycle();
+            if (lifecycle == BatchLifecycleStatus.SUCCESS) {
+                counts[0] += c;
+            } else if (lifecycle == BatchLifecycleStatus.FAILED) {
+                counts[2] += c;
+            } else if (lifecycle == BatchLifecycleStatus.RUNNING
+                    || lifecycle == BatchLifecycleStatus.READY
+                    || lifecycle == BatchLifecycleStatus.WAITING
+                    || lifecycle == BatchLifecycleStatus.CREATED) {
+                counts[1] += c;
+            } else {
+                counts[3] += c;
+            }
+        }
+
+        Map<Instant, long[]> alertBuckets = initBucketMap(startBucketEpoch, bucketSeconds, bucketCount, 3);
+        for (BucketSeverityCountView row : repository.alertBucketTrend(resolved, windowHours, bucketMinutes)) {
+            if (row.bucketStart() == null) {
+                continue;
+            }
+            long[] counts = alertBuckets.get(row.bucketStart());
+            if (counts == null) {
+                continue;
+            }
+            long c = nullToZero(row.count());
+            String sev = row.severity() == null ? "" : row.severity().toUpperCase(Locale.ROOT);
+            if ("CRITICAL".equals(sev) || "ERROR".equals(sev) || "P0".equals(sev)) {
+                counts[0] += c;
+            } else if ("WARN".equals(sev) || "WARNING".equals(sev) || "P1".equals(sev)) {
+                counts[1] += c;
+            } else {
+                counts[2] += c;
+            }
+        }
+
+        Map<Instant, long[]> slaBuckets = initBucketMap(startBucketEpoch, bucketSeconds, bucketCount, 2);
+        for (SlaBucketView row : repository.slaBucketTrend(resolved, windowHours, bucketMinutes)) {
+            if (row.bucketStart() == null) {
+                continue;
+            }
+            long[] counts = slaBuckets.get(row.bucketStart());
+            if (counts == null) {
+                continue;
+            }
+            counts[0] += nullToZero(row.onTime());
+            counts[1] += nullToZero(row.breached());
+        }
+
+        List<RealtimeTrendView.JobBucketView> jobs = new ArrayList<>(bucketCount);
+        for (Map.Entry<Instant, long[]> entry : jobBuckets.entrySet()) {
+            long[] v = entry.getValue();
+            jobs.add(new RealtimeTrendView.JobBucketView(entry.getKey(), v[0], v[1], v[2], v[3]));
+        }
+        List<RealtimeTrendView.AlertBucketView> alerts = new ArrayList<>(bucketCount);
+        for (Map.Entry<Instant, long[]> entry : alertBuckets.entrySet()) {
+            long[] v = entry.getValue();
+            alerts.add(new RealtimeTrendView.AlertBucketView(entry.getKey(), v[0], v[1], v[2]));
+        }
+        List<RealtimeTrendView.SlaBucketCountView> sla = new ArrayList<>(bucketCount);
+        for (Map.Entry<Instant, long[]> entry : slaBuckets.entrySet()) {
+            long[] v = entry.getValue();
+            sla.add(new RealtimeTrendView.SlaBucketCountView(entry.getKey(), v[0], v[1]));
+        }
+        return new RealtimeTrendView(windowHours, bucketMinutes, jobs, alerts, sla);
+    }
+
+    private Map<Instant, long[]> initBucketMap(long startBucketEpoch, long bucketSeconds, int bucketCount, int slots) {
+        Map<Instant, long[]> map = new LinkedHashMap<>(bucketCount);
+        for (int i = 0; i < bucketCount; i++) {
+            map.put(Instant.ofEpochSecond(startBucketEpoch + i * bucketSeconds), new long[slots]);
+        }
+        return map;
+    }
+
+    public PeriodComparisonView periodComparison(String tenantId, int days) {
+        String resolved = tenantGuard.resolveTenant(tenantId);
+        int boundedDays = Math.clamp(days, MIN_PERIOD_DAYS, MAX_PERIOD_DAYS);
+        return cacheService.getOrLoad(
+                DASHBOARD_CACHE_PREFIX
+                        + ConsoleQueryCacheService.keySegment(resolved)
+                        + ":period-comparison:"
+                        + boundedDays,
+                ConsoleQueryCacheService.DASHBOARD_TTL,
+                PeriodComparisonView.class,
+                () -> loadPeriodComparison(resolved, boundedDays));
+    }
+
+    private PeriodComparisonView loadPeriodComparison(String resolved, int days) {
+        JobPeriodComparisonRowView jobRow = repository.jobPeriodComparison(resolved, days);
+        AlertPeriodComparisonRowView alertRow = repository.alertPeriodComparison(resolved, days);
+
+        long curTotal = jobRow == null ? 0L : nullToZero(jobRow.currentTotal());
+        long prevTotal = jobRow == null ? 0L : nullToZero(jobRow.previousTotal());
+        long curFailed = jobRow == null ? 0L : nullToZero(jobRow.currentFailed());
+        long prevFailed = jobRow == null ? 0L : nullToZero(jobRow.previousFailed());
+        long curAlert = alertRow == null ? 0L : nullToZero(alertRow.currentTotal());
+        long prevAlert = alertRow == null ? 0L : nullToZero(alertRow.previousTotal());
+        long curBreached = jobRow == null ? 0L : nullToZero(jobRow.currentSlaBreached());
+        long prevBreached = jobRow == null ? 0L : nullToZero(jobRow.previousSlaBreached());
+        long curOnTime = jobRow == null ? 0L : nullToZero(jobRow.currentSlaOnTime());
+        long prevOnTime = jobRow == null ? 0L : nullToZero(jobRow.previousSlaOnTime());
+        long curSlaTotal = jobRow == null ? 0L : nullToZero(jobRow.currentSlaTotal());
+        long prevSlaTotal = jobRow == null ? 0L : nullToZero(jobRow.previousSlaTotal());
+
+        return new PeriodComparisonView(
+                days,
+                buildDelta(curTotal, prevTotal),
+                buildDelta(curFailed, prevFailed),
+                buildDelta(curAlert, prevAlert),
+                buildDelta(curBreached, prevBreached),
+                buildRateDelta(curOnTime, curSlaTotal, prevOnTime, prevSlaTotal));
+    }
+
+    private PeriodComparisonView.MetricDeltaView buildDelta(long current, long previous) {
+        long delta = current - previous;
+        BigDecimal deltaPercent = previous <= 0L
+                ? null
+                : BigDecimal.valueOf(delta)
+                        .multiply(HUNDRED)
+                        .divide(BigDecimal.valueOf(previous), 1, RoundingMode.HALF_UP);
+        return new PeriodComparisonView.MetricDeltaView(current, previous, delta, deltaPercent);
+    }
+
+    private PeriodComparisonView.RateDeltaView buildRateDelta(
+            long curOnTime, long curTotal, long prevOnTime, long prevTotal) {
+        BigDecimal curRate = curTotal <= 0L
+                ? null
+                : BigDecimal.valueOf(curOnTime)
+                        .multiply(HUNDRED)
+                        .divide(BigDecimal.valueOf(curTotal), 1, RoundingMode.HALF_UP);
+        BigDecimal prevRate = prevTotal <= 0L
+                ? null
+                : BigDecimal.valueOf(prevOnTime)
+                        .multiply(HUNDRED)
+                        .divide(BigDecimal.valueOf(prevTotal), 1, RoundingMode.HALF_UP);
+        BigDecimal deltaPoints = (curRate == null || prevRate == null)
+                ? null
+                : curRate.subtract(prevRate).setScale(1, RoundingMode.HALF_UP);
+        return new PeriodComparisonView.RateDeltaView(curRate, prevRate, deltaPoints);
     }
 }

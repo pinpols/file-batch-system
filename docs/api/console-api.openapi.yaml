@@ -9078,6 +9078,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CommonResponseTenantUsage'
+  /api/console/dashboard/realtime-trends:
+    get:
+      tags: [Dashboard]
+      summary: Get sub-day bucketed realtime trends (15m / 1h)
+      operationId: getDashboardRealtimeTrends
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - name: tenantId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: windowHours
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            default: 24
+        - name: bucketMinutes
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            default: 60
+      responses:
+        '200':
+          description: Sub-day bucketed job, alert, and SLA trends
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseRealtimeTrend'
+  /api/console/dashboard/period-comparison:
+    get:
+      tags: [Dashboard]
+      summary: Get period-over-period delta comparison
+      operationId: getDashboardPeriodComparison
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - name: tenantId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            default: 1
+      responses:
+        '200':
+          description: Period-over-period job, alert, and SLA deltas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponsePeriodComparison'
 
   # ─── P3: File Channels CRUD ───────────────────────────────────────────────────
   /api/console/file-channels:
@@ -21550,6 +21611,25 @@ components:
       properties:
         workerCode: { type: string }
         activePartitions: { type: integer, format: int64 }
+    WorkerCapacityEntry:
+      type: object
+      required: [workerCode, workerGroup, status, currentLoad, maxConcurrent, utilizationPercent]
+      properties:
+        workerCode: { type: string }
+        workerGroup: { type: string }
+        status: { type: string }
+        currentLoad: { type: integer, format: int32 }
+        maxConcurrent: { type: integer, format: int32 }
+        utilizationPercent: { type: number }
+    WorkerCapacitySummary:
+      type: object
+      required: [totalCurrentLoad, totalMaxConcurrent, onlineCurrentLoad, onlineMaxConcurrent, utilizationPercent]
+      properties:
+        totalCurrentLoad: { type: integer, format: int64 }
+        totalMaxConcurrent: { type: integer, format: int64 }
+        onlineCurrentLoad: { type: integer, format: int64 }
+        onlineMaxConcurrent: { type: integer, format: int64 }
+        utilizationPercent: { type: number }
     WorkerLoadResponse:
       type: object
       required: [byStatus, byWorkerGroup, activePartitionsByWorker]
@@ -21563,12 +21643,92 @@ components:
         activePartitionsByWorker:
           type: array
           items: { $ref: '#/components/schemas/WorkerActivePartitionsEntry' }
+        workerCapacities:
+          type: array
+          items: { $ref: '#/components/schemas/WorkerCapacityEntry' }
+        capacitySummary:
+          $ref: '#/components/schemas/WorkerCapacitySummary'
     CommonResponseWorkerLoad:
       allOf:
         - $ref: '#/components/schemas/CommonResponseBase'
         - type: object
           properties:
             data: { $ref: '#/components/schemas/WorkerLoadResponse' }
+    RealtimeJobBucketEntry:
+      type: object
+      required: [bucketStart, succeeded, running, failed, other]
+      properties:
+        bucketStart: { type: string, format: date-time }
+        succeeded: { type: integer, format: int64 }
+        running: { type: integer, format: int64 }
+        failed: { type: integer, format: int64 }
+        other: { type: integer, format: int64 }
+    RealtimeAlertBucketEntry:
+      type: object
+      required: [bucketStart, critical, warning, info]
+      properties:
+        bucketStart: { type: string, format: date-time }
+        critical: { type: integer, format: int64 }
+        warning: { type: integer, format: int64 }
+        info: { type: integer, format: int64 }
+    RealtimeSlaBucketEntry:
+      type: object
+      required: [bucketStart, onTime, breached]
+      properties:
+        bucketStart: { type: string, format: date-time }
+        onTime: { type: integer, format: int64 }
+        breached: { type: integer, format: int64 }
+    ConsoleRealtimeTrendResponse:
+      type: object
+      required: [windowHours, bucketMinutes, jobs, alerts, sla]
+      properties:
+        windowHours: { type: integer, format: int32 }
+        bucketMinutes: { type: integer, format: int32 }
+        jobs:
+          type: array
+          items: { $ref: '#/components/schemas/RealtimeJobBucketEntry' }
+        alerts:
+          type: array
+          items: { $ref: '#/components/schemas/RealtimeAlertBucketEntry' }
+        sla:
+          type: array
+          items: { $ref: '#/components/schemas/RealtimeSlaBucketEntry' }
+    CommonResponseRealtimeTrend:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/ConsoleRealtimeTrendResponse' }
+    PeriodMetricDeltaEntry:
+      type: object
+      required: [current, previous, delta]
+      properties:
+        current: { type: integer, format: int64 }
+        previous: { type: integer, format: int64 }
+        delta: { type: integer, format: int64 }
+        deltaPercent: { type: number, nullable: true }
+    PeriodRateDeltaEntry:
+      type: object
+      properties:
+        currentRate: { type: number, nullable: true }
+        previousRate: { type: number, nullable: true }
+        deltaPoints: { type: number, nullable: true }
+    ConsolePeriodComparisonResponse:
+      type: object
+      required: [periodDays, jobTotal, jobFailed, alertTotal, slaBreached, slaAttainmentRate]
+      properties:
+        periodDays: { type: integer, format: int32 }
+        jobTotal: { $ref: '#/components/schemas/PeriodMetricDeltaEntry' }
+        jobFailed: { $ref: '#/components/schemas/PeriodMetricDeltaEntry' }
+        alertTotal: { $ref: '#/components/schemas/PeriodMetricDeltaEntry' }
+        slaBreached: { $ref: '#/components/schemas/PeriodMetricDeltaEntry' }
+        slaAttainmentRate: { $ref: '#/components/schemas/PeriodRateDeltaEntry' }
+    CommonResponsePeriodComparison:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/ConsolePeriodComparisonResponse' }
     AlertSeverityCountEntry:
       type: object
       required: [severity, count]

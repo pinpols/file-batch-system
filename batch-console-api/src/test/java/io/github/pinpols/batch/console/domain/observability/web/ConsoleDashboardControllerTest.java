@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -27,10 +29,13 @@ import io.github.pinpols.batch.console.domain.observability.view.dashboard.DayCo
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.DayStatusCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.ExecutionProgressView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.JobStatsView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.PeriodComparisonView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.RealtimeTrendView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.StatusCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.TenantUsageView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.TriggerStatsView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.TypeCountView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.WorkerCapacityView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.WorkerGroupStatusCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.WorkerLoadView;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
@@ -94,18 +99,25 @@ class ConsoleDashboardControllerTest {
     }
 
     @Test
-    @DisplayName("Worker 负载:按租户返回在线状态、分组统计与活跃分区")
+    @DisplayName("Worker 负载:按租户返回在线状态、分组统计、活跃分区与槽位容量水位")
     void shouldReturnWorkerLoad_whenTenantGiven() throws Exception {
         when(service.workerLoad("ta"))
                 .thenReturn(new WorkerLoadView(
                         List.of(new StatusCountView("ONLINE", 3L)),
                         List.of(new WorkerGroupStatusCountView("default", "ONLINE", 3L)),
-                        List.of(new ActivePartitionView("w-1", 5L))));
+                        List.of(new ActivePartitionView("w-1", 5L)),
+                        List.of(new WorkerCapacityView("w-1", "default", "ONLINE", 3, 4))));
         mockMvc.perform(get("/api/console/dashboard/worker-load").param("tenantId", "ta"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.byStatus[0].status").value("ONLINE"))
                 .andExpect(jsonPath("$.data.activePartitionsByWorker[0].workerCode")
-                        .value("w-1"));
+                        .value("w-1"))
+                .andExpect(jsonPath("$.data.workerCapacities[0].maxConcurrent").value(4))
+                .andExpect(jsonPath("$.data.workerCapacities[0].utilizationPercent")
+                        .value(75.0))
+                .andExpect(
+                        jsonPath("$.data.capacitySummary.onlineMaxConcurrent").value(4))
+                .andExpect(jsonPath("$.data.capacitySummary.utilizationPercent").value(75.0));
     }
 
     @Test
@@ -133,5 +145,50 @@ class ConsoleDashboardControllerTest {
                 .andExpect(jsonPath("$.data.jobDefinitions").value(12))
                 .andExpect(jsonPath("$.data.periodDays").value(30));
         verify(service).tenantUsage("ta", 30);
+    }
+
+    @Test
+    @DisplayName("实时分桶趋势:默认按 24 小时 60 分钟分桶,并返回作业、告警与 SLA 序列")
+    void shouldReturnRealtimeTrends_whenRequested() throws Exception {
+        Instant bucket = Instant.parse("2026-12-10T04:00:00Z");
+        when(service.realtimeTrends("ta", 6, 15))
+                .thenReturn(new RealtimeTrendView(
+                        6,
+                        15,
+                        List.of(new RealtimeTrendView.JobBucketView(bucket, 5L, 2L, 1L, 0L)),
+                        List.of(new RealtimeTrendView.AlertBucketView(bucket, 1L, 2L, 0L)),
+                        List.of(new RealtimeTrendView.SlaBucketCountView(bucket, 4L, 1L))));
+        mockMvc.perform(get("/api/console/dashboard/realtime-trends")
+                        .param("tenantId", "ta")
+                        .param("windowHours", "6")
+                        .param("bucketMinutes", "15"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.windowHours").value(6))
+                .andExpect(jsonPath("$.data.bucketMinutes").value(15))
+                .andExpect(jsonPath("$.data.jobs[0].succeeded").value(5))
+                .andExpect(jsonPath("$.data.alerts[0].critical").value(1))
+                .andExpect(jsonPath("$.data.sla[0].onTime").value(4));
+        verify(service).realtimeTrends("ta", 6, 15);
+    }
+
+    @Test
+    @DisplayName("周期对比:默认对比今日与昨日并返回增减幅与达标率差值")
+    void shouldReturnPeriodComparison_whenRequested() throws Exception {
+        when(service.periodComparison("ta", 1))
+                .thenReturn(new PeriodComparisonView(
+                        1,
+                        new PeriodComparisonView.MetricDeltaView(24L, 20L, 4L, BigDecimal.valueOf(20.0)),
+                        new PeriodComparisonView.MetricDeltaView(1L, 2L, -1L, BigDecimal.valueOf(-50.0)),
+                        new PeriodComparisonView.MetricDeltaView(3L, 3L, 0L, BigDecimal.ZERO),
+                        new PeriodComparisonView.MetricDeltaView(0L, 1L, -1L, BigDecimal.valueOf(-100.0)),
+                        new PeriodComparisonView.RateDeltaView(
+                                BigDecimal.valueOf(98.5), BigDecimal.valueOf(96.0), BigDecimal.valueOf(2.5))));
+        mockMvc.perform(get("/api/console/dashboard/period-comparison").param("tenantId", "ta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.periodDays").value(1))
+                .andExpect(jsonPath("$.data.jobTotal.delta").value(4))
+                .andExpect(jsonPath("$.data.jobTotal.deltaPercent").value(20.0))
+                .andExpect(jsonPath("$.data.slaAttainmentRate.deltaPoints").value(2.5));
+        verify(service).periodComparison("ta", 1);
     }
 }
