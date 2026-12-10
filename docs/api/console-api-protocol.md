@@ -792,10 +792,12 @@ Deployment note:
 - `GET /api/console/dashboard/sla-report` — per-job SLA breakdown: avg/max duration, success/failure/breach counts and `slaTotalWithSla` denominator
 - `GET /api/console/dashboard/execution-progress` — execution progress by `jobCode` + `bizDate`, returns instance partition completion percentage
 - `GET /api/console/dashboard/tenant-usage` — tenant resource usage: job/workflow/channel/template definition counts + recent instance/file counts (`days` defaults to `30`)
-- All endpoints require `tenantId` query param. `days` defaults to `7` where applicable (except `tenant-usage` which defaults to `30`).
+- `GET /api/console/dashboard/realtime-trends` — sub-day 15-minute / 1-hour bucketed trends for job statuses, alert severities, and SLA outcomes (`windowHours` defaults to `24`, `bucketMinutes` defaults to `60`)
+- `GET /api/console/dashboard/period-comparison` — period-over-period comparison (current `days` vs previous `days`, defaulting to `1` for today vs yesterday) covering job totals, failures, alerts, SLA breaches, and SLA attainment rate delta
+- All endpoints require `tenantId` query param. `days` defaults to `7` where applicable (except `tenant-usage` which defaults to `30` and `period-comparison` which defaults to `1`).
 - `job-stats`: instance status distribution + daily execution trend.
 - `trigger-stats`: trigger type distribution + daily trend.
-- `worker-load`: worker status/group distribution + active partition breakdown.
+- `worker-load`: worker status/group distribution + active partition breakdown + per-worker slot capacity (`currentLoad` / `maxConcurrent` / `utilizationPercent`) and overall capacity summary.
 - `alert-trend`: alert severity distribution + daily trend.
 - `sla-compliance`: violation/on-time counts + `totalWithSla` denominator + average duration + daily trend. A formal terminal instance with an SLA deadline but no finish time stays in the denominator and neither classified count.
 - Allow `ROLE_ADMIN`, `ROLE_AUDITOR`, `ROLE_TENANT_ADMIN`, and `ROLE_TENANT_USER`.

@@ -51,6 +51,62 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="WorkerCapacityResultMap" type="io.github.pinpols.batch.console.domain.observability.view.dashboard.WorkerCapacityView">
+        <constructor>
+            <arg column="worker_code" javaType="java.lang.String"/>
+            <arg column="worker_group" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="current_load" javaType="java.lang.Integer"/>
+            <arg column="max_concurrent" javaType="java.lang.Integer"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="BucketStatusCountResultMap" type="io.github.pinpols.batch.console.domain.observability.view.dashboard.BucketStatusCountView">
+        <constructor>
+            <arg column="bucket_start" javaType="java.time.Instant"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="count" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="BucketSeverityCountResultMap" type="io.github.pinpols.batch.console.domain.observability.view.dashboard.BucketSeverityCountView">
+        <constructor>
+            <arg column="bucket_start" javaType="java.time.Instant"/>
+            <arg column="severity" javaType="java.lang.String"/>
+            <arg column="count" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="SlaBucketResultMap" type="io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaBucketView">
+        <constructor>
+            <arg column="bucket_start" javaType="java.time.Instant"/>
+            <arg column="breached" javaType="java.lang.Long"/>
+            <arg column="on_time" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="JobPeriodComparisonResultMap" type="io.github.pinpols.batch.console.domain.observability.view.dashboard.JobPeriodComparisonRowView">
+        <constructor>
+            <arg column="current_total" javaType="java.lang.Long"/>
+            <arg column="previous_total" javaType="java.lang.Long"/>
+            <arg column="current_failed" javaType="java.lang.Long"/>
+            <arg column="previous_failed" javaType="java.lang.Long"/>
+            <arg column="current_sla_breached" javaType="java.lang.Long"/>
+            <arg column="previous_sla_breached" javaType="java.lang.Long"/>
+            <arg column="current_sla_on_time" javaType="java.lang.Long"/>
+            <arg column="previous_sla_on_time" javaType="java.lang.Long"/>
+            <arg column="current_sla_total" javaType="java.lang.Long"/>
+            <arg column="previous_sla_total" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="AlertPeriodComparisonResultMap" type="io.github.pinpols.batch.console.domain.observability.view.dashboard.AlertPeriodComparisonRowView">
+        <constructor>
+            <arg column="current_total" javaType="java.lang.Long"/>
+            <arg column="previous_total" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="SeverityCountResultMap" type="io.github.pinpols.batch.console.domain.observability.view.dashboard.SeverityCountView">
         <constructor>
             <arg column="severity" javaType="java.lang.String"/>
@@ -172,6 +228,23 @@
            and p.worker_code is not null
          group by p.worker_code
          order by active_partitions desc
+    </select>
+
+    <select id="workerCapacities" resultMap="WorkerCapacityResultMap">
+        select worker_code,
+               worker_group,
+               status,
+               current_load,
+               max_concurrent
+          from batch.worker_registry
+         where tenant_id = #{tenantId}
+         order by case
+                    when status = 'ONLINE' then 0
+                    when status = 'DRAINING' then 1
+                    else 2
+                  end,
+                  current_load desc,
+                  worker_code asc
     </select>
 
     <!-- 2026-07-09: 与同卡片 alertDailyTrend 一致加时间下界。 -->
@@ -365,5 +438,67 @@
            and i.instance_status in ('SUCCESS', 'FAILED', 'PARTIAL_FAILED')
          group by i.job_code, d.job_name
          order by sla_breached desc, total_instances desc
+    </select>
+
+    <!-- ============================================================
+         亚日级分桶趋势 (PG 14+ date_bin) & 周期同比对比
+         ============================================================ -->
+
+    <select id="jobBucketTrend" resultMap="BucketStatusCountResultMap">
+        select date_bin(make_interval(mins =&gt; #{bucketMinutes}::int), created_at, timestamptz '2000-01-01 00:00:00+00') as bucket_start,
+               instance_status as status,
+               count(1) as count
+          from batch.job_instance
+         where tenant_id = #{tenantId}
+           and created_at &gt;= now() - make_interval(hours =&gt; #{windowHours}::int)
+         group by bucket_start, instance_status
+         order by bucket_start
+    </select>
+
+    <select id="alertBucketTrend" resultMap="BucketSeverityCountResultMap">
+        select date_bin(make_interval(mins =&gt; #{bucketMinutes}::int), created_at, timestamptz '2000-01-01 00:00:00+00') as bucket_start,
+               severity,
+               count(1) as count
+          from batch.alert_event
+         where tenant_id = #{tenantId}
+           and created_at &gt;= now() - make_interval(hours =&gt; #{windowHours}::int)
+         group by bucket_start, severity
+         order by bucket_start
+    </select>
+
+    <select id="slaBucketTrend" resultMap="SlaBucketResultMap">
+        select date_bin(make_interval(mins =&gt; #{bucketMinutes}::int), created_at, timestamptz '2000-01-01 00:00:00+00') as bucket_start,
+               count(1) filter (where deadline_at is not null and finished_at &gt; deadline_at) as breached,
+               count(1) filter (where deadline_at is not null and finished_at is not null and finished_at &lt;= deadline_at) as on_time
+          from batch.job_instance
+         where tenant_id = #{tenantId}
+           and created_at &gt;= now() - make_interval(hours =&gt; #{windowHours}::int)
+           and instance_status in ('SUCCESS', 'FAILED', 'PARTIAL_FAILED')
+         group by bucket_start
+         order by bucket_start
+    </select>
+
+    <select id="jobPeriodComparison" resultMap="JobPeriodComparisonResultMap">
+        select count(1) filter (where created_at &gt;= current_date - (#{days}::int - 1)) as current_total,
+               count(1) filter (where created_at &lt; current_date - (#{days}::int - 1)) as previous_total,
+               count(1) filter (where created_at &gt;= current_date - (#{days}::int - 1) and instance_status in ('FAILED', 'PARTIAL_FAILED')) as current_failed,
+               count(1) filter (where created_at &lt; current_date - (#{days}::int - 1) and instance_status in ('FAILED', 'PARTIAL_FAILED')) as previous_failed,
+               count(1) filter (where created_at &gt;= current_date - (#{days}::int - 1) and instance_status in ('SUCCESS', 'FAILED', 'PARTIAL_FAILED') and deadline_at is not null and finished_at &gt; deadline_at) as current_sla_breached,
+               count(1) filter (where created_at &lt; current_date - (#{days}::int - 1) and instance_status in ('SUCCESS', 'FAILED', 'PARTIAL_FAILED') and deadline_at is not null and finished_at &gt; deadline_at) as previous_sla_breached,
+               count(1) filter (where created_at &gt;= current_date - (#{days}::int - 1) and instance_status in ('SUCCESS', 'FAILED', 'PARTIAL_FAILED') and deadline_at is not null and finished_at is not null and finished_at &lt;= deadline_at) as current_sla_on_time,
+               count(1) filter (where created_at &lt; current_date - (#{days}::int - 1) and instance_status in ('SUCCESS', 'FAILED', 'PARTIAL_FAILED') and deadline_at is not null and finished_at is not null and finished_at &lt;= deadline_at) as previous_sla_on_time,
+               count(1) filter (where created_at &gt;= current_date - (#{days}::int - 1) and instance_status in ('SUCCESS', 'FAILED', 'PARTIAL_FAILED') and deadline_at is not null) as current_sla_total,
+               count(1) filter (where created_at &lt; current_date - (#{days}::int - 1) and instance_status in ('SUCCESS', 'FAILED', 'PARTIAL_FAILED') and deadline_at is not null) as previous_sla_total
+          from batch.job_instance
+         where tenant_id = #{tenantId}
+           and created_at &gt;= current_date - (#{days}::int * 2 - 1)
+    </select>
+
+    <select id="alertPeriodComparison" resultMap="AlertPeriodComparisonResultMap">
+        select count(1) filter (where created_at &gt;= current_date - (#{days}::int - 1)) as current_total,
+               count(1) filter (where created_at &lt; current_date - (#{days}::int - 1)) as previous_total
+          from batch.alert_event
+         where tenant_id = #{tenantId}
+           and created_at &gt;= current_date - (#{days}::int * 2 - 1)
     </select>
 </mapper>

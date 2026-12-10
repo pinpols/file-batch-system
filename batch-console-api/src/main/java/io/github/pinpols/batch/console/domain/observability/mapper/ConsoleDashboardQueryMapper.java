@@ -5,17 +5,23 @@ import java.util.List;
 import org.apache.ibatis.annotations.Param;
 
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.ActivePartitionView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.AlertPeriodComparisonRowView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.BucketSeverityCountView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.BucketStatusCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.ConfigDependentView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.DayCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.DaySeverityCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.DayStatusCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.ExecutionProgressView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.JobPeriodComparisonRowView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SeverityCountView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaBucketView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaDayView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaJobReportView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaStatsView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.StatusCountView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.TypeCountView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.WorkerCapacityView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.WorkerGroupStatusCountView;
 
 /**
@@ -50,6 +56,8 @@ public interface ConsoleDashboardQueryMapper {
     List<WorkerGroupStatusCountView> workerGroupStatusCounts(@Param("tenantId") String tenantId);
 
     List<ActivePartitionView> activePartitionsByWorker(@Param("tenantId") String tenantId);
+
+    List<WorkerCapacityView> workerCapacities(@Param("tenantId") String tenantId);
 
     List<SeverityCountView> alertSeverityCounts(@Param("tenantId") String tenantId, @Param("days") int days);
 
@@ -99,4 +107,25 @@ public interface ConsoleDashboardQueryMapper {
     SlaStatsView slaStats(@Param("tenantId") String tenantId, @Param("days") int days);
 
     List<SlaJobReportView> slaJobReport(@Param("tenantId") String tenantId, @Param("days") int days);
+
+    // ── 亚日级分桶趋势 & 周期对比 ───────────────────────────────────────────────
+
+    List<BucketStatusCountView> jobBucketTrend(
+            @Param("tenantId") String tenantId,
+            @Param("windowHours") int windowHours,
+            @Param("bucketMinutes") int bucketMinutes);
+
+    List<BucketSeverityCountView> alertBucketTrend(
+            @Param("tenantId") String tenantId,
+            @Param("windowHours") int windowHours,
+            @Param("bucketMinutes") int bucketMinutes);
+
+    List<SlaBucketView> slaBucketTrend(
+            @Param("tenantId") String tenantId,
+            @Param("windowHours") int windowHours,
+            @Param("bucketMinutes") int bucketMinutes);
+
+    JobPeriodComparisonRowView jobPeriodComparison(@Param("tenantId") String tenantId, @Param("days") int days);
+
+    AlertPeriodComparisonRowView alertPeriodComparison(@Param("tenantId") String tenantId, @Param("days") int days);
 }

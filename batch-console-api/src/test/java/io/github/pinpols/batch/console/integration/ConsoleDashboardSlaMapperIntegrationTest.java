@@ -17,10 +17,16 @@ import org.springframework.transaction.annotation.Transactional;
 import io.github.pinpols.batch.console.BatchConsoleApiApplication;
 import io.github.pinpols.batch.console.domain.observability.application.contract.response.ConsoleSlaReportResponse;
 import io.github.pinpols.batch.console.domain.observability.mapper.ConsoleDashboardQueryMapper;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.AlertPeriodComparisonRowView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.BucketSeverityCountView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.BucketStatusCountView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.JobPeriodComparisonRowView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaBucketView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaDayView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaJobReportView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaReportView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaStatsView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.WorkerCapacityView;
 import io.github.pinpols.batch.testing.AbstractIntegrationTest;
 
 @SpringBootTest(classes = BatchConsoleApiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.MOCK)
@@ -77,6 +83,96 @@ class ConsoleDashboardSlaMapperIntegrationTest extends AbstractIntegrationTest {
         assertThat(response.jobs().getFirst().slaTotalWithSla()).isEqualTo(3L);
     }
 
+    @Test
+    @Transactional
+    @DisplayName("真实 PostgreSQL 中，亚日分桶趋势、周期同比对比与 Worker 槽位容量查询返回准确聚合结果")
+    void shouldAggregateBucketTrendsPeriodComparisonAndWorkerCapacities() {
+        String tenantId = "dash-" + UUID.randomUUID();
+        String jobCode = "job-" + UUID.randomUUID();
+        String insertDefinitionSql = """
+        insert into batch.job_definition(
+          tenant_id, job_code, job_name, job_type, schedule_type, timezone
+        ) values (?, ?, 'Dashboard C1-C3 mapper test', 'GENERAL', 'MANUAL', 'Asia/Shanghai') returning id
+        """;
+        Long definitionId = jdbcTemplate.queryForObject(insertDefinitionSql, Long.class, tenantId, jobCode);
+        Instant now = Instant.now();
+        insertInstanceAt(
+                tenantId,
+                definitionId,
+                jobCode,
+                "SUCCESS",
+                now.minusSeconds(300),
+                now.minusSeconds(60),
+                now.minusSeconds(120),
+                now.minusSeconds(300));
+        insertInstanceAt(
+                tenantId,
+                definitionId,
+                jobCode,
+                "FAILED",
+                now.minusSeconds(240),
+                now.minusSeconds(180),
+                now.minusSeconds(60),
+                now.minusSeconds(240));
+        // 昨日样本用于周期对比（days=1）
+        Instant yesterday = now.minusSeconds(86400);
+        insertInstanceAt(
+                tenantId,
+                definitionId,
+                jobCode,
+                "SUCCESS",
+                yesterday,
+                yesterday.plusSeconds(300),
+                yesterday.plusSeconds(60),
+                yesterday);
+
+        String insertAlertSql = """
+        insert into batch.alert_event(
+          tenant_id, service_name, alert_type, severity, title, dedup_fingerprint, created_at
+        ) values (?, 'batch-orchestrator', 'JOB_FAILED', ?, 'Alert title', ?, ?)
+        """;
+        jdbcTemplate.update(
+                insertAlertSql,
+                tenantId,
+                "CRITICAL",
+                "fp-cur-" + UUID.randomUUID(),
+                Timestamp.from(now.minusSeconds(120)));
+        jdbcTemplate.update(
+                insertAlertSql, tenantId, "WARN", "fp-prev-" + UUID.randomUUID(), Timestamp.from(yesterday));
+
+        String insertWorkerSql = """
+        insert into batch.worker_registry(
+          tenant_id, worker_code, worker_group, status, heartbeat_at, current_load, max_concurrent
+        ) values (?, ?, ?, ?, ?, ?, ?)
+        """;
+        jdbcTemplate.update(insertWorkerSql, tenantId, "w-hot", "IMPORT", "ONLINE", Timestamp.from(now), 6, 8);
+        jdbcTemplate.update(insertWorkerSql, tenantId, "w-drain", "EXPORT", "DRAINING", Timestamp.from(now), 2, 4);
+
+        List<BucketStatusCountView> jobBuckets = mapper.jobBucketTrend(tenantId, 6, 15);
+        List<BucketSeverityCountView> alertBuckets = mapper.alertBucketTrend(tenantId, 6, 15);
+        List<SlaBucketView> slaBuckets = mapper.slaBucketTrend(tenantId, 6, 15);
+        JobPeriodComparisonRowView jobCmp = mapper.jobPeriodComparison(tenantId, 1);
+        AlertPeriodComparisonRowView alertCmp = mapper.alertPeriodComparison(tenantId, 1);
+        List<WorkerCapacityView> capacities = mapper.workerCapacities(tenantId);
+
+        assertThat(jobBuckets).isNotEmpty();
+        assertThat(jobBuckets.stream().mapToLong(BucketStatusCountView::count).sum())
+                .isEqualTo(2L);
+        assertThat(alertBuckets).hasSize(1);
+        assertThat(alertBuckets.getFirst().severity()).isEqualTo("CRITICAL");
+        assertThat(slaBuckets.stream().mapToLong(SlaBucketView::onTime).sum()).isEqualTo(1L);
+        assertThat(slaBuckets.stream().mapToLong(SlaBucketView::breached).sum()).isEqualTo(1L);
+        assertThat(jobCmp.currentTotal()).isEqualTo(2L);
+        assertThat(jobCmp.previousTotal()).isEqualTo(1L);
+        assertThat(jobCmp.currentFailed()).isEqualTo(1L);
+        assertThat(alertCmp.currentTotal()).isEqualTo(1L);
+        assertThat(alertCmp.previousTotal()).isEqualTo(1L);
+        assertThat(capacities).hasSize(2);
+        assertThat(capacities.getFirst().workerCode()).isEqualTo("w-hot");
+        assertThat(capacities.getFirst().currentLoad()).isEqualTo(6);
+        assertThat(capacities.getFirst().maxConcurrent()).isEqualTo(8);
+    }
+
     private void insertInstance(
             String tenantId,
             Long definitionId,
@@ -85,14 +181,26 @@ class ConsoleDashboardSlaMapperIntegrationTest extends AbstractIntegrationTest {
             Instant startedAt,
             Instant deadline,
             Instant finishedAt) {
+        insertInstanceAt(tenantId, definitionId, jobCode, status, startedAt, deadline, finishedAt, Instant.now());
+    }
+
+    private void insertInstanceAt(
+            String tenantId,
+            Long definitionId,
+            String jobCode,
+            String status,
+            Instant startedAt,
+            Instant deadline,
+            Instant finishedAt,
+            Instant createdAt) {
         String suffix = UUID.randomUUID().toString();
         String insertInstanceSql = """
         insert into batch.job_instance(
           tenant_id, job_definition_id, job_code, instance_no, biz_date, trigger_type,
           instance_status, priority, dedup_key, expected_partition_count,
           success_partition_count, failed_partition_count, trace_id, dry_run,
-          deadline_at, started_at, finished_at
-        ) values (?, ?, ?, ?, current_date, 'MANUAL', ?, 5, ?, 0, 0, 0, ?, ?, ?, ?, ?)
+          deadline_at, started_at, finished_at, created_at
+        ) values (?, ?, ?, ?, current_date, 'MANUAL', ?, 5, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?)
         """;
         jdbcTemplate.update(
                 insertInstanceSql,
@@ -106,6 +214,7 @@ class ConsoleDashboardSlaMapperIntegrationTest extends AbstractIntegrationTest {
                 status.endsWith("_DRY_RUN"),
                 Timestamp.from(deadline),
                 Timestamp.from(startedAt),
-                finishedAt == null ? null : Timestamp.from(finishedAt));
+                finishedAt == null ? null : Timestamp.from(finishedAt),
+                Timestamp.from(createdAt));
     }
 }

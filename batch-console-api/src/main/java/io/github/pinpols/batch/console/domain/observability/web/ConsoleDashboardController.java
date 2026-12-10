@@ -15,6 +15,8 @@ import io.github.pinpols.batch.common.dto.CommonResponse;
 import io.github.pinpols.batch.console.domain.observability.application.contract.response.ConsoleAlertTrendResponse;
 import io.github.pinpols.batch.console.domain.observability.application.contract.response.ConsoleExecutionProgressResponse;
 import io.github.pinpols.batch.console.domain.observability.application.contract.response.ConsoleJobStatsResponse;
+import io.github.pinpols.batch.console.domain.observability.application.contract.response.ConsolePeriodComparisonResponse;
+import io.github.pinpols.batch.console.domain.observability.application.contract.response.ConsoleRealtimeTrendResponse;
 import io.github.pinpols.batch.console.domain.observability.application.contract.response.ConsoleSlaComplianceResponse;
 import io.github.pinpols.batch.console.domain.observability.application.contract.response.ConsoleSlaReportResponse;
 import io.github.pinpols.batch.console.domain.observability.application.contract.response.ConsoleTenantUsageResponse;
@@ -24,6 +26,8 @@ import io.github.pinpols.batch.console.domain.observability.service.ConsoleDashb
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.AlertTrendView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.ExecutionProgressView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.JobStatsView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.PeriodComparisonView;
+import io.github.pinpols.batch.console.domain.observability.view.dashboard.RealtimeTrendView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaComplianceView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.SlaReportView;
 import io.github.pinpols.batch.console.domain.observability.view.dashboard.TenantUsageView;
@@ -108,6 +112,26 @@ public class ConsoleDashboardController {
             @RequestParam("tenantId") String tenantId, @RequestParam(value = "days", defaultValue = "30") int days) {
         TenantUsageView usage = queryService.tenantUsage(tenantId, days);
         ConsoleTenantUsageResponse response = ConsoleTenantUsageResponse.from(usage);
+        return responseFactory.success(response);
+    }
+
+    /** 亚日级（15 分钟 / 1 小时）分桶趋势：覆盖作业状态、告警严重度与 SLA 达标。 */
+    @GetMapping("/realtime-trends")
+    public CommonResponse<ConsoleRealtimeTrendResponse> realtimeTrends(
+            @RequestParam("tenantId") String tenantId,
+            @RequestParam(value = "windowHours", defaultValue = "24") int windowHours,
+            @RequestParam(value = "bucketMinutes", defaultValue = "60") int bucketMinutes) {
+        RealtimeTrendView trends = queryService.realtimeTrends(tenantId, windowHours, bucketMinutes);
+        ConsoleRealtimeTrendResponse response = ConsoleRealtimeTrendResponse.from(trends);
+        return responseFactory.success(response);
+    }
+
+    /** 周期同比对比：今日 vs 昨日或近 N 天 vs 前 N 天的作业、失败、告警与 SLA 达标率变化。 */
+    @GetMapping("/period-comparison")
+    public CommonResponse<ConsolePeriodComparisonResponse> periodComparison(
+            @RequestParam("tenantId") String tenantId, @RequestParam(value = "days", defaultValue = "1") int days) {
+        PeriodComparisonView comparison = queryService.periodComparison(tenantId, days);
+        ConsolePeriodComparisonResponse response = ConsolePeriodComparisonResponse.from(comparison);
         return responseFactory.success(response);
     }
 }
