@@ -20,7 +20,11 @@ permissions:
 
 env:
   # 归档方式或拆分边界变化时递增，避免复用不兼容的缓存条目。
-  E2E_MAVEN_DEPS_CACHE_SALT: v1
+  E2E_MAVEN_DEPS_CACHE_SALT: v2
+  MAVEN_RESOLUTION_RETRY_ATTEMPTS: '6'
+  MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS: '15'
+  MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS: '300'
+  MAVEN_RESOLUTION_RETRY_JITTER_SECONDS: '20'
 
 jobs:
   prepare:
@@ -77,6 +81,9 @@ jobs:
         run: |
           bash scripts/ci/install-upstream-modules.sh
           bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw -B -ntp -pl batch-e2e-tests test-compile
+          # 预热 Surefire 运行期动态解析的 surefire-junit-platform provider，避免 20 个并行 E2E 分片同时请求 Maven Central 触发 HTTP 429。
+          bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw -B -ntp -pl batch-e2e-tests \
+            -Dtest='__SurefireProviderPrefetch__' -Dsurefire.failIfNoSpecifiedTests=false test
 
       - name: Split Maven repository into project and third-party archives
         shell: bash
