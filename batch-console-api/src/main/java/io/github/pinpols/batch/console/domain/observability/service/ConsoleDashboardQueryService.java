@@ -240,7 +240,22 @@ public class ConsoleDashboardQueryService {
         long startBucketEpoch = endBucketEpoch - (long) (bucketCount - 1) * bucketSeconds;
 
         Map<Instant, long[]> jobBuckets = initBucketMap(startBucketEpoch, bucketSeconds, bucketCount, 4);
-        for (BucketStatusCountView row : repository.jobBucketTrend(resolved, windowHours, bucketMinutes)) {
+        fillJobBuckets(jobBuckets, repository.jobBucketTrend(resolved, windowHours, bucketMinutes));
+        Map<Instant, long[]> alertBuckets = initBucketMap(startBucketEpoch, bucketSeconds, bucketCount, 3);
+        fillAlertBuckets(alertBuckets, repository.alertBucketTrend(resolved, windowHours, bucketMinutes));
+        Map<Instant, long[]> slaBuckets = initBucketMap(startBucketEpoch, bucketSeconds, bucketCount, 2);
+        fillSlaBuckets(slaBuckets, repository.slaBucketTrend(resolved, windowHours, bucketMinutes));
+
+        return new RealtimeTrendView(
+                windowHours,
+                bucketMinutes,
+                toJobBucketViews(jobBuckets),
+                toAlertBucketViews(alertBuckets),
+                toSlaBucketViews(slaBuckets));
+    }
+
+    private void fillJobBuckets(Map<Instant, long[]> jobBuckets, List<BucketStatusCountView> rows) {
+        for (BucketStatusCountView row : rows) {
             if (row.bucketStart() == null) {
                 continue;
             }
@@ -248,29 +263,30 @@ public class ConsoleDashboardQueryService {
             if (counts == null) {
                 continue;
             }
-            long c = nullToZero(row.count());
-            JobInstanceStatus parsed = JobInstanceStatus.fromCodeOrNull(row.status());
-            if (parsed == null) {
-                counts[3] += c;
+            long count = nullToZero(row.count());
+            JobInstanceStatus status = JobInstanceStatus.fromCodeOrNull(row.status());
+            if (status == null) {
+                counts[3] += count;
                 continue;
             }
-            BatchLifecycleStatus lifecycle = parsed.lifecycle();
+            BatchLifecycleStatus lifecycle = status.lifecycle();
             if (lifecycle == BatchLifecycleStatus.SUCCESS) {
-                counts[0] += c;
+                counts[0] += count;
             } else if (lifecycle == BatchLifecycleStatus.FAILED) {
-                counts[2] += c;
+                counts[2] += count;
             } else if (lifecycle == BatchLifecycleStatus.RUNNING
                     || lifecycle == BatchLifecycleStatus.READY
                     || lifecycle == BatchLifecycleStatus.WAITING
                     || lifecycle == BatchLifecycleStatus.CREATED) {
-                counts[1] += c;
+                counts[1] += count;
             } else {
-                counts[3] += c;
+                counts[3] += count;
             }
         }
+    }
 
-        Map<Instant, long[]> alertBuckets = initBucketMap(startBucketEpoch, bucketSeconds, bucketCount, 3);
-        for (BucketSeverityCountView row : repository.alertBucketTrend(resolved, windowHours, bucketMinutes)) {
+    private void fillAlertBuckets(Map<Instant, long[]> alertBuckets, List<BucketSeverityCountView> rows) {
+        for (BucketSeverityCountView row : rows) {
             if (row.bucketStart() == null) {
                 continue;
             }
@@ -278,19 +294,20 @@ public class ConsoleDashboardQueryService {
             if (counts == null) {
                 continue;
             }
-            long c = nullToZero(row.count());
-            String sev = row.severity() == null ? "" : row.severity().toUpperCase(Locale.ROOT);
-            if ("CRITICAL".equals(sev) || "ERROR".equals(sev) || "P0".equals(sev)) {
-                counts[0] += c;
-            } else if ("WARN".equals(sev) || "WARNING".equals(sev) || "P1".equals(sev)) {
-                counts[1] += c;
+            long count = nullToZero(row.count());
+            String severity = row.severity() == null ? "" : row.severity().toUpperCase(Locale.ROOT);
+            if ("CRITICAL".equals(severity) || "ERROR".equals(severity) || "P0".equals(severity)) {
+                counts[0] += count;
+            } else if ("WARN".equals(severity) || "WARNING".equals(severity) || "P1".equals(severity)) {
+                counts[1] += count;
             } else {
-                counts[2] += c;
+                counts[2] += count;
             }
         }
+    }
 
-        Map<Instant, long[]> slaBuckets = initBucketMap(startBucketEpoch, bucketSeconds, bucketCount, 2);
-        for (SlaBucketView row : repository.slaBucketTrend(resolved, windowHours, bucketMinutes)) {
+    private void fillSlaBuckets(Map<Instant, long[]> slaBuckets, List<SlaBucketView> rows) {
+        for (SlaBucketView row : rows) {
             if (row.bucketStart() == null) {
                 continue;
             }
@@ -301,23 +318,33 @@ public class ConsoleDashboardQueryService {
             counts[0] += nullToZero(row.onTime());
             counts[1] += nullToZero(row.breached());
         }
+    }
 
-        List<RealtimeTrendView.JobBucketView> jobs = new ArrayList<>(bucketCount);
+    private List<RealtimeTrendView.JobBucketView> toJobBucketViews(Map<Instant, long[]> jobBuckets) {
+        List<RealtimeTrendView.JobBucketView> jobs = new ArrayList<>(jobBuckets.size());
         for (Map.Entry<Instant, long[]> entry : jobBuckets.entrySet()) {
-            long[] v = entry.getValue();
-            jobs.add(new RealtimeTrendView.JobBucketView(entry.getKey(), v[0], v[1], v[2], v[3]));
+            long[] values = entry.getValue();
+            jobs.add(new RealtimeTrendView.JobBucketView(entry.getKey(), values[0], values[1], values[2], values[3]));
         }
-        List<RealtimeTrendView.AlertBucketView> alerts = new ArrayList<>(bucketCount);
+        return jobs;
+    }
+
+    private List<RealtimeTrendView.AlertBucketView> toAlertBucketViews(Map<Instant, long[]> alertBuckets) {
+        List<RealtimeTrendView.AlertBucketView> alerts = new ArrayList<>(alertBuckets.size());
         for (Map.Entry<Instant, long[]> entry : alertBuckets.entrySet()) {
-            long[] v = entry.getValue();
-            alerts.add(new RealtimeTrendView.AlertBucketView(entry.getKey(), v[0], v[1], v[2]));
+            long[] values = entry.getValue();
+            alerts.add(new RealtimeTrendView.AlertBucketView(entry.getKey(), values[0], values[1], values[2]));
         }
-        List<RealtimeTrendView.SlaBucketCountView> sla = new ArrayList<>(bucketCount);
+        return alerts;
+    }
+
+    private List<RealtimeTrendView.SlaBucketCountView> toSlaBucketViews(Map<Instant, long[]> slaBuckets) {
+        List<RealtimeTrendView.SlaBucketCountView> sla = new ArrayList<>(slaBuckets.size());
         for (Map.Entry<Instant, long[]> entry : slaBuckets.entrySet()) {
-            long[] v = entry.getValue();
-            sla.add(new RealtimeTrendView.SlaBucketCountView(entry.getKey(), v[0], v[1]));
+            long[] values = entry.getValue();
+            sla.add(new RealtimeTrendView.SlaBucketCountView(entry.getKey(), values[0], values[1]));
         }
-        return new RealtimeTrendView(windowHours, bucketMinutes, jobs, alerts, sla);
+        return sla;
     }
 
     private Map<Instant, long[]> initBucketMap(long startBucketEpoch, long bucketSeconds, int bucketCount, int slots) {
