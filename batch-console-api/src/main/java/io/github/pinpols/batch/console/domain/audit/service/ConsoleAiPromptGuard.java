@@ -28,7 +28,21 @@ public class ConsoleAiPromptGuard {
     private static final Pattern REFERENCE_FILE_BLOCK =
             Pattern.compile("(?s)\\R*\\[Reference file:[^\\r\\n]*]\\R.*?\\R\\[/Reference file]");
 
+    private static final Pattern CONTEXTUAL_FOLLOW_UP =
+            Pattern.compile("(?:请)?(?:详细展开(?:一下|第一步怎么操作)?|第一步怎么(?:做|操作)|下一步怎么(?:做|操作)|继续(?:说明|解释|分析))[。？?]?"
+                    + "|(?i:please elaborate|can you elaborate|what(?: is|'s) the next step)[.?!]?");
+
     private static final Set<String> SPECIFIC_DOMAIN_PHRASES = Set.of(
+            "batch system",
+            "batch platform",
+            "batch scheduling",
+            "批量系统",
+            "批量平台",
+            "作业失败",
+            "工作流依赖",
+            "工作流如何配置依赖",
+            "kafka 积压",
+            "服务状态和降级",
             "job instance",
             "job instances",
             "job_instance",
@@ -148,6 +162,11 @@ public class ConsoleAiPromptGuard {
                 AiPromptDecision.REJECTED_SCOPE,
                 AiPromptCategory.OUT_OF_SCOPE,
                 CommonErrorMessages.PROMPT_OUT_OF_SCOPE);
+    }
+
+    /** 续问只匹配完整正文，避免短句后追加其他话题或文本附件。 */
+    public boolean isContextualFollowUp(String prompt) {
+        return CONTEXTUAL_FOLLOW_UP.matcher(prompt.trim()).matches();
     }
 
     private static String stripReferenceFileBlocks(String normalized) {

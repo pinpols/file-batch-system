@@ -242,7 +242,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         enforceRateLimit(tenantId, requestMetadata.operatorId());
         String sessionId = resolveSessionId(request.getSessionId(), requestMetadata.requestId());
         String prompt = ConsoleTextSanitizer.safeInput(request.getPrompt(), aiProperties.getMaxPromptLength());
-        AiPromptGateResult gateResult = promptGuard.check(prompt);
+        AiPromptGateResult gateResult = evaluatePrompt(request, requestMetadata, tenantId, prompt);
         String metadataRequestId = requestMetadata.requestId();
         String generatedRequestId = IdGenerator.newBusinessNo("ai");
         String requestId = firstNonBlank(metadataRequestId, generatedRequestId);
@@ -255,6 +255,23 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         }
         PreparedChatCall prepared = prepareApprovedChat(identity, request, requestMetadata, prompt, gateResult);
         return executeApprovedChat(prepared, requestMetadata, prompt, gateResult, observer);
+    }
+
+    private AiPromptGateResult evaluatePrompt(
+            AiChatRequest request, ConsoleRequestMetadata metadata, String tenantId, String prompt) {
+        AiPromptGateResult result = promptGuard.check(prompt);
+        if (result.decision() != AiPromptDecision.REJECTED_SCOPE || !promptGuard.isContextualFollowUp(prompt)) {
+            return result;
+        }
+        String conversationId = request.getSessionId();
+        boolean canLoadHistory = aiProperties.getPersistence().isEnabled()
+                && EmptyValues.hasText(conversationId)
+                && EmptyValues.isEmpty(request.getAttachmentIds());
+        // 页面上下文和会话 ID 由客户端提供，续问必须关联当前用户的实际对话历史。
+        if (canLoadHistory && conversationService.hasCompletedTurn(tenantId, metadata.operatorId(), conversationId)) {
+            return AiPromptGateResult.approved(AiPromptCategory.PLATFORM, prompt);
+        }
+        return result;
     }
 
     private AiChatResponse rejectChat(
