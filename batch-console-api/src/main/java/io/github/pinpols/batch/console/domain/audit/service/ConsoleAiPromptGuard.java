@@ -28,9 +28,11 @@ public class ConsoleAiPromptGuard {
     private static final Pattern REFERENCE_FILE_BLOCK =
             Pattern.compile("(?s)\\R*\\[Reference file:[^\\r\\n]*]\\R.*?\\R\\[/Reference file]");
 
-    private static final Pattern CONTEXTUAL_FOLLOW_UP =
-            Pattern.compile("(?:请)?(?:详细展开(?:一下|第一步怎么操作)?|第一步怎么(?:做|操作)|下一步怎么(?:做|操作)|继续(?:说明|解释|分析))[。？?]?"
-                    + "|(?i:please elaborate|can you elaborate|what(?: is|'s) the next step)[.?!]?");
+    private static final Pattern FOLLOW_UP_PUNCTUATION = Pattern.compile("[.?!。？]$");
+    private static final Set<String> CONTEXTUAL_FOLLOW_UP_ZH =
+            Set.of("详细展开", "详细展开一下", "详细展开第一步怎么操作", "第一步怎么做", "第一步怎么操作", "下一步怎么做", "下一步怎么操作", "继续说明", "继续解释", "继续分析");
+    private static final Set<String> CONTEXTUAL_FOLLOW_UP_EN =
+            Set.of("please elaborate", "can you elaborate", "what is the next step", "what's the next step");
 
     private static final Set<String> SPECIFIC_DOMAIN_PHRASES = Set.of(
             "batch system",
@@ -166,7 +168,10 @@ public class ConsoleAiPromptGuard {
 
     /** 续问只匹配完整正文，避免短句后追加其他话题或文本附件。 */
     public boolean isContextualFollowUp(String prompt) {
-        return CONTEXTUAL_FOLLOW_UP.matcher(prompt.trim()).matches();
+        String text = FOLLOW_UP_PUNCTUATION.matcher(prompt.trim()).replaceFirst("");
+        String chineseText = text.startsWith("请") ? text.substring(1) : text;
+        return CONTEXTUAL_FOLLOW_UP_ZH.contains(chineseText)
+                || CONTEXTUAL_FOLLOW_UP_EN.contains(text.toLowerCase(Locale.ROOT));
     }
 
     private static String stripReferenceFileBlocks(String normalized) {

@@ -227,7 +227,7 @@ class ConsoleSystemStatusServiceTest {
         assertThat(response.components()).anySatisfy(item -> {
             assertThat(item.code()).isEqualTo("workers");
             assertThat(item.status()).isEqualTo(ConsoleSystemStatusService.STATUS_OUTAGE);
-            assertThat(item.activeCount()).isEqualTo(0);
+            assertThat(item.activeCount()).isZero();
             assertThat(item.totalCount()).isEqualTo(4);
         });
     }

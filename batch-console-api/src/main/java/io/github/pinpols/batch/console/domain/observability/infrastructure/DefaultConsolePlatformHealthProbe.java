@@ -57,6 +57,12 @@ public class DefaultConsolePlatformHealthProbe implements ConsolePlatformHealthP
     private static final String GROUP_CONTROL_PLANE = "CONTROL_PLANE";
     private static final String GROUP_INFRASTRUCTURE = "INFRASTRUCTURE";
 
+    private static final String DATABASE_COMPONENT = "database";
+    private static final String REDIS_COMPONENT = "redis";
+    private static final String KAFKA_COMPONENT = "kafka";
+    private static final String OBJECT_STORE_COMPONENT = "object-store";
+    private static final String HALF_OPEN_STATE = CircuitBreaker.State.HALF_OPEN.name();
+
     private final ObjectProvider<CircuitBreakerRegistry> circuitBreakerRegistryProvider;
     private final ObjectProvider<OrchestratorInternalRestClient> orchestratorClientProvider;
     private final ObjectProvider<TriggerInternalRestClient> triggerClientProvider;
@@ -111,7 +117,7 @@ public class DefaultConsolePlatformHealthProbe implements ConsolePlatformHealthP
             Object statusValue = body == null ? null : body.get("status");
             String healthStatus = statusValue == null ? "" : statusValue.toString();
             if ("UP".equalsIgnoreCase(healthStatus)) {
-                String status = "HALF_OPEN".equals(cbState) ? STATUS_DEGRADED : STATUS_OPERATIONAL;
+                String status = HALF_OPEN_STATE.equals(cbState) ? STATUS_DEGRADED : STATUS_OPERATIONAL;
                 return new ComponentStatusItem(code, GROUP_CONTROL_PLANE, status, cbState, null, null, checkedAt);
             }
             if ("OUT_OF_SERVICE".equalsIgnoreCase(healthStatus) || "DOWN".equalsIgnoreCase(healthStatus)) {
@@ -140,53 +146,55 @@ public class DefaultConsolePlatformHealthProbe implements ConsolePlatformHealthP
         Health hikariHealth = runFirstMatchingIndicator("hikariSaturation");
         if (dbHealth == null && hikariHealth == null) {
             return new ComponentStatusItem(
-                    "database", GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
+                    DATABASE_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
         }
         if (isDown(dbHealth)) {
             return new ComponentStatusItem(
-                    "database", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
+                    DATABASE_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
         }
         if (isDown(hikariHealth) || isDegraded(dbHealth) || isDegraded(hikariHealth)) {
             return new ComponentStatusItem(
-                    "database", GROUP_INFRASTRUCTURE, STATUS_DEGRADED, null, null, null, checkedAt);
+                    DATABASE_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_DEGRADED, null, null, null, checkedAt);
         }
         return new ComponentStatusItem(
-                "database", GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
+                DATABASE_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
     }
 
     private ComponentStatusItem probeRedis(String checkedAt) {
         String cbState = readCircuitBreakerState("console-redis-rate-limit");
         if ("OPEN".equals(cbState) || "FORCED_OPEN".equals(cbState)) {
             return new ComponentStatusItem(
-                    "redis", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, cbState, null, null, checkedAt);
+                    REDIS_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OUTAGE, cbState, null, null, checkedAt);
         }
-        Health redisHealth = runFirstMatchingIndicator("redis");
+        Health redisHealth = runFirstMatchingIndicator(REDIS_COMPONENT);
         if (redisHealth == null) {
-            String status = "HALF_OPEN".equals(cbState) ? STATUS_DEGRADED : STATUS_UNKNOWN;
-            return new ComponentStatusItem("redis", GROUP_INFRASTRUCTURE, status, cbState, null, null, checkedAt);
+            String status = HALF_OPEN_STATE.equals(cbState) ? STATUS_DEGRADED : STATUS_UNKNOWN;
+            return new ComponentStatusItem(
+                    REDIS_COMPONENT, GROUP_INFRASTRUCTURE, status, cbState, null, null, checkedAt);
         }
         if (isDown(redisHealth)) {
             return new ComponentStatusItem(
-                    "redis", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, cbState, null, null, checkedAt);
+                    REDIS_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OUTAGE, cbState, null, null, checkedAt);
         }
-        if (isDegraded(redisHealth) || "HALF_OPEN".equals(cbState)) {
+        if (isDegraded(redisHealth) || HALF_OPEN_STATE.equals(cbState)) {
             return new ComponentStatusItem(
-                    "redis", GROUP_INFRASTRUCTURE, STATUS_DEGRADED, cbState, null, null, checkedAt);
+                    REDIS_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_DEGRADED, cbState, null, null, checkedAt);
         }
         return new ComponentStatusItem(
-                "redis", GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, cbState, null, null, checkedAt);
+                REDIS_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, cbState, null, null, checkedAt);
     }
 
     private ComponentStatusItem probeKafka(String checkedAt) {
         KafkaAdmin adminConfig = kafkaAdminProvider == null ? null : kafkaAdminProvider.getIfAvailable();
         if (adminConfig == null) {
-            return new ComponentStatusItem("kafka", GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
+            return new ComponentStatusItem(
+                    KAFKA_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
         }
         try {
             AdminClient client = getOrCreateKafkaAdminClient(adminConfig);
             if (client == null) {
                 return new ComponentStatusItem(
-                        "kafka", GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
+                        KAFKA_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
             }
             Collection<Node> nodes = client.describeCluster(
                             new DescribeClusterOptions().timeoutMs(KAFKA_PROBE_TIMEOUT_MS))
@@ -194,16 +202,18 @@ public class DefaultConsolePlatformHealthProbe implements ConsolePlatformHealthP
                     .get(KAFKA_PROBE_TIMEOUT_MS + 500L, TimeUnit.MILLISECONDS);
             if (EmptyValues.isEmpty(nodes)) {
                 return new ComponentStatusItem(
-                        "kafka", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
+                        KAFKA_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
             }
             return new ComponentStatusItem(
-                    "kafka", GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
+                    KAFKA_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            return new ComponentStatusItem("kafka", GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
+            return new ComponentStatusItem(
+                    KAFKA_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
         } catch (ExecutionException | TimeoutException | KafkaException ex) {
             log.debug("system status kafka probe failed: {}", SwallowedExceptionLogger.summary(ex));
-            return new ComponentStatusItem("kafka", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
+            return new ComponentStatusItem(
+                    KAFKA_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
         }
     }
 
@@ -230,53 +240,58 @@ public class DefaultConsolePlatformHealthProbe implements ConsolePlatformHealthP
         Health s3Health = runFirstMatchingIndicator("s3");
         if (s3Health == null) {
             return new ComponentStatusItem(
-                    "object-store", GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
+                    OBJECT_STORE_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
         }
         if (isDown(s3Health)) {
             return new ComponentStatusItem(
-                    "object-store", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
+                    OBJECT_STORE_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
         }
         if (isDegraded(s3Health)) {
             return new ComponentStatusItem(
-                    "object-store", GROUP_INFRASTRUCTURE, STATUS_DEGRADED, null, null, null, checkedAt);
+                    OBJECT_STORE_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_DEGRADED, null, null, null, checkedAt);
         }
         return new ComponentStatusItem(
-                "object-store", GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
+                OBJECT_STORE_COMPONENT, GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
     }
 
     private Health runFirstMatchingIndicator(String... keywords) {
         for (Map.Entry<String, HealthContributor> entry : healthContributors.entrySet()) {
-            String beanName = entry.getKey().toLowerCase(Locale.ROOT);
-            for (String kw : keywords) {
-                if (beanName.contains(kw.toLowerCase(Locale.ROOT))) {
-                    Health evaluated = evaluateContributor(entry.getKey(), entry.getValue());
-                    if (evaluated != null) {
-                        return evaluated;
-                    }
+            if (matchesIndicatorName(entry.getKey(), keywords)) {
+                Health health = evaluateContributor(entry.getKey(), entry.getValue());
+                if (health != null) {
+                    return health;
                 }
             }
         }
         for (Map.Entry<String, ReactiveHealthContributor> entry : reactiveHealthContributors.entrySet()) {
-            String beanName = entry.getKey().toLowerCase(Locale.ROOT);
-            for (String kw : keywords) {
-                if (beanName.contains(kw.toLowerCase(Locale.ROOT))) {
-                    try {
-                        Health evaluated = evaluateContributor(
-                                entry.getKey(), entry.getValue().asHealthContributor());
-                        if (evaluated != null) {
-                            return evaluated;
-                        }
-                    } catch (RuntimeException ex) {
-                        log.debug(
-                                "reactive health contributor {} threw exception: {}",
-                                entry.getKey(),
-                                SwallowedExceptionLogger.summary(ex));
-                        return Health.down().build();
-                    }
+            if (matchesIndicatorName(entry.getKey(), keywords)) {
+                Health health = evaluateReactiveContributor(entry.getKey(), entry.getValue());
+                if (health != null) {
+                    return health;
                 }
             }
         }
         return null;
+    }
+
+    private static boolean matchesIndicatorName(String name, String[] keywords) {
+        String beanName = name.toLowerCase(Locale.ROOT);
+        for (String keyword : keywords) {
+            if (beanName.contains(keyword.toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Health evaluateReactiveContributor(String name, ReactiveHealthContributor contributor) {
+        try {
+            HealthContributor adapted = contributor.asHealthContributor();
+            return evaluateContributor(name, adapted);
+        } catch (RuntimeException ex) {
+            log.debug("reactive health contributor {} threw exception: {}", name, SwallowedExceptionLogger.summary(ex));
+            return Health.down().build();
+        }
     }
 
     private Health evaluateContributor(String name, HealthContributor contributor) {

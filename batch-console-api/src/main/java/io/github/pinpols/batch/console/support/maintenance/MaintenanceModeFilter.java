@@ -45,6 +45,8 @@ import jakarta.servlet.http.HttpServletResponse;
 @RequiredArgsConstructor
 public class MaintenanceModeFilter extends OncePerRequestFilter {
 
+    public static final String MAINTENANCE_VERSION_HEADER = "X-Maintenance-Version";
+
     /** 未设置预计恢复时间时返回的 Retry-After 秒数。 */
     private static final long DEFAULT_RETRY_AFTER_SECONDS = 60L;
 
@@ -96,7 +98,7 @@ public class MaintenanceModeFilter extends OncePerRequestFilter {
             // 管理员仅保留读取诊断能力；普通写操作必须继续受维护冻结约束。
             metrics.recordRequest("admin_bypass");
             response.setHeader("X-Maintenance", "admin-bypass");
-            response.setHeader("X-Maintenance-Version", Long.toString(state.version()));
+            response.setHeader(MAINTENANCE_VERSION_HEADER, Long.toString(state.version()));
             chain.doFilter(request, response);
             return;
         }
@@ -105,7 +107,7 @@ public class MaintenanceModeFilter extends OncePerRequestFilter {
             // 只读模式下 GET/HEAD/OPTIONS 放行;响应头标记维护中以便前端禁写按钮。
             metrics.recordRequest("read_only");
             response.setHeader("X-Maintenance", "read-only");
-            response.setHeader("X-Maintenance-Version", Long.toString(state.version()));
+            response.setHeader(MAINTENANCE_VERSION_HEADER, Long.toString(state.version()));
             chain.doFilter(request, response);
             return;
         }
@@ -156,7 +158,7 @@ public class MaintenanceModeFilter extends OncePerRequestFilter {
         response.setCharacterEncoding(EncodingUtils.UTF_8);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setHeader("X-Maintenance", state.readOnly() ? "read-only" : "blocked");
-        response.setHeader("X-Maintenance-Version", Long.toString(state.version()));
+        response.setHeader(MAINTENANCE_VERSION_HEADER, Long.toString(state.version()));
         // Retry-After 给客户端 / Cloudflare / nginx 一个合理的退避值(秒)
         long retryAfter = computeRetryAfterSeconds(state.etaAt());
         response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(retryAfter));

@@ -70,7 +70,10 @@ public class ConsoleSystemStatusService {
     public static final String OVERALL_MAJOR_OUTAGE = "MAJOR_OUTAGE";
     public static final String OVERALL_MAINTENANCE = "MAINTENANCE";
 
-    private static final Set<String> CORE_COMPONENTS = Set.of("console-api", "database");
+    private static final String CONSOLE_API_COMPONENT = "console-api";
+    private static final String WORKER_COMPONENT = "workers";
+
+    private static final Set<String> CORE_COMPONENTS = Set.of(CONSOLE_API_COMPONENT, "database");
 
     private final ConsoleMaintenanceApplicationService maintenanceService;
     private final MaintenanceStateHolder maintenanceStateHolder;
@@ -150,7 +153,7 @@ public class ConsoleSystemStatusService {
         String consoleStatus = maintenanceStateHolder.sharedStateAvailable() ? STATUS_OPERATIONAL : STATUS_DEGRADED;
         List<ComponentStatusItem> probed = new ArrayList<>(7);
         probed.add(new ComponentStatusItem(
-                "console-api", GROUP_CONTROL_PLANE, consoleStatus, null, null, null, checkedAt));
+                CONSOLE_API_COMPONENT, GROUP_CONTROL_PLANE, consoleStatus, null, null, null, checkedAt));
         probed.addAll(platformHealthProbe.probe(checkedAt));
         CachedPlatformSnapshot refreshed = new CachedPlatformSnapshot(now, List.copyOf(probed));
         platformCache.set(refreshed);
@@ -166,7 +169,8 @@ public class ConsoleSystemStatusService {
         }
         String resolvedTenant = resolveTenantIdSafely(requestedTenantId);
         if (EmptyValues.isBlank(resolvedTenant)) {
-            return new ComponentStatusItem("workers", GROUP_WORKERS, STATUS_UNKNOWN, null, null, null, now.toString());
+            return new ComponentStatusItem(
+                    WORKER_COMPONENT, GROUP_WORKERS, STATUS_UNKNOWN, null, null, null, now.toString());
         }
         CachedWorkerSnapshot cached = workerCache.get(resolvedTenant);
         if (cached != null) {
@@ -200,7 +204,7 @@ public class ConsoleSystemStatusService {
                 status = STATUS_UNKNOWN;
             }
             ComponentStatusItem item = new ComponentStatusItem(
-                    "workers",
+                    WORKER_COMPONENT,
                     GROUP_WORKERS,
                     status,
                     null,
@@ -214,7 +218,8 @@ public class ConsoleSystemStatusService {
             return applyMaintenanceOverlay(item, maintenance);
         } catch (DataAccessException ex) {
             log.debug("system status worker query failed: {}", SwallowedExceptionLogger.summary(ex));
-            return new ComponentStatusItem("workers", GROUP_WORKERS, STATUS_UNKNOWN, null, null, null, now.toString());
+            return new ComponentStatusItem(
+                    WORKER_COMPONENT, GROUP_WORKERS, STATUS_UNKNOWN, null, null, null, now.toString());
         }
     }
 
@@ -290,7 +295,7 @@ public class ConsoleSystemStatusService {
         boolean wholeSiteMaintenance = EmptyValues.isEmpty(affected);
         boolean explicitlyAffected = !wholeSiteMaintenance
                 && affected.stream().anyMatch(svc -> svc != null && svc.equalsIgnoreCase(item.code()));
-        if ((wholeSiteMaintenance && "console-api".equals(item.code())) || explicitlyAffected) {
+        if ((wholeSiteMaintenance && CONSOLE_API_COMPONENT.equals(item.code())) || explicitlyAffected) {
             return new ComponentStatusItem(
                     item.code(),
                     item.group(),
@@ -380,14 +385,13 @@ public class ConsoleSystemStatusService {
         if (maintenance != null && maintenance.enabled()) {
             String toStatus = maintenance.active() ? STATUS_MAINTENANCE : "SCHEDULED";
             String severity = maintenance.active() && !maintenance.readOnly() ? "danger" : "warning";
-            String summary = EmptyValues.isNotBlank(maintenance.message())
-                    ? maintenance.message()
-                    : (maintenance.active() ? "MAINTENANCE_ACTIVE" : "MAINTENANCE_SCHEDULED");
+            String defaultSummary = maintenance.active() ? "MAINTENANCE_ACTIVE" : "MAINTENANCE_SCHEDULED";
+            String summary = EmptyValues.isNotBlank(maintenance.message()) ? maintenance.message() : defaultSummary;
             String occurredAt =
                     EmptyValues.isNotBlank(maintenance.updatedAt()) ? maintenance.updatedAt() : now.toString();
             result.add(new StatusEventItem(
                     "maintenance-" + maintenance.version(),
-                    "console-api",
+                    CONSOLE_API_COMPONENT,
                     STATUS_OPERATIONAL,
                     toStatus,
                     severity,
