@@ -10,6 +10,7 @@
 
 ### Added
 - 控制台 AI 新增会话分享与技能路由：本人有效会话可生成默认 7 天、最长 30 天的只读分享链接（不超过会话过期时间），按租户隔离读取分享快照并支持撤销；新增内置技能文档路由与 `GET /api/console/ai/knowledge/{source}` 知识库文档读取，同步更新 OpenAPI 与协议文档。
+- 后端「编码指南 `AGENTS.md` ↔ 审查 Skill ↔ 本地钩子 `.githooks/` ↔ CI 门禁」三层防线对齐：将此前仅挂本地或未接入 CI 的 4 项静态门禁（`check-comment-language.py`、`check-java-fqn-diff.py`、`check-sdk-config-env-parity.py`、`check-slo-sli-catalog.py`）双向接入 `pr-gate.yml` 与 `full-ci-gate.yml`（同时为 `check-java-fqn-diff.py` 补齐 `--staged` / `--base-ref` 模式与单测）；在 `scripts/local/pre-commit-checks.sh` 按变更域前移 13 项秒级静态门禁；清理 `scripts/local/pre-push-sdk-checks.sh` 与 `pre-commit` 的全部 9 项重叠检查（配置/Helm/功能开关/配置登记表/`.env`/环境变量/SDK 配置一致性/ShellCheck/Java FQN）并为 4 项 Java 扫描补齐 `CHANGED_JAVA` 门控，实现 `pre-commit` 与 `pre-push` 零重叠；同步更新 `AGENTS.md`、`.githooks/README.md`、`ci-governance`/`code-review-and-gates` Skill、`docs/runbook/ci.md` 与 `scripts/ci/README.md`。
 - 控制台 AI 对已存在的本人会话支持常用追问短句，沿用现有内容安全与租户隔离规则。
 - 控制台新增系统状态接口，汇总维护模式、依赖状态和近期事件，供状态页和导航提示使用。
 - Console AI 流式对话（`POST /api/console/ai/chat/stream`）新增向后兼容的 `event: status` 阶段进度事件：`ConsoleAiApplicationService.StreamObserver` 扩展 `onStatus(StreamStatus)`，`ConsoleAiController` 线程安全推送 `CONTEXT_RESOLVE` / `TOOL_CALL` / `MODEL_GENERATING` 阶段码与白名单对象标识（不提前触发 `hasEmitted`、不改变主备切换语义），`ConsoleAiTools` 在 8 个只读诊断工具调用时实时上报当前查询步骤，支撑前端流式排错步骤条可视化。

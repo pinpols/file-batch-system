@@ -269,9 +269,24 @@ jobs:
           fi
           bash scripts/ci/run-gate.sh FULL_CHANGELOG_SYNC "Changelog 同步" -- python3 scripts/ci/check-changelog-sync.py --base "$BASE"
 
+      - name: Verify comment language conventions
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          BASE="$BEFORE_SHA"
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            BASE="$(git rev-parse HEAD^)"
+          fi
+          bash scripts/ci/run-gate.sh FULL_COMMENT_LANGUAGE "注释语言增量预检" -- python3 scripts/ci/check-comment-language.py --base-ref "$BASE"
+
       - name: Verify documentation structure and internal links
         shell: bash
         run: bash scripts/ci/run-gate.sh FULL_DOCS_STRUCTURE "文档结构与内部链接" -- python3 scripts/ci/check-docs-structure.py
+
+      - name: Verify SLO and SLI catalog consistency
+        shell: bash
+        run: bash scripts/ci/run-gate.sh FULL_SLO_SLI_CATALOG "SLO / SLI 目录治理" -- python3 scripts/ci/check-slo-sli-catalog.py
 
       - name: Verify terminology documentation sync
         shell: bash
@@ -357,6 +372,17 @@ jobs:
       - name: Verify Java readability conventions
         shell: bash
         run: bash scripts/ci/run-gate.sh FULL_JAVA_READABILITY "Java 可读性约定" -- python3 scripts/ci/check-java-readability.py
+
+      - name: Verify no new Java fully qualified type names
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          BASE="$BEFORE_SHA"
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            BASE="$(git rev-parse HEAD^)"
+          fi
+          bash scripts/ci/run-gate.sh FULL_JAVA_FQN_DIFF "禁止新增 Java 全限定类型名" -- python3 scripts/ci/check-java-fqn-diff.py --base-ref "$BASE"
 
       - name: Verify Java Lombok and injection conventions
         shell: bash
@@ -444,6 +470,10 @@ jobs:
       - name: SDK and frontend runtime alignment
         shell: bash
         run: bash scripts/ci/run-gate.sh FULL_SDK_RUNTIME_ALIGNMENT "SDK 与前端运行时版本对齐" -- python3 scripts/ci/check-sdk-runtime-alignment.py
+
+      - name: SDK configuration and environment parity
+        shell: bash
+        run: bash scripts/ci/run-gate.sh FULL_SDK_CONFIG_ENV_PARITY "SDK 配置环境一致性" -- python3 scripts/ci/check-sdk-config-env-parity.py
 
       - name: Database comment coverage (diff-only)
         shell: bash

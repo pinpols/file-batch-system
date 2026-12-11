@@ -148,10 +148,12 @@ class ChangePrecheckPlanTest(unittest.TestCase):
                 historical_plan = MODULE.executor_decisions("commit", [source.name], ["java"], (base, added))
 
             self.assertFalse(list(checks.glob("*.ran")))
-            self.assertIn("PRE_PUSH_CONFIG_DEFAULTS_SYNC", gate_ids(staged))
-            self.assertIn("PRE_PUSH_HELM_ENV_SYNC", gate_ids(staged))
+            # 配置默认值/Helm/配置登记表已前移至 pre-commit，pre-push 不再重复执行（两层零重叠）。
+            self.assertNotIn("PRE_PUSH_CONFIG_DEFAULTS_SYNC", gate_ids(staged))
+            self.assertNotIn("PRE_PUSH_HELM_ENV_SYNC", gate_ids(staged))
             for result in (staged, added_plan, removed_plan):
-                self.assertIn("PRE_PUSH_CONFIG_GOVERNANCE", gate_ids(result))
+                self.assertNotIn("PRE_PUSH_CONFIG_GOVERNANCE", gate_ids(result))
+                self.assertIn("PRE_PUSH_EMPTY_CHECKS", gate_ids(result))
             for result in (commit_plan, historical_plan):
                 self.assertIn("PRE_COMMIT_SPOTLESS", gate_ids(result))
                 self.assertIn("PRE_COMMIT_CONFIG_GOVERNANCE_SYNC", gate_ids(result))
