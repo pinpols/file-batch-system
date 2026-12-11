@@ -69,7 +69,8 @@ class ConsoleAiConversationServiceTest {
         when(mapper.selectActiveByOwner("tenant-a", "conversation-a", "operator-a"))
                 .thenReturn(new ConsoleAiConversationEntity());
         when(mapper.selectRecentTurnsByStatuses("tenant-a", "conversation-a", 1, List.of("COMPLETE")))
-                .thenReturn(List.of(), List.of(new ConsoleAiTurnEntity()));
+                .thenReturn(List.of())
+                .thenReturn(List.of(new ConsoleAiTurnEntity()));
 
         assertThat(service.hasCompletedTurn("tenant-a", "operator-b", "conversation-a"))
                 .isFalse();
