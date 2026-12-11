@@ -94,6 +94,23 @@ if $STOP_ONLY; then
   exit 0
 fi
 
+# 增量命令没有分析输入变化时，在检查 Docker 和编译前结束。
+if $INCREMENTAL_REQUESTED && ! $WITH_TESTS && ! $QUALITY_GATE; then
+  BASE_COMMIT=$(git -C "$PROJECT_ROOT" rev-parse --verify --end-of-options "${BASE_REF}^{commit}")
+  MERGE_BASE=$(git -C "$PROJECT_ROOT" merge-base HEAD "$BASE_COMMIT")
+  SONAR_INPUTS=(
+    '*.java' '*pom.xml' '.mvn/**' 'mvnw' 'mvnw.cmd' 'config/quality/**'
+    '.python-version' 'scripts/dev/sonar-*' 'scripts/dev/sonar_quality_gate.py'
+    'scripts/dev/sql/sonar-*' 'scripts/lib/process.sh' 'scripts/lib/python-runtime.sh'
+  )
+  TRACKED_INPUT_CHANGES=$(git -C "$PROJECT_ROOT" diff --name-only --no-renames "$MERGE_BASE" -- "${SONAR_INPUTS[@]}")
+  UNTRACKED_INPUT_CHANGES=$(git -C "$PROJECT_ROOT" ls-files --others --exclude-standard -- "${SONAR_INPUTS[@]}")
+  if [[ -z "$TRACKED_INPUT_CHANGES" && -z "$UNTRACKED_INPUT_CHANGES" ]]; then
+    printf '⏭️  跳过 | code=SONAR_NO_INPUT_CHANGES | gate=Sonar 增量扫描 | group=quality | mode=enforce | exit_code=0 | action=none | reason=没有 Java、Maven 或 Sonar 分析输入改动\n'
+    exit 0
+  fi
+fi
+
 # ── 检查依赖 ──────────────────────────────────────────────────────────────────
 for cmd in docker curl "$PYTHON_BIN"; do
   command -v "$cmd" &>/dev/null || { error "Required command not found: $cmd"; exit 1; }

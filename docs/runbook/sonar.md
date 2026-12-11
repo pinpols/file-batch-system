@@ -30,6 +30,8 @@
 
 脚本内置流程：起容器 → 等待 UP → 生成一次性分析 token → 应用自定义 quality profile → 跑分析 → 导出报告。token 通过 `SONAR_TOKEN` 环境变量传给 Maven，不作为命令行参数暴露；在脚本退出时（包括失败退出）撤销。Sonar 容器按本地开发约定保留，需手动清理时执行 `--stop`。
 
+无 Java、Maven 或 Sonar 分析输入变化时，普通增量命令在启动 Docker 前返回 `SONAR_NO_INPUT_CHANGES`，状态为跳过。范围包括提交、未提交和未跟踪的分析输入。显式请求全量、`--with-tests` 或 `--quality-gate` 时按原流程执行。
+
 `--incremental` 不会裁剪 Sonar 的静态分析上下文：它只执行全 reactor 的 `test-compile`，不运行测试，然后以 Git merge-base 到当前工作树的新增/修改 Java 行过滤报告。增量模式使用独立项目键 `<projectKey>-incremental`，且不采集覆盖率，避免污染全量项目的 JaCoCo 基线。需要同时验证覆盖率时显式增加 `--with-tests`。
 
 Java PR 的本地审阅按需运行增量模式，并检查变更行 issues 与待审 Security Hotspots。它仍会分析完整 Maven reactor，再按 Git 变更行生成增量报告，不是只分析改动文件。Sonar CI 工作流不在 PR 上执行；它在 `main` 相关变更、符合变更条件的夜间和手动 `main` dispatch 时执行。CodeQL 是独立工作流，PR 扫描不能表述成 Sonar PR 分析。是否属于 required check 以仓库 Ruleset 为准；未触发的夜间 job 不算扫描通过。
