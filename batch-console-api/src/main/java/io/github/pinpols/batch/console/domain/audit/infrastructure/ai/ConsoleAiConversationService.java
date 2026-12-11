@@ -296,8 +296,9 @@ public class ConsoleAiConversationService {
             return false;
         }
         List<String> completedStatuses = List.of(TurnStatus.COMPLETE.name());
-        return !mapper.selectRecentTurnsByStatuses(tenantId, conversationId, 1, completedStatuses)
-                .isEmpty();
+        List<ConsoleAiTurnEntity> completedTurns =
+                mapper.selectRecentTurnsByStatuses(tenantId, conversationId, 1, completedStatuses);
+        return EmptyValues.isNotEmpty(completedTurns);
     }
 
     @Transactional(readOnly = true)

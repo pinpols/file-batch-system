@@ -3,36 +3,21 @@ package io.github.pinpols.batch.console.application.observability;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Deque;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.apache.kafka.clients.admin.AdminClient;
-import org.apache.kafka.clients.admin.DescribeClusterOptions;
-import org.apache.kafka.common.Node;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.health.contributor.CompositeHealthContributor;
-import org.springframework.boot.health.contributor.Health;
-import org.springframework.boot.health.contributor.HealthContributor;
-import org.springframework.boot.health.contributor.HealthContributors;
-import org.springframework.boot.health.contributor.HealthIndicator;
-import org.springframework.boot.health.contributor.ReactiveHealthContributor;
-import org.springframework.boot.health.contributor.Status;
-import org.springframework.kafka.core.KafkaAdmin;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
 
 import lombok.extern.slf4j.Slf4j;
 
+import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.common.utils.EmptyValues;
@@ -45,15 +30,9 @@ import io.github.pinpols.batch.console.domain.ops.mapper.ConsoleClusterDiagnosti
 import io.github.pinpols.batch.console.domain.ops.view.cluster.WorkerGroupCapacityView;
 import io.github.pinpols.batch.console.domain.rbac.mapper.TenantMapper;
 import io.github.pinpols.batch.console.domain.rbac.view.TenantRow;
-import io.github.pinpols.batch.console.shared.client.OrchestratorInternalRestClient;
-import io.github.pinpols.batch.console.shared.client.TriggerInternalRestClient;
 import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
 import io.github.pinpols.batch.console.support.maintenance.MaintenanceStateHolder;
 import io.github.pinpols.batch.console.support.persistence.TenantDatabaseContext;
-import io.github.resilience4j.circuitbreaker.CircuitBreaker;
-import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
-
-import jakarta.annotation.PreDestroy;
 
 /**
  * 平台服务状态聚合服务：统一汇总控制面（Console / Orchestrator / Trigger）、执行器集群与基础设施（DB / Redis / 对象存储）的实时状态。
@@ -75,11 +54,9 @@ public class ConsoleSystemStatusService {
     private static final Duration MIN_FORCE_REFRESH_INTERVAL = Duration.ofSeconds(2);
     private static final int MAX_RECENT_EVENTS = 20;
     private static final int MAX_TENANT_WORKER_CACHE = 64;
-    private static final int KAFKA_PROBE_TIMEOUT_MS = 2500;
 
     private static final String GROUP_CONTROL_PLANE = "CONTROL_PLANE";
     private static final String GROUP_WORKERS = "WORKERS";
-    private static final String GROUP_INFRASTRUCTURE = "INFRASTRUCTURE";
 
     public static final String STATUS_OPERATIONAL = "OPERATIONAL";
     public static final String STATUS_DEGRADED = "DEGRADED";
@@ -97,12 +74,7 @@ public class ConsoleSystemStatusService {
 
     private final ConsoleMaintenanceApplicationService maintenanceService;
     private final MaintenanceStateHolder maintenanceStateHolder;
-    private final ObjectProvider<CircuitBreakerRegistry> circuitBreakerRegistryProvider;
-    private final ObjectProvider<OrchestratorInternalRestClient> orchestratorClientProvider;
-    private final ObjectProvider<TriggerInternalRestClient> triggerClientProvider;
-    private final Map<String, HealthContributor> healthContributors;
-    private final Map<String, ReactiveHealthContributor> reactiveHealthContributors;
-    private final ObjectProvider<KafkaAdmin> kafkaAdminProvider;
+    private final ConsolePlatformHealthProbe platformHealthProbe;
     private final ObjectProvider<ConsoleClusterDiagnosticMapper> diagnosticMapperProvider;
     private final ObjectProvider<TenantIdResolver> tenantIdResolverProvider;
     private final ObjectProvider<TenantMapper> tenantMapperProvider;
@@ -115,19 +87,11 @@ public class ConsoleSystemStatusService {
     private final ConcurrentHashMap<String, String> lastObservedStatuses = new ConcurrentHashMap<>();
     private final Deque<StatusEventItem> recentEvents = new ConcurrentLinkedDeque<>();
     private final AtomicLong eventSeq = new AtomicLong(0);
-    private final Object kafkaAdminMonitor = new Object();
-    private final AtomicBoolean stopping = new AtomicBoolean(false);
-    private AdminClient kafkaAdminClient;
 
     public ConsoleSystemStatusService(
             ConsoleMaintenanceApplicationService maintenanceService,
             MaintenanceStateHolder maintenanceStateHolder,
-            ObjectProvider<CircuitBreakerRegistry> circuitBreakerRegistryProvider,
-            ObjectProvider<OrchestratorInternalRestClient> orchestratorClientProvider,
-            ObjectProvider<TriggerInternalRestClient> triggerClientProvider,
-            Map<String, HealthContributor> healthContributors,
-            Map<String, ReactiveHealthContributor> reactiveHealthContributors,
-            ObjectProvider<KafkaAdmin> kafkaAdminProvider,
+            ConsolePlatformHealthProbe platformHealthProbe,
             ObjectProvider<ConsoleClusterDiagnosticMapper> diagnosticMapperProvider,
             ObjectProvider<TenantIdResolver> tenantIdResolverProvider,
             ObjectProvider<TenantMapper> tenantMapperProvider,
@@ -136,13 +100,7 @@ public class ConsoleSystemStatusService {
             ObjectProvider<BatchDateTimeSupport> dateTimeSupportProvider) {
         this.maintenanceService = maintenanceService;
         this.maintenanceStateHolder = maintenanceStateHolder;
-        this.circuitBreakerRegistryProvider = circuitBreakerRegistryProvider;
-        this.orchestratorClientProvider = orchestratorClientProvider;
-        this.triggerClientProvider = triggerClientProvider;
-        this.healthContributors = healthContributors == null ? Map.of() : Map.copyOf(healthContributors);
-        this.reactiveHealthContributors =
-                reactiveHealthContributors == null ? Map.of() : Map.copyOf(reactiveHealthContributors);
-        this.kafkaAdminProvider = kafkaAdminProvider;
+        this.platformHealthProbe = platformHealthProbe;
         this.diagnosticMapperProvider = diagnosticMapperProvider;
         this.tenantIdResolverProvider = tenantIdResolverProvider;
         this.tenantMapperProvider = tenantMapperProvider;
@@ -151,28 +109,11 @@ public class ConsoleSystemStatusService {
         this.dateTimeSupportProvider = dateTimeSupportProvider;
     }
 
-    @PreDestroy
-    void closeKafkaAdminClient() {
-        stopping.set(true);
-        synchronized (kafkaAdminMonitor) {
-            if (kafkaAdminClient != null) {
-                try {
-                    kafkaAdminClient.close(Duration.ofSeconds(2));
-                } catch (Exception ex) {
-                    log.debug(
-                            "closing system-status kafka admin client failed: {}",
-                            SwallowedExceptionLogger.summary(ex));
-                }
-                kafkaAdminClient = null;
-            }
-        }
-    }
-
     /** 读取当前平台服务状态；tenantId 可选，传入时附加当前租户的 Worker 集群在线摘要。 */
     public ConsoleSystemStatusResponse status(String requestedTenantId, boolean forceRefresh) {
         Instant now = nowInstant();
         MaintenanceStatusResponse maintenance = maintenanceService.status();
-        CachedPlatformSnapshot platform = loadPlatformSnapshot(now, maintenance, forceRefresh);
+        CachedPlatformSnapshot platform = loadPlatformSnapshot(now, forceRefresh);
 
         List<ComponentStatusItem> components =
                 new ArrayList<>(platform.components().size() + 1);
@@ -195,8 +136,7 @@ public class ConsoleSystemStatusService {
                 events);
     }
 
-    private CachedPlatformSnapshot loadPlatformSnapshot(
-            Instant now, MaintenanceStatusResponse maintenance, boolean forceRefresh) {
+    private CachedPlatformSnapshot loadPlatformSnapshot(Instant now, boolean forceRefresh) {
         CachedPlatformSnapshot cached = platformCache.get();
         if (cached != null) {
             Duration age = Duration.between(cached.checkedAt(), now);
@@ -206,178 +146,16 @@ public class ConsoleSystemStatusService {
                 return cached;
             }
         }
-        List<ComponentStatusItem> probed = probePlatformComponents(now, maintenance);
+        String checkedAt = now.toString();
+        String consoleStatus = maintenanceStateHolder.sharedStateAvailable() ? STATUS_OPERATIONAL : STATUS_DEGRADED;
+        List<ComponentStatusItem> probed = new ArrayList<>(7);
+        probed.add(new ComponentStatusItem(
+                "console-api", GROUP_CONTROL_PLANE, consoleStatus, null, null, null, checkedAt));
+        probed.addAll(platformHealthProbe.probe(checkedAt));
         CachedPlatformSnapshot refreshed = new CachedPlatformSnapshot(now, List.copyOf(probed));
         platformCache.set(refreshed);
         recordTransitions(probed, now);
         return refreshed;
-    }
-
-    private List<ComponentStatusItem> probePlatformComponents(Instant now, MaintenanceStatusResponse maintenance) {
-        String checkedAt = now.toString();
-        List<ComponentStatusItem> items = new ArrayList<>(6);
-
-        // 1. 控制面：Console API / Orchestrator / Trigger
-        String consoleStatus = maintenanceStateHolder.sharedStateAvailable() ? STATUS_OPERATIONAL : STATUS_DEGRADED;
-        items.add(new ComponentStatusItem(
-                "console-api", GROUP_CONTROL_PLANE, consoleStatus, null, null, null, checkedAt));
-        items.add(probeDownstreamControlPlane("orchestrator", orchestratorClientProvider.getIfAvailable(), checkedAt));
-        items.add(probeDownstreamControlPlane("trigger", triggerClientProvider.getIfAvailable(), checkedAt));
-
-        // 2. 基础设施：数据库 / Redis / Kafka / 对象存储
-        items.add(probeDatabase(checkedAt));
-        items.add(probeRedis(checkedAt));
-        items.add(probeKafka(checkedAt));
-        items.add(probeObjectStore(checkedAt));
-
-        return items;
-    }
-
-    private ComponentStatusItem probeDownstreamControlPlane(String code, Object clientHolder, String checkedAt) {
-        String cbState = readCircuitBreakerState(code);
-        if ("OPEN".equals(cbState) || "FORCED_OPEN".equals(cbState)) {
-            return new ComponentStatusItem(code, GROUP_CONTROL_PLANE, STATUS_OUTAGE, cbState, null, null, checkedAt);
-        }
-        RestClient client = resolveRestClient(clientHolder);
-        if (client == null) {
-            return new ComponentStatusItem(code, GROUP_CONTROL_PLANE, STATUS_UNKNOWN, cbState, null, null, checkedAt);
-        }
-        try {
-            Map<?, ?> body = client.get().uri("/actuator/health").retrieve().body(Map.class);
-            Object statusValue = body == null ? null : body.get("status");
-            String healthStatus = statusValue == null ? "" : statusValue.toString();
-            if ("UP".equalsIgnoreCase(healthStatus)) {
-                String status = "HALF_OPEN".equals(cbState) ? STATUS_DEGRADED : STATUS_OPERATIONAL;
-                return new ComponentStatusItem(code, GROUP_CONTROL_PLANE, status, cbState, null, null, checkedAt);
-            }
-            if ("OUT_OF_SERVICE".equalsIgnoreCase(healthStatus) || "DOWN".equalsIgnoreCase(healthStatus)) {
-                return new ComponentStatusItem(
-                        code, GROUP_CONTROL_PLANE, STATUS_OUTAGE, cbState, null, null, checkedAt);
-            }
-            return new ComponentStatusItem(code, GROUP_CONTROL_PLANE, STATUS_DEGRADED, cbState, null, null, checkedAt);
-        } catch (Exception ex) {
-            log.debug("system status probe failed for {}: {}", code, SwallowedExceptionLogger.summary(ex));
-            return new ComponentStatusItem(code, GROUP_CONTROL_PLANE, STATUS_OUTAGE, cbState, null, null, checkedAt);
-        }
-    }
-
-    private static RestClient resolveRestClient(Object clientHolder) {
-        if (clientHolder instanceof OrchestratorInternalRestClient orchestratorClient) {
-            return orchestratorClient.client();
-        }
-        if (clientHolder instanceof TriggerInternalRestClient triggerClient) {
-            return triggerClient.client();
-        }
-        return null;
-    }
-
-    private ComponentStatusItem probeDatabase(String checkedAt) {
-        Health dbHealth = runFirstMatchingIndicator("db", "dataSource");
-        Health hikariHealth = runFirstMatchingIndicator("hikariSaturation");
-        if (dbHealth == null && hikariHealth == null) {
-            return new ComponentStatusItem(
-                    "database", GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
-        }
-        if (isDown(dbHealth)) {
-            return new ComponentStatusItem(
-                    "database", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
-        }
-        if (isDown(hikariHealth) || isDegraded(dbHealth) || isDegraded(hikariHealth)) {
-            return new ComponentStatusItem(
-                    "database", GROUP_INFRASTRUCTURE, STATUS_DEGRADED, null, null, null, checkedAt);
-        }
-        return new ComponentStatusItem(
-                "database", GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
-    }
-
-    private ComponentStatusItem probeRedis(String checkedAt) {
-        String cbState = readCircuitBreakerState("console-redis-rate-limit");
-        if ("OPEN".equals(cbState) || "FORCED_OPEN".equals(cbState)) {
-            return new ComponentStatusItem(
-                    "redis", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, cbState, null, null, checkedAt);
-        }
-        Health redisHealth = runFirstMatchingIndicator("redis");
-        if (redisHealth == null) {
-            String status = "HALF_OPEN".equals(cbState) ? STATUS_DEGRADED : STATUS_UNKNOWN;
-            return new ComponentStatusItem("redis", GROUP_INFRASTRUCTURE, status, cbState, null, null, checkedAt);
-        }
-        if (isDown(redisHealth)) {
-            return new ComponentStatusItem(
-                    "redis", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, cbState, null, null, checkedAt);
-        }
-        if (isDegraded(redisHealth) || "HALF_OPEN".equals(cbState)) {
-            return new ComponentStatusItem(
-                    "redis", GROUP_INFRASTRUCTURE, STATUS_DEGRADED, cbState, null, null, checkedAt);
-        }
-        return new ComponentStatusItem(
-                "redis", GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, cbState, null, null, checkedAt);
-    }
-
-    private ComponentStatusItem probeKafka(String checkedAt) {
-        KafkaAdmin adminConfig = kafkaAdminProvider == null ? null : kafkaAdminProvider.getIfAvailable();
-        if (adminConfig == null) {
-            return new ComponentStatusItem("kafka", GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
-        }
-        try {
-            AdminClient client = getOrCreateKafkaAdminClient(adminConfig);
-            if (client == null) {
-                return new ComponentStatusItem(
-                        "kafka", GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
-            }
-            Collection<Node> nodes = client.describeCluster(
-                            new DescribeClusterOptions().timeoutMs(KAFKA_PROBE_TIMEOUT_MS))
-                    .nodes()
-                    .get(KAFKA_PROBE_TIMEOUT_MS + 500L, TimeUnit.MILLISECONDS);
-            if (nodes == null || nodes.isEmpty()) {
-                return new ComponentStatusItem(
-                        "kafka", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
-            }
-            return new ComponentStatusItem(
-                    "kafka", GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            return new ComponentStatusItem("kafka", GROUP_INFRASTRUCTURE, STATUS_UNKNOWN, null, null, null, checkedAt);
-        } catch (Exception ex) {
-            log.debug("system status kafka probe failed: {}", SwallowedExceptionLogger.summary(ex));
-            return new ComponentStatusItem("kafka", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
-        }
-    }
-
-    private AdminClient getOrCreateKafkaAdminClient(KafkaAdmin adminConfig) {
-        if (stopping.get()) {
-            return null;
-        }
-        synchronized (kafkaAdminMonitor) {
-            if (stopping.get()) {
-                return null;
-            }
-            if (kafkaAdminClient == null) {
-                Map<String, Object> props = adminConfig.getConfigurationProperties();
-                if (props == null || props.isEmpty()) {
-                    return null;
-                }
-                kafkaAdminClient = AdminClient.create(props);
-            }
-            return kafkaAdminClient;
-        }
-    }
-
-    private ComponentStatusItem probeObjectStore(String checkedAt) {
-        Health s3Health = runFirstMatchingIndicator("s3");
-        if (s3Health == null) {
-            return new ComponentStatusItem(
-                    "object-store", GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
-        }
-        if (isDown(s3Health)) {
-            return new ComponentStatusItem(
-                    "object-store", GROUP_INFRASTRUCTURE, STATUS_OUTAGE, null, null, null, checkedAt);
-        }
-        if (isDegraded(s3Health)) {
-            return new ComponentStatusItem(
-                    "object-store", GROUP_INFRASTRUCTURE, STATUS_DEGRADED, null, null, null, checkedAt);
-        }
-        return new ComponentStatusItem(
-                "object-store", GROUP_INFRASTRUCTURE, STATUS_OPERATIONAL, null, null, null, checkedAt);
     }
 
     private ComponentStatusItem loadWorkerComponent(
@@ -434,7 +212,7 @@ public class ConsoleSystemStatusService {
             }
             workerCache.put(resolvedTenant, new CachedWorkerSnapshot(now, item));
             return applyMaintenanceOverlay(item, maintenance);
-        } catch (Exception ex) {
+        } catch (DataAccessException ex) {
             log.debug("system status worker query failed: {}", SwallowedExceptionLogger.summary(ex));
             return new ComponentStatusItem("workers", GROUP_WORKERS, STATUS_UNKNOWN, null, null, null, now.toString());
         }
@@ -498,7 +276,7 @@ public class ConsoleSystemStatusService {
         }
         try {
             return resolver.resolveTenant(requestedTenantId);
-        } catch (Exception ex) {
+        } catch (BizException ex) {
             return null;
         }
     }
@@ -509,7 +287,7 @@ public class ConsoleSystemStatusService {
             return item;
         }
         List<String> affected = maintenance.affectedServices();
-        boolean wholeSiteMaintenance = affected == null || affected.isEmpty();
+        boolean wholeSiteMaintenance = EmptyValues.isEmpty(affected);
         boolean explicitlyAffected = !wholeSiteMaintenance
                 && affected.stream().anyMatch(svc -> svc != null && svc.equalsIgnoreCase(item.code()));
         if ((wholeSiteMaintenance && "console-api".equals(item.code())) || explicitlyAffected) {
@@ -618,96 +396,6 @@ public class ConsoleSystemStatusService {
         }
         result.addAll(recentEvents);
         return List.copyOf(result);
-    }
-
-    private Health runFirstMatchingIndicator(String... keywords) {
-        for (Map.Entry<String, HealthContributor> entry : healthContributors.entrySet()) {
-            String beanName = entry.getKey().toLowerCase(Locale.ROOT);
-            for (String kw : keywords) {
-                if (beanName.contains(kw.toLowerCase(Locale.ROOT))) {
-                    Health evaluated = evaluateContributor(entry.getKey(), entry.getValue());
-                    if (evaluated != null) {
-                        return evaluated;
-                    }
-                }
-            }
-        }
-        for (Map.Entry<String, ReactiveHealthContributor> entry : reactiveHealthContributors.entrySet()) {
-            String beanName = entry.getKey().toLowerCase(Locale.ROOT);
-            for (String kw : keywords) {
-                if (beanName.contains(kw.toLowerCase(Locale.ROOT))) {
-                    try {
-                        Health evaluated = evaluateContributor(
-                                entry.getKey(), entry.getValue().asHealthContributor());
-                        if (evaluated != null) {
-                            return evaluated;
-                        }
-                    } catch (Exception ex) {
-                        log.debug(
-                                "reactive health contributor {} threw exception: {}",
-                                entry.getKey(),
-                                SwallowedExceptionLogger.summary(ex));
-                        return Health.down().build();
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    private Health evaluateContributor(String name, HealthContributor contributor) {
-        if (contributor instanceof HealthIndicator indicator) {
-            try {
-                return indicator.health();
-            } catch (Exception ex) {
-                log.debug("health indicator {} threw exception: {}", name, SwallowedExceptionLogger.summary(ex));
-                return Health.down().build();
-            }
-        }
-        if (contributor instanceof CompositeHealthContributor composite) {
-            Health firstNonUp = null;
-            Health firstUp = null;
-            for (HealthContributors.Entry child : composite) {
-                Health childHealth = evaluateContributor(name + "." + child.name(), child.contributor());
-                if (childHealth == null) {
-                    continue;
-                }
-                if (isDown(childHealth)) {
-                    return childHealth;
-                }
-                if (isDegraded(childHealth) && firstNonUp == null) {
-                    firstNonUp = childHealth;
-                } else if (firstUp == null) {
-                    firstUp = childHealth;
-                }
-            }
-            return firstNonUp != null ? firstNonUp : firstUp;
-        }
-        return null;
-    }
-
-    private String readCircuitBreakerState(String name) {
-        CircuitBreakerRegistry registry = circuitBreakerRegistryProvider.getIfAvailable();
-        if (registry == null) {
-            return null;
-        }
-        return registry.find(name).map(CircuitBreaker::getState).map(Enum::name).orElse(null);
-    }
-
-    private static boolean isDown(Health health) {
-        if (health == null) {
-            return false;
-        }
-        Status status = health.getStatus();
-        return Status.DOWN.equals(status) || Status.OUT_OF_SERVICE.equals(status);
-    }
-
-    private static boolean isDegraded(Health health) {
-        if (health == null) {
-            return false;
-        }
-        Status status = health.getStatus();
-        return !Status.UP.equals(status) && !Status.DOWN.equals(status) && !Status.OUT_OF_SERVICE.equals(status);
     }
 
     private Instant nowInstant() {

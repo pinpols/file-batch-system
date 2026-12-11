@@ -28,6 +28,7 @@ import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.config.ConsoleMaintenanceProperties;
 import io.github.pinpols.batch.console.config.ConsoleResourceSchedulerProperties;
+import io.github.pinpols.batch.console.domain.observability.infrastructure.DefaultConsolePlatformHealthProbe;
 import io.github.pinpols.batch.console.domain.ops.entity.MaintenanceStateEntity;
 import io.github.pinpols.batch.console.domain.ops.mapper.ConsoleClusterDiagnosticMapper;
 import io.github.pinpols.batch.console.domain.ops.mapper.MaintenanceStateMapper;
@@ -79,12 +80,13 @@ class ConsoleSystemStatusServiceTest {
         ConsoleSystemStatusService service = new ConsoleSystemStatusService(
                 maintenanceService,
                 stateHolder,
-                emptyProvider(),
-                emptyProvider(),
-                emptyProvider(),
-                indicators,
-                reactiveIndicators,
-                emptyProvider(),
+                new DefaultConsolePlatformHealthProbe(
+                        emptyProvider(),
+                        emptyProvider(),
+                        emptyProvider(),
+                        indicators,
+                        reactiveIndicators,
+                        emptyProvider()),
                 providerOf(diagnosticMapper),
                 providerOf(tenantResolver),
                 emptyProvider(),
@@ -147,13 +149,15 @@ class ConsoleSystemStatusServiceTest {
         ConsoleSystemStatusService service = new ConsoleSystemStatusService(
                 maintenanceService,
                 stateHolder,
-                emptyProvider(),
-                emptyProvider(),
-                emptyProvider(),
-                Map.of("dbHealthIndicator", (HealthIndicator) () -> Health.up().build()),
-                Map.of("redisHealthContributor", (ReactiveHealthIndicator)
-                        () -> Mono.just(Health.up().build())),
-                emptyProvider(),
+                new DefaultConsolePlatformHealthProbe(
+                        emptyProvider(),
+                        emptyProvider(),
+                        emptyProvider(),
+                        Map.of("dbHealthIndicator", (HealthIndicator)
+                                () -> Health.up().build()),
+                        Map.of("redisHealthContributor", (ReactiveHealthIndicator)
+                                () -> Mono.just(Health.up().build())),
+                        emptyProvider()),
                 providerOf(diagnosticMapper),
                 providerOf(tenantResolver),
                 providerOf(tenantMapper),
@@ -202,12 +206,14 @@ class ConsoleSystemStatusServiceTest {
         ConsoleSystemStatusService service = new ConsoleSystemStatusService(
                 maintenanceService,
                 stateHolder,
-                emptyProvider(),
-                emptyProvider(),
-                emptyProvider(),
-                Map.of("dbHealthIndicator", (HealthIndicator) () -> Health.up().build()),
-                Map.of(),
-                emptyProvider(),
+                new DefaultConsolePlatformHealthProbe(
+                        emptyProvider(),
+                        emptyProvider(),
+                        emptyProvider(),
+                        Map.of("dbHealthIndicator", (HealthIndicator)
+                                () -> Health.up().build()),
+                        Map.of(),
+                        emptyProvider()),
                 providerOf(diagnosticMapper),
                 providerOf(tenantResolver),
                 providerOf(tenantMapper),
@@ -246,12 +252,8 @@ class ConsoleSystemStatusServiceTest {
         ConsoleSystemStatusService service = new ConsoleSystemStatusService(
                 maintenanceService,
                 stateHolder,
-                providerOf(registry),
-                emptyProvider(),
-                emptyProvider(),
-                indicators,
-                Map.of(),
-                emptyProvider(),
+                new DefaultConsolePlatformHealthProbe(
+                        providerOf(registry), emptyProvider(), emptyProvider(), indicators, Map.of(), emptyProvider()),
                 emptyProvider(),
                 emptyProvider(),
                 emptyProvider(),
@@ -288,12 +290,14 @@ class ConsoleSystemStatusServiceTest {
         ConsoleSystemStatusService service = new ConsoleSystemStatusService(
                 maintenanceService,
                 stateHolder,
-                emptyProvider(),
-                emptyProvider(),
-                emptyProvider(),
-                Map.of("dbHealthIndicator", (HealthIndicator) () -> Health.up().build()),
-                Map.of(),
-                emptyProvider(),
+                new DefaultConsolePlatformHealthProbe(
+                        emptyProvider(),
+                        emptyProvider(),
+                        emptyProvider(),
+                        Map.of("dbHealthIndicator", (HealthIndicator)
+                                () -> Health.up().build()),
+                        Map.of(),
+                        emptyProvider()),
                 emptyProvider(),
                 emptyProvider(),
                 emptyProvider(),
