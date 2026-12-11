@@ -21,6 +21,7 @@ permissions:
 env:
   # 归档方式或拆分边界变化时递增，避免复用不兼容的缓存条目。
   E2E_MAVEN_DEPS_CACHE_SALT: v2
+  MVNW_REPOURL: 'https://maven-central.storage-download.googleapis.com/maven2'
   MAVEN_RESOLUTION_RETRY_ATTEMPTS: '6'
   MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS: '15'
   MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS: '300'

@@ -48,14 +48,10 @@ runs:
         if [[ "${CI_CENTRAL_MIRROR:-true}" == "false" ]]; then
           exit 0
         fi
-        if [[ -z "${MVNW_REPOURL:-}" ]]; then
-          echo "MVNW_REPOURL=https://maven-central.storage-download.googleapis.com/maven2" >> "$GITHUB_ENV"
-        fi
         settings_file="${GITHUB_WORKSPACE}/.github/ci-maven-settings.xml"
-        if [[ -f "$settings_file" && "${MAVEN_ARGS:-}" != *"--settings "* ]]; then
-          mirror_args="--settings ${settings_file} --strict-checksums -Daether.transport.http.retryHandler.count.google-maven-central=3 -Daether.transport.http.retryHandler.interval.google-maven-central=3000 -Daether.transport.http.retryHandler.intervalMax.google-maven-central=15000"
-          combined="${MAVEN_ARGS:+${MAVEN_ARGS} }${mirror_args}"
-          echo "MAVEN_ARGS=${combined}" >> "$GITHUB_ENV"
+        if [[ -f "$settings_file" && ! -f "$HOME/.m2/settings.xml" ]]; then
+          mkdir -p "$HOME/.m2"
+          cp "$settings_file" "$HOME/.m2/settings.xml"
         fi
 
     - name: Cache testcontainer Docker images
