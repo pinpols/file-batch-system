@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -233,8 +234,30 @@ public class ConsoleAiController {
             this.emitter = emitter;
         }
 
-        private void send(String event, Object payload) throws IOException {
+        private synchronized void send(String event, Object payload) throws IOException {
             emitter.send(SseEmitter.event().name(event).data(payload));
+        }
+
+        @Override
+        public void onStatus(ConsoleAiApplicationService.StreamStatus status) {
+            if (isCancelled() || status == null) {
+                return;
+            }
+            Map<String, String> payload = new LinkedHashMap<>();
+            payload.put("phase", status.phase());
+            payload.put("step", status.step());
+            if (status.targetType() != null) {
+                payload.put("targetType", status.targetType());
+            }
+            if (status.targetId() != null) {
+                payload.put("targetId", status.targetId());
+            }
+            try {
+                send("status", payload);
+            } catch (IOException exception) {
+                cancel();
+                throw new UncheckedIOException(exception);
+            }
         }
 
         @Override

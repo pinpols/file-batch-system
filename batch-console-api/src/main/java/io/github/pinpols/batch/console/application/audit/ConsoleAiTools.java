@@ -1,6 +1,8 @@
 package io.github.pinpols.batch.console.application.audit;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import org.springframework.ai.tool.annotation.Tool;
@@ -11,6 +13,7 @@ import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
+import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiApplicationService;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobExecutionLogResponse;
@@ -45,11 +48,17 @@ public class ConsoleAiTools {
     /** AI 工具输出中单条日志消息的截断长度；不对应数据库列。 */
     private static final int LOG_MESSAGE_MAX_LENGTH = 500;
 
+    private static final String PHASE_TOOL_CALL = "TOOL_CALL";
+    private static final String TARGET_WORKFLOW_RUN = "WORKFLOW_RUN";
+    private static final String TARGET_JOB_INSTANCE = "JOB_INSTANCE";
+
     private final String tenantId;
     private final ConsoleQueryApplicationService queryService;
     private final ConsoleClusterDiagnosticService diagnosticService;
     private final WorkflowExecutionQueryService workflowExecutionQueryService;
     private final int maxRows;
+    private final AtomicReference<Consumer<ConsoleAiApplicationService.StreamStatus>> statusListener =
+            new AtomicReference<>();
 
     public ConsoleAiTools(
             String tenantId,
@@ -72,10 +81,23 @@ public class ConsoleAiTools {
         this.maxRows = Math.max(maxRows, 1);
     }
 
+    /** 绑定流式阶段监听器，工具被模型触发时实时上报查询阶段供前端可视化展示。 */
+    public void attachStatusListener(Consumer<ConsoleAiApplicationService.StreamStatus> listener) {
+        statusListener.set(listener);
+    }
+
+    private void emitToolStatus(String step, String targetType, String targetId) {
+        Consumer<ConsoleAiApplicationService.StreamStatus> listener = statusListener.get();
+        if (listener != null) {
+            listener.accept(new ConsoleAiApplicationService.StreamStatus(PHASE_TOOL_CALL, step, targetType, targetId));
+        }
+    }
+
     @Tool(
             description =
                     "查询指定工作流运行实例（workflowRunId）的实时节点状态、阻塞/失败节点、关联作业状态与采集时间。" + "用户询问「这次工作流为什么没跑完 / 卡在哪个节点 / 下游影响」时调用。")
     public String getWorkflowRunProgress(@ToolParam(description = "工作流运行实例 id(数字)") long workflowRunId) {
+        emitToolStatus("getWorkflowRunProgress", TARGET_WORKFLOW_RUN, String.valueOf(workflowRunId));
         if (workflowExecutionQueryService == null) {
             return "工作流运行进度查询服务当前不可用。";
         }
@@ -112,6 +134,7 @@ public class ConsoleAiTools {
 
     @Tool(description = "查询指定 job 实例的当前状态、jobCode、失败分类(failureClass)、起止时间与结果摘要。" + "用户提到某个具体实例 id 或问「某次执行为什么失败」时调用。")
     public String getJobInstance(@ToolParam(description = "job 实例 id(数字)") long jobInstanceId) {
+        emitToolStatus("getJobInstance", TARGET_JOB_INSTANCE, String.valueOf(jobInstanceId));
         ConsoleJobInstanceResponse instance = queryService.jobInstance(tenantId, jobInstanceId);
         if (instance == null) {
             return "未找到 job 实例:id=" + jobInstanceId + "(当前租户内不存在)";
@@ -121,6 +144,7 @@ public class ConsoleAiTools {
 
     @Tool(description = "查询指定 job 实例的执行日志(按时间倒序、最多若干条),用于定位失败的具体原因 / 报错信息。")
     public String getJobExecutionLogs(@ToolParam(description = "job 实例 id(数字)") long jobInstanceId) {
+        emitToolStatus("getJobExecutionLogs", TARGET_JOB_INSTANCE, String.valueOf(jobInstanceId));
         JobExecutionLogQueryRequest request = new JobExecutionLogQueryRequest();
         request.setTenantId(tenantId);
         request.setJobInstanceId(jobInstanceId);
@@ -135,6 +159,7 @@ public class ConsoleAiTools {
 
     @Tool(description = "列出当前租户最近的失败(FAILED)job 实例,用于发现近期问题或找出要进一步排查的实例 id。")
     public String listRecentFailedJobInstances() {
+        emitToolStatus("listRecentFailedJobInstances", null, null);
         JobInstanceQueryRequest request = new JobInstanceQueryRequest();
         request.setTenantId(tenantId);
         request.setInstanceStatus(JobInstanceStatus.FAILED.code());
@@ -161,6 +186,7 @@ public class ConsoleAiTools {
                     + "Outbox 投递健康、终态实例遗留活跃子项。用于解读『任务卡住 / stuck / 不推进 / 定时任务不跑 / "
                     + "worker 失联 / 事件积压』等集群面问题,判断卡点在哪一层并给处置建议。无需任何参数。")
     public String getClusterDiagnostics() {
+        emitToolStatus("getClusterDiagnostics", null, null);
         if (diagnosticService == null) {
             return "集群诊断服务当前不可用(诊断能力未装配)。";
         }
@@ -211,6 +237,7 @@ public class ConsoleAiTools {
 
     @Tool(description = "深度诊断指定 job 实例的分区、任务、Outbox、Worker 容量和异常发现项。" + "用户询问某个实例卡住、长时间运行或失败根因时调用；只读，不执行重跑或修复。")
     public String diagnoseJobInstance(@ToolParam(description = "job 实例 id(数字)") long jobInstanceId) {
+        emitToolStatus("diagnoseJobInstance", TARGET_JOB_INSTANCE, String.valueOf(jobInstanceId));
         if (diagnosticService == null) {
             return "实例诊断服务当前不可用。";
         }
@@ -247,6 +274,7 @@ public class ConsoleAiTools {
                     + "影响排序、对同类反复告警(看 occurrenceCount 去重归并)、概括当前告警态势并给处置/升级建议。"
                     + "用户问『现在有哪些告警 / 该先处理哪个 / 告警态势 / 要不要升级』这类问题时调用。无需参数。")
     public String getOpenAlerts() {
+        emitToolStatus("getOpenAlerts", null, null);
         List<ConsoleAlertEventResponse> alerts = queryAlerts("OPEN");
         return renderAlerts(alerts, "当前租户暂无未决(OPEN)告警。");
     }
@@ -255,6 +283,7 @@ public class ConsoleAiTools {
             description = "列出当前租户最近的告警事件(不限状态,含 OPEN/ACKED/SUPPRESSED/CLOSED),用于回顾近期告警态势、"
                     + "识别反复出现(occurrenceCount 高)或已处置的告警。用户问『最近有哪些告警 / 告警历史 / 某类告警是不是反复出现』时调用。无需参数。")
     public String getRecentAlerts() {
+        emitToolStatus("getRecentAlerts", null, null);
         List<ConsoleAlertEventResponse> alerts = queryAlerts(null);
         return renderAlerts(alerts, "当前租户近期无告警记录。");
     }

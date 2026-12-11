@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -21,6 +22,7 @@ import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
+import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiApplicationService;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobExecutionLogResponse;
@@ -303,5 +305,47 @@ class ConsoleAiToolsTest {
                 new ConsoleAiTools(TENANT, queryService, diagnosticService, workflowExecutionQueryService, 10);
         when(workflowExecutionQueryService.progress(TENANT, 99L)).thenReturn(null);
         assertThat(wfTools.getWorkflowRunProgress(99L)).contains("未找到").contains("99");
+    }
+
+    @Test
+    @DisplayName("绑定流式阶段监听器后，各诊断工具调用均上报结构化 TOOL_CALL 事件")
+    void shouldEmitToolCallStatusEvents_whenStatusListenerAttached() {
+        ConsoleAiTools wfTools =
+                new ConsoleAiTools(TENANT, queryService, diagnosticService, workflowExecutionQueryService, 10);
+        List<ConsoleAiApplicationService.StreamStatus> events = new ArrayList<>();
+        wfTools.attachStatusListener(events::add);
+
+        when(workflowExecutionQueryService.progress(TENANT, 88L)).thenReturn(null);
+        when(queryService.jobInstance(TENANT, 12L)).thenReturn(null);
+        when(queryService.jobExecutionLogs(any())).thenReturn(new PageResponse<>(0, 1, 10, List.of()));
+        when(queryService.jobInstances(any())).thenReturn(new PageResponse<>(0, 1, 10, List.of()));
+        when(queryService.alertEvents(any())).thenReturn(new PageResponse<>(0, 1, 10, List.of()));
+        when(diagnosticService.diagnose(TENANT)).thenReturn(null);
+        when(diagnosticService.instanceDiagnosis(TENANT, 12L)).thenReturn(null);
+
+        wfTools.getWorkflowRunProgress(88L);
+        wfTools.getJobInstance(12L);
+        wfTools.getJobExecutionLogs(12L);
+        wfTools.listRecentFailedJobInstances();
+        wfTools.getClusterDiagnostics();
+        wfTools.diagnoseJobInstance(12L);
+        wfTools.getOpenAlerts();
+        wfTools.getRecentAlerts();
+
+        assertThat(events)
+                .containsExactly(
+                        new ConsoleAiApplicationService.StreamStatus(
+                                "TOOL_CALL", "getWorkflowRunProgress", "WORKFLOW_RUN", "88"),
+                        new ConsoleAiApplicationService.StreamStatus(
+                                "TOOL_CALL", "getJobInstance", "JOB_INSTANCE", "12"),
+                        new ConsoleAiApplicationService.StreamStatus(
+                                "TOOL_CALL", "getJobExecutionLogs", "JOB_INSTANCE", "12"),
+                        new ConsoleAiApplicationService.StreamStatus(
+                                "TOOL_CALL", "listRecentFailedJobInstances", null, null),
+                        new ConsoleAiApplicationService.StreamStatus("TOOL_CALL", "getClusterDiagnostics", null, null),
+                        new ConsoleAiApplicationService.StreamStatus(
+                                "TOOL_CALL", "diagnoseJobInstance", "JOB_INSTANCE", "12"),
+                        new ConsoleAiApplicationService.StreamStatus("TOOL_CALL", "getOpenAlerts", null, null),
+                        new ConsoleAiApplicationService.StreamStatus("TOOL_CALL", "getRecentAlerts", null, null));
     }
 }

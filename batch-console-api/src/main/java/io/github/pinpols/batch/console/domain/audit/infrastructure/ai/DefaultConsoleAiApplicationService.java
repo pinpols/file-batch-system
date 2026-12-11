@@ -360,6 +360,19 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         }
 
         // 模型调用:失败 / 超时 → 优雅降级(友好提示 + FAILED 审计),不 fail-closed 冒泡成 500。
+        if (observer != null) {
+            if (prepared.diagnosis() != null) {
+                observer.onStatus(new StreamStatus(
+                        "CONTEXT_RESOLVE",
+                        "resolveObjectContext",
+                        prepared.diagnosis().objectType(),
+                        prepared.diagnosis().objectId()));
+            }
+            if (prepared.tools() != null) {
+                prepared.tools().attachStatusListener(observer::onStatus);
+            }
+            observer.onStatus(new StreamStatus("MODEL_GENERATING", "generatingAnswer", null, null));
+        }
         ChatResponse chatResponse;
         String modelName;
         ModelCallResult modelCall;
