@@ -27,6 +27,7 @@
 - 改动前从 `scripts/ci/README.md`、本地检查入口及相关技能确认适用门禁，按变更范围执行；无需对无关改动机械运行全部慢速验证。
 - 门禁失败先保留首个有效错误和命令，区分代码/测试缺陷、环境/工具问题与门禁误报；修复根因后先重跑失败项，再运行受影响的完整检查。不得为求通过而删除检查、跳过步骤、扩大白名单或吞掉错误。
 - 只有复现证明门禁误报或覆盖范围错误时才改门禁；修正应尽量精确，并验证应拦截与应放行的案例，同时同步门禁文档和索引。
+- **三层防线对齐**：新增或收紧静态规约时，必须同步更新编码约束（`AGENTS.md` / `docs/coding-conventions.md` / `docs/agent-baseline.md`）、检查技能（`.agents/skills/`）、本地提交/推送钩子（`scripts/local/pre-commit-checks.sh` / `pre-push-sdk-checks.sh`）与远端 CI（`.github/workflows/pr-gate.yml` / `full-ci-gate.yml`、`docs/runbook/ci.md`、`scripts/ci/README.md`）；禁止把阻断性规约只留在文档或只挂本地钩子而不进 CI，轻量静态门禁须按变更域前移到本地 `pre-commit`。
 - 报告验证时列出实际命令与结果；未运行、跳过、被中断和外部环境未验证的项目要分别说明，不把本地通过等同于 CI 或生产通过。
 
 ## 工程检查

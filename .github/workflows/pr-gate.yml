@@ -419,10 +419,19 @@ jobs:
         shell: bash
         run: bash scripts/ci/run-gate.sh PR_CHANGELOG_SYNC "Changelog 同步" -- python3 scripts/ci/check-changelog-sync.py --base "$GUARD_BASE"
 
+      - name: Verify comment language conventions
+        shell: bash
+        run: bash scripts/ci/run-gate.sh PR_COMMENT_LANGUAGE "注释语言增量预检" -- python3 scripts/ci/check-comment-language.py --base-ref "$GUARD_BASE"
+
       - name: Verify documentation structure and internal links
         if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.ci == 'true'
         shell: bash
         run: bash scripts/ci/run-gate.sh PR_DOCS_STRUCTURE "文档结构与内部链接" -- python3 scripts/ci/check-docs-structure.py
+
+      - name: Verify SLO and SLI catalog consistency
+        if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.config == 'true' || needs.changes.outputs.ci == 'true'
+        shell: bash
+        run: bash scripts/ci/run-gate.sh PR_SLO_SLI_CATALOG "SLO / SLI 目录治理" -- python3 scripts/ci/check-slo-sli-catalog.py
 
       - name: Verify terminology documentation sync
         if: needs.changes.outputs.java == 'true' || needs.changes.outputs.docs == 'true' || needs.changes.outputs.ci == 'true'
@@ -501,6 +510,11 @@ jobs:
         if: needs.changes.outputs.java == 'true' || needs.changes.outputs.ci == 'true'
         shell: bash
         run: bash scripts/ci/run-gate.sh PR_JAVA_READABILITY "Java 可读性约定" -- python3 scripts/ci/check-java-readability.py
+
+      - name: Verify no new Java fully qualified type names
+        if: needs.changes.outputs.java == 'true' || needs.changes.outputs.ci == 'true'
+        shell: bash
+        run: bash scripts/ci/run-gate.sh PR_JAVA_FQN_DIFF "禁止新增 Java 全限定类型名" -- python3 scripts/ci/check-java-fqn-diff.py --base-ref "$GUARD_BASE"
 
       - name: Verify Java Lombok and injection conventions
         if: needs.changes.outputs.java == 'true' || needs.changes.outputs.ci == 'true'
@@ -727,6 +741,11 @@ jobs:
       - name: SDK and frontend runtime alignment
         shell: bash
         run: bash scripts/ci/run-gate.sh PR_SDK_RUNTIME_ALIGNMENT "SDK 与前端运行时版本对齐" -- python3 scripts/ci/check-sdk-runtime-alignment.py
+
+      - name: SDK configuration and environment parity
+        if: needs.changes.outputs.sdk == 'true' || needs.changes.outputs.config == 'true' || needs.changes.outputs.ci == 'true'
+        shell: bash
+        run: bash scripts/ci/run-gate.sh PR_SDK_CONFIG_ENV_PARITY "SDK 配置环境一致性" -- python3 scripts/ci/check-sdk-config-env-parity.py
 
       - name: Helm PrometheusRule sync (告警规则 chart 副本 ↔ canonical)
         if: needs.changes.outputs.config == 'true' || needs.changes.outputs.ci == 'true'

@@ -292,7 +292,7 @@ python3 scripts/ci/check-comment-language.py --base-ref origin/main
 python3 scripts/ci/check-comment-language.py --paths scripts load-tests/scripts load-tests/sql
 ```
 
-当前作为本地增量预检接入 `scripts/local/pre-commit-checks.sh`，仅检查暂存 diff 新增的说明性注释，不扫描存量文件。PR/Full CI 暂不阻断。Flyway 已提交迁移的注释修改会改变 checksum；本项目只支持全新空库部署，不支持已应用旧迁移的数据库原位升级。结构校验仅在有效 SQL 未变化时放行注释和 `COMMENT ON` 元数据修改；对已提交迁移的 DDL/DML 变化仍会阻断，修复应新增迁移版本。
+已双向接入本地 `scripts/local/pre-commit-checks.sh`（`--staged`）及远端 `pr-gate.yml` / `full-ci-gate.yml`（`--base-ref`），阻断新增纯英文说明性注释，不扫描存量文件。Flyway 已提交迁移的注释修改会改变 checksum；本项目只支持全新空库部署，不支持已应用旧迁移的数据库原位升级。结构校验仅在有效 SQL 未变化时放行注释和 `COMMENT ON` 元数据修改；对已提交迁移的 DDL/DML 变化仍会阻断，修复应新增迁移版本。
 
 
 ## `check-java-control-flow.py`
@@ -319,7 +319,7 @@ python3 -m unittest scripts.ci.tests.test_check_java_control_flow
 默认检查当前工作区相对 `HEAD` 的新增行，并包含 Git 未跟踪的生产 Java 源码；
 显式指定 `--base` 时只比较该提交与 `HEAD`。测试、忽略文件和已删除文件不纳入。
 
-`check-java-fqn-diff.py` 供本地 pre-push 使用：以提交版 Java 源码掩去注释、字符串和文本块，再检查新增行中的全限定类型名；执行失败会阻断推送。回归测试为 `python3 -m unittest scripts/ci/tests/test_check_java_fqn_diff.py`。
+`check-java-fqn-diff.py` 同时支持本地 `pre-commit`（`--staged`）、`pre-push`（清单文件）与 PR/Full CI（`--base-ref`）：以对应版本 Java 源码掩去注释、字符串和文本块，再检查新增行中的全限定类型名；命中或执行失败均阻断。回归测试为 `python3 -m unittest scripts/ci/tests/test_check_java_fqn_diff.py`。
 SDK 使用自己的 `internal.SdkEmptyValues`，不依赖后端公共模块。
 
 为避免整仓格式化被逐行 diff 误判，门禁按文件比较模式出现次数：格式化只改变换行/缩进时次数不变，不产生违规；真正新增的判断仍会阻断。回归测试为 `python3 -m unittest scripts.ci.tests.test_check_empty_checks`。
@@ -1036,7 +1036,7 @@ Stage 5b 只启用具有专属名称 `[SIM:dispatch-stage5b]` 的 `tb/tb_api_fai
 | [check-infrastructure-utf8.py](check-infrastructure-utf8.py) | 基础设施 UTF-8 配置。 |
 | [check-integration-test-coverage.py](check-integration-test-coverage.py) | 集成测试覆盖。 |
 | [check-java-contract-governance.py](check-java-contract-governance.py) | Java 固定契约与协议值治理。 |
-| [check-java-fqn-diff.py](check-java-fqn-diff.py) | 本地推送时检查新增 Java 代码的全限定类型名。 |
+| [check-java-fqn-diff.py](check-java-fqn-diff.py) | 在本地钩子与 PR/Full CI 中检查新增 Java 代码的全限定类型名。 |
 | [check-java-governance-test-coverage.py](check-java-governance-test-coverage.py) | Java 治理测试清单。 |
 | [check-java-logging-governance.py](check-java-logging-governance.py) | Java 日志与异常输出治理。 |
 | [check-java-lombok-injection.py](check-java-lombok-injection.py) | Java Lombok 与依赖注入规约。 |

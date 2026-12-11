@@ -97,6 +97,12 @@ config_registry_changed=0
 sim_xlsx_fixture_changed=0
 worker_grants_changed=0
 migration_changed=0
+api_contract_changed=0
+test_java_changed=0
+biz_table_changed=0
+sql_script_changed=0
+baseline_changed=0
+observability_changed=0
 for file in "${staged_files[@]}"; do
   case "$file" in
     docs/governance/java-contract-governance*.json|scripts/ci/check-java-contract-governance.py|scripts/ci/tests/test_check_java_contract_governance.py)
@@ -105,6 +111,22 @@ for file in "${staged_files[@]}"; do
   esac
   if [[ "$file" == *.java ]] && source_exists "$file"; then
     java_files+=("$file")
+    [[ "$file" == */src/test/* ]] && test_java_changed=1
+  fi
+  if [[ "$file" == batch-console-api/src/main/* || "$file" == docs/api/* || "$file" == scripts/ci/check-api-field-naming.py || "$file" == scripts/ci/check-console-openapi-paths.py ]]; then
+    api_contract_changed=1
+  fi
+  if [[ "$file" == db/migration/* || "$file" == scripts/db/business/* || "$file" == scripts/ci/check-biz-table-tenant-rls.py ]]; then
+    biz_table_changed=1
+  fi
+  if [[ "$file" == scripts/*.sql || "$file" == scripts/**/*.sql || "$file" == load-tests/sql/*.sql || "$file" == load-tests/sql/**/*.sql ]]; then
+    sql_script_changed=1
+  fi
+  if [[ "$file" == scripts/ci/baselines/* || "$file" == docs/governance/*baseline* || "$file" == scripts/ci/check-governance-baseline-expansion.py ]]; then
+    baseline_changed=1
+  fi
+  if [[ "$file" == deploy/docker/observability/* || "$file" == docker-compose*.yml || "$file" == helm/* || "$file" == scripts/ci/check-observability-contract.py ]]; then
+    observability_changed=1
   fi
   if [[ "$file" == */src/main/resources/application*.yml || "$file" == */src/main/resources/application*.yaml ]] && source_exists "$file"; then
     suppression_files+=("$file")
@@ -256,6 +278,14 @@ print(",".join(re.escape(str(Path(path).absolute())).replace(",", r"\x2c") for p
     "$PYTHON_BIN" scripts/ci/check-java-contract-governance.py "${java_files[@]}"
   gate_run PRE_COMMIT_JAVA_READABILITY "Java 可读性约定" \
     "$PYTHON_BIN" scripts/ci/check-java-readability.py "${java_files[@]}"
+  gate_run PRE_COMMIT_JAVA_FQN_DIFF "禁止新增 Java 全限定类型名" \
+    "$PYTHON_BIN" scripts/ci/check-java-fqn-diff.py --staged
+  gate_run PRE_COMMIT_KEY_LITERALS "关键业务键字面量治理" \
+    "$PYTHON_BIN" scripts/ci/check-key-literals.py
+  if ((test_java_changed == 1)); then
+    gate_run PRE_COMMIT_NO_SILENT_DISABLED_TESTS "禁止裸 @Disabled 测试" \
+      bash scripts/ci/check-no-silent-disabled-tests.sh
+  fi
   gate_run PRE_COMMIT_JAVA_LOMBOK_INJECTION "Java Lombok 与依赖注入规约" \
     "$PYTHON_BIN" scripts/ci/check-java-lombok-injection.py --staged
   gate_run PRE_COMMIT_JAVA_TEXT_BLOCK_STYLE "Java 文本块格式" \
@@ -516,6 +546,42 @@ if ((scripts_changed == 1)); then
     "$PYTHON_BIN" scripts/ci/check-testcontainers-reuse-label.py
   gate_run PRE_COMMIT_SCHEMA_GOVERNANCE_ASSETS "数据库结构治理资产" \
     "$PYTHON_BIN" scripts/ci/check-schema-governance-assets.py
+  gate_run PRE_COMMIT_DESTRUCTIVE_OPS "破坏性操作基线治理" \
+    "$PYTHON_BIN" scripts/ci/check-destructive-ops-governance.py
+fi
+if ((api_contract_changed == 1)); then
+  gate_run PRE_COMMIT_API_FIELD_NAMING "API 字段 camelCase 命名" \
+    "$PYTHON_BIN" scripts/ci/check-api-field-naming.py
+  gate_run PRE_COMMIT_CONSOLE_OPENAPI_PATHS "Console OpenAPI 路径对齐" \
+    "$PYTHON_BIN" scripts/ci/check-console-openapi-paths.py
+fi
+if ((biz_table_changed == 1)); then
+  gate_run PRE_COMMIT_BIZ_TABLE_TENANT_RLS "业务表租户列与严格 RLS 覆盖" \
+    "$PYTHON_BIN" scripts/ci/check-biz-table-tenant-rls.py
+fi
+if ((sql_script_changed == 1)); then
+  gate_run PRE_COMMIT_DB_SCRIPTS_SAFETY "维护与仿真 SQL 安全标记" \
+    bash scripts/ci/check-db-scripts-safety.sh
+fi
+if ((baseline_changed == 1)); then
+  if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+    gate_run PRE_COMMIT_GOVERNANCE_BASELINE_EXPANSION "治理基线扩张审批" \
+      "$PYTHON_BIN" scripts/ci/check-governance-baseline-expansion.py --base-ref origin/main
+  else
+    gate_skip PRE_COMMIT_GOVERNANCE_BASELINE_EXPANSION pre-commit 缺少 origin/main 引用，交由 CI 校验
+  fi
+fi
+if ((sdk_changed == 1)); then
+  gate_run PRE_COMMIT_SDK_CONFIG_ENV_PARITY "SDK 配置环境一致性" \
+    "$PYTHON_BIN" scripts/ci/check-sdk-config-env-parity.py
+fi
+if ((observability_changed == 1)); then
+  gate_run PRE_COMMIT_OBSERVABILITY_CONTRACT "日志与遥测交付契约" \
+    "$PYTHON_BIN" scripts/ci/check-observability-contract.py
+fi
+if ((maven_descriptor_changed == 1 || env_file_changed == 1 || helm_changed == 1)); then
+  gate_run PRE_COMMIT_VERSION_ALIGNMENT "应用与基础设施版本对齐" \
+    bash scripts/ci/check-version-alignment.sh
 fi
 if ((migration_changed == 1)); then
   # fresh schema 清单是确定性派生产物：迁移变更时由 hook 重生成并暂存，CI 仍只读校验。
@@ -546,6 +612,8 @@ if ((docs_changed == 1)); then
     "$PYTHON_BIN" scripts/ci/check-schema-governance-assets.py
   gate_run PRE_COMMIT_SLO_SLI_CATALOG "SLO / SLI 目录治理" \
     "$PYTHON_BIN" scripts/ci/check-slo-sli-catalog.py
+  gate_run PRE_COMMIT_TERMINOLOGY_DOC_SYNC "核心术语文档同步" \
+    "$PYTHON_BIN" scripts/ci/check-terminology-doc-sync.py
 fi
 if ((env_file_changed == 1)); then
   gate_run PRE_COMMIT_ENV_FILE_SHELL_SAFETY ".env 文件 Shell 安全" \

@@ -245,21 +245,23 @@ info "────────────────────────�
 info "检查 0:轻量契约门禁"
 info "──────────────────────────────────────"
 
-if decision PRE_PUSH_EMPTY_CHECKS "空值判断写法（diff）" && ! "$PYTHON_BIN" scripts/ci/check-empty-checks.py --base "$BASE_REF"; then
-  fail "EmptyChecks diff 门禁失败"
-fi
-if decision PRE_PUSH_JAVA_CONTROL_FLOW "Java 控制流可读性（diff）" && ! "$PYTHON_BIN" scripts/ci/check-java-control-flow.py --base "$BASE_REF"; then
-  fail "控制流可读性门禁失败"
-fi
-if decision PRE_PUSH_INFRASTRUCTURE_BOUNDARIES "基础设施抽象边界（diff）" && ! "$PYTHON_BIN" scripts/ci/check-infrastructure-abstraction-boundaries.py --base "$BASE_REF"; then
-  fail "Infrastructure abstraction boundary 门禁失败"
+CHANGED_JAVA_STATIC_GUARDS=$(echo "$CHANGED_FILES" | grep -E "^scripts/ci/check-(empty-checks|java-control-flow|infrastructure-abstraction-boundaries|direct-client-boundaries)\.py$" || true)
+if [[ -n "$CHANGED_JAVA" || -n "$CHANGED_JAVA_STATIC_GUARDS" ]]; then
+  if decision PRE_PUSH_EMPTY_CHECKS "空值判断写法（diff）" && ! "$PYTHON_BIN" scripts/ci/check-empty-checks.py --base "$BASE_REF"; then
+    fail "EmptyChecks diff 门禁失败"
+  fi
+  if decision PRE_PUSH_JAVA_CONTROL_FLOW "Java 控制流可读性（diff）" && ! "$PYTHON_BIN" scripts/ci/check-java-control-flow.py --base "$BASE_REF"; then
+    fail "控制流可读性门禁失败"
+  fi
+  if decision PRE_PUSH_INFRASTRUCTURE_BOUNDARIES "基础设施抽象边界（diff）" && ! "$PYTHON_BIN" scripts/ci/check-infrastructure-abstraction-boundaries.py --base "$BASE_REF"; then
+    fail "Infrastructure abstraction boundary 门禁失败"
+  fi
+  if decision PRE_PUSH_DIRECT_CLIENT_BOUNDARIES "直接客户端依赖边界" && ! "$PYTHON_BIN" scripts/ci/check-direct-client-boundaries.py; then
+    fail "Direct client boundary 门禁失败"
+  fi
 fi
 if decision PRE_PUSH_READINESS_DOC_SYNC "readiness 文档/API/测试同步（diff）" && ! "$PYTHON_BIN" scripts/ci/check-readiness-doc-sync.py --base "$BASE_REF"; then
   fail "Readiness 文档同步门禁失败"
-fi
-
-if decision PRE_PUSH_DIRECT_CLIENT_BOUNDARIES "直接客户端依赖边界" && ! "$PYTHON_BIN" scripts/ci/check-direct-client-boundaries.py; then
-  fail "Direct client boundary 门禁失败"
 fi
 if [[ -f scripts/ci/check-guard-boundaries.py ]] && decision PRE_PUSH_GUARD_BOUNDARIES "Controller/Worker/Mapper/SDK 守卫登记" && ! "$PYTHON_BIN" scripts/ci/check-guard-boundaries.py; then
   fail "四边界治理守卫登记检查失败"
