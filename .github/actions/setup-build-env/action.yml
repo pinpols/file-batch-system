@@ -22,6 +22,10 @@ inputs:
     description: Whether to restore or populate the Testcontainers image cache
     required: false
     default: "true"
+  use-central-mirror:
+    description: Whether to route Maven and mvnw downloads through the Google Cloud Central mirror
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -36,6 +40,19 @@ runs:
         java-version: ${{ inputs.java-version }}
         cache: ${{ inputs.cache-maven == 'true' && 'maven' || '' }}
         cache-dependency-path: ${{ inputs.maven-cache-dependency-path }}
+
+    - name: Configure Google Maven Central mirror
+      if: inputs.use-central-mirror == 'true'
+      shell: bash
+      run: |
+        if [[ "${CI_CENTRAL_MIRROR:-true}" == "false" ]]; then
+          exit 0
+        fi
+        settings_file="${GITHUB_WORKSPACE}/.github/ci-maven-settings.xml"
+        if [[ -f "$settings_file" && ! -f "$HOME/.m2/settings.xml" ]]; then
+          mkdir -p "$HOME/.m2"
+          cp "$settings_file" "$HOME/.m2/settings.xml"
+        fi
 
     - name: Cache testcontainer Docker images
       if: inputs.cache-testcontainers == 'true'

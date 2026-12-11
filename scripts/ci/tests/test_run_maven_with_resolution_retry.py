@@ -56,6 +56,19 @@ class MavenResolutionRetryTest(unittest.TestCase):
         self.assertEqual(0, result.returncode)
         self.assertIn("second-ok", result.stdout)
 
+    def test_maven_wrapper_download_failure_is_retried(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mvn-retry-") as workdir:
+            marker = Path(workdir) / "attempt"
+            command = (
+                f"if [ ! -f {marker} ]; then touch {marker}; "
+                "echo 'wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.0/apache-maven-3.10.0-bin.zip' >&2; "
+                "exit 1; fi; echo wrapper-ok"
+            )
+            result = self.run_wrapper(command)
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn("wrapper-ok", result.stdout)
+
     def test_business_failure_is_not_retried(self) -> None:
         with tempfile.TemporaryDirectory(prefix="mvn-retry-") as workdir:
             counter = Path(workdir) / "attempts"

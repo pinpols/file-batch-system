@@ -34,6 +34,7 @@ permissions:
 
 env:
   # 并行测试分片共用指数退避 + 随机抖动重试，避免 Maven Central HTTP 429 惊群耗尽默认 3 次固定退避。
+  MVNW_REPOURL: 'https://maven-central.storage-download.googleapis.com/maven2'
   MAVEN_RESOLUTION_RETRY_ATTEMPTS: '6'
   MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS: '15'
   MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS: '300'

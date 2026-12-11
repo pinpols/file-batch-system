@@ -25,9 +25,10 @@ if ((jitter_seconds > 0 && budget_seconds == 0)); then
     exit 2
 fi
 
-# Maven 的解析诊断同时包含传输对象和可恢复的 HTTP/网络原因。
+# Maven 的解析诊断同时包含传输对象和可恢复的 HTTP/网络原因，同时覆盖 mvnw 自身下载 Maven 发行包失败。
 transfer_pattern='Could not transfer (artifact|metadata)|failed to transfer'
 transient_pattern='(status( code)?[:= ]+|HTTP[/0-9.]* +)(429|500|502|503|504)([^0-9]|$)|Too Many Requests|Bad Gateway|Service Unavailable|Gateway Timeout|Connection (reset|refused)|([Cc]onnect|[Rr]ead) timed out|UnknownHostException|Temporary failure in name resolution'
+wrapper_download_pattern='(wget|curl):.*Failed to fetch|Failed to download .*apache-maven|cannot download .*apache-maven'
 build_failure_pattern='\[ERROR\].*(COMPILATION (ERROR|FAILURE)|There are test failures|Tests run:.*(Failures|Errors): [1-9][0-9]*)'
 
 log_file="$(mktemp)" || exit 2
@@ -66,7 +67,8 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
        grep -Eq '^(.*\/)?g?timeout: sending signal (TERM|KILL) to command' "$log_file"; then
         exhausted retry_timeout
     fi
-    if ! grep -Eiq "\[ERROR\].*($transfer_pattern).*($transient_pattern)" "$log_file"; then
+    if ! grep -Eiq "\[ERROR\].*($transfer_pattern).*($transient_pattern)" "$log_file" &&
+       ! grep -Eiq "$wrapper_download_pattern" "$log_file"; then
         exit "$status"
     fi
     last_transient_status="$status"
