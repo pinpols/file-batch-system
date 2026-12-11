@@ -319,7 +319,7 @@ python3 -m unittest scripts.ci.tests.test_check_java_control_flow
 默认检查当前工作区相对 `HEAD` 的新增行，并包含 Git 未跟踪的生产 Java 源码；
 显式指定 `--base` 时只比较该提交与 `HEAD`。测试、忽略文件和已删除文件不纳入。
 
-`check-java-fqn-diff.py` 同时支持本地 `pre-commit`（`--staged`）、`pre-push`（清单文件）与 PR/Full CI（`--base-ref`）：以对应版本 Java 源码掩去注释、字符串和文本块，再检查新增行中的全限定类型名；命中或执行失败均阻断。回归测试为 `python3 -m unittest scripts/ci/tests/test_check_java_fqn_diff.py`。
+`check-java-fqn-diff.py` 已接入本地 `pre-commit`（`--staged`）与 PR/Full CI（`--base-ref`，同时保留清单文件 CLI 兼容）：以对应版本 Java 源码掩去注释、字符串和文本块，再检查新增行中的全限定类型名；命中或执行失败均阻断。回归测试为 `python3 -m unittest scripts/ci/tests/test_check_java_fqn_diff.py`。
 SDK 使用自己的 `internal.SdkEmptyValues`，不依赖后端公共模块。
 
 为避免整仓格式化被逐行 diff 误判，门禁按文件比较模式出现次数：格式化只改变换行/缩进时次数不变，不产生违规；真正新增的判断仍会阻断。回归测试为 `python3 -m unittest scripts.ci.tests.test_check_empty_checks`。

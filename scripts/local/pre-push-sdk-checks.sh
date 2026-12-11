@@ -147,37 +147,7 @@ CHANGED_CTL=$(echo "$CHANGED_FILES" | grep -E "Controller\.java$" || true)
 CHANGED_YAML=$(echo "$CHANGED_FILES" | grep -E "openapi\.yaml$" || true)
 CHANGED_PROTOCOL=$(echo "$CHANGED_FILES" | grep -E "console-api-protocol\.md$" || true)
 CHANGED_FLYWAY=$(echo "$CHANGED_FILES" | grep -E "db/migration/V[0-9]+__" || true)
-CHANGED_SHELL=$(echo "$CHANGED_FILES" | grep -E "\.sh$" || true)
 CHANGED_DOCKER_BUILD=$(echo "$CHANGED_FILES" | grep -E "(^|/)(Dockerfile[^/]*|docker-bake.*\.hcl|docker-compose.*\.ya?ml)$|^deploy/docker/|^helm/" || true)
-CHANGED_CONFIG_DEFAULTS=$(echo "$CHANGED_FILES" | grep -E "(^|/)(application[^/]*\.ya?ml|docker-compose.*\.ya?ml|\.env[^/]*|values[^/]*\.ya?ml)$|^deploy/docker/|^helm/" || true)
-CHANGED_FEATURE_SWITCH=$(echo "$CHANGED_FILES" | grep -E "^docs/runbook/feature-switch|(^|/)(application[^/]*\.ya?ml|docker-compose.*\.ya?ml|values[^/]*\.ya?ml)$|^helm/" || true)
-CHANGED_CONFIG_GOVERNANCE=$(echo "$CHANGED_FILES" | grep -E "(docs/runbook/config-governance-registry\.yml|batch-console-api/src/main/resources/config-governance-registry\.json|pom\.xml$)" || true)
-configuration_source_matches() {
-  local pattern='@ConfigurationProperties|@RefreshScope|ConfigurationPropertiesRebinder'
-  local pathspec=":(literal)$1"
-  if [[ "${PRE_PUSH_DECISION_ONLY:-0}" == "1" && "${PRE_PUSH_PLAN_STAGED:-0}" == "1" ]]; then
-    if git grep --cached -qE "$pattern" -- "$pathspec"; then
-      return 0
-    elif [[ $? -ne 1 ]]; then
-      return 2
-    fi
-    git grep -qE "$pattern" "$HEAD_COMMIT" -- "$pathspec"
-  else
-    git grep -qE "$pattern" "$HEAD_COMMIT" "$BASE_REF" -- "$pathspec"
-  fi
-}
-while IFS= read -r java_file; do
-  [[ -n "$java_file" ]] || continue
-  # 对照待推树和基线，包含新增文件、删除和移除配置注解。
-  if configuration_source_matches "$java_file"; then
-    CHANGED_CONFIG_GOVERNANCE+="$java_file"$'\n'
-    break
-  elif [[ $? -ne 1 ]]; then
-    printf '无法读取待推提交或基线的配置源码：%s\n' "$java_file" >&2
-    exit 2
-  fi
-done <<< "$CHANGED_JAVA"
-CHANGED_ENV_GOVERNANCE=$(echo "$CHANGED_FILES" | grep -E "^(\.env\.example|docs/runbook/(environment-variable-governance|feature-switch|config-ops-tiering)|scripts/ci/check-(feature-switch-registry|config-defaults-sync|helm-env-sync|config-governance)\.py|deploy/docker/compose/|helm/)" || true)
 CHANGED_RUNTIME_CONFIG=$(echo "$CHANGED_FILES" | grep -E "^((scripts|load-tests/scripts)/.*\.sh|deploy/docker/|helm/|docker-compose.*\.ya?ml|Makefile|batch-.*/src/(main|test)/.*\.(java|ya?ml)|\.env[^/]*)$" || true)
 CHANGED_TEST_CONFIG_SOURCE=$(echo "$CHANGED_FILES" | grep -E "^(batch-.*/src/test/.*\.(java|ya?ml)|batch-test-support/src/main/resources/batch-test-defaults\.yml|scripts/ci/check-test-config-sources\.py)$" || true)
 CHANGED_RELEASE_SENSITIVE=$(echo "$CHANGED_FILES" | grep -E "^(db/migration/|deploy/docker/|deploy/ha/|helm/batch-platform/(templates|files)/|docs/api/sdk-contract-fixtures/|pom\.xml|\.env\.example|docker-compose(\.kafka-ha)?\.yml|helm/batch-platform/(Chart|values|values-canary)\.yaml|helm/values-prod\.yaml|docs/api/(console-api\.openapi|orchestrator-internal\.openapi|sdk-shared-constants)\.yaml|docs/agent-baseline\.md|docs/architecture/adr/)" || true)
@@ -202,8 +172,6 @@ info "  统一变更分组: ${CHANGE_SCOPES}"
 [[ -n "$CHANGED_CTL" ]]      && info "  Controller $(echo "$CHANGED_CTL" | wc -l | tr -d ' ') 个"
 [[ -n "$CHANGED_YAML" ]]     && info "  OpenAPI yaml $(echo "$CHANGED_YAML" | wc -l | tr -d ' ') 个"
 [[ -n "$CHANGED_FLYWAY" ]]   && info "  Flyway migration $(echo "$CHANGED_FLYWAY" | wc -l | tr -d ' ') 个"
-[[ -n "$CHANGED_SHELL" ]]    && info "  Shell 脚本 $(echo "$CHANGED_SHELL" | wc -l | tr -d ' ') 个"
-[[ -n "$CHANGED_CONFIG_DEFAULTS" ]] && info "  配置 / Helm / Compose 相关文件 $(echo "$CHANGED_CONFIG_DEFAULTS" | wc -l | tr -d ' ') 个"
 echo ""
 
 errors=0
@@ -273,40 +241,8 @@ if [[ -f ".trivyignore" ]] && decision PRE_PUSH_TRIVY_IGNORE_EXPIRY "Trivy ignor
   fi
 fi
 
-if decision PRE_PUSH_ENV_FILE_SHELL_SAFETY ".env 文件 Shell 安全" && ! "$PYTHON_BIN" scripts/ci/check-env-file-shell-safety.py; then
-  fail "环境文件 shell 安全检查失败"
-fi
-if decision PRE_PUSH_SDK_CONFIG_ENV_PARITY "SDK 配置环境变量一致性" && ! "$PYTHON_BIN" scripts/ci/check-sdk-config-env-parity.py; then
-  fail "SDK 配置环境变量一致性检查失败"
-fi
-
-if [[ -n "$CHANGED_CONFIG_DEFAULTS" ]]; then
-  if decision PRE_PUSH_CONFIG_DEFAULTS_SYNC "配置默认值同步" && ! "$PYTHON_BIN" scripts/ci/check-config-defaults-sync.py --check; then
-    fail "配置默认值同步检查失败"
-  fi
-  if decision PRE_PUSH_HELM_ENV_SYNC "Helm 环境变量同步" && ! "$PYTHON_BIN" scripts/ci/check-helm-env-sync.py; then
-    fail "Helm 环境变量同步检查失败"
-  fi
-fi
-
-if [[ -n "$CHANGED_FEATURE_SWITCH" ]] && decision PRE_PUSH_FEATURE_SWITCH_REGISTRY "功能开关注册表"; then
-  if ! "$PYTHON_BIN" scripts/ci/check-feature-switch-registry.py; then
-    fail "Feature switch 注册表检查失败"
-  fi
-fi
-
-if [[ -n "$CHANGED_CONFIG_GOVERNANCE" ]] && decision PRE_PUSH_CONFIG_GOVERNANCE "配置治理登记表"; then
-  if ! "$PYTHON_BIN" scripts/ci/check-config-governance.py; then
-    fail "配置治理检查失败"
-  fi
-fi
-
-if [[ -n "$CHANGED_ENV_GOVERNANCE" ]] && decision PRE_PUSH_ENV_VARIABLE_GOVERNANCE "环境变量治理"; then
-  if ! gate_run PRE_PUSH_ENV_VARIABLE_GOVERNANCE "环境变量治理" "$PYTHON_BIN" scripts/ci/check-env-variable-governance.py; then
-    fail "环境变量治理检查失败"
-  fi
-fi
-
+# 注：env/配置默认值/Helm/功能开关/配置登记表/SDK 配置一致性/ShellCheck/Java FQN 均已在
+# pre-commit-checks.sh 按域前移并在 pr-gate.yml 强制阻断，此处不再重复执行，保持两层钩子零重叠。
 if [[ -n "$CHANGED_RUNTIME_CONFIG" ]] && decision PRE_PUSH_RUNTIME_CONFIG_BOUNDARIES "运行时配置集中管理"; then
   if ! gate_run PRE_PUSH_RUNTIME_CONFIG_BOUNDARIES "运行时配置集中管理" bash scripts/ci/check-hardcoded-runtime-config.sh; then
     fail "硬编码运行时配置检查失败"
@@ -347,20 +283,6 @@ if [[ -n "$CHANGED_JAVA" || "$CHANGED_FILES" == *"$READABILITY_INVENTORY"* ]] &&
       fail "Java readability inventory 生成失败"
     fi
   fi
-fi
-
-if [[ -n "$CHANGED_SHELL" ]] && decision PRE_PUSH_SHELL_SCRIPTS "Shell 语法与 ShellCheck"; then
-  if [[ -x "scripts/ci/check-shell-scripts.sh" ]]; then
-    if ! gate_run PRE_PUSH_SHELL_SCRIPTS "Shell 语法与 ShellCheck" bash scripts/ci/check-shell-scripts.sh; then
-      fail "完整 Shell 脚本检查失败"
-    fi
-  fi
-  while IFS= read -r script; do
-    [[ -z "$script" || ! -f "$script" ]] && continue
-    if ! bash -n "$script"; then
-      fail "Shell 语法检查失败:$script"
-    fi
-  done <<< "$CHANGED_SHELL"
 fi
 
 if [[ -n "$CHANGED_DOCKER_BUILD" ]] && decision PRE_PUSH_DOCKER_BAKE "Docker bake 配置解析"; then
@@ -441,19 +363,7 @@ if [[ -n "$CHANGED_JAVA" ]] && decision PRE_PUSH_JAVA_SELF_CHECK "Java 编码反
       return 0
     }
 
-    # 规约 #1:FQN(只看新增行的真实代码,排除 import/package 行)
-    fqn_status=0
-    fqn_hits=$("$PYTHON_BIN" scripts/ci/check-java-fqn-diff.py "$TMP_DIFF") || fqn_status=$?
-    if [[ "$fqn_status" -ne 0 ]]; then
-      fail "规约 #1 全限定类型扫描执行失败"
-    fi
-    if [[ -n "$fqn_hits" ]]; then
-      fail "规约 #1 违反 — FQN(必走 import)"
-      echo "$fqn_hits" | sed 's/^/    /'
-    else
-      ok "规约 #1 FQN 通过"
-    fi
-
+    # 注：规约 #1 FQN 已由 pre-commit (check-java-fqn-diff.py --staged) 与 PR/Full CI 强制阻断，此处不重复执行。
     # 规约 #3:@Autowired field/setter 注入(test 也守)。
     # 构造器上的 @Autowired 合法(多构造器歧义消解必需),按"注解后首个非注解行是否
     # 以 <文件名>( 开头的构造器声明"区分,是则放行。

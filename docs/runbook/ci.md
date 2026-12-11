@@ -230,8 +230,8 @@ SDK 五语言契约矩阵。
 | 新增数据库对象注释覆盖 | `check-db-comment-coverage.sh`（diff-only） | PR 与 Full CI：database 变更 |
 | 新增平台表文档登记 | `check-new-table-doc-coverage.py`（增量） | PR 与 Full CI：database、docs 变更；新增 `batch` / `archive` 表须登记，已有表目录条目不得删除 |
 | 注释语言 | `check-comment-language.py`（`--staged` / `--base-ref`） | 本地 pre-commit、PR Gate 与 Full CI Gate 双向增量阻断 |
-| 禁止新增 Java FQN | `check-java-fqn-diff.py`（`--staged` / `--base-ref` / pre-push） | 本地 pre-commit / pre-push、PR Gate 与 Full CI Gate 双向增量阻断 |
-| SDK 配置环境一致性 | `check-sdk-config-env-parity.py` | 本地 pre-commit / pre-push、PR Gate 与 Full CI Gate |
+| 禁止新增 Java FQN | `check-java-fqn-diff.py`（`--staged` / `--base-ref`） | 本地 pre-commit、PR Gate 与 Full CI Gate 双向增量阻断 |
+| SDK 配置环境一致性 | `check-sdk-config-env-parity.py` | 本地 pre-commit、PR Gate 与 Full CI Gate |
 | SLO / SLI 目录治理 | `check-slo-sli-catalog.py` | 本地 pre-commit、PR Gate 与 Full CI Gate |
 | 文本编码 | `check-utf8-encoding.py --staged` | 本地只检查暂存文件；PR 检查目标分支差异；Full Gate 全仓扫描 |
 | 应用及基础设施 locale | `check-infrastructure-utf8.py` | 配置/Java/SDK/CI 变更时核对全量配置矩阵 |
@@ -345,21 +345,19 @@ pre-commit 分组为 `hygiene`、`quality`、`docs`、`config`、`supply-chain`�
 
 ### pre-push
 
+> 与 `pre-commit` 保持**零重叠**：已在 `pre-commit` 按域拦截并由 `pr-gate.yml` 强制阻断的秒级静态检查（配置默认值、Helm、功能开关、配置治理登记表、`.env` 安全、环境变量治理、SDK 配置一致性、ShellCheck、Java FQN）不再在 `pre-push` 重复执行；`pre-push` 专注跨提交汇总、编译与架构/约定重型守卫，且无 Java 改动时不触发任何 Java 扫描。
+
 | 检查 | 扫描粒度 |
 |---|---|
 | 禁推 `main` / 受保护分支 | 当前 push ref |
-| `check-empty-checks.py --base <base>` | 增量：字符串/集合/数组空判断；对象判空按 §1.8 用原生比较 |
-| `check-java-control-flow.py --base <base>` | 增量：then 块已终止的冗余 else；业务层 catch (Exception/Throwable) |
-| `check-infrastructure-abstraction-boundaries.py --base <base>` | 增量:与 PR merge-base 比较引用语句及出现次数,既有项不因纯日志修改而阻断 |
+| `check-empty-checks.py --base <base>` | 按需（Java 或守卫脚本改动）：字符串/集合/数组空判断；对象判空按 §1.8 用原生比较 |
+| `check-java-control-flow.py --base <base>` | 按需（Java 或守卫脚本改动）：then 块已终止的冗余 else；业务层 catch (Exception/Throwable) |
+| `check-infrastructure-abstraction-boundaries.py --base <base>` | 按需（Java 或守卫脚本改动）：与 PR merge-base 比较引用语句及出现次数，既有项不因纯日志修改而阻断 |
+| `check-direct-client-boundaries.py` | 按需（Java 或守卫脚本改动）：业务层直连客户端是跨模块边界 |
 | `check-readiness-doc-sync.py --base <base>` | 增量 |
-| Java 新增行编码反例（FQN、`@Autowired`、`@Transactional` 位置、`RuntimeException`、日志拼接、`ZoneId.systemDefault`、`Charset.forName`） | 增量：PR 新增有效代码行 |
-| `check-direct-client-boundaries.py` | 全量：业务层直连客户端是跨模块边界 |
+| `check-guard-boundaries.py` | 全量：Controller/Worker/Mapper/SDK 守卫登记 |
+| Java 新增行编码反例（`@Autowired`、`@Transactional` 位置、`RuntimeException`、日志拼接、`ZoneId.systemDefault`、`Charset.forName`） | 按需（Java 改动）：PR 新增有效代码行 |
 | `check-trivy-ignore-expiry.py` | 全量：安全白名单有效期 |
-| `check-env-file-shell-safety.py` | 全量：所有 tracked env 文件 |
-| `check-sdk-config-env-parity.py` | 全量：SDK 配置环境变量对齐 |
-| `check-config-defaults-sync.py --check`、`check-helm-env-sync.py` | 按域触发的全量：配置 / Helm / Compose 变更时运行 |
-| `check-feature-switch-registry.py` | 按域触发的全量：功能开关、YAML、Helm 变更时运行 |
-| `check-config-governance.py`、`check-env-variable-governance.py` | 按域触发的全量：配置绑定、环境变量治理入口变更时运行 |
 | `scripts/db/generate-platform-worker-grants.py`（`PLATFORM_WORKER_GRANTS`） | 按域触发的全量：Worker 或 Console/Trigger/Orchestrator 生产代码、所用 batch-common SQL、授权生成器或数据库变更时，校验已提交的 Worker 与控制面平台库授权清单及 psql 脚本仍与源码一致（PR 与本地 pre-commit） |
 | `test_helm_worker_platform_db_credentials.py`、`test_helm_control_plane_platform_db_credentials.py`（`PR_HELM_WORKER_DB_CREDENTIALS`） | 按域触发：Helm 或 CI 变更时渲染 Worker 与控制面的默认与分账号两种配置；本地未装 Helm 时跳过，跳过不等于通过 |
 | `check-production-capacity-governance.py` | 按域触发的全量：生产容量巡检脚本、只读 SQL、runbook 和 workflow 入口变更时运行 |
@@ -367,7 +365,7 @@ pre-commit 分组为 `hygiene`、`quality`、`docs`、`config`、`supply-chain`�
 | `check-test-config-sources.py` | PR、Full Gate 与本地 pre-push；确保各模块导入共享测试配置且不在 `application-test.yml` 重复定义共享项；不拦截 Java 测试的场景覆盖值 |
 | `check-changelog-sync.py --base <base>` | 按域触发的增量：发布敏感配置、契约、迁移或架构规范变更时运行 |
 | Java readability inventory 自动刷新 | Java 变更时刷新全局清单 |
-| Shell 脚本检查 / Docker bake 配置解析 | 仅变更命中的文件或配置 |
+| Docker bake 配置解析与增量编译 / `*ArchTest` / `*ConventionTest` | 按受影响模块/文件域触发 |
 
 配置治理扫描范围的回归由本地 pre-commit、PR 与 Full CI 的现有质量守护组执行。测试覆盖当前工作树中的新增源码和 Maven 依赖，并验证预推送缓存副本不会参与检查。[配置治理检查](../../scripts/ci/README.md#check-config-governancepy)
 
