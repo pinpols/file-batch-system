@@ -61,7 +61,12 @@ public interface ConsoleAiApplicationService {
 
     SharedConversationDetail sharedConversation(String tenantId, String shareToken);
 
+    /** 读取单篇内置知识库 Markdown 文档，供参考来源展开查看。 */
+    KnowledgeDocument knowledgeDocument(String source);
+
     AiCostSummary costSummary(String tenantId, YearMonth month);
+
+    record KnowledgeDocument(String source, String title, String content) {}
 
     record ConversationSummary(
             String id,

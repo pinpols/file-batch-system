@@ -36,6 +36,8 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 import io.github.pinpols.batch.common.constants.CommonConstants;
 import io.github.pinpols.batch.common.dto.ResponseMeta;
+import io.github.pinpols.batch.common.enums.ResultCode;
+import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
@@ -88,6 +90,9 @@ class ConsoleAiControllerTest {
     void shouldReturnKnowledgeDocumentAndRejectUnsafePath() throws Exception {
         when(requestMetadataResolver.responseMeta())
                 .thenReturn(new ResponseMeta("req-doc", "trace-doc", BatchDateTimeSupport.utcNow()));
+        when(applicationService.knowledgeDocument("06-failure-root-causes.md"))
+                .thenReturn(new ConsoleAiApplicationService.KnowledgeDocument(
+                        "06-failure-root-causes.md", "失败根因", "# 失败根因"));
         mockMvc.perform(get("/api/console/ai/knowledge/06-failure-root-causes.md"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
@@ -97,6 +102,8 @@ class ConsoleAiControllerTest {
 
         when(requestMetadataResolver.responseMeta())
                 .thenReturn(new ResponseMeta("req-nf", "trace-nf", BatchDateTimeSupport.utcNow()));
+        when(applicationService.knowledgeDocument("..secret.md"))
+                .thenThrow(BizException.of(ResultCode.NOT_FOUND, "error.common.not_found"));
         mockMvc.perform(get("/api/console/ai/knowledge/..secret.md")).andExpect(status().isNotFound());
     }
 

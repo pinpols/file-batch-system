@@ -53,7 +53,6 @@ import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiImag
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiStreamRegistry;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiStreamRegistry.Registration;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiChatResponse;
-import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.ConsoleAiKnowledgeBase;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 import io.github.pinpols.batch.console.support.web.ConsoleRequestMetadata;
@@ -114,11 +113,10 @@ public class ConsoleAiController {
 
     /** 只读获取单篇内置知识库 Markdown 文档（用于前端参考来源点击渲染查阅）。 */
     @GetMapping("/knowledge/{source}")
-    public CommonResponse<ConsoleAiKnowledgeBase.KnowledgeDocument> knowledgeDocument(@PathVariable String source) {
+    public CommonResponse<ConsoleAiApplicationService.KnowledgeDocument> knowledgeDocument(
+            @PathVariable String source) {
         authorizationService.assertAllowed();
-        ConsoleAiKnowledgeBase.KnowledgeDocument document = ConsoleAiKnowledgeBase.loadDocument(aiProperties, source)
-                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "error.common.not_found"));
-        return responseFactory.success(document);
+        return responseFactory.success(applicationService.knowledgeDocument(source));
     }
 
     @PostMapping(value = "/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

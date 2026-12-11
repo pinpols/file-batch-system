@@ -67,6 +67,24 @@ class ConsoleAiKnowledgeBaseTest {
     }
 
     @Test
+    @DisplayName("知识文档源名:合法 Markdown 可读取,路径穿越与非白名单字符返回空")
+    void shouldLoadKnowledgeDocumentSafely() {
+        ConsoleAiProperties properties = new ConsoleAiProperties();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "../secret.md"))
+                .isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "..secret.md"))
+                .isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "06-failure-root-causes.md"))
+                .isPresent()
+                .get()
+                .satisfies(document -> {
+                    assertThat(document.source()).isEqualTo("06-failure-root-causes.md");
+                    assertThat(document.title()).isNotBlank();
+                    assertThat(document.content()).isNotBlank();
+                });
+    }
+
+    @Test
     @DisplayName("知识检索:域内查询返回按得分降序的片段,且来源为文档")
     void shouldReturnRankedSnippets_whenQueryInDomain() {
         ConsoleAiKnowledgeBase base =

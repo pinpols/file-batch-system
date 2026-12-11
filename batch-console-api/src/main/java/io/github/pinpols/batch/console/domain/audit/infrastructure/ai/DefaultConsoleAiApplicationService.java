@@ -690,6 +690,14 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
     }
 
     @Override
+    public ConsoleAiApplicationService.KnowledgeDocument knowledgeDocument(String source) {
+        return ConsoleAiKnowledgeBase.loadDocument(aiProperties, source)
+                .map(document -> new ConsoleAiApplicationService.KnowledgeDocument(
+                        document.source(), document.title(), document.content()))
+                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "error.common.not_found"));
+    }
+
+    @Override
     public ConsoleAiApplicationService.AiCostSummary costSummary(String tenantId, YearMonth month) {
         assertTenantIdentity(tenantId);
         ConsoleAiCostService.CostSummary summary = costService.summary(tenantId, month);
