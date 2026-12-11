@@ -135,6 +135,9 @@ class DefaultConsoleAiApplicationServiceTest {
     private ObjectProvider<ConsoleClusterDiagnosticService> diagnosticServiceProvider;
 
     @Mock
+    private ObjectProvider<ConsoleAiObjectContextResolver> objectContextResolverProvider;
+
+    @Mock
     private SlidingWindowRateLimiter rateLimiter;
 
     @Mock
@@ -171,6 +174,7 @@ class DefaultConsoleAiApplicationServiceTest {
                 knowledgeBase,
                 queryServiceProvider,
                 diagnosticServiceProvider,
+                objectContextResolverProvider,
                 rateLimiter,
                 dateTimeSupport,
                 aiMetrics,

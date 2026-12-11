@@ -102,7 +102,12 @@ public class ConsoleAiController {
     @GetMapping("/capabilities")
     public CommonResponse<ConsoleAiCapabilities> capabilities() {
         authorizationService.assertAllowed();
-        return responseFactory.success(imageService.capabilities());
+        ConsoleAiCapabilities capabilities = imageService.capabilities();
+        if (capabilities.imageInput() && !authorizationService.isImageUploadAllowed()) {
+            capabilities = new ConsoleAiCapabilities(
+                    false, capabilities.maxImages(), capabilities.maxImageBytes(), capabilities.maxTotalBytes());
+        }
+        return responseFactory.success(capabilities);
     }
 
     @PostMapping(value = "/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -111,7 +116,7 @@ public class ConsoleAiController {
             @RequestParam UUID clientAttachmentId,
             @RequestParam("file") MultipartFile file)
             throws IOException {
-        authorizationService.assertAllowed();
+        authorizationService.assertImageUploadAllowed();
         ConsoleAiAttachmentUseCase.AttachmentView attachment = imageService.upload(clientAttachmentId, file);
         return responseFactory.success(attachment);
     }

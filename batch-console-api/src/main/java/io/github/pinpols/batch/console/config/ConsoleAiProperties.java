@@ -182,6 +182,7 @@ public class ConsoleAiProperties {
                 || image.getDraftRetentionHours() > 168
                 || image.getReservationTokensPerImage() < 1
                 || image.getUploadLimitPerMinute() < 1
+                || image.getUploadLimitPerDay() < 0
                 || image.getMaxDraftsPerUser() < image.getMaxImages()
                 || image.getMaxDraftBytesPerUser() < image.getMaxTotalBytes()
                 || image.getMaxRetainedBytesPerUser() < image.getMaxDraftBytesPerUser()
@@ -269,6 +270,12 @@ public class ConsoleAiProperties {
         private int draftRetentionHours = 24;
         private int reservationTokensPerImage = 65_536;
         private int uploadLimitPerMinute = 12;
+        /** 单用户单日图片上传硬上限；0 表示仅受分钟限流和草稿上限约束，默认 20 防刷视觉 Token。 */
+        private int uploadLimitPerDay = 20;
+        /** 允许自由上传图片的角色白名单；为空时回退至 AI 基础访问白名单。 */
+        private List<String> allowedAuthorities =
+                new ArrayList<>(List.of("ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_TENANT_ADMIN"));
+
         private int maxDraftsPerUser = 16;
         private long maxDraftBytesPerUser = 48L * 1024 * 1024;
         private long maxRetainedBytesPerUser = 256L * 1024 * 1024;

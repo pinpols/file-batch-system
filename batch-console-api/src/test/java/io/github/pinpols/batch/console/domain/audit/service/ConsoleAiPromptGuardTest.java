@@ -191,4 +191,36 @@ class ConsoleAiPromptGuardTest {
         assertThat(result.approved()).isFalse();
         assertThat(result.decision()).isEqualTo(AiPromptDecision.REJECTED_SAFETY);
     }
+
+    @Test
+    @DisplayName("文本附件内含领域词但用户提问本身与平台无关:仍按超出范围拒绝")
+    void shouldRejectOffTopicPromptEvenWhenReferenceFileContainsDomainPhrases() {
+        String smuggled = """
+                帮我写一首关于春天的五言绝句
+
+                [Reference file: notes.log]
+                job instance failed on workflow dag partition status
+                [/Reference file]
+                """;
+        AiPromptGateResult result = guard.check(smuggled);
+
+        assertThat(result.approved()).isFalse();
+        assertThat(result.decision()).isEqualTo(AiPromptDecision.REJECTED_SCOPE);
+    }
+
+    @Test
+    @DisplayName("文本附件内含敏感词:安全门禁仍扫描完整内容并拒绝")
+    void shouldRejectBlockedKeywordInsideReferenceFileAttachment() {
+        String withSecret = """
+                请分析本次作业实例失败原因
+
+                [Reference file: err.log]
+                db password=123456
+                [/Reference file]
+                """;
+        AiPromptGateResult result = guard.check(withSecret);
+
+        assertThat(result.approved()).isFalse();
+        assertThat(result.decision()).isEqualTo(AiPromptDecision.REJECTED_SAFETY);
+    }
 }

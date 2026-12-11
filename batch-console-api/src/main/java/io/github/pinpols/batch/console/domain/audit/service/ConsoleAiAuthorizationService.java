@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.domain.audit.service;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -47,6 +48,36 @@ public class ConsoleAiAuthorizationService implements ConsoleCapabilityProvider 
                     ResultCode.FORBIDDEN.detailKey(),
                     CommonErrorMessages.AI_ASSISTANT_ACCESS_NOT_GRANTED);
         }
+    }
+
+    /** 校验图片上传角色护栏：先满足 AI 基础访问权限，再核对图片允许角色白名单。 */
+    public void assertImageUploadAllowed() {
+        assertAllowed();
+        if (!isImageUploadAllowed()) {
+            throw BizException.of(
+                    ResultCode.FORBIDDEN,
+                    ResultCode.FORBIDDEN.detailKey(),
+                    CommonErrorMessages.AI_ASSISTANT_ACCESS_NOT_GRANTED);
+        }
+    }
+
+    /** 当前登录主体是否被允许自由上传图片附件（未配置图片角色白名单时沿用基础 AI 权限）。 */
+    public boolean isImageUploadAllowed() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+            return false;
+        }
+        Set<String> userAuthorities = authorities(authentication.getAuthorities());
+        if (!properties.isEnabled() || !isIdentityAllowed(authentication.getName(), userAuthorities)) {
+            return false;
+        }
+        List<String> allowedImageAuthorities = properties.getImage().getAllowedAuthorities();
+        if (allowedImageAuthorities == null || allowedImageAuthorities.isEmpty()) {
+            return true;
+        }
+        return allowedImageAuthorities.stream().anyMatch(userAuthorities::contains);
     }
 
     @Override
