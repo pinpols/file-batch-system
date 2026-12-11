@@ -17,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import io.github.pinpols.batch.common.constants.CommonErrorMessages;
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
+import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
 import io.github.pinpols.batch.console.shared.security.ConsoleCapabilityProvider;
 
@@ -74,7 +75,7 @@ public class ConsoleAiAuthorizationService implements ConsoleCapabilityProvider 
             return false;
         }
         List<String> allowedImageAuthorities = properties.getImage().getAllowedAuthorities();
-        if (allowedImageAuthorities == null || allowedImageAuthorities.isEmpty()) {
+        if (EmptyValues.isEmpty(allowedImageAuthorities)) {
             return true;
         }
         return allowedImageAuthorities.stream().anyMatch(userAuthorities::contains);

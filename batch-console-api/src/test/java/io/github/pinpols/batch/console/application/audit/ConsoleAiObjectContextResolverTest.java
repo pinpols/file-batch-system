@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.console.domain.audit.infrastructure.ai;
+package io.github.pinpols.batch.console.application.audit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;

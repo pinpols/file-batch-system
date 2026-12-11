@@ -61,6 +61,7 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.Hashes;
 import io.github.pinpols.batch.common.utils.IdGenerator;
 import io.github.pinpols.batch.common.utils.Preconditions;
+import io.github.pinpols.batch.console.application.audit.ConsoleAiObjectContextResolver;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
 import io.github.pinpols.batch.console.application.contract.request.auth.AiChatRequest;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
@@ -1176,12 +1177,11 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         }
         ConsoleClusterDiagnosticService diagnosticService = diagnosticServiceProvider.getIfAvailable();
         ConsoleAiObjectContextResolver resolver = objectContextResolverProvider.getIfAvailable();
-        return new ConsoleAiTools(
-                tenantId,
-                queryService,
-                diagnosticService,
-                resolver == null ? null : resolver.workflowExecutionQueryService(),
-                aiProperties.getTools().getMaxRows());
+        int maxRows = aiProperties.getTools().getMaxRows();
+        if (resolver != null) {
+            return resolver.createTools(tenantId, queryService, diagnosticService, maxRows);
+        }
+        return new ConsoleAiTools(tenantId, queryService, diagnosticService, maxRows);
     }
 
     private String buildSystemPrompt(List<ConsoleAiKnowledgeBase.Snippet> snippets, boolean toolsEnabled) {

@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.console.domain.audit.infrastructure.ai;
+package io.github.pinpols.batch.console.application.audit;
 
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -22,6 +22,7 @@ import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.contract.request.auth.AiPageContextRequest;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
+import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiDiagnosisActionResponse;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiDiagnosisEvidenceResponse;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiDiagnosisSummaryResponse;
@@ -34,14 +35,13 @@ import io.github.pinpols.batch.console.domain.workflow.application.WorkflowExecu
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowExecutionProgressResponse;
 
 /**
- * 服务端对象级页面上下文解析器：仅接受白名单对象类型（WORKFLOW_RUN / JOB_INSTANCE），
- * 严格使用当前认证租户通过只读查询服务二次校验并拉取实态快照，生成：
- * 1) 注入模型提示词的精简客观事实；2) 随 AiChatResponse 返回的结构化诊断摘要。
- * 跨租户或不存在的对象统一静默返回 empty，不泄露对象存在性。
+ * 服务端跨限界上下文 AI 对象级上下文解析器（位于 application.audit 协调层）：
+ * 仅接受白名单对象类型（WORKFLOW_RUN / JOB_INSTANCE / DEAD_LETTER），严格使用当前认证租户通过只读服务
+ * 二次校验并拉取实态快照；跨租户或不存在对象统一静默返回 empty，不泄露对象存在性。
  */
 @Component
 @RequiredArgsConstructor
-class ConsoleAiObjectContextResolver {
+public class ConsoleAiObjectContextResolver {
 
     private static final String OBJECT_WORKFLOW_RUN = "WORKFLOW_RUN";
     private static final String OBJECT_JOB_INSTANCE = "JOB_INSTANCE";
@@ -59,9 +59,19 @@ class ConsoleAiObjectContextResolver {
     private final ObjectProvider<WorkflowExecutionQueryService> workflowExecutionQueryServiceProvider;
     private final ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider;
 
-    record ResolvedObjectContext(String promptSnapshot, AiDiagnosisSummaryResponse diagnosis) {}
+    public record ResolvedObjectContext(String promptSnapshot, AiDiagnosisSummaryResponse diagnosis) {}
 
-    Optional<ResolvedObjectContext> resolve(
+    /** 在应用协调层装配租户绑定工具集，避免 audit 领域层直接引用 workflow 上下文。 */
+    public ConsoleAiTools createTools(
+            String tenantId,
+            ConsoleQueryApplicationService queryService,
+            ConsoleClusterDiagnosticService diagnosticService,
+            int maxRows) {
+        WorkflowExecutionQueryService workflowService = workflowExecutionQueryServiceProvider.getIfAvailable();
+        return new ConsoleAiTools(tenantId, queryService, diagnosticService, workflowService, maxRows);
+    }
+
+    public Optional<ResolvedObjectContext> resolve(
             String tenantId, AiPageContextRequest pageContext, Map<String, Object> legacyContext) {
         if (EmptyValues.isBlank(tenantId)) {
             return Optional.empty();
@@ -88,10 +98,6 @@ class ConsoleAiObjectContextResolver {
         return Optional.empty();
     }
 
-    WorkflowExecutionQueryService workflowExecutionQueryService() {
-        return workflowExecutionQueryServiceProvider.getIfAvailable();
-    }
-
     private Optional<ResolvedObjectContext> resolveWorkflowRun(String tenantId, long runId) {
         WorkflowExecutionQueryService service = workflowExecutionQueryServiceProvider.getIfAvailable();
         if (service == null) {
@@ -101,7 +107,6 @@ class ConsoleAiObjectContextResolver {
         try {
             progress = service.progress(tenantId, runId);
         } catch (BizException ex) {
-            // 跨租户或不存在的对象统一静默降级，不泄露对象存在性。
             return Optional.empty();
         }
         if (progress == null || !tenantId.equals(progress.tenantId())) {
@@ -117,11 +122,12 @@ class ConsoleAiObjectContextResolver {
         List<AiDiagnosisEvidenceResponse> evidences = buildWorkflowEvidences(progress, classified, collectedAt);
         List<AiDiagnosisActionResponse> actions = buildWorkflowActions(progress, classified, impactedCount);
 
+        String runIdText = String.valueOf(progress.workflowRunId());
         String bizDate = progress.bizDate() == null ? null : progress.bizDate().toString();
         AiDiagnosisSummaryResponse diagnosis = new AiDiagnosisSummaryResponse(
                 classified.category(),
                 OBJECT_WORKFLOW_RUN,
-                String.valueOf(progress.workflowRunId()),
+                runIdText,
                 bizDate,
                 progress.runStatus(),
                 classified.blockedLabels(),
@@ -131,6 +137,8 @@ class ConsoleAiObjectContextResolver {
                 evidences,
                 actions);
 
+        String blockedText =
+                EmptyValues.isEmpty(classified.blockedLabels()) ? "-" : String.join(", ", classified.blockedLabels());
         String snapshot = """
                 objectType=WORKFLOW_RUN workflowRunId=%s workflowDefinitionId=%s bizDate=%s runStatus=%s collectedAt=%s
                 category=%s blockedNodes=%s impactedDownstreamCount=%s
@@ -142,7 +150,7 @@ class ConsoleAiObjectContextResolver {
                 progress.runStatus(),
                 collectedAt,
                 classified.category(),
-                classified.blockedLabels().isEmpty() ? "-" : String.join(", ", classified.blockedLabels()),
+                blockedText,
                 impactedCount,
                 classified.reason()).stripTrailing();
         return Optional.of(new ResolvedObjectContext(snapshot, diagnosis));
@@ -184,29 +192,35 @@ class ConsoleAiObjectContextResolver {
             reason = "作业 " + instance.jobCode() + " 正在执行中（" + status + "）";
         }
 
+        String instanceIdText = String.valueOf(instance.id());
+        String traceId = instance.traceId();
         List<AiDiagnosisEvidenceResponse> evidences = new ArrayList<>();
-        evidences.add(new AiDiagnosisEvidenceResponse(
-                "JOB_INSTANCE", String.valueOf(instance.id()), "作业实例 #" + instance.id(), collectedAt));
-        if (EmptyValues.hasText(instance.traceId())) {
-            evidences.add(new AiDiagnosisEvidenceResponse(
-                    "TRACE", instance.traceId(), "链路 " + instance.traceId(), collectedAt));
+        AiDiagnosisEvidenceResponse jobEvidence = new AiDiagnosisEvidenceResponse(
+                OBJECT_JOB_INSTANCE, instanceIdText, "作业实例 #" + instanceIdText, collectedAt);
+        evidences.add(jobEvidence);
+        if (EmptyValues.hasText(traceId)) {
+            AiDiagnosisEvidenceResponse traceEvidence =
+                    new AiDiagnosisEvidenceResponse("TRACE", traceId, "链路 " + traceId, collectedAt);
+            evidences.add(traceEvidence);
         }
 
         List<AiDiagnosisActionResponse> actions = new ArrayList<>();
-        if (EmptyValues.hasText(instance.traceId())) {
-            actions.add(new AiDiagnosisActionResponse(
-                    ACTION_NAVIGATE, "TRACE", instance.traceId(), "查看执行链路/日志", null, STATUS_CONFIRMED));
+        if (EmptyValues.hasText(traceId)) {
+            AiDiagnosisActionResponse traceAction = new AiDiagnosisActionResponse(
+                    ACTION_NAVIGATE, "TRACE", traceId, "查看执行链路/日志", null, STATUS_CONFIRMED);
+            actions.add(traceAction);
         }
         if ("STEP_FAILED".equals(category)) {
-            actions.add(new AiDiagnosisActionResponse(
-                    ACTION_NAVIGATE, "DEAD_LETTER", null, "核查关联死信/Outbox", null, STATUS_CONFIRMED));
+            AiDiagnosisActionResponse dlqAction = new AiDiagnosisActionResponse(
+                    ACTION_NAVIGATE, OBJECT_DEAD_LETTER, null, "核查关联死信/Outbox", null, STATUS_CONFIRMED);
+            actions.add(dlqAction);
         }
 
         String bizDate = instance.bizDate() == null ? null : instance.bizDate().toString();
         AiDiagnosisSummaryResponse diagnosis = new AiDiagnosisSummaryResponse(
                 category,
                 OBJECT_JOB_INSTANCE,
-                String.valueOf(instance.id()),
+                instanceIdText,
                 bizDate,
                 status,
                 List.of(instance.jobCode()),
@@ -228,7 +242,7 @@ class ConsoleAiObjectContextResolver {
                 status,
                 EmptyValues.hasText(instance.failureClass()) ? instance.failureClass() : "-",
                 EmptyValues.hasText(instance.queueCode()) ? instance.queueCode() : "-",
-                EmptyValues.hasText(instance.traceId()) ? instance.traceId() : "-",
+                EmptyValues.hasText(traceId) ? traceId : "-",
                 collectedAt,
                 category,
                 reason,
@@ -254,41 +268,46 @@ class ConsoleAiObjectContextResolver {
         if (page == null || EmptyValues.isEmpty(page.items())) {
             return Optional.empty();
         }
+        Long targetId = Long.valueOf(deadLetterId);
         ConsoleDeadLetterTaskResponse task = page.items().stream()
-                .filter(item -> item != null
-                        && Long.valueOf(deadLetterId).equals(item.id())
-                        && tenantId.equals(item.tenantId()))
+                .filter(item -> item != null && targetId.equals(item.id()) && tenantId.equals(item.tenantId()))
                 .findFirst()
                 .orElse(null);
         if (task == null) {
             return Optional.empty();
         }
         Instant collectedAt = Instant.now();
+        String taskIdText = String.valueOf(task.id());
         String status = EmptyValues.hasText(task.replayStatus()) ? task.replayStatus() : "PENDING";
         String errorClass = EmptyValues.hasText(task.errorClass()) ? task.errorClass() : "-";
         String deadLetterReason = truncate(task.deadLetterReason(), MAX_LOG_MESSAGE_CHARS);
-        String reason = "死信任务 #" + task.id() + "（" + task.sourceType() + "）错误类=" + errorClass + "：" + deadLetterReason;
+        String reason = "死信任务 #" + taskIdText + "（" + task.sourceType() + "）错误类=" + errorClass + "：" + deadLetterReason;
 
+        String traceId = task.traceId();
         List<AiDiagnosisEvidenceResponse> evidences = new ArrayList<>();
-        evidences.add(new AiDiagnosisEvidenceResponse(
-                OBJECT_DEAD_LETTER, String.valueOf(task.id()), "死信任务 #" + task.id(), collectedAt));
-        if (EmptyValues.hasText(task.traceId())) {
-            evidences.add(
-                    new AiDiagnosisEvidenceResponse("TRACE", task.traceId(), "链路 " + task.traceId(), collectedAt));
+        AiDiagnosisEvidenceResponse dlqEvidence =
+                new AiDiagnosisEvidenceResponse(OBJECT_DEAD_LETTER, taskIdText, "死信任务 #" + taskIdText, collectedAt);
+        evidences.add(dlqEvidence);
+        if (EmptyValues.hasText(traceId)) {
+            AiDiagnosisEvidenceResponse traceEvidence =
+                    new AiDiagnosisEvidenceResponse("TRACE", traceId, "链路 " + traceId, collectedAt);
+            evidences.add(traceEvidence);
         }
 
         List<AiDiagnosisActionResponse> actions = new ArrayList<>();
-        if (EmptyValues.hasText(task.traceId())) {
-            actions.add(new AiDiagnosisActionResponse(
-                    ACTION_NAVIGATE, "TRACE", task.traceId(), "查看执行链路/日志", null, STATUS_CONFIRMED));
+        if (EmptyValues.hasText(traceId)) {
+            AiDiagnosisActionResponse traceAction = new AiDiagnosisActionResponse(
+                    ACTION_NAVIGATE, "TRACE", traceId, "查看执行链路/日志", null, STATUS_CONFIRMED);
+            actions.add(traceAction);
         }
-        actions.add(new AiDiagnosisActionResponse(
-                ACTION_NAVIGATE, OBJECT_DEAD_LETTER, String.valueOf(task.id()), "打开死信详情与重放", null, STATUS_CONFIRMED));
+        AiDiagnosisActionResponse replayAction = new AiDiagnosisActionResponse(
+                ACTION_NAVIGATE, OBJECT_DEAD_LETTER, taskIdText, "打开死信详情与重放", null, STATUS_CONFIRMED);
+        actions.add(replayAction);
 
         AiDiagnosisSummaryResponse diagnosis = new AiDiagnosisSummaryResponse(
                 "DEAD_LETTER_TASK",
                 OBJECT_DEAD_LETTER,
-                String.valueOf(task.id()),
+                taskIdText,
                 null,
                 status,
                 List.of(task.sourceType() + "#" + task.sourceId()),
@@ -308,7 +327,7 @@ class ConsoleAiObjectContextResolver {
                 status,
                 task.replayCount() == null ? 0 : task.replayCount(),
                 errorClass,
-                EmptyValues.hasText(task.traceId()) ? task.traceId() : "-",
+                EmptyValues.hasText(traceId) ? traceId : "-",
                 collectedAt,
                 deadLetterReason).stripTrailing();
         return Optional.of(new ResolvedObjectContext(snapshot, diagnosis));
@@ -336,14 +355,6 @@ class ConsoleAiObjectContextResolver {
         }
     }
 
-    private static String truncate(String value, int maxChars) {
-        if (!EmptyValues.hasText(value)) {
-            return "-";
-        }
-        String trimmed = value.trim();
-        return trimmed.length() <= maxChars ? trimmed : trimmed.substring(0, maxChars) + "...";
-    }
-
     private WorkflowClassification classifyWorkflow(
             WorkflowExecutionProgressResponse progress, List<WorkflowExecutionProgressResponse.NodeProgress> nodes) {
         List<WorkflowExecutionProgressResponse.NodeProgress> failed = new ArrayList<>();
@@ -363,7 +374,7 @@ class ConsoleAiObjectContextResolver {
                 pending.add(node);
             }
         }
-        if (!failed.isEmpty()) {
+        if (EmptyValues.isNotEmpty(failed)) {
             WorkflowExecutionProgressResponse.NodeProgress first = failed.get(0);
             String codeSuffix = EmptyValues.hasText(first.errorCode()) ? "（错误码 " + first.errorCode() + "）" : "";
             return new WorkflowClassification(
@@ -373,7 +384,7 @@ class ConsoleAiObjectContextResolver {
                     first.jobInstanceId(),
                     "节点 " + displayName(first) + " 执行失败" + codeSuffix);
         }
-        if (!unconfirmed.isEmpty()) {
+        if (EmptyValues.isNotEmpty(unconfirmed)) {
             WorkflowExecutionProgressResponse.NodeProgress first = unconfirmed.get(0);
             return new WorkflowClassification(
                     "RESULT_UNCONFIRMED",
@@ -382,7 +393,7 @@ class ConsoleAiObjectContextResolver {
                     first.jobInstanceId(),
                     "节点 " + displayName(first) + " 仍为 READY，但子作业已变为 " + first.jobInstanceStatus());
         }
-        if (!waiting.isEmpty()) {
+        if (EmptyValues.isNotEmpty(waiting)) {
             WorkflowExecutionProgressResponse.NodeProgress first = waiting.get(0);
             return new WorkflowClassification(
                     "UPSTREAM_DEPENDENCY",
@@ -391,15 +402,16 @@ class ConsoleAiObjectContextResolver {
                     first.jobInstanceId(),
                     "节点 " + displayName(first) + " 正在等待上游或跨日依赖满足");
         }
-        if (!pending.isEmpty() && !SUCCESS_STATUSES.contains(progress.runStatus())) {
-            List<WorkflowExecutionProgressResponse.NodeProgress> focus =
-                    pending.subList(0, Math.min(2, pending.size()));
+        if (EmptyValues.isNotEmpty(pending) && !SUCCESS_STATUSES.contains(progress.runStatus())) {
+            int maxCount = Math.min(2, pending.size());
+            List<WorkflowExecutionProgressResponse.NodeProgress> focus = pending.subList(0, maxCount);
+            String firstName = displayName(focus.get(0));
             return new WorkflowClassification(
                     "NOT_STARTED",
                     nodeCodes(focus),
                     nodeLabels(focus),
                     null,
-                    "节点 " + displayName(focus.get(0)) + " 尚未产生执行尝试，需核查文件、依赖或队列");
+                    "节点 " + firstName + " 尚未产生执行尝试，需核查文件、依赖或队列");
         }
         if (SUCCESS_STATUSES.contains(progress.runStatus())) {
             return new WorkflowClassification(
@@ -412,21 +424,25 @@ class ConsoleAiObjectContextResolver {
     private List<AiDiagnosisEvidenceResponse> buildWorkflowEvidences(
             WorkflowExecutionProgressResponse progress, WorkflowClassification classified, Instant collectedAt) {
         List<AiDiagnosisEvidenceResponse> list = new ArrayList<>();
-        list.add(new AiDiagnosisEvidenceResponse(
-                "WORKFLOW_RUN",
-                String.valueOf(progress.workflowRunId()),
-                "工作流运行 #" + progress.workflowRunId(),
-                collectedAt));
-        if (classified.primaryJobInstanceId() != null) {
-            list.add(new AiDiagnosisEvidenceResponse(
-                    "JOB_INSTANCE",
-                    String.valueOf(classified.primaryJobInstanceId()),
-                    "关联作业实例 #" + classified.primaryJobInstanceId(),
-                    collectedAt));
+        String runIdText = String.valueOf(progress.workflowRunId());
+        AiDiagnosisEvidenceResponse runEvidence =
+                new AiDiagnosisEvidenceResponse(OBJECT_WORKFLOW_RUN, runIdText, "工作流运行 #" + runIdText, collectedAt);
+        list.add(runEvidence);
+
+        Long primaryJobId = classified.primaryJobInstanceId();
+        if (primaryJobId != null) {
+            String jobIdText = String.valueOf(primaryJobId);
+            AiDiagnosisEvidenceResponse jobEvidence = new AiDiagnosisEvidenceResponse(
+                    OBJECT_JOB_INSTANCE, jobIdText, "关联作业实例 #" + jobIdText, collectedAt);
+            list.add(jobEvidence);
         }
-        if (progress.workflowDefinitionId() != null) {
-            list.add(new AiDiagnosisEvidenceResponse(
-                    "WORKFLOW_DAG", String.valueOf(progress.workflowDefinitionId()), "完整工作流 DAG", collectedAt));
+
+        Long defId = progress.workflowDefinitionId();
+        if (defId != null) {
+            String defIdText = String.valueOf(defId);
+            AiDiagnosisEvidenceResponse dagEvidence =
+                    new AiDiagnosisEvidenceResponse("WORKFLOW_DAG", defIdText, "完整工作流 DAG", collectedAt);
+            list.add(dagEvidence);
         }
         return List.copyOf(list);
     }
@@ -434,48 +450,47 @@ class ConsoleAiObjectContextResolver {
     private List<AiDiagnosisActionResponse> buildWorkflowActions(
             WorkflowExecutionProgressResponse progress, WorkflowClassification classified, int impactedCount) {
         List<AiDiagnosisActionResponse> actions = new ArrayList<>();
-        if ("NODE_FAILED".equals(classified.category()) && classified.primaryJobInstanceId() != null) {
-            actions.add(new AiDiagnosisActionResponse(
-                    ACTION_NAVIGATE,
-                    "JOB_INSTANCE",
-                    String.valueOf(classified.primaryJobInstanceId()),
-                    "打开失败作业实例 #" + classified.primaryJobInstanceId(),
-                    null,
-                    STATUS_CONFIRMED));
-            actions.add(new AiDiagnosisActionResponse(
-                    ACTION_NAVIGATE, "DEAD_LETTER", null, "核查关联死信/Outbox", null, STATUS_CONFIRMED));
+        Long primaryJobId = classified.primaryJobInstanceId();
+        if ("NODE_FAILED".equals(classified.category()) && primaryJobId != null) {
+            String jobIdText = String.valueOf(primaryJobId);
+            AiDiagnosisActionResponse openJob = new AiDiagnosisActionResponse(
+                    ACTION_NAVIGATE, OBJECT_JOB_INSTANCE, jobIdText, "打开失败作业实例 #" + jobIdText, null, STATUS_CONFIRMED);
+            actions.add(openJob);
+            AiDiagnosisActionResponse openDlq = new AiDiagnosisActionResponse(
+                    ACTION_NAVIGATE, OBJECT_DEAD_LETTER, null, "核查关联死信/Outbox", null, STATUS_CONFIRMED);
+            actions.add(openDlq);
         } else if ("UPSTREAM_DEPENDENCY".equals(classified.category())) {
-            actions.add(new AiDiagnosisActionResponse(
-                    ACTION_NAVIGATE, "DEPENDENCY_WAIT", null, "核查依赖等待与调度快照", null, STATUS_CONFIRMED));
+            AiDiagnosisActionResponse depWait = new AiDiagnosisActionResponse(
+                    ACTION_NAVIGATE, "DEPENDENCY_WAIT", null, "核查依赖等待与调度快照", null, STATUS_CONFIRMED);
+            actions.add(depWait);
         } else if ("RESULT_UNCONFIRMED".equals(classified.category())) {
-            actions.add(new AiDiagnosisActionResponse(
-                    ACTION_NAVIGATE, "OUTBOX", null, "核查 Outbox 结果回报队列", null, STATUS_CONFIRMED));
+            AiDiagnosisActionResponse outbox = new AiDiagnosisActionResponse(
+                    ACTION_NAVIGATE, "OUTBOX", null, "核查 Outbox 结果回报队列", null, STATUS_CONFIRMED);
+            actions.add(outbox);
         } else if ("NOT_STARTED".equals(classified.category())) {
-            actions.add(
-                    new AiDiagnosisActionResponse(ACTION_NAVIGATE, "FILES", null, "检查批次文件到达状态", null, "UNVERIFIED"));
+            AiDiagnosisActionResponse files =
+                    new AiDiagnosisActionResponse(ACTION_NAVIGATE, "FILES", null, "检查批次文件到达状态", null, "UNVERIFIED");
+            actions.add(files);
         }
-        if (!classified.blockedLabels().isEmpty()) {
+        if (EmptyValues.isNotEmpty(classified.blockedLabels())) {
             String focus = classified.blockedLabels().get(0);
-            actions.add(new AiDiagnosisActionResponse(
-                    "PROMPT",
-                    null,
-                    null,
-                    "分析「" + focus + "」影响面与恢复顺序",
-                    "基于工作流运行 #"
-                            + progress.workflowRunId()
-                            + " 中节点「"
-                            + focus
-                            + "」的当前状态（影响 "
-                            + impactedCount
-                            + " 个下游节点），给出安全核查与恢复步骤。",
-                    STATUS_CONFIRMED));
+            String promptText = "基于工作流运行 #"
+                    + progress.workflowRunId()
+                    + " 中节点「"
+                    + focus
+                    + "」的当前状态（影响 "
+                    + impactedCount
+                    + " 个下游节点），给出安全核查与恢复步骤。";
+            AiDiagnosisActionResponse askImpact = new AiDiagnosisActionResponse(
+                    "PROMPT", null, null, "分析「" + focus + "」影响面与恢复顺序", promptText, STATUS_CONFIRMED);
+            actions.add(askImpact);
         }
         return List.copyOf(actions);
     }
 
     private static int countDownstreamNodes(
             List<String> startCodes, List<WorkflowExecutionProgressResponse.Edge> edges) {
-        if (startCodes.isEmpty() || edges.isEmpty()) {
+        if (EmptyValues.isEmpty(startCodes) || EmptyValues.isEmpty(edges)) {
             return 0;
         }
         Map<String, List<String>> graph = new HashMap<>();
@@ -485,7 +500,7 @@ class ConsoleAiObjectContextResolver {
         Set<String> visited = new HashSet<>(startCodes);
         Queue<String> queue = new ArrayDeque<>(startCodes);
         int count = 0;
-        while (!queue.isEmpty()) {
+        while (EmptyValues.isNotEmpty(queue)) {
             String current = queue.poll();
             for (String next : graph.getOrDefault(current, List.of())) {
                 if (visited.add(next)) {
@@ -545,6 +560,14 @@ class ConsoleAiObjectContextResolver {
         } catch (NumberFormatException ex) {
             return null;
         }
+    }
+
+    private static String truncate(String value, int maxChars) {
+        if (!EmptyValues.hasText(value)) {
+            return "-";
+        }
+        String trimmed = value.trim();
+        return trimmed.length() <= maxChars ? trimmed : trimmed.substring(0, maxChars) + "...";
     }
 
     private record WorkflowClassification(
