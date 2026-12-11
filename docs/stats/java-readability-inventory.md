@@ -7,7 +7,7 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3160 |
+| 生产 Java 源文件 | 3162 |
 | CGLIB 自注入类 | 0 |
 | `Map<String, Object>` 出现次数 | 2253 |
 | 含 Map 的源文件 | 424 |
@@ -16,7 +16,7 @@
 | `@SuppressWarnings` | 236 |
 | 含 suppression 的源文件 | 174 |
 | `@Configuration` 类 | 53 |
-| 大于等于 700 行的源文件 | 33 |
+| 大于等于 700 行的源文件 | 32 |
 | `PMD.ExcessiveParameterList` 显式例外 | 29 |
 
 ## 控制流（近似计数，仅作趋势）
@@ -25,7 +25,7 @@
 |---|---:|
 | `try` 语句 | 1512 |
 | `catch` 子句 | 1412 |
-| `catch (Exception/Throwable)` | 332 |
+| `catch (Exception/Throwable)` | 325 |
 | `else` 分支 | 410 |
 | `else if` 分支 | 129 |
 
@@ -34,7 +34,7 @@
 | 模块 | 生产 Java 文件 |
 |---|---:|
 | `batch-common` | 368 |
-| `batch-console-api` | 1287 |
+| `batch-console-api` | 1289 |
 | `batch-orchestrator` | 801 |
 | `batch-trigger` | 135 |
 | `batch-worker` | 464 |
@@ -80,7 +80,6 @@
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/workflow/WorkflowRunExecutionSnapshot.java` | 761 |
 | `batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultTaskExecutionWrapper.java` | 743 |
 | `batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/stage/format/AbstractExportFormat.java` | 728 |
-| `batch-console-api/src/main/java/io/github/pinpols/batch/console/application/observability/ConsoleSystemStatusService.java` | 725 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/application/observability/DefaultConsoleQueryApplicationService.java` | 714 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/workflow/DefaultWorkflowDagService.java` | 709 |
 
