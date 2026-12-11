@@ -7,6 +7,7 @@ API 契约发生变化时，请同步更新本文档与 [console-api.openapi.yam
 
 | 日期       | 变更摘要                                                                                                                                      |
 |------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| 2026-12-11 | **控制台系统状态**：`GET /api/console/system/status` 提供维护、依赖健康与近期状态事件。接口响应与字段以 OpenAPI 为准。 |
 | 2026-12-11 | **扩展** `POST /api/console/ai/chat/stream` SSE 事件契约：新增向后兼容的可选 `status` 事件（`{phase, step, targetType?, targetId?}`），在对象上下文解析、只读诊断工具调用与模型生成阶段推送进度，不影响 `started`/`delta`/`completed`/`failed` 既有语义，同步更新 OpenAPI。 |
 | 2026-12-11 | **新增** `GET /api/console/reports/excel/job-instances`、`/workflow-runs`、`/operation-audits`、`/alerts`：按租户及日期/状态参数导出作业运行实例、工作流运行、操作审计与告警事件 Excel；`operation-audits` 仅 `ADMIN_OR_TENANT_ADMIN_OR_AUDITOR` 可访问，同步更新 OpenAPI。 |
 | 2026-12-10 | **新增** `POST /api/console/scheduler/pause-tenant` 与 `POST /api/console/scheduler/resume-tenant`（`ADMIN_OR_TENANT_ADMIN`，按 `tenantId` 批量暂停/恢复租户触发器并记录操作审计），同步更新触发器代理 JSON 契约与 `menu.yml` 侧栏菜单结构。 |

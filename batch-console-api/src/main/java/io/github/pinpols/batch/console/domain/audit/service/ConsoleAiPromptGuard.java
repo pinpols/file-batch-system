@@ -28,7 +28,23 @@ public class ConsoleAiPromptGuard {
     private static final Pattern REFERENCE_FILE_BLOCK =
             Pattern.compile("(?s)\\R*\\[Reference file:[^\\r\\n]*]\\R.*?\\R\\[/Reference file]");
 
+    private static final Pattern FOLLOW_UP_PUNCTUATION = Pattern.compile("[.?!。？]$");
+    private static final Set<String> CONTEXTUAL_FOLLOW_UP_ZH =
+            Set.of("详细展开", "详细展开一下", "详细展开第一步怎么操作", "第一步怎么做", "第一步怎么操作", "下一步怎么做", "下一步怎么操作", "继续说明", "继续解释", "继续分析");
+    private static final Set<String> CONTEXTUAL_FOLLOW_UP_EN =
+            Set.of("please elaborate", "can you elaborate", "what is the next step", "what's the next step");
+
     private static final Set<String> SPECIFIC_DOMAIN_PHRASES = Set.of(
+            "batch system",
+            "batch platform",
+            "batch scheduling",
+            "批量系统",
+            "批量平台",
+            "作业失败",
+            "工作流依赖",
+            "工作流如何配置依赖",
+            "kafka 积压",
+            "服务状态和降级",
             "job instance",
             "job instances",
             "job_instance",
@@ -148,6 +164,14 @@ public class ConsoleAiPromptGuard {
                 AiPromptDecision.REJECTED_SCOPE,
                 AiPromptCategory.OUT_OF_SCOPE,
                 CommonErrorMessages.PROMPT_OUT_OF_SCOPE);
+    }
+
+    /** 续问只匹配完整正文，避免短句后追加其他话题或文本附件。 */
+    public boolean isContextualFollowUp(String prompt) {
+        String text = FOLLOW_UP_PUNCTUATION.matcher(prompt.trim()).replaceFirst("");
+        String chineseText = text.startsWith("请") ? text.substring(1) : text;
+        return CONTEXTUAL_FOLLOW_UP_ZH.contains(chineseText)
+                || CONTEXTUAL_FOLLOW_UP_EN.contains(text.toLowerCase(Locale.ROOT));
     }
 
     private static String stripReferenceFileBlocks(String normalized) {

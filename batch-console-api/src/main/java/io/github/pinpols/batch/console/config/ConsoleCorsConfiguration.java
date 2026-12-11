@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 
 import io.github.pinpols.batch.common.constants.CommonConstants;
 import io.github.pinpols.batch.common.utils.EmptyValues;
+import io.github.pinpols.batch.console.support.maintenance.MaintenanceModeFilter;
 
 /**
  * Console-API CORS 配置。
@@ -58,8 +59,13 @@ public class ConsoleCorsConfiguration {
                 CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER,
                 CommonConstants.DEFAULT_REQUEST_ID_HEADER,
                 "X-XSRF-TOKEN"));
-        cfg.setExposedHeaders(
-                List.of(CommonConstants.DEFAULT_REQUEST_ID_HEADER, CommonConstants.DEFAULT_TRACE_ID_HEADER));
+        cfg.setExposedHeaders(List.of(
+                CommonConstants.DEFAULT_REQUEST_ID_HEADER,
+                CommonConstants.DEFAULT_TRACE_ID_HEADER,
+                "X-Degraded-Source",
+                "X-Maintenance",
+                MaintenanceModeFilter.MAINTENANCE_VERSION_HEADER,
+                HttpHeaders.RETRY_AFTER));
         cfg.setAllowCredentials(true); // HttpOnly cookie 必需
         cfg.setMaxAge(PREFLIGHT_MAX_AGE_SECONDS);
         source.registerCorsConfiguration("/api/console/**", cfg);

@@ -223,4 +223,14 @@ class ConsoleAiPromptGuardTest {
         assertThat(result.approved()).isFalse();
         assertThat(result.decision()).isEqualTo(AiPromptDecision.REJECTED_SAFETY);
     }
+
+    @Test
+    @DisplayName("续问必须匹配完整短句，正文追加其他话题或附件时不走续问分支")
+    void shouldRecognizeOnlyStandaloneFollowUps() {
+        assertThat(guard.isContextualFollowUp("请详细展开第一步怎么操作？")).isTrue();
+        assertThat(guard.isContextualFollowUp("第一步怎么做")).isTrue();
+        assertThat(guard.isContextualFollowUp("请详细展开第一步怎么操作，再告诉我一份旅游攻略")).isFalse();
+        assertThat(guard.isContextualFollowUp("请详细展开\n[Reference file: notes.log]"))
+                .isFalse();
+    }
 }

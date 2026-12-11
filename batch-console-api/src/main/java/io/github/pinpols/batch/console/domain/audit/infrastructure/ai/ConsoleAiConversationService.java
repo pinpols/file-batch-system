@@ -34,6 +34,7 @@ import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiTurn
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiConversationEntity;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiTurnEntity;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiConversationMapper;
+import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiConversationMapper.TurnStatus;
 import io.github.pinpols.batch.console.domain.audit.param.ConsoleAiConversationAllocateTurnNoParam;
 import io.github.pinpols.batch.console.domain.audit.query.ConsoleAiConversationPageByOwnerQuery;
 import io.github.pinpols.batch.console.domain.audit.query.ConsoleAiConversationTurnsQuery;
@@ -285,6 +286,19 @@ public class ConsoleAiConversationService {
         } catch (DateTimeParseException exception) {
             throw BizException.of(ResultCode.INVALID_ARGUMENT, ResultCode.INVALID_ARGUMENT.detailKey());
         }
+    }
+
+    @Transactional(readOnly = true)
+    public boolean hasCompletedTurn(String tenantId, String ownerUserId, String conversationId) {
+        requireOwner(ownerUserId);
+        mapper.setTenantContext(tenantId);
+        if (mapper.selectActiveByOwner(tenantId, conversationId, ownerUserId) == null) {
+            return false;
+        }
+        List<String> completedStatuses = List.of(TurnStatus.COMPLETE.name());
+        List<ConsoleAiTurnEntity> completedTurns =
+                mapper.selectRecentTurnsByStatuses(tenantId, conversationId, 1, completedStatuses);
+        return EmptyValues.isNotEmpty(completedTurns);
     }
 
     @Transactional(readOnly = true)

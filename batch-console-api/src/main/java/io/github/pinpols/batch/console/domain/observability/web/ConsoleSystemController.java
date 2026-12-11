@@ -9,9 +9,11 @@ import org.springframework.web.bind.annotation.RestController;
 import lombok.RequiredArgsConstructor;
 
 import io.github.pinpols.batch.common.dto.CommonResponse;
+import io.github.pinpols.batch.console.application.contract.response.ConsoleSystemStatusResponse;
 import io.github.pinpols.batch.console.application.contract.response.CronPreviewResponse;
 import io.github.pinpols.batch.console.application.contract.response.MaintenanceStatusResponse;
 import io.github.pinpols.batch.console.application.observability.ConsoleMaintenanceApplicationService;
+import io.github.pinpols.batch.console.application.observability.ConsoleSystemStatusService;
 import io.github.pinpols.batch.console.domain.observability.application.CronPreviewService;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleSecurityExpressions;
 
@@ -22,6 +24,7 @@ import io.github.pinpols.batch.console.domain.rbac.support.ConsoleSecurityExpres
 public class ConsoleSystemController {
 
     private final ConsoleMaintenanceApplicationService maintenanceService;
+    private final ConsoleSystemStatusService systemStatusService;
     private final CronPreviewService cronPreviewService;
 
     /**
@@ -32,6 +35,19 @@ public class ConsoleSystemController {
     @GetMapping("/maintenance")
     public CommonResponse<MaintenanceStatusResponse> maintenanceStatus() {
         return CommonResponse.success(maintenanceService.status());
+    }
+
+    /**
+     * 平台服务状态总览：聚合控制面、执行器集群、基础设施与维护状态，对全部已登录角色只读开放。
+     *
+     * <p>维护期间同样由 {@code MaintenanceModeFilter} 白名单放行，便于用户在维护/故障期间查看实时恢复进展。
+     */
+    @GetMapping("/status")
+    @PreAuthorize(ConsoleSecurityExpressions.ANY_CONSOLE_ROLE)
+    public CommonResponse<ConsoleSystemStatusResponse> systemStatus(
+            @RequestParam(value = "tenantId", required = false) String tenantId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
+        return CommonResponse.success(systemStatusService.status(tenantId, refresh));
     }
 
     /**

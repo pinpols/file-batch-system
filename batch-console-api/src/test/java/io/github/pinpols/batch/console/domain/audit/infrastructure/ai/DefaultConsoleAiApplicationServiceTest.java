@@ -312,6 +312,29 @@ class DefaultConsoleAiApplicationServiceTest {
     }
 
     @Test
+    @DisplayName("续问只使用当前租户和当前用户已有的会话记录")
+    void shouldCheckStoredConversationBeforeApprovingFollowUp() {
+        String prompt = "请详细展开第一步怎么操作";
+        AiChatRequest followUp = request("tenant-1", prompt);
+        followUp.setSessionId("existing-session");
+        aiProperties.getPersistence().setEnabled(true);
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));
+        when(promptGuard.check(prompt))
+                .thenReturn(AiPromptGateResult.rejected(
+                        AiPromptDecision.REJECTED_SCOPE, AiPromptCategory.OUT_OF_SCOPE, "off-topic"));
+        when(promptGuard.isContextualFollowUp(prompt)).thenReturn(true);
+        when(conversationService.hasCompletedTurn("tenant-1", "operator-1", "existing-session"))
+                .thenReturn(false, true);
+        when(chatClientsProvider.getIfAvailable()).thenReturn(null);
+
+        assertThat(service.chat(followUp, "idem-1").getPromptDecision())
+                .isEqualTo(AiPromptDecision.REJECTED_SCOPE.code());
+        assertThatThrownBy(() -> service.chat(followUp, "idem-2"))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+    }
+
+    @Test
     @DisplayName("Prompt guard REJECTED_DISABLED → refusal 文案 disabled")
     void shouldReturnDisabledRefusal_whenDisabledRejected() {
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));

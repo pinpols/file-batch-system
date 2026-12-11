@@ -35,6 +35,7 @@ import io.github.pinpols.batch.common.service.BatchObjectCryptoService;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiTurnStartInput;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiConversationEntity;
+import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiTurnEntity;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiConversationMapper;
 import io.github.pinpols.batch.console.domain.audit.query.ConsoleAiConversationPageByOwnerQuery;
 
@@ -60,6 +61,25 @@ class ConsoleAiConversationServiceTest {
         properties.getPersistence().setEnabled(true);
         properties.getPersistence().setRetentionDays(30);
         service = new ConsoleAiConversationService(mapper, properties, cryptoService, attachmentService);
+    }
+
+    @Test
+    @DisplayName("续问历史只接受同租户同所有者的已完成轮次")
+    void shouldRequireOwnedConversationWithCompletedTurn() {
+        when(mapper.selectActiveByOwner("tenant-a", "conversation-a", "operator-b"))
+                .thenReturn(null);
+        when(mapper.selectActiveByOwner("tenant-a", "conversation-a", "operator-a"))
+                .thenReturn(new ConsoleAiConversationEntity());
+        when(mapper.selectRecentTurnsByStatuses("tenant-a", "conversation-a", 1, List.of("COMPLETE")))
+                .thenReturn(List.of())
+                .thenReturn(List.of(new ConsoleAiTurnEntity()));
+
+        assertThat(service.hasCompletedTurn("tenant-a", "operator-b", "conversation-a"))
+                .isFalse();
+        assertThat(service.hasCompletedTurn("tenant-a", "operator-a", "conversation-a"))
+                .isFalse();
+        assertThat(service.hasCompletedTurn("tenant-a", "operator-a", "conversation-a"))
+                .isTrue();
     }
 
     @Test
