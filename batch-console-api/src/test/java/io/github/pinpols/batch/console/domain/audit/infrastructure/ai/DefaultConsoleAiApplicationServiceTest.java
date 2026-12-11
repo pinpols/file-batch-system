@@ -14,9 +14,11 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -225,6 +227,59 @@ class DefaultConsoleAiApplicationServiceTest {
                 .isInstanceOf(BizException.class);
         verify(conversationService, never()).list(anyString(), anyString(), anyInt());
         verify(conversationService, never()).delete(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("会话分享:创建、列表、撤销与快照按当前租户和操作者委派")
+    void shouldDelegateConversationShareLifecycle() {
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req", "trace"));
+        Instant created = Instant.parse("2026-12-01T00:00:00Z");
+        OffsetDateTime expires = OffsetDateTime.parse("2026-12-08T00:00:00Z");
+        ConsoleAiConversationService.ShareView shareView = new ConsoleAiConversationService.ShareView(
+                "token1234567890abcdef", "conv-1", "年终复盘", "operator-1", 3L, created, expires);
+        when(conversationService.createShare("tenant-1", "operator-1", "conv-1", 7))
+                .thenReturn(shareView);
+
+        ConsoleAiApplicationService.ConversationShareSummary createdShare =
+                service.createShare("tenant-1", "operator-1", "conv-1", 7);
+        assertThat(createdShare.shareToken()).isEqualTo("token1234567890abcdef");
+        assertThat(createdShare.maxTurnNo()).isEqualTo(3L);
+
+        when(conversationService.listShares("tenant-1", "operator-1", "conv-1")).thenReturn(List.of(shareView));
+        assertThat(service.listShares("tenant-1", "operator-1", "conv-1"))
+                .extracting(ConsoleAiApplicationService.ConversationShareSummary::shareToken)
+                .containsExactly("token1234567890abcdef");
+
+        service.revokeShare("tenant-1", "operator-1", "conv-1", "token1234567890abcdef");
+        verify(conversationService).revokeShare("tenant-1", "operator-1", "conv-1", "token1234567890abcdef");
+
+        when(conversationService.getSharedConversation("tenant-1", "token1234567890abcdef"))
+                .thenReturn(new ConsoleAiConversationService.SharedConversationView(
+                        "token1234567890abcdef",
+                        "tenant-1",
+                        "年终复盘",
+                        "operator-1",
+                        created,
+                        expires,
+                        List.of(new ConsoleAiConversationService.TurnView(
+                                1L,
+                                null,
+                                "v1",
+                                "问题",
+                                "回答",
+                                "COMPLETE",
+                                "APPROVED",
+                                "model",
+                                1,
+                                2,
+                                BigDecimal.ONE,
+                                created,
+                                created))));
+        ConsoleAiApplicationService.SharedConversationDetail detail =
+                service.sharedConversation("tenant-1", "token1234567890abcdef");
+        assertThat(detail.turns()).hasSize(1);
+        assertThat(detail.turns().get(0).prompt()).isEqualTo("问题");
+        assertThat(detail.turns().get(0).status()).isEqualTo("COMPLETE");
     }
 
     private static AiChatRequest request(String tenantId, String prompt) {
