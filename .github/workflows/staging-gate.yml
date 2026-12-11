@@ -253,9 +253,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/e2e-maven-deps.tar.zst
           key: ${{ needs.e2e-maven-prepare.outputs.deps-cache-key }}
-          # 键未变化时精确命中；pom 变化时退到最近一次可用缓存，缺的依赖由 Maven 补齐。
-          restore-keys: |
-            ${{ needs.e2e-maven-prepare.outputs.deps-cache-prefix }}
+          # 恢复用例离线打包，必须使用准备任务预热的精确依赖清单。
+          fail-on-cache-miss: true
 
       - name: Download project Maven artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -268,6 +267,10 @@ jobs:
         env:
           DEPS_CACHE_HIT: ${{ steps.deps-cache.outputs.cache-hit }}
         run: |
+          if [[ "$DEPS_CACHE_HIT" != true ]]; then
+            echo "::error::E2E 分片缺少准备任务产生的精确 Maven 缓存。"
+            exit 1
+          fi
           started=$(date +%s%N)
           project_bytes=$(stat -c%s "$RUNNER_TEMP/e2e-maven-project.tar.zst")
           deps_bytes=$(stat -c%s "$RUNNER_TEMP/e2e-maven-deps.tar.zst")

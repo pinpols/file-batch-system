@@ -1,5 +1,10 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-11 后端全量门禁
+
+- 全量门禁和手动 Staging Gate 的 Maven 缓存键纳入镜像配置与预热步骤。冷缓存准备阶段打包五类 Worker，分片只接受精确缓存键，避免恢复测试在启动 Worker 前因离线依赖缺失失败。见 [CI 手册](runbook/ci.md)。
+- Console B2 的配置缓存失效队列集成测试显式注入专用 PostgreSQL 数据源，并断言当前库身份，避免共享测试上下文写入的队列项影响租约与角色策略断言。
+
 ## 2026-12-09 Harness 对标实践落地
 
 - 提交/推送钩子新增决策模式（`PRE_COMMIT_DECISION_ONLY` / `PRE_PUSH_DECISION_ONLY`），输出真实门禁 ID、决策与原因；`plan-change-precheck.py` 直接消费，不再维护第二套钩子条件，报告不再声明不存在的门禁。
