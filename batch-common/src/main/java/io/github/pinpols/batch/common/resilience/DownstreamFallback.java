@@ -157,6 +157,7 @@ public class DownstreamFallback {
             recordOutcome(service, operation, "success", null);
             return result;
         } catch (CallNotPermittedException ex) {
+            DegradedResponseHeaders.mark(service);
             recordOutcome(service, operation, "failure", ex.getClass().getSimpleName());
             log.warn(
                     "downstream circuit open (fail-fast): service={}, op={}, cb={}",
@@ -165,6 +166,7 @@ public class DownstreamFallback {
                     SwallowedExceptionLogger.summary(ex));
             throw new RestClientException("downstream circuit open: " + service, ex);
         } catch (RestClientException ex) {
+            DegradedResponseHeaders.mark(service);
             recordOutcome(service, operation, "failure", ex.getClass().getSimpleName());
             log.warn(
                     "downstream failed (fail-fast): service={}, op={}, ex={}: {}",

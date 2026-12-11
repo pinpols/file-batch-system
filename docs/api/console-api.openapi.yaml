@@ -434,6 +434,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CommonResponseMaintenanceStatus'
+  /api/console/system/status:
+    get:
+      tags: [System]
+      summary: Aggregated platform service status matrix and recent status transitions
+      operationId: getSystemStatus
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: refresh
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Platform service status payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleSystemStatus'
   /api/console/admin/system/maintenance:
     get:
       tags: [System]
@@ -12715,6 +12741,99 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/MaintenanceStatus'
+    CommonResponseConsoleSystemStatus:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ConsoleSystemStatusResponse'
+    ConsoleSystemStatusResponse:
+      type: object
+      required:
+        - overallStatus
+        - checkedAt
+        - cacheTtlSeconds
+        - maintenance
+        - components
+        - recentEvents
+      properties:
+        overallStatus:
+          type: string
+          enum: [OPERATIONAL, DEGRADED, PARTIAL_OUTAGE, MAJOR_OUTAGE, MAINTENANCE]
+        checkedAt:
+          type: string
+          format: date-time
+        cacheTtlSeconds:
+          type: integer
+          format: int32
+        maintenance:
+          $ref: '#/components/schemas/MaintenanceStatus'
+        components:
+          type: array
+          items:
+            $ref: '#/components/schemas/SystemComponentStatus'
+        recentEvents:
+          type: array
+          items:
+            $ref: '#/components/schemas/SystemStatusEvent'
+    SystemComponentStatus:
+      type: object
+      required:
+        - code
+        - group
+        - status
+        - checkedAt
+      properties:
+        code:
+          type: string
+        group:
+          type: string
+          enum: [CONTROL_PLANE, WORKERS, INFRASTRUCTURE]
+        status:
+          type: string
+          enum: [OPERATIONAL, DEGRADED, OUTAGE, MAINTENANCE, UNKNOWN]
+        circuitBreakerState:
+          type: string
+          nullable: true
+        activeCount:
+          type: integer
+          format: int32
+          nullable: true
+        totalCount:
+          type: integer
+          format: int32
+          nullable: true
+        checkedAt:
+          type: string
+          format: date-time
+    SystemStatusEvent:
+      type: object
+      required:
+        - id
+        - componentCode
+        - fromStatus
+        - toStatus
+        - severity
+        - summary
+        - occurredAt
+      properties:
+        id:
+          type: string
+        componentCode:
+          type: string
+        fromStatus:
+          type: string
+        toStatus:
+          type: string
+        severity:
+          type: string
+          enum: [info, warning, danger]
+        summary:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
     CommonResponseWorkflowDefinitionDetailResponse:
       allOf:
         - $ref: '#/components/schemas/CommonResponseBase'

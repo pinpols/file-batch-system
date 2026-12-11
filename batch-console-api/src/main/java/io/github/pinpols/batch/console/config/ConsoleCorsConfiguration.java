@@ -58,8 +58,13 @@ public class ConsoleCorsConfiguration {
                 CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER,
                 CommonConstants.DEFAULT_REQUEST_ID_HEADER,
                 "X-XSRF-TOKEN"));
-        cfg.setExposedHeaders(
-                List.of(CommonConstants.DEFAULT_REQUEST_ID_HEADER, CommonConstants.DEFAULT_TRACE_ID_HEADER));
+        cfg.setExposedHeaders(List.of(
+                CommonConstants.DEFAULT_REQUEST_ID_HEADER,
+                CommonConstants.DEFAULT_TRACE_ID_HEADER,
+                "X-Degraded-Source",
+                "X-Maintenance",
+                "X-Maintenance-Version",
+                HttpHeaders.RETRY_AFTER));
         cfg.setAllowCredentials(true); // HttpOnly cookie 必需
         cfg.setMaxAge(PREFLIGHT_MAX_AGE_SECONDS);
         source.registerCorsConfiguration("/api/console/**", cfg);

@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 控制台新增系统状态接口，汇总维护模式、依赖状态和近期事件，供状态页和导航提示使用。
 - Console AI 流式对话（`POST /api/console/ai/chat/stream`）新增向后兼容的 `event: status` 阶段进度事件：`ConsoleAiApplicationService.StreamObserver` 扩展 `onStatus(StreamStatus)`，`ConsoleAiController` 线程安全推送 `CONTEXT_RESOLVE` / `TOOL_CALL` / `MODEL_GENERATING` 阶段码与白名单对象标识（不提前触发 `hasEmitted`、不改变主备切换语义），`ConsoleAiTools` 在 8 个只读诊断工具调用时实时上报当前查询步骤，支撑前端流式排错步骤条可视化。
 - 控制台 AI 助手升级垂直领域对象级上下文、结构化诊断契约与防刷 Token 护栏：新增 `ConsoleAiObjectContextResolver` 对白名单对象（`WORKFLOW_RUN` / `JOB_INSTANCE` / `DEAD_LETTER`）执行当前认证租户下的只读二次授权查询并将实态快照（含作业近期执行日志摘录与死信错误原因）注入模型上下文（跨租户或不存在对象静默返回空，不泄露存在性）；在 `AiChatResponse` 扩展向后兼容可选字段 `diagnosis`（`AiDiagnosisSummaryResponse` / `AiDiagnosisEvidenceResponse` / `AiDiagnosisActionResponse`），在 `ConsoleAiTools` 新增只读工具 `getWorkflowRunProgress`；`ConsoleAiPromptGuard` 剥离 `[Reference file: ...]` 仅对用户正文做领域范围裁决（同时保留全量安全词校验），防止借附件夹带领域词绕过门禁；图片上传新增角色白名单（`ROLE_ADMIN`/`ROLE_OPERATOR`/`ROLE_TENANT_ADMIN`）与单用户单日硬上限（默认 20 张），同步更新 `docs/api/console-api.openapi.yaml` 与 AI 方案文档。
 - 控制台报表导出新增作业运行实例（`GET /api/console/reports/excel/job-instances`）、工作流运行（`/workflow-runs`）、操作审计（`/operation-audits`）与告警事件（`/alerts`）四个 Excel 端点，操作审计沿用管理员/租户管理员/审计员权限，同步 OpenAPI、协议文档与 Excel 样式。

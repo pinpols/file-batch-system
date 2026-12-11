@@ -27,7 +27,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
 import io.github.pinpols.batch.common.dto.ResponseMeta;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
+import io.github.pinpols.batch.console.application.contract.response.ConsoleSystemStatusResponse;
 import io.github.pinpols.batch.console.application.observability.ConsoleMaintenanceApplicationService;
+import io.github.pinpols.batch.console.application.observability.ConsoleSystemStatusService;
 import io.github.pinpols.batch.console.config.ConsoleMaintenanceProperties;
 import io.github.pinpols.batch.console.domain.ops.entity.MaintenanceStateEntity;
 import io.github.pinpols.batch.console.domain.ops.mapper.MaintenanceStateMapper;
@@ -50,6 +52,9 @@ class ConsoleSystemControllerTest {
     @Mock
     private ConsoleRequestMetadataResolver requestMetadataResolver;
 
+    @Mock
+    private ConsoleSystemStatusService systemStatusService;
+
     private ConsoleMaintenanceProperties properties;
     private MaintenanceStateMapper mapper;
     private MaintenanceStateHolder stateHolder;
@@ -70,6 +75,7 @@ class ConsoleSystemControllerTest {
 
         mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleSystemController(
                         new ConsoleMaintenanceApplicationService(stateHolder, requestMetadataResolver),
+                        systemStatusService,
                         new QuartzCronPreviewService(timezoneProvider, dateTimeSupport)))
                 .setControllerAdvice(exceptionHandler)
                 .build();
@@ -154,6 +160,34 @@ class ConsoleSystemControllerTest {
                         .param("count", "999"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.nextRuns.length()").value(20));
+    }
+
+    @Test
+    @DisplayName("服务状态总览:委派至状态聚合服务并返回总体态与组件列表")
+    void shouldReturnAggregatedSystemStatus() throws Exception {
+        var maintenance = new ConsoleMaintenanceApplicationService(stateHolder, requestMetadataResolver).status();
+        when(systemStatusService.status("ta", true))
+                .thenReturn(new ConsoleSystemStatusResponse(
+                        "OPERATIONAL",
+                        "2026-05-20T15:00:00Z",
+                        10,
+                        maintenance,
+                        List.of(new ConsoleSystemStatusResponse.ComponentStatusItem(
+                                "console-api",
+                                "CONTROL_PLANE",
+                                "OPERATIONAL",
+                                null,
+                                null,
+                                null,
+                                "2026-05-20T15:00:00Z")),
+                        List.of()));
+
+        mockMvc.perform(get("/api/console/system/status")
+                        .param("tenantId", "ta")
+                        .param("refresh", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.overallStatus").value("OPERATIONAL"))
+                .andExpect(jsonPath("$.data.components[0].code").value("console-api"));
     }
 
     private MaintenanceStateEntity entityFromProperties() {

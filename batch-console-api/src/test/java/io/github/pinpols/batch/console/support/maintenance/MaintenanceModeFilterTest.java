@@ -235,10 +235,11 @@ class MaintenanceModeFilterTest {
         properties.setReadOnly(true);
         refresh();
 
-        // GET 请求：携带 X-Maintenance: read-only 后应正常通过。
+        // GET 请求：携带 X-Maintenance: read-only 与 X-Maintenance-Version 后应正常通过。
         filter.doFilterInternal(get("/api/console/jobs"), response, chain);
         assertThat(chainInvoked).isTrue();
         assertThat(response.getHeader("X-Maintenance")).isEqualTo("read-only");
+        assertThat(response.getHeader("X-Maintenance-Version")).isEqualTo("0");
 
         // POST: blocked
         MockHttpServletResponse writeResp = new MockHttpServletResponse();
@@ -249,6 +250,19 @@ class MaintenanceModeFilterTest {
         assertThat(writeChainInvoked).isFalse();
         assertThat(writeResp.getStatus()).isEqualTo(503);
         assertThat(writeResp.getHeader("X-Maintenance")).isEqualTo("read-only");
+    }
+
+    @Test
+    @DisplayName("全冻结维护期间白名单放行 /api/console/system/status，保证服务状态页持续可用")
+    void shouldAllowSystemStatusEndpointDuringFullMaintenance() throws Exception {
+        properties.setEnabled(true);
+        properties.setReadOnly(false);
+        refresh();
+
+        filter.doFilterInternal(get("/api/console/system/status"), response, chain);
+
+        assertThat(chainInvoked).isTrue();
+        assertThat(response.getStatus()).isEqualTo(200);
     }
 
     private MockHttpServletRequest get(String path) {

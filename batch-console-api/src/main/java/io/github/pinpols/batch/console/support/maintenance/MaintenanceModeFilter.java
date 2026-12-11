@@ -59,6 +59,7 @@ public class MaintenanceModeFilter extends OncePerRequestFilter {
             "/api/console/auth/check",
             "/api/console/auth/logout",
             "/api/console/system/maintenance",
+            "/api/console/system/status",
             "/api/console/admin/system/maintenance");
 
     private static final Set<String> WRITE_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
@@ -95,6 +96,7 @@ public class MaintenanceModeFilter extends OncePerRequestFilter {
             // 管理员仅保留读取诊断能力；普通写操作必须继续受维护冻结约束。
             metrics.recordRequest("admin_bypass");
             response.setHeader("X-Maintenance", "admin-bypass");
+            response.setHeader("X-Maintenance-Version", Long.toString(state.version()));
             chain.doFilter(request, response);
             return;
         }
@@ -103,6 +105,7 @@ public class MaintenanceModeFilter extends OncePerRequestFilter {
             // 只读模式下 GET/HEAD/OPTIONS 放行;响应头标记维护中以便前端禁写按钮。
             metrics.recordRequest("read_only");
             response.setHeader("X-Maintenance", "read-only");
+            response.setHeader("X-Maintenance-Version", Long.toString(state.version()));
             chain.doFilter(request, response);
             return;
         }
