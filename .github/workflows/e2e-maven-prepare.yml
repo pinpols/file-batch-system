@@ -2,7 +2,7 @@ name: Backend / Prepare E2E Maven repository
 
 # 为 E2E 分片准备 Maven 本地仓库。拆成两条通道，避免每个分片都下载同一份大制品：
 #   - 同提交构建产物（本仓库 groupId 下的安装结果）→ 运行内 artifact，体积小；
-#   - 第三方依赖与 Wrapper → 按 pom 内容缓存的 actions/cache 条目，跨运行复用。
+#   - 第三方依赖与 Wrapper → 按 POM、Wrapper、镜像配置与预热步骤缓存的 actions/cache 条目，跨运行复用。
 # 分片侧记录两条通道的字节数与还原耗时，供分片长尾复核。
 
 on:
@@ -11,16 +11,13 @@ on:
       deps-cache-key:
         description: actions/cache key holding the third-party Maven dependencies
         value: ${{ jobs.prepare.outputs.deps-cache-key }}
-      deps-cache-prefix:
-        description: actions/cache restore-key prefix for the third-party dependencies
-        value: ${{ jobs.prepare.outputs.deps-cache-prefix }}
 
 permissions:
   contents: read
 
 env:
   # 归档方式或拆分边界变化时递增，避免复用不兼容的缓存条目。
-  E2E_MAVEN_DEPS_CACHE_SALT: v2
+  E2E_MAVEN_DEPS_CACHE_SALT: v3
   MVNW_REPOURL: 'https://maven-central.storage-download.googleapis.com/maven2'
   MAVEN_RESOLUTION_RETRY_ATTEMPTS: '6'
   MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS: '15'
@@ -34,7 +31,6 @@ jobs:
     timeout-minutes: 20
     outputs:
       deps-cache-key: ${{ steps.deps-key.outputs.key }}
-      deps-cache-prefix: ${{ steps.deps-key.outputs.prefix }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -47,12 +43,13 @@ jobs:
         run: |
           hash=$(
             { git ls-files -z '**/pom.xml' 'pom.xml' 'mvnw' '.mvn/**' \
+                '.github/ci-maven-settings.xml' '.github/workflows/e2e-maven-prepare.yml' \
+                'scripts/ci/merge-maven-mirror-settings.py' 'scripts/ci/install-upstream-modules.sh' \
                 | sort -z \
                 | xargs -0 -r sha256sum; } \
               | sha256sum | cut -c1-32
           )
           echo "key=e2e-m2-deps-${E2E_MAVEN_DEPS_CACHE_SALT}-${hash}" >> "$GITHUB_OUTPUT"
-          echo "prefix=e2e-m2-deps-${E2E_MAVEN_DEPS_CACHE_SALT}-" >> "$GITHUB_OUTPUT"
           echo "third-party cache key: e2e-m2-deps-${E2E_MAVEN_DEPS_CACHE_SALT}-${hash}"
 
       - name: Restore third-party dependency cache
@@ -61,8 +58,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/e2e-maven-deps.tar.zst
           key: ${{ steps.deps-key.outputs.key }}
-          restore-keys: |
-            ${{ steps.deps-key.outputs.prefix }}
 
       - name: Extract cached third-party dependencies
         if: steps.deps-cache.outputs.cache-hit == 'true'
@@ -86,6 +81,15 @@ jobs:
           bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw -B -ntp -pl batch-e2e-tests \
             -Dtest='__SurefireProviderPrefetch__' -Dsurefire.failIfNoSpecifiedTests=false test
 
+      - name: Prefetch dependencies for offline Worker packaging
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          # 恢复用例用 mvnw -o package 从当前源码打包 Worker；实际执行 repackage 才能解析它的运行期依赖。
+          # Maven Wrapper 启动 JVM 前会清除 MVNW_REPOURL，子进程走默认发行包缓存键。
+          env -u MVNW_REPOURL bash scripts/ci/run-maven-with-resolution-retry.sh -- ./mvnw -B -ntp -DskipTests package \
+            -pl batch-worker/import,batch-worker/export,batch-worker/process,batch-worker/dispatch,batch-worker/atomic -am
+
       - name: Split Maven repository into project and third-party archives
         shell: bash
         run: |
@@ -93,7 +97,7 @@ jobs:
           deps="$RUNNER_TEMP/e2e-maven-deps.tar.zst"
           # 同提交构建产物：本仓库 groupId 下的安装结果，随运行上传。
           tar --zstd -cf "$project" -C "$HOME/.m2/repository" io/github/pinpols
-          # 第三方依赖与 Wrapper：与提交无关，按 pom 内容缓存。
+          # 第三方依赖与 Wrapper：与提交无关，按 POM、Wrapper、镜像配置与预热步骤缓存。
           tar --zstd --exclude='repository/io/github/pinpols' --exclude='*.lastUpdated' \
             -cf "$deps" -C "$HOME/.m2" repository wrapper
           ls -l "$project" "$deps"

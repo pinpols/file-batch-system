@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.UUID;
 
+import javax.sql.DataSource;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -11,10 +13,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -28,20 +32,24 @@ import io.github.pinpols.batch.testing.AbstractIntegrationTest;
 import io.github.pinpols.batch.testing.TestPostgresContainers;
 
 @SpringBootTest(classes = BatchConsoleApiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.MOCK)
+@Import(ConfigCacheInvalidationOutboxIntegrationTest.OutboxDataSourceConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @DisplayName("配置缓存失效意图的事务和领取栅栏")
 class ConfigCacheInvalidationOutboxIntegrationTest extends AbstractIntegrationTest {
     // 同 JVM 的其他 Console 上下文仍可能轮询共享的全局队列，测试使用独立平台库。
     @Container
     private static final PostgreSQLContainer OUTBOX_POSTGRES =
-            TestPostgresContainers.platform().withInitScript("db/platform-init.sql");
+            TestPostgresContainers.create("config_cache_outbox_test").withInitScript("db/platform-init.sql");
 
-    @DynamicPropertySource
-    protected static void registerDynamicProperties(DynamicPropertyRegistry registry) {
-        registerDynamicProperties(registry, true);
-        registry.add("spring.datasource.url", OUTBOX_POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", OUTBOX_POSTGRES::getUsername);
-        registry.add("spring.datasource.password", OUTBOX_POSTGRES::getPassword);
+    @TestConfiguration(proxyBeanMethods = false)
+    static class OutboxDataSourceConfiguration {
+
+        @Bean
+        DataSource outboxTestDataSource() {
+            // 共享测试基类仍负责其他基础设施。专用数据源阻止其平台库属性覆盖本场景。
+            return new DriverManagerDataSource(
+                    OUTBOX_POSTGRES.getJdbcUrl(), OUTBOX_POSTGRES.getUsername(), OUTBOX_POSTGRES.getPassword());
+        }
     }
 
     private final ConfigCacheInvalidationRelay relay;
@@ -71,6 +79,9 @@ class ConfigCacheInvalidationOutboxIntegrationTest extends AbstractIntegrationTe
     @BeforeEach
     void resetQueue() {
         relay.stop();
+        String currentDatabaseSql = "select current_database()";
+        String database = jdbc.queryForObject(currentDatabaseSql, String.class);
+        assertThat(database).isEqualTo(OUTBOX_POSTGRES.getDatabaseName());
         tenant = "cache-" + UUID.randomUUID().toString().substring(0, 8);
     }
 

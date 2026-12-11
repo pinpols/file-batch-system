@@ -32,6 +32,31 @@ class E2eShardCoverageTest(unittest.TestCase):
                 self.assertEqual(1, len(launch))
                 self.assertNotEqual(push[0], launch[0])
 
+    def test_offline_worker_builds_consume_only_the_prepared_cache_key(self):
+        workflows = Path(__file__).resolve().parents[3] / ".github/workflows"
+        prepare = (workflows / "e2e-maven-prepare.yml").read_text(encoding="utf-8")
+        cache_key = prepare.split("id: deps-key", 1)[1].split("- name:", 1)[0]
+        self.assertIn(".github/ci-maven-settings.xml", cache_key)
+        self.assertIn("scripts/ci/merge-maven-mirror-settings.py", cache_key)
+        package = prepare.split("Prefetch dependencies for offline Worker packaging", 1)[1].split(
+            "- name: Split Maven repository", 1
+        )[0]
+        self.assertIn("-DskipTests package", package)
+        self.assertIn("env -u MVNW_REPOURL bash", package)
+        for module in ("import", "export", "process", "dispatch", "atomic"):
+            self.assertIn(f"batch-worker/{module}", package)
+
+        for name in ("full-ci-gate.yml", "staging-gate.yml"):
+            with self.subTest(workflow=name):
+                workflow = (workflows / name).read_text(encoding="utf-8")
+                restore = workflow.split("- name: Restore third-party Maven dependency cache", 1)[1].split(
+                    "- name: Download project Maven artifacts", 1
+                )[0]
+                self.assertIn("needs.e2e-maven-prepare.outputs.deps-cache-key", restore)
+                self.assertIn("fail-on-cache-miss: true", restore)
+                self.assertNotIn("restore-keys:", restore)
+                self.assertIn('[[ "$DEPS_CACHE_HIT" != true ]]', workflow)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

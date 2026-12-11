@@ -35,7 +35,7 @@ PR 的 `PR_JAVA_CONTRACT` 检查变更生产 Java；规则或治理注册表变�
 >
 > `staging-gate` 仍存在，但当前仅由手动事件触发；名称不代表它会部署到 staging 集群。其职责是 GitHub-hosted runner 上的独立全量 E2E 与 Java 治理复验。
 
-Full CI 和手动 Staging Gate 通过 [Maven 准备工作流](../../.github/workflows/e2e-maven-prepare.yml) 安装当前提交的 E2E 上游模块并预取依赖。该工作流把同提交构建产物作为运行内 artifact 上传，把第三方依赖与 Wrapper 存为按 pom 内容键控的 actions/cache 条目；分片分别还原两条通道，并把字节数与还原耗时写入 Step summary，用于复核分片长尾。准备任务失败时，先查看该任务日志。已进入测试的分片可在产物保留期内单独重跑。任一 E2E 分片失败时，按分片归档 `logs/verification/**/*.log*` 中已生成的测试诊断，保留 14 天。没有匹配文件时不生成诊断包。Surefire 报告仍按现有步骤归档。
+Full CI 和手动 Staging Gate 通过 [Maven 准备工作流](../../.github/workflows/e2e-maven-prepare.yml) 安装当前提交的 E2E 上游模块并预取依赖。该工作流把同提交构建产物作为运行内 artifact 上传，把第三方依赖与 Wrapper 存为 actions/cache 条目。缓存键包含 POM、Wrapper、镜像配置和预热步骤。冷缓存按测试子进程使用的默认 Wrapper 地址打包五类 Worker，补齐默认发行包缓存与离线依赖。分片只接受准备任务的精确缓存键，并把两条通道的字节数与还原耗时写入 Step summary。准备任务失败时，先查看该任务日志。已进入测试的分片可在产物保留期内单独重跑。任一 E2E 分片失败时，按分片归档 `logs/verification/**/*.log*` 中已生成的测试诊断，保留 14 天。没有匹配文件时不生成诊断包。Surefire 报告仍按现有步骤归档。
 
 Actions 页面以 `Backend / ...`、`SDK / ...` 和 `Platform / ...` 标识工作流用途；本文 `pr-gate` 等名称指对应的 workflow 文件标识。Ruleset 必需检查名称保持不变，E2E 分片显示测试业务范围而非历史耗时。
 
