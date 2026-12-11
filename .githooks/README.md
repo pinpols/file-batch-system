@@ -21,19 +21,17 @@ git config core.hooksPath .githooks
 
 Mapper XML 变更在按索引创建的独立临时 worktree 中执行状态写入守卫。其他 Maven 单测、Helm、Zizmor、镜像和依赖扫描保留在 pre-push / CI。
 
-### `pre-push` — PR 静态门禁预检
+### `pre-push` — 跨提交汇总与重型预检（与 `pre-commit` 零重叠）
 
-每次 `git push` 前执行 `scripts/local/pre-push-sdk-checks.sh`，按当前分支相对
-`origin/main` 的改动预检高频 CI 失败项。独立检查尽量完整执行，包含 clean compile，末尾汇总所有失败；环境缺失或参数错误等无法继续的前置问题会直接终止：
+每次 `git push` 前执行 `scripts/local/pre-push-sdk-checks.sh`，按当前分支相对 `origin/main` 的总 diff 预检跨提交汇总与重型 CI 失败项；已在 `pre-commit` 前移并由 `pr-gate.yml` 强制阻断的秒级静态检查（配置默认值、Helm、功能开关、配置登记表、`.env` 安全、SDK 配置一致性、ShellCheck、Java FQN 等）不在 `pre-push` 重复执行。独立检查尽量完整执行，包含 clean compile，末尾汇总所有失败；环境缺失或参数错误等无法继续的前置问题会直接终止：
 
-变更范围使用共同祖先作为同一分类器的 `--base` 输入。无法计算分支差异时中止并提示同步或传入 `--base`。Java 治理测试仅在 Java/Maven 或其明确入口变化时执行，不因任意 workflow 改动启动整个治理测试集。统一分组为 `local-pre-push`，支持上述模式开关。
+变更范围使用共同祖先作为同一分类器的 `--base` 输入。无法计算分支差异时中止并提示同步或传入 `--base`。Java 静态与治理检查均仅在涉及 `.java`（或对应守卫/Maven 入口）改动时执行，不因文档或 workflow 改动触发 Java 钩子。统一分组为 `local-pre-push`，支持上述模式开关。
 
 1. 拒绝直接推送 `main` / `master`
-2. 新增生产 Java 代码必须使用 `EmptyChecks`
-3. 应用层不得直接依赖基础设施适配器或 Redis/Kafka 等直连客户端
-4. readiness 文档、Trivy ignore、SDK 配置环境变量和 Java 可读性清单保持同步
-5. 一次性 detached worktree 先执行命中的完整架构/约定守卫。已由该构建编译的模块复用结果，其余以实际 POM 路径执行 `clean test-compile -am`。根 POM、Wrapper 或未知 Java 归属触发完整根 reactor，`load-tests` 独立编译。
-6. Java、POM 或相关 CI 路由变更执行全部 `*ArchTest` / `*ConventionTest`。重推同一提交可复用专用工作树的编译产物，报告仍需重新生成。切换提交、变更 Maven 输入或设置 `BATCH_PRE_PUSH_CLEAN=1` 时执行完整清理和编译。
+2. 涉及 Java 改动时：检查新增生产 Java 空值判断（`EmptyChecks`）、控制流可读性、基础设施抽象边界、直连客户端边界与新增行编码反例
+3. readiness 文档、Trivy ignore、运行时配置边界、测试配置事实来源、Changelog 与 Java 可读性清单保持同步
+4. 一次性 detached worktree 先执行命中的完整架构/约定守卫。已由该构建编译的模块复用结果，其余以实际 POM 路径执行 `clean test-compile -am`。根 POM、Wrapper 或未知 Java 归属触发完整根 reactor，`load-tests` 独立编译。
+5. Java、POM 或相关 CI 路由变更执行全部 `*ArchTest` / `*ConventionTest`。重推同一提交可复用专用工作树的编译产物，报告仍需重新生成。切换提交、变更 Maven 输入或设置 `BATCH_PRE_PUSH_CLEAN=1` 时执行完整清理和编译。
 
 pre-push 通过统一门禁执行器，分组为 `local-pre-push`，支持 `BATCH_GATE_MODE`、
 `BATCH_GATE_GROUP_MODES`、`BATCH_GATE_MODES` 和 `BATCH_GATE_ENABLED`。报告模式仍运行检查并输出实际退出码；忽略模式不执行检查；默认阻断。

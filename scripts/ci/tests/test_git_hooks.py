@@ -290,13 +290,12 @@ class PreCommitSnapshotTest(unittest.TestCase):
         runner = self.repo / "scripts/local/pre-push-sdk-checks.sh"
         runner.write_bytes((ROOT / "scripts/local/pre-push-sdk-checks.sh").read_bytes())
         for name in (
-            "check-empty-checks", "check-java-control-flow", "check-infrastructure-abstraction-boundaries",
-            "check-readiness-doc-sync", "check-direct-client-boundaries", "check-env-file-shell-safety",
-            "check-sdk-config-env-parity", "check-java-fqn-diff",
+            "check-java-control-flow", "check-infrastructure-abstraction-boundaries",
+            "check-readiness-doc-sync", "check-direct-client-boundaries",
         ):
             (self.repo / f"scripts/ci/{name}.py").write_text("", encoding="utf-8")
-        (self.repo / "scripts/ci/check-config-governance.py").write_text(
-            'print("配置治理已执行")\n', encoding="utf-8"
+        (self.repo / "scripts/ci/check-empty-checks.py").write_text(
+            'print("独立快照静态检查已执行")\n', encoding="utf-8"
         )
         base = self.commit_fixture()
         linked = self.repo / "linked"
@@ -323,7 +322,7 @@ class PreCommitSnapshotTest(unittest.TestCase):
             results = list(executor.map(push, [(base, added), (added, deleted)]))
         for result in results:
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-            self.assertIn("配置治理已执行", result.stdout)
+            self.assertIn("独立快照静态检查已执行", result.stdout)
         self.assertEqual(worktrees_before, run(["git", "worktree", "list", "--porcelain"], self.repo).stdout)
 
 

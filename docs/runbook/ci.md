@@ -229,7 +229,10 @@ SDK 五语言契约矩阵。
 | Flyway 危险 DDL | `check-migration-safety.sh`（Squawk，diff-only） | PR：database / CI 文件域；扫描新增迁移和已有迁移的有效 SQL 改动，纯注释改动不触发历史 DDL 误报 |
 | 新增数据库对象注释覆盖 | `check-db-comment-coverage.sh`（diff-only） | PR 与 Full CI：database 变更 |
 | 新增平台表文档登记 | `check-new-table-doc-coverage.py`（增量） | PR 与 Full CI：database、docs 变更；新增 `batch` / `archive` 表须登记，已有表目录条目不得删除 |
-| 注释语言 | `check-comment-language.py --staged` | 本地 pre-commit 增量预检；暂不阻断 PR / Full CI |
+| 注释语言 | `check-comment-language.py`（`--staged` / `--base-ref`） | 本地 pre-commit、PR Gate 与 Full CI Gate 双向增量阻断 |
+| 禁止新增 Java FQN | `check-java-fqn-diff.py`（`--staged` / `--base-ref`） | 本地 pre-commit、PR Gate 与 Full CI Gate 双向增量阻断 |
+| SDK 配置环境一致性 | `check-sdk-config-env-parity.py` | 本地 pre-commit、PR Gate 与 Full CI Gate |
+| SLO / SLI 目录治理 | `check-slo-sli-catalog.py` | 本地 pre-commit、PR Gate 与 Full CI Gate |
 | 文本编码 | `check-utf8-encoding.py --staged` | 本地只检查暂存文件；PR 检查目标分支差异；Full Gate 全仓扫描 |
 | 应用及基础设施 locale | `check-infrastructure-utf8.py` | 配置/Java/SDK/CI 变更时核对全量配置矩阵 |
 | 模块依赖边界 | `check-dependency-boundaries.py` | 全部（run-full-regression） |
@@ -313,15 +316,21 @@ Shell 可移植性守卫（`check-shell-portability.py`，Bash 3.2 + Linux 一�
 |---|---|---|
 | 所有提交 | `git diff --cached --check` | 暂存区 |
 | 所有提交 | `check-utf8-encoding.py --staged` 及编码门禁单测 | **增量**：暂存文件严格 UTF-8 解码，含 NUL 的文本也会检查；已登记二进制后缀跳过，Full Gate 另做全仓扫描 |
-| 所有提交 | `check-comment-language.py --staged` | **增量预检**：仅检查暂存 diff 新增说明性注释；当前不作为 PR / Full CI 阻断项 |
+| 所有提交 | `check-comment-language.py --staged` | **增量阻断**：检查暂存 diff 新增说明性注释，并与 PR / Full CI 双向对齐 |
 | Java 暂存文件 | `spotless:apply` | 通过 `spotlessFiles` 将格式化和重新暂存限定在本次暂存的 Java 路径 |
-| Java 暂存文件 | Java 日志治理及扫描器自测、可读性约定、文本块格式、抑制项注册表、`Map/List/Set.of` 空值风险 | **增量**：仅传入暂存 Java 文件；日志门禁禁止直接标准输出、`printStackTrace()` 和生产日志中的原始异常 message；对应 CI 无参全量 |
+| Java 暂存文件 | Java 日志治理及扫描器自测、可读性约定、禁止新增 FQN（`check-java-fqn-diff.py --staged`）、关键业务键字面量（`check-key-literals.py`）、文本块格式、抑制项注册表、`Map/List/Set.of` 空值风险；含测试文件时追加 `check-no-silent-disabled-tests.sh` | **增量 / 按域全量**：与 PR / Full CI 对齐前移拦截 |
 | Java 暂存文件 | Lombok 与依赖注入规约及其扫描器单测 | **增量**：pre-commit 检查暂存区涉及的生产 Java 文件并运行扫描器单测；PR 对目标分支变更文件检查并运行单测；Full Gate 全量基线与单测 |
+| Console API / OpenAPI 变更 | `check-api-field-naming.py`、`check-console-openapi-paths.py` | **按域全量**：提交前校验 camelCase 字段命名与 OpenAPI 路径对齐 |
+| 业务表 / SQL / 迁移变更 | `check-biz-table-tenant-rls.py`、`check-db-scripts-safety.sh` | **按域全量**：校验 biz 基表租户列/RLS 覆盖及维护/仿真 SQL 风险标记 |
+| 治理基线变更 | `check-governance-baseline-expansion.py --base-ref origin/main` | **按域增量**：阻止未经审批扩张治理基线（本地缺少 `origin/main` 时显式跳过交由 CI） |
+| SDK 变更 | `check-sdk-config-env-parity.py` | **按域全量**：提交前校验五语言 SDK 配置环境变量一致性 |
+| 观测配置变更 | `check-observability-contract.py` | **按域全量**：校验 OTLP 管道、日志与遥测交付契约 |
+| `pom.xml` / `.env*` / `helm/*` 变更 | `check-version-alignment.sh` | **按域全量**：提交前校验应用版本与基础设施镜像标签对齐 |
 | MyBatis Mapper XML 暂存文件 | PostgreSQL generated key 列约束、禁止位置式 `INSERT ... SELECT *` | **增量**：仅传入暂存 Mapper 文件；对应 CI 无参全量 |
 | Shell 暂存文件 | `bash -n`、ShellCheck、Shell 可移植性（Bash 3.2 + Linux，合并检查） | **增量**：仅暂存 `.sh` 与 `.githooks/*`；对应 CI 无参全量 |
 | Workflow / composite action | `actionlint` | 全仓 workflow 语义检查 |
-| `scripts/*` / `load-tests/scripts/*` / `.githooks/*` | 脚本治理注册表 | 全局脚本登记与命名约束 |
-| 文档变更 | 文档结构、文档日期策略、代码与文档路径引用、核心术语枚举同步 | 全局文档关系检查 |
+| `scripts/*` / `load-tests/scripts/*` / `.githooks/*` | 脚本治理注册表、破坏性操作基线治理（`check-destructive-ops-governance.py`） | 全局脚本登记、命名约束与破坏性操作基线防增长 |
+| 文档变更 | 文档结构、文档日期策略、代码与文档路径引用、SLO/SLI 目录治理、核心术语枚举同步（`check-terminology-doc-sync.py`） | 全局文档关系与术语契约检查 |
 | `.env*` 变更 | 环境文件 Shell 安全 | 全局 env 文件检查 |
 | YAML / Compose / env 默认值变更 | 配置默认值同步、功能开关注册表 | 按域触发的全量一致性检查 |
 | 配置 / Java / SDK 变更 | `check-infrastructure-utf8.py` | **全量矩阵**：核对 8 个应用服务、基础服务、Kafka HA、测试服务及 Sim SFTP/MockServer、Helm、Dockerfile、Testcontainers 和新建 PostgreSQL 编码参数 |
@@ -336,21 +345,19 @@ pre-commit 分组为 `hygiene`、`quality`、`docs`、`config`、`supply-chain`�
 
 ### pre-push
 
+> 与 `pre-commit` 保持**零重叠**：已在 `pre-commit` 按域拦截并由 `pr-gate.yml` 强制阻断的秒级静态检查（配置默认值、Helm、功能开关、配置治理登记表、`.env` 安全、环境变量治理、SDK 配置一致性、ShellCheck、Java FQN）不再在 `pre-push` 重复执行；`pre-push` 专注跨提交汇总、编译与架构/约定重型守卫，且无 Java 改动时不触发任何 Java 扫描。
+
 | 检查 | 扫描粒度 |
 |---|---|
 | 禁推 `main` / 受保护分支 | 当前 push ref |
-| `check-empty-checks.py --base <base>` | 增量：字符串/集合/数组空判断；对象判空按 §1.8 用原生比较 |
-| `check-java-control-flow.py --base <base>` | 增量：then 块已终止的冗余 else；业务层 catch (Exception/Throwable) |
-| `check-infrastructure-abstraction-boundaries.py --base <base>` | 增量:与 PR merge-base 比较引用语句及出现次数,既有项不因纯日志修改而阻断 |
+| `check-empty-checks.py --base <base>` | 按需（Java 或守卫脚本改动）：字符串/集合/数组空判断；对象判空按 §1.8 用原生比较 |
+| `check-java-control-flow.py --base <base>` | 按需（Java 或守卫脚本改动）：then 块已终止的冗余 else；业务层 catch (Exception/Throwable) |
+| `check-infrastructure-abstraction-boundaries.py --base <base>` | 按需（Java 或守卫脚本改动）：与 PR merge-base 比较引用语句及出现次数，既有项不因纯日志修改而阻断 |
+| `check-direct-client-boundaries.py` | 按需（Java 或守卫脚本改动）：业务层直连客户端是跨模块边界 |
 | `check-readiness-doc-sync.py --base <base>` | 增量 |
-| Java 新增行编码反例（FQN、`@Autowired`、`@Transactional` 位置、`RuntimeException`、日志拼接、`ZoneId.systemDefault`、`Charset.forName`） | 增量：PR 新增有效代码行 |
-| `check-direct-client-boundaries.py` | 全量：业务层直连客户端是跨模块边界 |
+| `check-guard-boundaries.py` | 全量：Controller/Worker/Mapper/SDK 守卫登记 |
+| Java 新增行编码反例（`@Autowired`、`@Transactional` 位置、`RuntimeException`、日志拼接、`ZoneId.systemDefault`、`Charset.forName`） | 按需（Java 改动）：PR 新增有效代码行 |
 | `check-trivy-ignore-expiry.py` | 全量：安全白名单有效期 |
-| `check-env-file-shell-safety.py` | 全量：所有 tracked env 文件 |
-| `check-sdk-config-env-parity.py` | 全量：SDK 配置环境变量对齐 |
-| `check-config-defaults-sync.py --check`、`check-helm-env-sync.py` | 按域触发的全量：配置 / Helm / Compose 变更时运行 |
-| `check-feature-switch-registry.py` | 按域触发的全量：功能开关、YAML、Helm 变更时运行 |
-| `check-config-governance.py`、`check-env-variable-governance.py` | 按域触发的全量：配置绑定、环境变量治理入口变更时运行 |
 | `scripts/db/generate-platform-worker-grants.py`（`PLATFORM_WORKER_GRANTS`） | 按域触发的全量：Worker 或 Console/Trigger/Orchestrator 生产代码、所用 batch-common SQL、授权生成器或数据库变更时，校验已提交的 Worker 与控制面平台库授权清单及 psql 脚本仍与源码一致（PR 与本地 pre-commit） |
 | `test_helm_worker_platform_db_credentials.py`、`test_helm_control_plane_platform_db_credentials.py`（`PR_HELM_WORKER_DB_CREDENTIALS`） | 按域触发：Helm 或 CI 变更时渲染 Worker 与控制面的默认与分账号两种配置；本地未装 Helm 时跳过，跳过不等于通过 |
 | `check-production-capacity-governance.py` | 按域触发的全量：生产容量巡检脚本、只读 SQL、runbook 和 workflow 入口变更时运行 |
@@ -358,7 +365,7 @@ pre-commit 分组为 `hygiene`、`quality`、`docs`、`config`、`supply-chain`�
 | `check-test-config-sources.py` | PR、Full Gate 与本地 pre-push；确保各模块导入共享测试配置且不在 `application-test.yml` 重复定义共享项；不拦截 Java 测试的场景覆盖值 |
 | `check-changelog-sync.py --base <base>` | 按域触发的增量：发布敏感配置、契约、迁移或架构规范变更时运行 |
 | Java readability inventory 自动刷新 | Java 变更时刷新全局清单 |
-| Shell 脚本检查 / Docker bake 配置解析 | 仅变更命中的文件或配置 |
+| Docker bake 配置解析与增量编译 / `*ArchTest` / `*ConventionTest` | 按受影响模块/文件域触发 |
 
 配置治理扫描范围的回归由本地 pre-commit、PR 与 Full CI 的现有质量守护组执行。测试覆盖当前工作树中的新增源码和 Maven 依赖，并验证预推送缓存副本不会参与检查。[配置治理检查](../../scripts/ci/README.md#check-config-governancepy)
 

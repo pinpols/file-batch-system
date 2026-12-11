@@ -10,7 +10,7 @@ description: 审查或修改 GitHub Actions、PR gate、full-ci-gate、merge que
 - PR gate 是合入门禁；`full-ci-gate` 是主干/发布可信度门禁；本地 pre-commit/pre-push 是快速预检。三者不能互相替代。
 - `success`、`skipped`、`cancelled`、`timed_out` 和 `neutral` 要分别报告。跳过不等于通过，排队或运行中也不算通过。
 - 主干 full gate 失败时，先定位 `head_sha`、工作流、失败 job 和最近合入 PR；不要继续发版或移动 tag，直到有修复、回滚或明确豁免。
-- 开源或多人协作场景优先依赖 required checks、ruleset/branch protection 和 merge queue，不依赖个人本地钩子兜底。
+- 开源或多人协作场景优先依赖 required checks、ruleset/branch protection 和 merge queue，不依赖个人本地钩子兜底；凡属阻断性静态规约，本地钩子（`pre-commit`/`pre-push`）与远端 CI（`pr-gate`/`full-ci-gate`）必须成对覆盖，不留“只挂本地不进 CI”的绕过缺口，也不让秒级静态门禁“只进 CI 不进 pre-commit”拖慢反馈。
 - 门禁统一经 `scripts/ci/run-gate.sh` / `scripts/lib/gate-result.sh` 输出；状态行字段顺序固定为状态、`code`、`gate`、`group`、`mode`、`exit_code`、`action`，补充信息只追加 `reason`。新增门禁必须分配稳定分组，并在 `scripts/ci/README.md`、`docs/runbook/ci.md` 和守卫矩阵登记触发范围。
 
 ## 工作流与工具索引
@@ -38,7 +38,7 @@ description: 审查或修改 GitHub Actions、PR gate、full-ci-gate、merge que
 - 修改 workflow 后运行适用的静态检查，例如 `actionlint`、`zizmor` 或仓库封装脚本；没有安装时说明缺口。
 - 在线验证要读取真实 check/run 状态和失败日志，不用 UI 猜测替代。
 - PR 描述或收尾报告中分别列出本地预检、PR required checks、full gate、sim/staging 的状态。
-- 新增或更名门禁时同步 `docs/runbook/ci.md`、本地钩子说明和 required checks 文档。
+- 新增或更名门禁时同步编码约束（`AGENTS.md` / `docs/coding-conventions.md`）、审查 Skill（`.agents/skills/`）、`scripts/local/pre-commit-checks.sh`、`scripts/ci/README.md`、`docs/runbook/ci.md`、本地钩子说明和 required checks 文档，保持三层防线一致。
 
 ## 失败诊断与门禁演进
 
