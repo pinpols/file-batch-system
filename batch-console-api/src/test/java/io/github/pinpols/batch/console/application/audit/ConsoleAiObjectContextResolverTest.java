@@ -203,5 +203,169 @@ class ConsoleAiObjectContextResolverTest {
         badId.setObjectType("WORKFLOW_RUN");
         badId.setObjectId("not-a-number");
         assertThat(resolver.resolve("tenant-a", badId, null)).isEmpty();
+        assertThat(resolver.resolve("", badType, null)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("工作流运行覆盖结果待确认、尚未开始、运行中与正常终态分支")
+    void resolve_workflowRunCoversRemainingDiagnosisCategories() {
+        when(workflowQueryServiceProvider.getIfAvailable()).thenReturn(workflowQueryService);
+        AiPageContextRequest context = new AiPageContextRequest();
+        context.setObjectType("WORKFLOW_RUN");
+        context.setObjectId("101");
+
+        WorkflowExecutionProgressResponse unconfirmed = WorkflowExecutionProgressResponse.builder()
+                .workflowRunId(101L)
+                .tenantId("tenant-a")
+                .runStatus("RUNNING")
+                .nodes(List.of(WorkflowExecutionProgressResponse.NodeProgress.builder()
+                        .nodeCode("n1")
+                        .nodeName("核对节点")
+                        .nodeStatus("READY")
+                        .jobInstanceStatus("SUCCESS")
+                        .jobInstanceId(501L)
+                        .build()))
+                .build();
+        when(workflowQueryService.progress("tenant-a", 101L)).thenReturn(unconfirmed);
+        Optional<ConsoleAiObjectContextResolver.ResolvedObjectContext> r1 = resolver.resolve("tenant-a", context, null);
+        assertThat(r1).isPresent();
+        assertThat(r1.get().diagnosis().category()).isEqualTo("RESULT_UNCONFIRMED");
+
+        WorkflowExecutionProgressResponse waiting = WorkflowExecutionProgressResponse.builder()
+                .workflowRunId(101L)
+                .tenantId("tenant-a")
+                .runStatus("RUNNING")
+                .nodes(List.of(WorkflowExecutionProgressResponse.NodeProgress.builder()
+                        .nodeCode("n2")
+                        .nodeStatus("WAITING")
+                        .build()))
+                .build();
+        when(workflowQueryService.progress("tenant-a", 101L)).thenReturn(waiting);
+        assertThat(resolver.resolve("tenant-a", context, null)
+                        .orElseThrow()
+                        .diagnosis()
+                        .category())
+                .isEqualTo("UPSTREAM_DEPENDENCY");
+
+        WorkflowExecutionProgressResponse notStarted = WorkflowExecutionProgressResponse.builder()
+                .workflowRunId(101L)
+                .tenantId("tenant-a")
+                .runStatus("RUNNING")
+                .nodes(List.of(WorkflowExecutionProgressResponse.NodeProgress.builder()
+                        .nodeCode("n2b")
+                        .nodeStatus("PENDING")
+                        .build()))
+                .build();
+        when(workflowQueryService.progress("tenant-a", 101L)).thenReturn(notStarted);
+        assertThat(resolver.resolve("tenant-a", context, null)
+                        .orElseThrow()
+                        .diagnosis()
+                        .category())
+                .isEqualTo("NOT_STARTED");
+
+        WorkflowExecutionProgressResponse running = WorkflowExecutionProgressResponse.builder()
+                .workflowRunId(101L)
+                .tenantId("tenant-a")
+                .runStatus("RUNNING")
+                .nodes(List.of(WorkflowExecutionProgressResponse.NodeProgress.builder()
+                        .nodeCode("n3")
+                        .nodeStatus("READY")
+                        .jobInstanceId(601L)
+                        .jobInstanceStatus("RUNNING")
+                        .build()))
+                .build();
+        when(workflowQueryService.progress("tenant-a", 101L)).thenReturn(running);
+        assertThat(resolver.resolve("tenant-a", context, null)
+                        .orElseThrow()
+                        .diagnosis()
+                        .category())
+                .isEqualTo("RUNNING_NORMAL");
+
+        WorkflowExecutionProgressResponse completed = WorkflowExecutionProgressResponse.builder()
+                .workflowRunId(101L)
+                .tenantId("tenant-a")
+                .runStatus("SUCCESS")
+                .nodes(List.of(WorkflowExecutionProgressResponse.NodeProgress.builder()
+                        .nodeCode("n4")
+                        .nodeStatus("SUCCESS")
+                        .build()))
+                .build();
+        when(workflowQueryService.progress("tenant-a", 101L)).thenReturn(completed);
+        assertThat(resolver.resolve("tenant-a", context, null)
+                        .orElseThrow()
+                        .diagnosis()
+                        .category())
+                .isEqualTo("COMPLETED");
+    }
+
+    @Test
+    @DisplayName("作业实例覆盖排队、重试、运行与终态分支，死信不存在返回空，并能构造工具集")
+    void resolve_jobInstanceNonFailedAndMissingDeadLetterAndCreateTools() {
+        when(queryServiceProvider.getIfAvailable()).thenReturn(queryService);
+        when(queryService.jobExecutionLogs(any())).thenReturn(new PageResponse<>(0L, 1, 3, List.of()));
+
+        AiPageContextRequest jobCtx = new AiPageContextRequest();
+        jobCtx.setObjectType("JOB_INSTANCE");
+        jobCtx.setObjectId("401");
+        when(queryService.jobInstance("tenant-a", 401L))
+                .thenReturn(ConsoleJobInstanceResponse.builder()
+                        .id(401L)
+                        .tenantId("tenant-a")
+                        .jobCode("JOB_WAIT")
+                        .instanceStatus("PENDING")
+                        .build());
+        assertThat(resolver.resolve("tenant-a", jobCtx, null)
+                        .orElseThrow()
+                        .diagnosis()
+                        .category())
+                .isEqualTo("WAITING_OR_QUEUED");
+
+        when(queryService.jobInstance("tenant-a", 401L))
+                .thenReturn(ConsoleJobInstanceResponse.builder()
+                        .id(401L)
+                        .tenantId("tenant-a")
+                        .jobCode("JOB_RETRY")
+                        .instanceStatus("RUNNING")
+                        .retryFlag(true)
+                        .build());
+        assertThat(resolver.resolve("tenant-a", jobCtx, null)
+                        .orElseThrow()
+                        .diagnosis()
+                        .category())
+                .isEqualTo("RETRYING");
+
+        when(queryService.jobInstance("tenant-a", 401L))
+                .thenReturn(ConsoleJobInstanceResponse.builder()
+                        .id(401L)
+                        .tenantId("tenant-a")
+                        .jobCode("JOB_RUN")
+                        .instanceStatus("RUNNING")
+                        .build());
+        assertThat(resolver.resolve("tenant-a", jobCtx, null)
+                        .orElseThrow()
+                        .diagnosis()
+                        .category())
+                .isEqualTo("RUNNING");
+
+        when(queryService.jobInstance("tenant-a", 401L))
+                .thenReturn(ConsoleJobInstanceResponse.builder()
+                        .id(401L)
+                        .tenantId("tenant-a")
+                        .jobCode("JOB_OK")
+                        .instanceStatus("SUCCESS")
+                        .build());
+        assertThat(resolver.resolve("tenant-a", jobCtx, null)
+                        .orElseThrow()
+                        .diagnosis()
+                        .category())
+                .isEqualTo("COMPLETED");
+
+        AiPageContextRequest missingDlq = new AiPageContextRequest();
+        missingDlq.setObjectType("DEAD_LETTER");
+        missingDlq.setObjectId("999");
+        when(queryService.deadLetters(any())).thenReturn(new PageResponse<>(0L, 1, 50, List.of()));
+        assertThat(resolver.resolve("tenant-a", missingDlq, null)).isEmpty();
+
+        assertThat(resolver.createTools("tenant-a", queryService, null, 5)).isNotNull();
     }
 }

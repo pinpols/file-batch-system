@@ -142,4 +142,44 @@ class ConsoleAiAuthorizationServiceTest {
                 .isInstanceOf(BizException.class)
                 .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
     }
+
+    @Test
+    @DisplayName("图片上传角色白名单:运维角色放行，只读角色拒绝")
+    void assertImageUploadAllowed_checksRoleWhitelist() {
+        ConsoleAiProperties properties = new ConsoleAiProperties();
+        properties.setEnabled(true);
+        properties.setAllowedAuthorities(List.of("ROLE_OPERATOR", "ROLE_VIEWER"));
+        ConsoleAiAuthorizationService service = new ConsoleAiAuthorizationService(properties);
+
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        "op", null, List.of(new SimpleGrantedAuthority("ROLE_OPERATOR"))));
+        assertThat(service.isImageUploadAllowed()).isTrue();
+        assertThatCode(service::assertImageUploadAllowed).doesNotThrowAnyException();
+
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        "viewer", null, List.of(new SimpleGrantedAuthority("ROLE_VIEWER"))));
+        assertThat(service.isImageUploadAllowed()).isFalse();
+        assertThatThrownBy(service::assertImageUploadAllowed)
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+    }
+
+    @Test
+    @DisplayName("图片上传角色白名单为空或未登录时按默认规则判定")
+    void isImageUploadAllowed_handlesEmptyWhitelistAndUnauthenticated() {
+        ConsoleAiProperties properties = new ConsoleAiProperties();
+        properties.setEnabled(true);
+        properties.setAllowedAuthorities(List.of("ROLE_VIEWER"));
+        properties.getImage().setAllowedAuthorities(List.of());
+        ConsoleAiAuthorizationService service = new ConsoleAiAuthorizationService(properties);
+
+        assertThat(service.isImageUploadAllowed()).isFalse();
+
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        "viewer", null, List.of(new SimpleGrantedAuthority("ROLE_VIEWER"))));
+        assertThat(service.isImageUploadAllowed()).isTrue();
+    }
 }
