@@ -30,6 +30,17 @@
         <result column="created_at" property="createdAt"/>
         <result column="completed_at" property="completedAt"/>
     </resultMap>
+    <resultMap id="ShareMap" type="io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiConversationShareEntity">
+        <id column="share_token" property="shareToken"/>
+        <result column="tenant_id" property="tenantId"/>
+        <result column="conversation_id" property="conversationId"/>
+        <result column="owner_user_id" property="ownerUserId"/>
+        <result column="title" property="title"/>
+        <result column="max_turn_no" property="maxTurnNo"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="expires_at" property="expiresAt"/>
+        <result column="revoked_at" property="revokedAt"/>
+    </resultMap>
 
     <select id="setTenantContext" resultType="string">
         SELECT set_config('app.tenant_id', #{tenantId}, true)
@@ -54,9 +65,9 @@
 
     <insert id="insertConversation">
         INSERT INTO batch.console_ai_conversation
-            (id, tenant_id, owner_user_id, context_version, expires_at)
+            (id, tenant_id, owner_user_id, title, context_version, expires_at)
         VALUES
-            (#{id}, #{tenantId}, #{ownerUserId}, #{contextVersion}, #{expiresAt})
+            (#{id}, #{tenantId}, #{ownerUserId}, #{title}, #{contextVersion}, #{expiresAt})
     </insert>
 
     <select id="allocateTurnNo" resultType="long">
@@ -182,4 +193,64 @@
          WHERE tenant_id = #{tenantId}
            AND expires_at &lt; #{cutoff}
     </delete>
+
+    <insert id="insertShare">
+        INSERT INTO batch.console_ai_conversation_share
+            (share_token, tenant_id, conversation_id, owner_user_id, title, max_turn_no, expires_at)
+        VALUES
+            (#{shareToken}, #{tenantId}, #{conversationId}, #{ownerUserId}, #{title}, #{maxTurnNo}, #{expiresAt})
+    </insert>
+
+    <select id="selectActiveSharesByOwner" resultMap="ShareMap">
+        SELECT s.share_token, s.tenant_id, s.conversation_id, s.owner_user_id,
+               s.title, s.max_turn_no, s.created_at, s.expires_at, s.revoked_at
+          FROM batch.console_ai_conversation_share s
+          JOIN batch.console_ai_conversation c
+            ON c.tenant_id = s.tenant_id AND c.id = s.conversation_id
+         WHERE s.tenant_id = #{tenantId}
+           AND s.conversation_id = #{conversationId}
+           AND s.owner_user_id = #{ownerUserId}
+           AND s.revoked_at IS NULL
+           AND s.expires_at > CURRENT_TIMESTAMP
+           AND c.expires_at > CURRENT_TIMESTAMP
+         ORDER BY s.created_at DESC
+         LIMIT #{limit}
+    </select>
+
+    <update id="revokeShare">
+        UPDATE batch.console_ai_conversation_share
+           SET revoked_at = CURRENT_TIMESTAMP
+         WHERE tenant_id = #{tenantId}
+           AND conversation_id = #{conversationId}
+           AND owner_user_id = #{ownerUserId}
+           AND share_token = #{shareToken}
+           AND revoked_at IS NULL
+    </update>
+
+    <select id="selectActiveShareByToken" resultMap="ShareMap">
+        SELECT s.share_token, s.tenant_id, s.conversation_id, s.owner_user_id,
+               s.title, s.max_turn_no, s.created_at, s.expires_at, s.revoked_at
+          FROM batch.console_ai_conversation_share s
+          JOIN batch.console_ai_conversation c
+            ON c.tenant_id = s.tenant_id AND c.id = s.conversation_id
+         WHERE s.tenant_id = #{tenantId}
+           AND s.share_token = #{shareToken}
+           AND s.revoked_at IS NULL
+           AND s.expires_at > CURRENT_TIMESTAMP
+           AND c.expires_at > CURRENT_TIMESTAMP
+    </select>
+
+    <select id="selectSharedTurns" resultMap="TurnMap">
+        SELECT id, tenant_id, conversation_id, turn_no, client_turn_id,
+               context_version, prompt_text, response_text, turn_status,
+               prompt_decision, model_name, prompt_tokens, completion_tokens,
+               estimated_cost_usd, created_at, completed_at
+          FROM batch.console_ai_turn
+         WHERE tenant_id = #{tenantId}
+           AND conversation_id = #{conversationId}
+           AND turn_no &lt;= #{maxTurnNo}
+           AND turn_status &lt;&gt; 'IN_PROGRESS'
+         ORDER BY turn_no ASC
+         LIMIT #{limit}
+    </select>
 </mapper>

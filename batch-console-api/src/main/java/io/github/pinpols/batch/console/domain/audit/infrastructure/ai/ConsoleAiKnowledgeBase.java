@@ -5,9 +5,15 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -26,48 +32,70 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
 
 /**
- * Console AI 检索增强(RAG)知识库:把系统自身的权威语料(概念 / 状态机 / 错误码 / 故障处理 / 运维)向量化,
- * 提问时检索最相关片段注入提示词,让托管模型基于事实作答而非泛化幻觉。
+ * Console AI 检索增强(RAG)知识库:把系统自身的权威语料(概念 / 状态机 / 错误码 / 故障处理 / 运维)切片检索,
+ * 提问时注入最相关片段,让托管模型基于系统事实作答而非泛化幻觉。
  *
- * <p>实现刻意保持轻量:用既有的 {@link EmbeddingModel}(随 openai starter 自动装配)做嵌入 + 进程内余弦相似度检索,
- * <b>不引入向量库依赖</b>。语料规模小(几个 markdown,几十个切片),内存索引足够。
- *
- * <p>降级策略:嵌入模型不可用(未配置 key)或检索异常时返回空列表 —— 此时助手退化为「仅领域 primer」回答, 不会因 RAG
- * 不可用而整体不可用。索引在首次检索时懒加载构建,避免启动期联网。
+ * <p>双模式检索策略:
+ * <ul>
+ *   <li>优先路径:当 {@link EmbeddingModel} 可用时,使用向量嵌入 + 进程内余弦相似度检索;</li>
+ *   <li>零依赖兜底:当使用 {@code openai-compatible} 等未装配嵌入模型的场景(或嵌入调用异常)时,
+ *       自动降级为基于 Markdown 章节切片的词法相关性检索(中英文词项 + CJK 二元组 + 标题加权),
+ *       确保内置权威知识包在所有部署形态下持续生效。</li>
+ * </ul>
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class ConsoleAiKnowledgeBase {
 
+    /** 词法兜底检索的最低相关性阈值(与向量余弦 minScore 独立,避免中文长问句误过滤)。 */
+    private static final double LEXICAL_MIN_SCORE = 0.08;
+
+    /** 单段章节字符上限,超长章节按段落二次切分以适配上下文预算。 */
+    private static final int MAX_SECTION_CHARS = 1800;
+
+    private static final Pattern ASCII_TERM_PATTERN = Pattern.compile("[a-z0-9][a-z0-9_.-]{1,40}");
+    private static final Pattern CJK_RUN_PATTERN = Pattern.compile("[\\u4e00-\\u9fff]{2,}");
+    private static final Pattern H2_SPLIT_PATTERN = Pattern.compile("(?m)(?=^##\\s+)");
+    private static final Pattern SAFE_SOURCE_NAME_PATTERN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.md$");
+
     private final ObjectProvider<EmbeddingModel> embeddingModelProvider;
     private final ConsoleAiProperties properties;
     private final ResourcePatternResolver resourceResolver = new PathMatchingResourcePatternResolver();
 
     private final Object indexLock = new Object();
+    private final Object lexicalLock = new Object();
     private final AtomicReference<List<Chunk>> index = new AtomicReference<>();
+    private final AtomicReference<List<LexicalSection>> lexicalIndex = new AtomicReference<>();
 
-    /** 检索与 query 最相关的若干片段(已按相似度降序、过滤低于阈值、截断到 topK)。RAG 关闭或无可用片段时返回空。 */
+    /** 检索与 query 最相关的若干片段(已按相关度降序、过滤低于阈值、截断到 topK)。RAG 关闭时返回空。 */
     public List<Snippet> retrieve(String query) {
         ConsoleAiProperties.Rag rag = properties.getRag();
         boolean knowledgeRetrievalIsUnavailable = !rag.isEnabled() || EmptyValues.isBlank(query);
         if (knowledgeRetrievalIsUnavailable) {
             return List.of();
         }
-        List<Chunk> chunks = ensureIndex();
-        if (chunks.isEmpty()) {
-            return List.of();
-        }
         EmbeddingModel model = embeddingModelProvider.getIfAvailable();
-        if (model == null) {
-            return List.of();
+        if (model != null) {
+            List<Snippet> vectorHits = retrieveByVector(query, model, rag);
+            if (vectorHits != null) {
+                return vectorHits;
+            }
+        }
+        return retrieveByLexical(query, rag);
+    }
+
+    private List<Snippet> retrieveByVector(String query, EmbeddingModel model, ConsoleAiProperties.Rag rag) {
+        List<Chunk> chunks = ensureIndex(model);
+        if (chunks.isEmpty()) {
+            return null;
         }
         float[] queryVector;
         try {
             queryVector = model.embed(query);
         } catch (RuntimeException ex) {
             SwallowedExceptionLogger.info(ConsoleAiKnowledgeBase.class, "catch:embed-query-failed", ex);
-            return List.of();
+            return null;
         }
         return chunks.stream()
                 .map(chunk -> {
@@ -83,7 +111,31 @@ public class ConsoleAiKnowledgeBase {
                 .toList();
     }
 
-    private List<Chunk> ensureIndex() {
+    private List<Snippet> retrieveByLexical(String query, ConsoleAiProperties.Rag rag) {
+        List<LexicalSection> sections = ensureLexicalIndex();
+        if (EmptyValues.isEmpty(sections)) {
+            return List.of();
+        }
+        Map<String, Double> queryTerms = extractWeightedTerms(query);
+        if (EmptyValues.isEmpty(queryTerms)) {
+            return List.of();
+        }
+        double totalQueryWeight =
+                queryTerms.values().stream().mapToDouble(Double::doubleValue).sum();
+        if (totalQueryWeight <= 0) {
+            return List.of();
+        }
+        int limit = Math.max(rag.getTopK(), 1);
+        return sections.stream()
+                .map(section -> new Snippet(
+                        section.source(), section.text(), scoreLexical(section, queryTerms, totalQueryWeight)))
+                .filter(snippet -> snippet.score() >= LEXICAL_MIN_SCORE)
+                .sorted(Comparator.comparingDouble(Snippet::score).reversed())
+                .limit(limit)
+                .toList();
+    }
+
+    private List<Chunk> ensureIndex(EmbeddingModel model) {
         List<Chunk> local = index.get();
         if (local != null) {
             return local;
@@ -91,19 +143,14 @@ public class ConsoleAiKnowledgeBase {
         synchronized (indexLock) {
             local = index.get();
             if (local == null) {
-                local = buildIndex();
+                local = buildIndex(model);
                 index.set(local);
             }
             return local;
         }
     }
 
-    private List<Chunk> buildIndex() {
-        EmbeddingModel model = embeddingModelProvider.getIfAvailable();
-        if (model == null) {
-            log.info("console AI RAG: embedding model unavailable, knowledge base disabled (primer-only)");
-            return List.of();
-        }
+    private List<Chunk> buildIndex(EmbeddingModel model) {
         List<Document> documents = loadAndSplit();
         if (documents.isEmpty()) {
             log.warn(
@@ -126,10 +173,192 @@ public class ConsoleAiKnowledgeBase {
             chunks.add(new Chunk(chunkSource, texts.get(i), vectors.get(i)));
         }
         log.info(
-                "console AI RAG: knowledge base built, {} chunk(s) from {} location(s)",
+                "console AI RAG: vector knowledge base built, {} chunk(s) from {} location(s)",
                 chunks.size(),
                 properties.getRag().getLocations().size());
         return List.copyOf(chunks);
+    }
+
+    private List<LexicalSection> ensureLexicalIndex() {
+        List<LexicalSection> local = lexicalIndex.get();
+        if (local != null) {
+            return local;
+        }
+        synchronized (lexicalLock) {
+            local = lexicalIndex.get();
+            if (local == null) {
+                local = buildLexicalIndex();
+                lexicalIndex.set(local);
+            }
+            return local;
+        }
+    }
+
+    private List<LexicalSection> buildLexicalIndex() {
+        List<LexicalSection> sections = new ArrayList<>();
+        for (String location : properties.getRag().getLocations()) {
+            for (Resource resource : resolve(location)) {
+                String text = read(resource);
+                if (EmptyValues.isBlank(text)) {
+                    continue;
+                }
+                String source = resource.getFilename() == null ? location : resource.getFilename();
+                sections.addAll(splitMarkdownSections(source, text));
+            }
+        }
+        log.info(
+                "console AI RAG: lexical knowledge fallback built, {} section(s) from {} location(s)",
+                sections.size(),
+                properties.getRag().getLocations().size());
+        return List.copyOf(sections);
+    }
+
+    private static List<LexicalSection> splitMarkdownSections(String source, String raw) {
+        String normalized = raw.replace("\r\n", "\n").trim();
+        if (EmptyValues.isEmpty(normalized)) {
+            return List.of();
+        }
+        String docTitle = extractFirstHeading(normalized);
+        String[] parts = H2_SPLIT_PATTERN.split(normalized);
+        List<LexicalSection> results = new ArrayList<>();
+        for (String part : parts) {
+            String trimmed = part.trim();
+            if (EmptyValues.isEmpty(trimmed)) {
+                continue;
+            }
+            String enriched =
+                    (!trimmed.startsWith("# ") && !EmptyValues.isEmpty(docTitle)) ? docTitle + "\n" + trimmed : trimmed;
+            if (enriched.length() <= MAX_SECTION_CHARS) {
+                results.add(buildLexicalSection(source, docTitle, enriched));
+            } else {
+                for (String sub : splitOversizedSection(enriched)) {
+                    results.add(buildLexicalSection(source, docTitle, sub));
+                }
+            }
+        }
+        return results;
+    }
+
+    private static List<String> splitOversizedSection(String section) {
+        String[] paragraphs = section.split("\n{2,}");
+        List<String> pieces = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (String paragraph : paragraphs) {
+            String trimmed = paragraph.trim();
+            if (EmptyValues.isEmpty(trimmed)) {
+                continue;
+            }
+            if (current.length() > 0 && current.length() + trimmed.length() + 2 > MAX_SECTION_CHARS) {
+                pieces.add(current.toString());
+                current.setLength(0);
+            }
+            if (current.length() > 0) {
+                current.append("\n\n");
+            }
+            current.append(trimmed);
+        }
+        if (current.length() > 0) {
+            pieces.add(current.toString());
+        }
+        return pieces;
+    }
+
+    private static String extractFirstHeading(String markdown) {
+        int newline = markdown.indexOf('\n');
+        String firstLine = (newline >= 0 ? markdown.substring(0, newline) : markdown).trim();
+        return firstLine.startsWith("#") ? firstLine : "";
+    }
+
+    private static LexicalSection buildLexicalSection(String source, String docTitle, String text) {
+        String headingLine = extractSectionHeading(text);
+        Set<String> headingTerms = extractWeightedTerms(docTitle + " " + headingLine + " " + source)
+                .keySet();
+        Map<String, Integer> bodyFreq = countTerms(text);
+        return new LexicalSection(source, text, headingTerms, bodyFreq);
+    }
+
+    private static String extractSectionHeading(String sectionText) {
+        for (String line : sectionText.split("\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("##")) {
+                return trimmed;
+            }
+        }
+        return extractFirstHeading(sectionText);
+    }
+
+    private static double scoreLexical(
+            LexicalSection section, Map<String, Double> queryTerms, double totalQueryWeight) {
+        double matchedWeight = 0.0;
+        int matchedCount = 0;
+        for (Map.Entry<String, Double> entry : queryTerms.entrySet()) {
+            String term = entry.getKey();
+            double weight = entry.getValue();
+            int freq = section.bodyTermFrequency().getOrDefault(term, 0);
+            boolean inHeading = section.headingTerms().contains(term);
+            if (freq <= 0 && !inHeading) {
+                continue;
+            }
+            matchedCount += 1;
+            double tfFactor = 1.0 + Math.min(Math.log1p(freq), 1.5) * 0.25;
+            double headingBoost = inHeading ? 1.45 : 1.0;
+            matchedWeight += weight * tfFactor * headingBoost;
+        }
+        if (matchedCount == 0) {
+            return 0.0;
+        }
+        double coverage = matchedWeight / totalQueryWeight;
+        // 对命中多个独立词项的片段做轻微奖励,抑制单字偶发碰撞
+        double diversityBonus = Math.min(matchedCount, 6) * 0.025;
+        return Math.min(1.0, coverage + diversityBonus);
+    }
+
+    private static Map<String, Double> extractWeightedTerms(String raw) {
+        Map<String, Double> weights = new HashMap<>();
+        if (EmptyValues.isBlank(raw)) {
+            return weights;
+        }
+        String lower = raw.toLowerCase(Locale.ROOT);
+        Matcher ascii = ASCII_TERM_PATTERN.matcher(lower);
+        while (ascii.find()) {
+            String token = ascii.group();
+            if (token.length() >= 2) {
+                // 英文标识符 / 状态码 / 字段名区分度更高,赋予较高权重
+                weights.merge(token, token.length() >= 4 ? 2.2 : 1.5, Math::max);
+            }
+        }
+        Matcher cjk = CJK_RUN_PATTERN.matcher(lower);
+        while (cjk.find()) {
+            String run = cjk.group();
+            for (int i = 0; i < run.length() - 1; i++) {
+                String bigram = run.substring(i, i + 2);
+                weights.merge(bigram, 1.0, Math::max);
+            }
+        }
+        return weights;
+    }
+
+    private static Map<String, Integer> countTerms(String raw) {
+        Map<String, Integer> counts = new HashMap<>();
+        if (EmptyValues.isBlank(raw)) {
+            return counts;
+        }
+        String lower = raw.toLowerCase(Locale.ROOT);
+        Matcher ascii = ASCII_TERM_PATTERN.matcher(lower);
+        while (ascii.find()) {
+            String token = ascii.group();
+            if (token.length() >= 2) {
+                counts.merge(token, 1, Integer::sum);
+            }
+        }
+        Matcher cjk = CJK_RUN_PATTERN.matcher(lower);
+        while (cjk.find()) {
+            String run = cjk.group();
+            for (int i = 0; i < run.length() - 1; i++) {
+                counts.merge(run.substring(i, i + 2), 1, Integer::sum);
+            }
+        }
+        return counts;
     }
 
     private List<Document> loadAndSplit() {
@@ -190,9 +419,60 @@ public class ConsoleAiKnowledgeBase {
         return dot / (Math.sqrt(normA) * Math.sqrt(normB));
     }
 
-    /** 检索命中的片段:来源文件名 + 文本 + 相似度分。 */
+    /**
+     * 只读读取单篇内置知识库 Markdown 原文，供前端点击「参考来源」胶囊时安全渲染查阅。
+     * 仅允许命中 {@code properties.getRag().getLocations()} 实际解析出的白名单文件名，杜绝路径穿越。
+     */
+    public static Optional<KnowledgeDocument> loadDocument(ConsoleAiProperties properties, String sourceName) {
+        if (properties == null || EmptyValues.isBlank(sourceName)) {
+            return Optional.empty();
+        }
+        String normalized = sourceName.trim();
+        if (normalized.contains("..")
+                || !SAFE_SOURCE_NAME_PATTERN.matcher(normalized).matches()) {
+            return Optional.empty();
+        }
+        ResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
+        for (String location : properties.getRag().getLocations()) {
+            Resource[] resources;
+            try {
+                resources = resolver.getResources(location);
+            } catch (IOException ex) {
+                SwallowedExceptionLogger.info(ConsoleAiKnowledgeBase.class, "catch:resolve-doc-location-failed", ex);
+                continue;
+            }
+            for (Resource resource : resources) {
+                if (!normalized.equals(resource.getFilename())) {
+                    continue;
+                }
+                try (InputStream input = resource.getInputStream()) {
+                    String content = new String(input.readAllBytes(), StandardCharsets.UTF_8).trim();
+                    if (EmptyValues.isBlank(content)) {
+                        return Optional.empty();
+                    }
+                    String firstHeading = extractFirstHeading(content)
+                            .replaceFirst("^#+\\s*", "")
+                            .trim();
+                    String title = EmptyValues.hasText(firstHeading) ? firstHeading : normalized;
+                    return Optional.of(new KnowledgeDocument(normalized, title, content));
+                } catch (IOException ex) {
+                    SwallowedExceptionLogger.info(ConsoleAiKnowledgeBase.class, "catch:read-doc-failed", ex);
+                    return Optional.empty();
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** 检索命中的片段:来源文件名 + 文本 + 相关性分。 */
     public record Snippet(String source, String text, double score) {}
+
+    /** 单篇知识库文档只读视图（用于前端安全渲染查阅）。 */
+    public record KnowledgeDocument(String source, String title, String content) {}
 
     @SuppressWarnings("java:S6218")
     private record Chunk(String source, String text, float[] vector) {}
+
+    private record LexicalSection(
+            String source, String text, Set<String> headingTerms, Map<String, Integer> bodyTermFrequency) {}
 }

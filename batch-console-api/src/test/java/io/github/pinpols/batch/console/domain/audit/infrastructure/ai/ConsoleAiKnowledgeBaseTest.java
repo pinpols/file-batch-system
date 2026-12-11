@@ -67,6 +67,24 @@ class ConsoleAiKnowledgeBaseTest {
     }
 
     @Test
+    @DisplayName("知识文档源名:合法 Markdown 可读取,路径穿越与非白名单字符返回空")
+    void shouldLoadKnowledgeDocumentSafely() {
+        ConsoleAiProperties properties = new ConsoleAiProperties();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "../secret.md"))
+                .isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "..secret.md"))
+                .isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "06-failure-root-causes.md"))
+                .isPresent()
+                .get()
+                .satisfies(document -> {
+                    assertThat(document.source()).isEqualTo("06-failure-root-causes.md");
+                    assertThat(document.title()).isNotBlank();
+                    assertThat(document.content()).isNotBlank();
+                });
+    }
+
+    @Test
     @DisplayName("知识检索:域内查询返回按得分降序的片段,且来源为文档")
     void shouldReturnRankedSnippets_whenQueryInDomain() {
         ConsoleAiKnowledgeBase base =
@@ -111,12 +129,23 @@ class ConsoleAiKnowledgeBaseTest {
     }
 
     @Test
-    @DisplayName("嵌入模型不可用:返回空结果")
-    void shouldReturnEmpty_whenEmbeddingModelMissing() {
+    @DisplayName("嵌入模型不可用时自动降级为词法章节检索,命中系统权威语料并过滤无关问题")
+    void shouldFallbackToLexicalRetrieval_whenEmbeddingModelMissing() {
         ObjectProvider<EmbeddingModel> empty = mockEmbeddingProvider();
         when(empty.getIfAvailable()).thenReturn(null);
         ConsoleAiKnowledgeBase base = new ConsoleAiKnowledgeBase(empty, propertiesWithRag(true));
-        assertThat(base.retrieve("orchestrator outbox")).isEmpty();
+
+        List<ConsoleAiKnowledgeBase.Snippet> outboxHits = base.retrieve("Outbox 事件投递积压与 Worker CLAIM 流程");
+        assertThat(outboxHits).isNotEmpty();
+        assertThat(outboxHits).allSatisfy(s -> assertThat(s.source()).endsWith(".md"));
+        assertThat(outboxHits)
+                .anySatisfy(s -> assertThat(s.text().toLowerCase()).contains("outbox"));
+
+        List<ConsoleAiKnowledgeBase.Snippet> statusHits = base.retrieve("WAITING_DEPENDENCY 和 PARTIAL_FAILED 状态含义");
+        assertThat(statusHits).isNotEmpty();
+        assertThat(statusHits).anySatisfy(s -> assertThat(s.source()).isEqualTo("02-status-and-enums.md"));
+
+        assertThat(base.retrieve("红烧肉怎么炖好吃")).isEmpty();
     }
 
     @Test

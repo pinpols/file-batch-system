@@ -23,8 +23,11 @@ import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiApplicationService;
+import io.github.pinpols.batch.console.domain.job.application.contract.query.BatchDayQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
+import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleBatchDayResponse;
+import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleBatchDayWindowResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobExecutionLogResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 import io.github.pinpols.batch.console.domain.notification.application.contract.query.AlertEventQueryRequest;
@@ -37,6 +40,8 @@ import io.github.pinpols.batch.console.domain.ops.application.contract.response.
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleWorkerConsistencyResponse;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowExecutionQueryService;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowExecutionProgressResponse;
+import io.github.pinpols.batch.console.shared.view.ConsoleTraceSnapshotResponse;
+import io.github.pinpols.batch.console.shared.view.ConsoleTraceTimelineItem;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AI 工具集:租户绑定、只读查询与结果渲染")
@@ -347,5 +352,80 @@ class ConsoleAiToolsTest {
                                 "TOOL_CALL", "diagnoseJobInstance", "JOB_INSTANCE", "12"),
                         new ConsoleAiApplicationService.StreamStatus("TOOL_CALL", "getOpenAlerts", null, null),
                         new ConsoleAiApplicationService.StreamStatus("TOOL_CALL", "getRecentAlerts", null, null));
+    }
+
+    @Test
+    @DisplayName("全链路检索工具:按当前租户聚合 traceSnapshot 并渲染实例与时间线")
+    void shouldSearchByTraceIdWithinBoundTenant() {
+        ConsoleTraceSnapshotResponse snapshot = ConsoleTraceSnapshotResponse.builder()
+                .traceId("trace-xyz-123")
+                .jobInstances(List.of(instance(77L, "FAILED", "DOWNSTREAM_ERROR")))
+                .workflowRuns(List.of())
+                .workflowNodeRuns(List.of())
+                .files(List.of())
+                .filePipelines(List.of())
+                .auditLogs(List.of())
+                .operationAudits(List.of())
+                .executionLogs(List.of())
+                .outboxDeliveries(List.of())
+                .alerts(List.of())
+                .deadLetters(List.of())
+                .timeline(List.of(new ConsoleTraceTimelineItem(
+                        "JOB", "INSTANCE_FAILED", 77L, "FAILED", "downstream timeout", Instant.now(), "trace-xyz-123")))
+                .truncatedDomains(List.of())
+                .build();
+        when(queryService.traceSnapshot(TENANT, "trace-xyz-123")).thenReturn(snapshot);
+
+        String out = tools().searchByTraceId("trace-xyz-123");
+
+        assertThat(out)
+                .contains("traceId=trace-xyz-123")
+                .contains("jobInstanceId=77")
+                .contains("downstream timeout");
+        verify(queryService).traceSnapshot(TENANT, "trace-xyz-123");
+    }
+
+    @Test
+    @DisplayName("批次日与队列水位工具:按当前租户拉取近期批次日、窗口冻结态与排队分布")
+    void shouldRenderBatchDayAndQueueSnapshotWithinBoundTenant() {
+        ConsoleBatchDayResponse day = ConsoleBatchDayResponse.builder()
+                .bizDate(LocalDate.of(2026, 12, 11))
+                .dayStatus("OPEN")
+                .slaStatus("ON_TRACK")
+                .totalJobCount(12)
+                .successJobCount(9)
+                .failedJobCount(1)
+                .inFlightJobCount(2)
+                .lateCount(0)
+                .build();
+        when(queryService.batchDays(any(BatchDayQueryRequest.class)))
+                .thenReturn(new PageResponse<>(1, 1, 5, List.of(day)));
+        when(queryService.batchDayWindow(any(), any()))
+                .thenReturn(new ConsoleBatchDayWindowResponse(
+                        LocalDate.of(2026, 12, 11),
+                        "OPEN",
+                        Instant.parse("2026-12-11T16:00:00Z"),
+                        Instant.parse("2026-12-11T18:00:00Z"),
+                        Instant.parse("2026-12-11T11:00:00Z"),
+                        18000L,
+                        null,
+                        List.of(),
+                        List.of(),
+                        false));
+        when(queryService.jobInstances(any()))
+                .thenReturn(new PageResponse<>(2, 1, 10, List.of(instance(1L, "WAITING", null))));
+
+        String out = tools().getBatchDayAndQueueSnapshot("");
+
+        assertThat(out)
+                .contains("calendar=DEFAULT")
+                .contains("bizDate=2026-12-11")
+                .contains("dayStatus=OPEN")
+                .contains("frozen=false")
+                .contains("状态 WAITING 总数=2");
+        ArgumentCaptor<BatchDayQueryRequest> captor = ArgumentCaptor.forClass(BatchDayQueryRequest.class);
+        verify(queryService).batchDays(captor.capture());
+        assertThat(captor.getValue().getTenantId()).isEqualTo(TENANT);
+        assertThat(captor.getValue().getCalendarCode()).isEqualTo("DEFAULT");
     }
 }

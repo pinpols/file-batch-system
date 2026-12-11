@@ -81,7 +81,7 @@ batch:
         timeout: ${BATCH_CONSOLE_AI_OPENAI_COMPATIBLE_TIMEOUT:60s}
       max-prompt-length: 4000
       max-context-chars: ${BATCH_CONSOLE_AI_MAX_CONTEXT_CHARS:2000}
-      max-response-length: 3000
+      max-response-length: 10000
       allowed-users:
       - admin
       allowed-authorities:

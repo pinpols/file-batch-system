@@ -8,12 +8,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -32,6 +36,8 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 import io.github.pinpols.batch.common.constants.CommonConstants;
 import io.github.pinpols.batch.common.dto.ResponseMeta;
+import io.github.pinpols.batch.common.enums.ResultCode;
+import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
@@ -77,6 +83,28 @@ class ConsoleAiControllerTest {
                 .setControllerAdvice(exceptionHandler)
                 .setValidator(validator)
                 .build();
+    }
+
+    @Test
+    @DisplayName("知识库文档只读预览:白名单 Markdown 正常返回,非法路径返回 404")
+    void shouldReturnKnowledgeDocumentAndRejectUnsafePath() throws Exception {
+        when(requestMetadataResolver.responseMeta())
+                .thenReturn(new ResponseMeta("req-doc", "trace-doc", BatchDateTimeSupport.utcNow()));
+        when(applicationService.knowledgeDocument("06-failure-root-causes.md"))
+                .thenReturn(new ConsoleAiApplicationService.KnowledgeDocument(
+                        "06-failure-root-causes.md", "失败根因", "# 失败根因"));
+        mockMvc.perform(get("/api/console/ai/knowledge/06-failure-root-causes.md"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.source").value("06-failure-root-causes.md"))
+                .andExpect(jsonPath("$.data.title").isNotEmpty())
+                .andExpect(jsonPath("$.data.content").isNotEmpty());
+
+        when(requestMetadataResolver.responseMeta())
+                .thenReturn(new ResponseMeta("req-nf", "trace-nf", BatchDateTimeSupport.utcNow()));
+        when(applicationService.knowledgeDocument("..secret.md"))
+                .thenThrow(BizException.of(ResultCode.NOT_FOUND, "error.common.not_found"));
+        mockMvc.perform(get("/api/console/ai/knowledge/..secret.md")).andExpect(status().isNotFound());
     }
 
     @Test
@@ -269,5 +297,58 @@ class ConsoleAiControllerTest {
                 .contains("\"phase\":\"MODEL_GENERATING\"")
                 .contains("event:delta")
                 .contains("event:completed");
+    }
+
+    @Test
+    @DisplayName("会话分享创建、列表、跨同事只读查看与撤销均受租户与归属校验")
+    void shouldCreateListReadAndRevokeConversationShare() throws Exception {
+        Instant now = Instant.parse("2026-12-11T12:00:00Z");
+        OffsetDateTime expiresAt = OffsetDateTime.ofInstant(now.plusSeconds(86400 * 7), ZoneOffset.UTC);
+        when(requestMetadataResolver.responseMeta()).thenReturn(new ResponseMeta("req-s", "trace-s", now));
+        when(requestMetadataResolver.current())
+                .thenReturn(new ConsoleRequestMetadata("req-s", "trace-s", "tenant-a", "owner-1", null, null));
+
+        ConsoleAiApplicationService.ConversationShareSummary summary =
+                new ConsoleAiApplicationService.ConversationShareSummary(
+                        "share-token-0123456789abcdef", "conv-1", "排查失败作业", "owner-1", 2L, now, expiresAt);
+        when(applicationService.createShare("tenant-a", "owner-1", "conv-1", 7)).thenReturn(summary);
+        when(applicationService.listShares("tenant-a", "owner-1", "conv-1")).thenReturn(List.of(summary));
+
+        mockMvc.perform(post("/api/console/ai/conversations/conv-1/shares")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"expireDays\":7}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.shareToken").value("share-token-0123456789abcdef"))
+                .andExpect(jsonPath("$.data.maxTurnNo").value(2));
+
+        mockMvc.perform(get("/api/console/ai/conversations/conv-1/shares"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].shareToken").value("share-token-0123456789abcdef"));
+
+        // 同租户另一位操作员可只读读取该分享快照
+        when(requestMetadataResolver.current())
+                .thenReturn(new ConsoleRequestMetadata("req-r", "trace-r", "tenant-a", "colleague-2", null, null));
+        when(applicationService.sharedConversation("tenant-a", "share-token-0123456789abcdef"))
+                .thenReturn(new ConsoleAiApplicationService.SharedConversationDetail(
+                        "share-token-0123456789abcdef",
+                        "tenant-a",
+                        "排查失败作业",
+                        "owner-1",
+                        now,
+                        expiresAt,
+                        List.of(new ConsoleAiApplicationService.SharedTurnSummary(
+                                1L, "为什么失败？", "定位到配置异常。", "COMPLETE", "APPROVED", "gpt-test", now, now))));
+
+        mockMvc.perform(get("/api/console/ai/shares/share-token-0123456789abcdef"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sharedBy").value("owner-1"))
+                .andExpect(jsonPath("$.data.turns[0].response").value("定位到配置异常。"));
+
+        when(requestMetadataResolver.current())
+                .thenReturn(new ConsoleRequestMetadata("req-d", "trace-d", "tenant-a", "owner-1", null, null));
+        mockMvc.perform(delete("/api/console/ai/conversations/conv-1/shares/share-token-0123456789abcdef"))
+                .andExpect(status().isOk());
+
+        verify(applicationService).revokeShare("tenant-a", "owner-1", "conv-1", "share-token-0123456789abcdef");
     }
 }

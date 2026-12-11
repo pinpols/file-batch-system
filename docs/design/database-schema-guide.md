@@ -98,7 +98,7 @@ flowchart LR
   classDef store fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
 ```
 
-其他表组不属于执行主链：外部事件投递由 `external_event_delivery` 与 `external_event_delivery_alias` 关联；Console AI 的 `console_ai_conversation` 与 `console_ai_turn` 使用租户和会话复合外键，审计、月用量、维护状态及 `console_usage_daily` 各自服务控制台治理，详见下方表目录。
+其他表组不属于执行主链：外部事件投递由 `external_event_delivery` 与 `external_event_delivery_alias` 关联；Console AI 的 `console_ai_conversation`、`console_ai_turn` 与只读分享快照 `console_ai_conversation_share` 使用租户和会话复合外键，审计、月用量、维护状态及 `console_usage_daily` 各自服务控制台治理，详见下方表目录。
 
 ### 3.1 调度与执行
 
@@ -210,6 +210,7 @@ Workflow 关系和 DAG 配置示例见 [Workflow 依赖指南](../architecture/w
 | `console_operation_audit_archive` | [V346](../../db/migration/V346__archive_closed_terminal_notification_families.sql) 保存通知人工操作审计和原重试请求身份，归档后仍防止相同请求重新开启发送预算 |
 | `console_ai_audit_log` | AI 请求审计、token 用量、费用估算和内容哈希；审计表与对话正文分离 |
 | `console_ai_conversation`、`console_ai_turn` | AI 会话和轮次；复合租户键关联，按配置选择持久化，轮次正文由应用加密后保存并按到期时间清理 |
+| `console_ai_conversation_share` | 同租户只读分享快照；按 `(tenant_id, share_token)` 主键、绑定会话复合外键，`max_turn_no` 固定分享时可见轮次，`expires_at`/`revoked_at` 控制失效，启用并强制 RLS |
 | `console_ai_monthly_usage` | AI 租户月度 token、已计费用和预算预留台账；不代表供应商最终账单 |
 | `alert_escalation_notification_outbox` | 告警升级通知的事务 Outbox，避免通知发布与升级状态写入脱节；生命周期见[告警升级运行手册](../runbook/alert-escalation.md) |
 | `console_maintenance_state` | Console 维护模式共享单例（`id=1`）；跨副本事实源，以 `version` 做 CAS |
@@ -235,7 +236,7 @@ Workflow 关系和 DAG 配置示例见 [Workflow 依赖指南](../architecture/w
 
 ### 3.6 AI、维护与使用率表的边界
 
-- AI 表结构定义在 [V218](../../db/migration/V218__console_ai_conversations_and_cost_usage.sql)：`console_ai_conversation` 与 `console_ai_turn` 通过 `(tenant_id, id)` 复合主外键关联；`console_ai_monthly_usage` 以 `(tenant_id, billing_month)` 为主键。会话、轮次和月度用量表启用并强制 RLS。AI 审计表 `console_ai_audit_log` 独立保留审计元数据，不等同于可恢复的会话记录。
+- AI 表结构定义在 [V218](../../db/migration/V218__console_ai_conversations_and_cost_usage.sql)：`console_ai_conversation` 与 `console_ai_turn` 通过 `(tenant_id, id)` 复合主外键关联；`console_ai_monthly_usage` 以 `(tenant_id, billing_month)` 为主键。只读分享快照 `console_ai_conversation_share` 由 [V399](../../db/migration/V399__console_ai_conversation_share.sql) 创建，以 `(tenant_id, share_token)` 为主键并复合外键关联会话，`max_turn_no` 固定分享时可见轮次。会话、轮次、分享和月度用量表启用并强制 RLS。AI 审计表 `console_ai_audit_log` 独立保留审计元数据，不等同于可恢复的会话记录。
 - 维护单例定义在 [V215](../../db/migration/V215__create_console_maintenance_state.sql)，固定只有 `id=1`；`affected_services` 当前仅用于公告展示，不据此动态路由。
 - 使用率表定义在 [V216](../../db/migration/V216__create_console_usage_daily.sql)，主键包含统计日和租户/指标维度，按 `stat_date` 月分区并启用强制 RLS。该表是 best-effort 派生统计，不做 archive 镜像，也不能用作审计、计费或审批证据。
 - AI 附件元数据和对象清理队列定义在 [V219](../../db/migration/V219__console_ai_image_attachments.sql)；数据库不保存附件字节。批量开户操作记录定义在 [V220](../../db/migration/V220__console_user_batch_provisioning.sql)，外部 OIDC 身份映射定义在 [V222](../../db/migration/V222__console_oidc_external_identity.sql)。
@@ -317,7 +318,7 @@ ORDER BY conrelid::regclass::text, conname;
 
 - [完整迁移目录](../../db/migration)
 - 日切 catch-up 游标与运维控制：[V239](../../db/migration/V254__batch_day_open_cursor.sql)、[V244](../../db/migration/V259__batch_day_catchup_control.sql)
-- Console AI / 维护 / 使用率结构：[V214](../../db/migration/V214__alert_escalation_notification_outbox.sql)、[V215](../../db/migration/V215__create_console_maintenance_state.sql)、[V216](../../db/migration/V216__create_console_usage_daily.sql)、[V218](../../db/migration/V218__console_ai_conversations_and_cost_usage.sql)、[V219](../../db/migration/V219__console_ai_image_attachments.sql)、[V220](../../db/migration/V220__console_user_batch_provisioning.sql)、[V222](../../db/migration/V222__console_oidc_external_identity.sql)、[V224](../../db/migration/V224__job_monitoring_policy_and_alert_claim.sql)、[V230](../../db/migration/V230__batch_day_replay_preview_token.sql)、[V232](../../db/migration/V232__tenant_configuration_revision_fence.sql)
+- Console AI / 维护 / 使用率结构：[V214](../../db/migration/V214__alert_escalation_notification_outbox.sql)、[V215](../../db/migration/V215__create_console_maintenance_state.sql)、[V216](../../db/migration/V216__create_console_usage_daily.sql)、[V218](../../db/migration/V218__console_ai_conversations_and_cost_usage.sql)、[V219](../../db/migration/V219__console_ai_image_attachments.sql)、[V220](../../db/migration/V220__console_user_batch_provisioning.sql)、[V222](../../db/migration/V222__console_oidc_external_identity.sql)、[V224](../../db/migration/V224__job_monitoring_policy_and_alert_claim.sql)、[V230](../../db/migration/V230__batch_day_replay_preview_token.sql)、[V232](../../db/migration/V232__tenant_configuration_revision_fence.sql)、[V399](../../db/migration/V399__console_ai_conversation_share.sql)
 - [数据模型 DDL 与演进背景](./data-model-ddl.md)
 - [Outbox 表关系与生命周期](../architecture/outbox-architecture.md)
 - [Workflow DAG 关系](../architecture/workflow-dependency-guide.md)
