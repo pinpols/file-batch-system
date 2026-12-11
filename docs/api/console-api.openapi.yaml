@@ -4628,6 +4628,124 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CommonResponseObject'
+  /api/console/ai/knowledge/{source}:
+    get:
+      tags: [AI]
+      summary: Get one built-in AI knowledge base Markdown document
+      operationId: getConsoleAiKnowledgeDocument
+      parameters:
+        - name: source
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        '200':
+          description: Knowledge document metadata and Markdown content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleAiKnowledgeDocument'
+        '404':
+          description: Knowledge document not found
+  /api/console/ai/conversations/{conversationId}/shares:
+    post:
+      tags: [AI]
+      summary: Create a share link for an unexpired conversation owned by the current user
+      operationId: createConsoleAiConversationShare
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleAiCreateShareRequest'
+      responses:
+        '200':
+          description: Created share metadata; expires no later than the conversation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleAiConversationShare'
+        '400':
+          description: Conversation has no completed turn to share
+        '404':
+          description: Conversation does not exist or has expired
+    get:
+      tags: [AI]
+      summary: List active share links for a conversation owned by the current user
+      operationId: listConsoleAiConversationShares
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        '200':
+          description: Owner-scoped active share list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleAiConversationShareList'
+        '404':
+          description: Conversation does not exist or has expired
+  /api/console/ai/conversations/{conversationId}/shares/{shareToken}:
+    delete:
+      tags: [AI]
+      summary: Revoke a share link owned by the current user
+      operationId: revokeConsoleAiConversationShare
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+        - name: shareToken
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        '200':
+          description: Share revoke result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseObject'
+        '404':
+          description: Share does not exist, has expired, or is not owned by the current user
+  /api/console/ai/shares/{shareToken}:
+    get:
+      tags: [AI]
+      summary: Read a shared conversation snapshot by share token
+      operationId: getConsoleAiSharedConversation
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        '200':
+          description: Read-only shared conversation snapshot within the current tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleAiSharedConversation'
+        '404':
+          description: Share does not exist, has expired, or belongs to another tenant
   /api/console/ai/cost-summary:
     get:
       tags: [AI]
@@ -14712,6 +14830,36 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/ConsoleAiCostSummary'
+    CommonResponseConsoleAiKnowledgeDocument:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ConsoleAiKnowledgeDocument'
+    CommonResponseConsoleAiConversationShare:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ConsoleAiConversationShare'
+    CommonResponseConsoleAiConversationShareList:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/ConsoleAiConversationShare'
+    CommonResponseConsoleAiSharedConversation:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ConsoleAiSharedConversation'
     CommonResponseFileArrivalGroupList:
       allOf:
         - $ref: '#/components/schemas/CommonResponseBase'
@@ -16187,6 +16335,96 @@ components:
           type: number
           format: double
       required: [month, requestCount, promptTokens, completionTokens, estimatedCostUsd, reservedCostUsd, monthlyBudgetUsd]
+    ConsoleAiKnowledgeDocument:
+      type: object
+      properties:
+        source:
+          type: string
+        title:
+          type: string
+        content:
+          type: string
+      required: [source, title, content]
+    ConsoleAiCreateShareRequest:
+      type: object
+      properties:
+        expireDays:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 30
+          description: Requested share TTL in days (default 7); effective expiry is capped by the conversation expiry.
+    ConsoleAiConversationShare:
+      type: object
+      properties:
+        shareToken:
+          type: string
+        conversationId:
+          type: string
+        title:
+          type: string
+        sharedBy:
+          type: string
+        maxTurnNo:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+      required: [shareToken, conversationId, title, sharedBy, maxTurnNo, createdAt, expiresAt]
+    ConsoleAiSharedTurnSummary:
+      type: object
+      properties:
+        turnNo:
+          type: integer
+          format: int64
+        prompt:
+          type: string
+        response:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [IN_PROGRESS, COMPLETE, FAILED, REJECTED]
+        promptDecision:
+          type: string
+          nullable: true
+        modelName:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required: [turnNo, prompt, response, status, promptDecision, modelName, createdAt, completedAt]
+    ConsoleAiSharedConversation:
+      type: object
+      properties:
+        shareToken:
+          type: string
+        tenantId:
+          type: string
+        title:
+          type: string
+        sharedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        turns:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConsoleAiSharedTurnSummary'
+      required: [shareToken, tenantId, title, sharedBy, createdAt, expiresAt, turns]
     ConsoleAlertEventResponse:
       type: object
       properties:
