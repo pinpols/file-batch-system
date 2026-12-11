@@ -1,6 +1,8 @@
 package io.github.pinpols.batch.console.application.audit;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -9,13 +11,18 @@ import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 
 import io.github.pinpols.batch.common.enums.JobInstanceStatus;
+import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiApplicationService;
+import io.github.pinpols.batch.console.domain.job.application.contract.query.BatchDayQueryRequest;
+import io.github.pinpols.batch.console.domain.job.application.contract.query.BatchDayWindowQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
+import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleBatchDayResponse;
+import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleBatchDayWindowResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobExecutionLogResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 import io.github.pinpols.batch.console.domain.notification.application.contract.query.AlertEventQueryRequest;
@@ -28,6 +35,8 @@ import io.github.pinpols.batch.console.domain.ops.application.contract.response.
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleWorkerConsistencyResponse;
 import io.github.pinpols.batch.console.domain.workflow.application.WorkflowExecutionQueryService;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowExecutionProgressResponse;
+import io.github.pinpols.batch.console.shared.view.ConsoleTraceSnapshotResponse;
+import io.github.pinpols.batch.console.shared.view.ConsoleTraceTimelineItem;
 
 /**
  * Console AI 的只读诊断工具(L3 function-calling):让模型在需要时拉取「实时系统状态」回答, 把「讲概念」升级成「诊断你眼前这次失败」。
@@ -51,6 +60,9 @@ public class ConsoleAiTools {
     private static final String PHASE_TOOL_CALL = "TOOL_CALL";
     private static final String TARGET_WORKFLOW_RUN = "WORKFLOW_RUN";
     private static final String TARGET_JOB_INSTANCE = "JOB_INSTANCE";
+    private static final String TARGET_TRACE = "TRACE";
+    private static final String DEFAULT_CALENDAR_CODE = "DEFAULT";
+    private static final int BATCH_DAY_SNAPSHOT_LIMIT = 5;
 
     private final String tenantId;
     private final ConsoleQueryApplicationService queryService;
@@ -286,6 +298,245 @@ public class ConsoleAiTools {
         emitToolStatus("getRecentAlerts", null, null);
         List<ConsoleAlertEventResponse> alerts = queryAlerts(null);
         return renderAlerts(alerts, "当前租户近期无告警记录。");
+    }
+
+    @Tool(
+            description = "按链路 ID (traceId) 聚合检索当前租户的全链路排障快照（只读），涵盖文件到达/流水线、工作流运行与节点、作业实例、Outbox 投递、执行日志、告警、死信与统一时间线。"
+                    + "当用户给出具体 traceId 或链路 ID 询问卡在哪一阶段时优先调用。")
+    public String searchByTraceId(@ToolParam(description = "链路 ID (traceId)") String traceId) {
+        String normalized = traceId == null ? "" : traceId.trim();
+        emitToolStatus("searchByTraceId", TARGET_TRACE, normalized);
+        if (EmptyValues.isBlank(normalized)) {
+            return "traceId 不能为空，请提供具体的链路 ID。";
+        }
+        ConsoleTraceSnapshotResponse snapshot = queryService.traceSnapshot(tenantId, normalized);
+        if (snapshot == null || isTraceSnapshotEmpty(snapshot)) {
+            return "未在当前租户下检索到 traceId=" + normalized + " 的关联记录（请确认链路 ID 或当前租户）。";
+        }
+        return renderTraceSnapshot(snapshot);
+    }
+
+    @Tool(
+            description = "查询当前租户的批次日窗口状态与队列排队/运行水位快照（只读）：返回近期批次日 dayStatus/开窗/cutoff/SLA/是否冻结、"
+                    + "各队列 WAITING/READY/RUNNING 实例分布以及在线 Worker 概览。用户询问『作业长时间等待/排队、批次日窗口、日批为什么没跑完、队列并发阻塞』时调用。")
+    public String getBatchDayAndQueueSnapshot(
+            @ToolParam(description = "工作日历编码，不明确时传空字符串或 DEFAULT", required = false) String calendarCode) {
+        emitToolStatus("getBatchDayAndQueueSnapshot", null, null);
+        String effectiveCalendar = EmptyValues.isBlank(calendarCode) ? DEFAULT_CALENDAR_CODE : calendarCode.trim();
+        StringBuilder out = new StringBuilder();
+        out.append("[批次日与队列水位快照] calendar=").append(effectiveCalendar);
+
+        BatchDayQueryRequest dayRequest = new BatchDayQueryRequest();
+        dayRequest.setTenantId(tenantId);
+        dayRequest.setCalendarCode(effectiveCalendar);
+        dayRequest.setPageNo(1);
+        dayRequest.setPageSize(Math.min(maxRows, BATCH_DAY_SNAPSHOT_LIMIT));
+        PageResponse<ConsoleBatchDayResponse> dayPage = safeQueryBatchDays(dayRequest);
+        if (dayPage == null || EmptyValues.isEmpty(dayPage.items())) {
+            out.append("\n批次日记录: 暂无记录(calendar=").append(effectiveCalendar).append(')');
+        } else {
+            out.append("\n近期批次日:");
+            for (ConsoleBatchDayResponse day : dayPage.items()) {
+                out.append("\n- bizDate=")
+                        .append(value(day.bizDate()))
+                        .append(" dayStatus=")
+                        .append(nullToDash(day.dayStatus()))
+                        .append(" slaStatus=")
+                        .append(nullToDash(day.slaStatus()))
+                        .append(" total=")
+                        .append(value(day.totalJobCount()))
+                        .append(" success=")
+                        .append(value(day.successJobCount()))
+                        .append(" failed=")
+                        .append(value(day.failedJobCount()))
+                        .append(" inFlight=")
+                        .append(value(day.inFlightJobCount()))
+                        .append(" late=")
+                        .append(value(day.lateCount()));
+            }
+            ConsoleBatchDayResponse latest = dayPage.items().get(0);
+            if (latest.bizDate() != null) {
+                ConsoleBatchDayWindowResponse window =
+                        safeQueryBatchDayWindow(latest.bizDate().toString(), effectiveCalendar);
+                if (window != null) {
+                    out.append("\n最新窗口(")
+                            .append(value(window.bizDate()))
+                            .append("): dayStatus=")
+                            .append(nullToDash(window.dayStatus()))
+                            .append(" frozen=")
+                            .append(value(window.frozen()))
+                            .append(" cutoffAt=")
+                            .append(value(window.cutoffAt()))
+                            .append(" slaDeadlineAt=")
+                            .append(value(window.slaDeadlineAt()))
+                            .append(" timeUntilCutoffSeconds=")
+                            .append(value(window.timeUntilCutoffSeconds()));
+                }
+            }
+        }
+
+        appendQueueDistribution(out, JobInstanceStatus.WAITING);
+        appendQueueDistribution(out, JobInstanceStatus.READY);
+        appendQueueDistribution(out, JobInstanceStatus.RUNNING);
+        return out.toString().stripTrailing();
+    }
+
+    private PageResponse<ConsoleBatchDayResponse> safeQueryBatchDays(BatchDayQueryRequest request) {
+        try {
+            return queryService.batchDays(request);
+        } catch (RuntimeException ex) {
+            SwallowedExceptionLogger.info(ConsoleAiTools.class, "catch:batch-days-query-failed", ex);
+            return null;
+        }
+    }
+
+    private ConsoleBatchDayWindowResponse safeQueryBatchDayWindow(String bizDate, String calendarCode) {
+        try {
+            BatchDayWindowQueryRequest windowRequest = new BatchDayWindowQueryRequest();
+            windowRequest.setTenantId(tenantId);
+            windowRequest.setCalendarCode(calendarCode);
+            return queryService.batchDayWindow(bizDate, windowRequest);
+        } catch (RuntimeException ex) {
+            SwallowedExceptionLogger.info(ConsoleAiTools.class, "catch:batch-day-window-query-failed", ex);
+            return null;
+        }
+    }
+
+    private void appendQueueDistribution(StringBuilder out, JobInstanceStatus status) {
+        JobInstanceQueryRequest req = new JobInstanceQueryRequest();
+        req.setTenantId(tenantId);
+        req.setInstanceStatus(status.code());
+        req.setPageNo(1);
+        req.setPageSize(maxRows);
+        PageResponse<ConsoleJobInstanceResponse> page;
+        try {
+            page = queryService.jobInstances(req);
+        } catch (RuntimeException ex) {
+            SwallowedExceptionLogger.info(ConsoleAiTools.class, "catch:queue-distribution-query-failed", ex);
+            return;
+        }
+        long total = page == null ? 0 : page.total();
+        List<ConsoleJobInstanceResponse> items = page == null || page.items() == null ? List.of() : page.items();
+        out.append("\n状态 ").append(status.code()).append(" 总数=").append(total);
+        if (!items.isEmpty()) {
+            Map<String, Long> byQueue = new LinkedHashMap<>();
+            for (ConsoleJobInstanceResponse item : items) {
+                String queue = EmptyValues.isBlank(item.queueCode()) ? "default" : item.queueCode();
+                byQueue.merge(queue, 1L, Long::sum);
+            }
+            String queueSummary = byQueue.entrySet().stream()
+                    .map(entry -> entry.getKey() + "=" + entry.getValue())
+                    .collect(Collectors.joining(", "));
+            out.append(" (采样队列分布: ").append(queueSummary).append(')');
+        }
+    }
+
+    private static boolean isTraceSnapshotEmpty(ConsoleTraceSnapshotResponse snapshot) {
+        return EmptyValues.isEmpty(snapshot.jobInstances())
+                && EmptyValues.isEmpty(snapshot.workflowRuns())
+                && EmptyValues.isEmpty(snapshot.workflowNodeRuns())
+                && EmptyValues.isEmpty(snapshot.files())
+                && EmptyValues.isEmpty(snapshot.filePipelines())
+                && EmptyValues.isEmpty(snapshot.executionLogs())
+                && EmptyValues.isEmpty(snapshot.outboxDeliveries())
+                && EmptyValues.isEmpty(snapshot.alerts())
+                && EmptyValues.isEmpty(snapshot.deadLetters())
+                && EmptyValues.isEmpty(snapshot.timeline());
+    }
+
+    private String renderTraceSnapshot(ConsoleTraceSnapshotResponse snapshot) {
+        StringBuilder out = new StringBuilder();
+        out.append("[全链路快照] traceId=").append(nullToDash(snapshot.traceId()));
+        out.append("\n计数概览: files=")
+                .append(sizeOf(snapshot.files()))
+                .append(" pipelines=")
+                .append(sizeOf(snapshot.filePipelines()))
+                .append(" workflowRuns=")
+                .append(sizeOf(snapshot.workflowRuns()))
+                .append(" nodeRuns=")
+                .append(sizeOf(snapshot.workflowNodeRuns()))
+                .append(" jobInstances=")
+                .append(sizeOf(snapshot.jobInstances()))
+                .append(" outbox=")
+                .append(sizeOf(snapshot.outboxDeliveries()))
+                .append(" execLogs=")
+                .append(sizeOf(snapshot.executionLogs()))
+                .append(" alerts=")
+                .append(sizeOf(snapshot.alerts()))
+                .append(" deadLetters=")
+                .append(sizeOf(snapshot.deadLetters()));
+
+        if (!EmptyValues.isEmpty(snapshot.workflowRuns())) {
+            out.append("\n工作流运行:");
+            snapshot.workflowRuns().stream()
+                    .limit(maxRows)
+                    .forEach(run -> out.append("\n- workflowRunId=")
+                            .append(value(run.id()))
+                            .append(" status=")
+                            .append(nullToDash(run.runStatus()))
+                            .append(" bizDate=")
+                            .append(value(run.bizDate())));
+        }
+        if (!EmptyValues.isEmpty(snapshot.jobInstances())) {
+            out.append("\n作业实例:");
+            snapshot.jobInstances().stream()
+                    .limit(maxRows)
+                    .forEach(inst -> out.append("\n- jobInstanceId=")
+                            .append(value(inst.id()))
+                            .append(" jobCode=")
+                            .append(nullToDash(inst.jobCode()))
+                            .append(" status=")
+                            .append(nullToDash(inst.instanceStatus()))
+                            .append(" failureClass=")
+                            .append(nullToDash(inst.failureClass()))
+                            .append(" queue=")
+                            .append(nullToDash(inst.queueCode())));
+        }
+        if (!EmptyValues.isEmpty(snapshot.alerts())) {
+            out.append("\n关联告警:");
+            snapshot.alerts().stream()
+                    .limit(maxRows)
+                    .forEach(alert -> out.append("\n- ").append(renderAlert(alert)));
+        }
+        if (!EmptyValues.isEmpty(snapshot.deadLetters())) {
+            out.append("\n关联死信:");
+            snapshot.deadLetters().stream()
+                    .limit(maxRows)
+                    .forEach(dlq -> out.append("\n- deadLetterId=")
+                            .append(value(dlq.id()))
+                            .append(" replayStatus=")
+                            .append(nullToDash(dlq.replayStatus()))
+                            .append(" errorClass=")
+                            .append(nullToDash(dlq.errorClass()))
+                            .append(" reason=")
+                            .append(truncate(dlq.deadLetterReason(), ALERT_TITLE_MAX_LENGTH)));
+        }
+        if (!EmptyValues.isEmpty(snapshot.timeline())) {
+            out.append("\n关键时间线:");
+            snapshot.timeline().stream()
+                    .limit(maxRows)
+                    .forEach(item -> out.append("\n- ").append(renderTimelineItem(item)));
+        }
+        return out.toString().stripTrailing();
+    }
+
+    private static String renderTimelineItem(ConsoleTraceTimelineItem item) {
+        return "["
+                + value(item.occurredAt())
+                + "] "
+                + nullToDash(item.source())
+                + "/"
+                + nullToDash(item.eventType())
+                + " ref="
+                + value(item.referenceId())
+                + " status="
+                + nullToDash(item.status())
+                + " | "
+                + truncate(item.message(), ALERT_TITLE_MAX_LENGTH);
+    }
+
+    private static int sizeOf(List<?> items) {
+        return items == null ? 0 : items.size();
     }
 
     private List<ConsoleAlertEventResponse> queryAlerts(String status) {

@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiConversationEntity;
+import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiConversationShareEntity;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiTurnEntity;
 import io.github.pinpols.batch.console.domain.audit.param.ConsoleAiConversationAllocateTurnNoParam;
 import io.github.pinpols.batch.console.domain.audit.query.ConsoleAiConversationPageByOwnerQuery;
@@ -79,4 +80,27 @@ public interface ConsoleAiConversationMapper {
     List<String> selectTenantIds();
 
     int deleteExpired(@Param("tenantId") String tenantId, @Param("cutoff") OffsetDateTime cutoff);
+
+    int insertShare(ConsoleAiConversationShareEntity share);
+
+    List<ConsoleAiConversationShareEntity> selectActiveSharesByOwner(
+            @Param("tenantId") String tenantId,
+            @Param("conversationId") String conversationId,
+            @Param("ownerUserId") String ownerUserId,
+            @Param("limit") int limit);
+
+    int revokeShare(
+            @Param("tenantId") String tenantId,
+            @Param("conversationId") String conversationId,
+            @Param("ownerUserId") String ownerUserId,
+            @Param("shareToken") String shareToken);
+
+    ConsoleAiConversationShareEntity selectActiveShareByToken(
+            @Param("tenantId") String tenantId, @Param("shareToken") String shareToken);
+
+    List<ConsoleAiTurnEntity> selectSharedTurns(
+            @Param("tenantId") String tenantId,
+            @Param("conversationId") String conversationId,
+            @Param("maxTurnNo") long maxTurnNo,
+            @Param("limit") int limit);
 }

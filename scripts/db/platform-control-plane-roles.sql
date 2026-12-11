@@ -227,6 +227,12 @@ SELECT (:{?console_role} OR :{?trigger_role} OR :{?orchestrator_role}) AS has_an
               FROM pg_attribute
              WHERE attrelid = 'batch.console_ai_conversation'::regclass AND attnum > 0 AND NOT attisdropped) sequences
      WHERE sequence_name IS NOT NULL \gexec
+    SELECT format('GRANT INSERT, SELECT, UPDATE ON batch.console_ai_conversation_share TO %I', :'console_role') \gexec
+    SELECT format('GRANT USAGE ON SEQUENCE %s TO %I', sequence_name, :'console_role')
+      FROM (SELECT DISTINCT pg_get_serial_sequence('batch.console_ai_conversation_share', attname) AS sequence_name
+              FROM pg_attribute
+             WHERE attrelid = 'batch.console_ai_conversation_share'::regclass AND attnum > 0 AND NOT attisdropped) sequences
+     WHERE sequence_name IS NOT NULL \gexec
     SELECT format('GRANT INSERT, SELECT, UPDATE ON batch.console_ai_monthly_usage TO %I', :'console_role') \gexec
     SELECT format('GRANT USAGE ON SEQUENCE %s TO %I', sequence_name, :'console_role')
       FROM (SELECT DISTINCT pg_get_serial_sequence('batch.console_ai_monthly_usage', attname) AS sequence_name

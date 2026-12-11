@@ -401,8 +401,9 @@ public class ConsoleQueryController {
         return responseFactory.success(applicationService.workflowTopology(request));
     }
 
-    /** GET /ai-audits — AI 对话审计日志。 */
+    /** GET /ai-audits — AI 对话审计日志（仅平台管理员、租户管理员与审计员可见）。 */
     @GetMapping("/ai-audits")
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
     public CommonResponse<PageResponse<AiAuditLogResponse>> aiAudits(
             @Valid @ModelAttribute ConsoleAiAuditLogQueryRequest request) {
         return responseFactory.success(applicationService.aiAuditLogs(request));

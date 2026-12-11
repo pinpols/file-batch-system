@@ -337,6 +337,16 @@
             "batch-console-api/src/main/resources/mapper/ConsoleAiConversationMapper.xml"
           ]
         },
+        "batch.console_ai_conversation_share": {
+          "privileges": [
+            "INSERT",
+            "SELECT",
+            "UPDATE"
+          ],
+          "sources": [
+            "batch-console-api/src/main/resources/mapper/ConsoleAiConversationMapper.xml"
+          ]
+        },
         "batch.console_ai_monthly_usage": {
           "privileges": [
             "INSERT",

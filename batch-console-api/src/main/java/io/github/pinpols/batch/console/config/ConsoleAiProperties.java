@@ -53,10 +53,10 @@ public class ConsoleAiProperties {
     private int maxContextChars = 2000;
 
     /** 模型回复长度上限（字符）。超出截断。 */
-    private int maxResponseLength = 3000;
+    private int maxResponseLength = 10000;
 
     /** 单次请求最大输出 token；发送给 provider，作为成本上限而不是事后统计。 */
-    private int maxCompletionTokens = 1024;
+    private int maxCompletionTokens = 3072;
 
     /**
      * AI 对话每租户 + 每用户每分钟最大调用次数(滑动窗口)。AI 调用每次都烧 token + 调外部 LLM,比普通接口贵得多, 独立更严限流(默认 20/min)。复用 console

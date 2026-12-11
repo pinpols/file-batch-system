@@ -53,6 +53,7 @@ import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiImag
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiStreamRegistry;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiStreamRegistry.Registration;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiChatResponse;
+import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.ConsoleAiKnowledgeBase;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 import io.github.pinpols.batch.console.support.web.ConsoleRequestMetadata;
@@ -109,6 +110,15 @@ public class ConsoleAiController {
                     false, capabilities.maxImages(), capabilities.maxImageBytes(), capabilities.maxTotalBytes());
         }
         return responseFactory.success(capabilities);
+    }
+
+    /** 只读获取单篇内置知识库 Markdown 文档（用于前端参考来源点击渲染查阅）。 */
+    @GetMapping("/knowledge/{source}")
+    public CommonResponse<ConsoleAiKnowledgeBase.KnowledgeDocument> knowledgeDocument(@PathVariable String source) {
+        authorizationService.assertAllowed();
+        ConsoleAiKnowledgeBase.KnowledgeDocument document = ConsoleAiKnowledgeBase.loadDocument(aiProperties, source)
+                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "error.common.not_found"));
+        return responseFactory.success(document);
     }
 
     @PostMapping(value = "/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -349,6 +359,47 @@ public class ConsoleAiController {
         ConsoleRequestMetadata metadata = metadataResolver.current();
         applicationService.deleteConversation(metadata.tenantId(), metadata.operatorId(), conversationId);
         return responseFactory.success(null);
+    }
+
+    public record CreateShareRequest(Integer expireDays) {}
+
+    @PostMapping("/conversations/{conversationId}/shares")
+    public CommonResponse<ConsoleAiApplicationService.ConversationShareSummary> createShare(
+            @PathVariable String conversationId, @RequestBody(required = false) CreateShareRequest request) {
+        authorizationService.assertAllowed();
+        ConsoleRequestMetadata metadata = metadataResolver.current();
+        Integer expireDays = request == null ? null : request.expireDays();
+        ConsoleAiApplicationService.ConversationShareSummary share =
+                applicationService.createShare(metadata.tenantId(), metadata.operatorId(), conversationId, expireDays);
+        return responseFactory.success(share);
+    }
+
+    @GetMapping("/conversations/{conversationId}/shares")
+    public CommonResponse<List<ConsoleAiApplicationService.ConversationShareSummary>> listShares(
+            @PathVariable String conversationId) {
+        authorizationService.assertAllowed();
+        ConsoleRequestMetadata metadata = metadataResolver.current();
+        List<ConsoleAiApplicationService.ConversationShareSummary> shares =
+                applicationService.listShares(metadata.tenantId(), metadata.operatorId(), conversationId);
+        return responseFactory.success(shares);
+    }
+
+    @DeleteMapping("/conversations/{conversationId}/shares/{shareToken}")
+    public CommonResponse<Void> revokeShare(@PathVariable String conversationId, @PathVariable String shareToken) {
+        authorizationService.assertAllowed();
+        ConsoleRequestMetadata metadata = metadataResolver.current();
+        applicationService.revokeShare(metadata.tenantId(), metadata.operatorId(), conversationId, shareToken);
+        return responseFactory.success(null);
+    }
+
+    @GetMapping("/shares/{shareToken}")
+    public CommonResponse<ConsoleAiApplicationService.SharedConversationDetail> sharedConversation(
+            @PathVariable String shareToken) {
+        authorizationService.assertAllowed();
+        ConsoleRequestMetadata metadata = metadataResolver.current();
+        ConsoleAiApplicationService.SharedConversationDetail detail =
+                applicationService.sharedConversation(metadata.tenantId(), shareToken);
+        return responseFactory.success(detail);
     }
 
     @GetMapping("/cost-summary")

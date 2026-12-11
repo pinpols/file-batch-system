@@ -111,12 +111,23 @@ class ConsoleAiKnowledgeBaseTest {
     }
 
     @Test
-    @DisplayName("嵌入模型不可用:返回空结果")
-    void shouldReturnEmpty_whenEmbeddingModelMissing() {
+    @DisplayName("嵌入模型不可用时自动降级为词法章节检索,命中系统权威语料并过滤无关问题")
+    void shouldFallbackToLexicalRetrieval_whenEmbeddingModelMissing() {
         ObjectProvider<EmbeddingModel> empty = mockEmbeddingProvider();
         when(empty.getIfAvailable()).thenReturn(null);
         ConsoleAiKnowledgeBase base = new ConsoleAiKnowledgeBase(empty, propertiesWithRag(true));
-        assertThat(base.retrieve("orchestrator outbox")).isEmpty();
+
+        List<ConsoleAiKnowledgeBase.Snippet> outboxHits = base.retrieve("Outbox 事件投递积压与 Worker CLAIM 流程");
+        assertThat(outboxHits).isNotEmpty();
+        assertThat(outboxHits).allSatisfy(s -> assertThat(s.source()).endsWith(".md"));
+        assertThat(outboxHits)
+                .anySatisfy(s -> assertThat(s.text().toLowerCase()).contains("outbox"));
+
+        List<ConsoleAiKnowledgeBase.Snippet> statusHits = base.retrieve("WAITING_DEPENDENCY 和 PARTIAL_FAILED 状态含义");
+        assertThat(statusHits).isNotEmpty();
+        assertThat(statusHits).anySatisfy(s -> assertThat(s.source()).isEqualTo("02-status-and-enums.md"));
+
+        assertThat(base.retrieve("红烧肉怎么炖好吃")).isEmpty();
     }
 
     @Test

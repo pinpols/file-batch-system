@@ -225,6 +225,20 @@ class ConsoleAiPromptGuardTest {
     }
 
     @Test
+    @DisplayName("控制台各页面引导卡片提问与自然续问均应放行")
+    void shouldApproveConsolePageStarterPromptsAndNaturalFollowUps() {
+        assertThat(guard.check("请结合控制台「文件列表」页面，介绍它的核心功能、关键指标或字段含义以及标准使用与配置步骤。").approved())
+                .isTrue();
+        assertThat(guard.check("请介绍「用量与容量」页面的核心功能与常见操作方式。").approved()).isTrue();
+        assertThat(guard.check("这个页面怎么使用和配置？").approved()).isTrue();
+
+        assertThat(guard.isContextualFollowUp("要怎么做")).isTrue();
+        assertThat(guard.isContextualFollowUp("第 1 点详细说说")).isTrue();
+        assertThat(guard.isContextualFollowUp("继续")).isTrue();
+        assertThat(guard.isContextualFollowUp("为什么？")).isTrue();
+    }
+
+    @Test
     @DisplayName("续问必须匹配完整短句，正文追加其他话题或附件时不走续问分支")
     void shouldRecognizeOnlyStandaloneFollowUps() {
         assertThat(guard.isContextualFollowUp("请详细展开第一步怎么操作？")).isTrue();

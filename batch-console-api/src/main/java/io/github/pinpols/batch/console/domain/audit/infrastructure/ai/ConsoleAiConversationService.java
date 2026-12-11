@@ -2,6 +2,7 @@ package io.github.pinpols.batch.console.domain.audit.infrastructure.ai;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -13,6 +14,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +34,7 @@ import io.github.pinpols.batch.console.config.ConsoleAiProperties;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiAttachmentBindingInput;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiTurnStartInput;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiConversationEntity;
+import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiConversationShareEntity;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiTurnEntity;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiConversationMapper;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiConversationMapper.TurnStatus;
@@ -55,6 +58,16 @@ public class ConsoleAiConversationService {
 
     /** 单次查询会话轮次的条数上限。 */
     private static final int MAX_TURNS_PER_QUERY = 100;
+
+    /** 同租户分享链接有效期上下限（天）与列表上限。 */
+    private static final int DEFAULT_SHARE_EXPIRE_DAYS = 7;
+
+    private static final int MIN_SHARE_EXPIRE_DAYS = 1;
+    private static final int MAX_SHARE_EXPIRE_DAYS = 30;
+    private static final int MAX_ACTIVE_SHARES_PER_CONVERSATION = 20;
+    private static final int SHARE_TOKEN_BYTES = 32;
+    private static final Pattern SHARE_TOKEN_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{16,64}$");
+    private static final SecureRandom SHARE_TOKEN_RANDOM = new SecureRandom();
 
     private static final String SUPPORTED_CONTEXT_VERSION = "v1";
     private static final String IN_PROGRESS = "IN_PROGRESS";
@@ -153,10 +166,30 @@ public class ConsoleAiConversationService {
         created.setId(conversationId);
         created.setTenantId(input.tenantId());
         created.setOwnerUserId(input.ownerUserId());
-        created.setTitle("AI conversation");
+        created.setTitle(deriveConversationTitle(input.prompt()));
         created.setContextVersion(input.contextVersion());
         created.setExpiresAt(expiresAt);
         mapper.insertConversation(created);
+    }
+
+    /** 从首轮提问自动提炼简洁会话标题（对标 ChatGPT / Claude），避免历史列表千篇一律显示“AI conversation”。 */
+    static String deriveConversationTitle(String rawPrompt) {
+        if (EmptyValues.isBlank(rawPrompt)) {
+            return "AI conversation";
+        }
+        String cleaned = rawPrompt
+                .replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll("[#*`>]+", " ")
+                .replaceAll("\\s{2,}", " ")
+                .trim();
+        if (cleaned.isEmpty()) {
+            return "AI conversation";
+        }
+        int maxChars = 28;
+        if (cleaned.length() <= maxChars) {
+            return cleaned;
+        }
+        return cleaned.substring(0, maxChars).trim() + "…";
     }
 
     /** 轮次分配后保存加密提示词；插入冲突仍回滚外层事务，附件只在该记录写入成功后绑定。 */
@@ -244,7 +277,7 @@ public class ConsoleAiConversationService {
         List<ConversationView> items = visible.stream()
                 .map(row -> new ConversationView(
                         row.getId(),
-                        row.getTitle(),
+                        resolveDisplayTitle(tenantId, ownerUserId, row),
                         row.getContextVersion(),
                         row.getCreatedAt(),
                         row.getUpdatedAt(),
@@ -259,6 +292,33 @@ public class ConsoleAiConversationService {
             nextCursor = CursorCodec.encode(cursorValues);
         }
         return PageResponse.cursor(items, limit, nextCursor);
+    }
+
+    private String resolveDisplayTitle(String tenantId, String ownerUserId, ConsoleAiConversationEntity row) {
+        String stored = row.getTitle();
+        if (EmptyValues.hasText(stored) && !"AI conversation".equalsIgnoreCase(stored.trim())) {
+            return stored.trim();
+        }
+        try {
+            ConsoleAiConversationTurnsQuery query = ConsoleAiConversationTurnsQuery.builder()
+                    .tenantId(tenantId)
+                    .conversationId(row.getId())
+                    .ownerUserId(ownerUserId)
+                    .limit(10)
+                    .build();
+            List<ConsoleAiTurnEntity> turns = mapper.selectTurns(query);
+            if (EmptyValues.isNotEmpty(turns)) {
+                ConsoleAiTurnEntity earliest = turns.get(turns.size() - 1);
+                String firstPrompt = decryptText(earliest.getPromptText());
+                String derived = deriveConversationTitle(firstPrompt);
+                if (EmptyValues.hasText(derived) && !"AI conversation".equals(derived)) {
+                    return derived;
+                }
+            }
+        } catch (Exception ignored) {
+            // 历史标题兜底解析失败不影响会话分页列表展示
+        }
+        return EmptyValues.hasText(stored) ? stored : "AI conversation";
     }
 
     private int conversationPageLimit(int requestedLimit) {
@@ -431,6 +491,116 @@ public class ConsoleAiConversationService {
         return new String(plaintext, StandardCharsets.UTF_8);
     }
 
+    @Transactional
+    public ShareView createShare(String tenantId, String ownerUserId, String conversationId, Integer expireDays) {
+        requirePersistenceEnabled();
+        requireOwner(ownerUserId);
+        mapper.setTenantContext(tenantId);
+        ConsoleAiConversationEntity conversation = mapper.selectActiveByOwner(tenantId, conversationId, ownerUserId);
+        if (conversation == null) {
+            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
+        }
+        long maxTurnNo = conversation.getNextTurnNo() == null ? 0L : conversation.getNextTurnNo() - 1L;
+        if (maxTurnNo <= 0L) {
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, ResultCode.INVALID_ARGUMENT.detailKey());
+        }
+        int ttlDays = expireDays == null
+                ? DEFAULT_SHARE_EXPIRE_DAYS
+                : Math.max(MIN_SHARE_EXPIRE_DAYS, Math.min(expireDays, MAX_SHARE_EXPIRE_DAYS));
+        OffsetDateTime now = nowUtc();
+        OffsetDateTime requestedExpiry = now.plusDays(ttlDays);
+        OffsetDateTime conversationExpiry = conversation.getExpiresAt();
+        OffsetDateTime effectiveExpiry = conversationExpiry != null && conversationExpiry.isBefore(requestedExpiry)
+                ? conversationExpiry
+                : requestedExpiry;
+        if (!effectiveExpiry.isAfter(now)) {
+            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
+        }
+        String token = generateShareToken();
+        String title = ConsoleTextSanitizer.safeInput(resolveDisplayTitle(tenantId, ownerUserId, conversation), 160);
+        ConsoleAiConversationShareEntity entity = new ConsoleAiConversationShareEntity();
+        entity.setShareToken(token);
+        entity.setTenantId(tenantId);
+        entity.setConversationId(conversationId);
+        entity.setOwnerUserId(ownerUserId);
+        entity.setTitle(EmptyValues.hasText(title) ? "AI conversation" : title);
+        entity.setMaxTurnNo(maxTurnNo);
+        entity.setExpiresAt(effectiveExpiry);
+        mapper.insertShare(entity);
+        return new ShareView(
+                token, conversationId, entity.getTitle(), ownerUserId, maxTurnNo, now.toInstant(), effectiveExpiry);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ShareView> listShares(String tenantId, String ownerUserId, String conversationId) {
+        requirePersistenceEnabled();
+        requireOwner(ownerUserId);
+        mapper.setTenantContext(tenantId);
+        if (mapper.selectActiveByOwner(tenantId, conversationId, ownerUserId) == null) {
+            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
+        }
+        return mapper
+                .selectActiveSharesByOwner(tenantId, conversationId, ownerUserId, MAX_ACTIVE_SHARES_PER_CONVERSATION)
+                .stream()
+                .map(row -> new ShareView(
+                        row.getShareToken(),
+                        row.getConversationId(),
+                        row.getTitle(),
+                        row.getOwnerUserId(),
+                        row.getMaxTurnNo() == null ? 0L : row.getMaxTurnNo(),
+                        row.getCreatedAt(),
+                        row.getExpiresAt()))
+                .toList();
+    }
+
+    @Transactional
+    public void revokeShare(String tenantId, String ownerUserId, String conversationId, String shareToken) {
+        requirePersistenceEnabled();
+        requireOwner(ownerUserId);
+        if (!EmptyValues.hasText(shareToken)
+                || !SHARE_TOKEN_PATTERN.matcher(shareToken).matches()) {
+            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
+        }
+        mapper.setTenantContext(tenantId);
+        int updated = mapper.revokeShare(tenantId, conversationId, ownerUserId, shareToken);
+        if (updated != 1) {
+            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public SharedConversationView getSharedConversation(String tenantId, String shareToken) {
+        requirePersistenceEnabled();
+        if (!EmptyValues.hasText(shareToken)
+                || !SHARE_TOKEN_PATTERN.matcher(shareToken).matches()) {
+            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
+        }
+        mapper.setTenantContext(tenantId);
+        ConsoleAiConversationShareEntity share = mapper.selectActiveShareByToken(tenantId, shareToken);
+        if (share == null) {
+            throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
+        }
+        long maxTurnNo = share.getMaxTurnNo() == null ? 0L : share.getMaxTurnNo();
+        List<TurnView> turns =
+                mapper.selectSharedTurns(tenantId, share.getConversationId(), maxTurnNo, MAX_TURNS_PER_QUERY).stream()
+                        .map(this::toTurnView)
+                        .toList();
+        return new SharedConversationView(
+                share.getShareToken(),
+                share.getTenantId(),
+                share.getTitle(),
+                share.getOwnerUserId(),
+                share.getCreatedAt(),
+                share.getExpiresAt(),
+                turns);
+    }
+
+    private static String generateShareToken() {
+        byte[] bytes = new byte[SHARE_TOKEN_BYTES];
+        SHARE_TOKEN_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
     private static void requireOwner(String ownerUserId) {
         if (!EmptyValues.hasText(ownerUserId)) {
             throw BizException.of(ResultCode.FORBIDDEN, ResultCode.FORBIDDEN.detailKey());
@@ -482,4 +652,22 @@ public class ConsoleAiConversationService {
             Instant completedAt) {}
 
     public record ClientTurnView(String conversationId, TurnView turn) {}
+
+    public record ShareView(
+            String shareToken,
+            String conversationId,
+            String title,
+            String sharedBy,
+            long maxTurnNo,
+            Instant createdAt,
+            OffsetDateTime expiresAt) {}
+
+    public record SharedConversationView(
+            String shareToken,
+            String tenantId,
+            String title,
+            String sharedBy,
+            Instant createdAt,
+            OffsetDateTime expiresAt,
+            List<TurnView> turns) {}
 }

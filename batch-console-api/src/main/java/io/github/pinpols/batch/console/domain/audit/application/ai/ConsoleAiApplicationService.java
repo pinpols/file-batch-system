@@ -52,6 +52,15 @@ public interface ConsoleAiApplicationService {
 
     void deleteConversation(String tenantId, String ownerUserId, String conversationId);
 
+    ConversationShareSummary createShare(
+            String tenantId, String ownerUserId, String conversationId, Integer expireDays);
+
+    List<ConversationShareSummary> listShares(String tenantId, String ownerUserId, String conversationId);
+
+    void revokeShare(String tenantId, String ownerUserId, String conversationId, String shareToken);
+
+    SharedConversationDetail sharedConversation(String tenantId, String shareToken);
+
     AiCostSummary costSummary(String tenantId, YearMonth month);
 
     record ConversationSummary(
@@ -91,4 +100,32 @@ public interface ConsoleAiApplicationService {
             BigDecimal estimatedCostUsd,
             BigDecimal reservedCostUsd,
             BigDecimal monthlyBudgetUsd) {}
+
+    record ConversationShareSummary(
+            String shareToken,
+            String conversationId,
+            String title,
+            String sharedBy,
+            long maxTurnNo,
+            Instant createdAt,
+            OffsetDateTime expiresAt) {}
+
+    record SharedTurnSummary(
+            long turnNo,
+            String prompt,
+            String response,
+            String status,
+            String promptDecision,
+            String modelName,
+            Instant createdAt,
+            Instant completedAt) {}
+
+    record SharedConversationDetail(
+            String shareToken,
+            String tenantId,
+            String title,
+            String sharedBy,
+            Instant createdAt,
+            OffsetDateTime expiresAt,
+            List<SharedTurnSummary> turns) {}
 }
