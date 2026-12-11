@@ -413,7 +413,7 @@ public class ConsoleAiPromptGuard {
             return false;
         }
         String text = FOLLOW_UP_PUNCTUATION.matcher(trimmed).replaceFirst("").trim();
-        if (text.isEmpty()) {
+        if (EmptyValues.isEmpty(text)) {
             return false;
         }
         String chineseText = text.startsWith("请") ? text.substring(1).trim() : text;

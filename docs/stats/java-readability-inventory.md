@@ -7,7 +7,7 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3162 |
+| 生产 Java 源文件 | 3164 |
 | CGLIB 自注入类 | 0 |
 | `Map<String, Object>` 出现次数 | 2253 |
 | 含 Map 的源文件 | 424 |
@@ -23,10 +23,10 @@
 
 | 指标 | 数量 |
 |---|---:|
-| `try` 语句 | 1512 |
-| `catch` 子句 | 1412 |
-| `catch (Exception/Throwable)` | 325 |
-| `else` 分支 | 410 |
+| `try` 语句 | 1519 |
+| `catch` 子句 | 1419 |
+| `catch (Exception/Throwable)` | 326 |
+| `else` 分支 | 412 |
 | `else if` 分支 | 129 |
 
 ## 模块源文件
@@ -34,7 +34,7 @@
 | 模块 | 生产 Java 文件 |
 |---|---:|
 | `batch-common` | 368 |
-| `batch-console-api` | 1289 |
+| `batch-console-api` | 1291 |
 | `batch-orchestrator` | 801 |
 | `batch-trigger` | 135 |
 | `batch-worker` | 464 |
@@ -52,7 +52,7 @@
 |---|---:|
 | `batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/runtime/ImportIngressScanner.java` | 1643 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageSheetSpecs.java` | 1497 |
-| `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1409 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1485 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultCompensationService.java` | 1307 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/config/TenantConfigPackageExcelApplyService.java` | 1273 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageExcelValidator.java` | 1254 |

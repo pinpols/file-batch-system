@@ -113,11 +113,11 @@ public class ConsoleAiKnowledgeBase {
 
     private List<Snippet> retrieveByLexical(String query, ConsoleAiProperties.Rag rag) {
         List<LexicalSection> sections = ensureLexicalIndex();
-        if (sections.isEmpty()) {
+        if (EmptyValues.isEmpty(sections)) {
             return List.of();
         }
         Map<String, Double> queryTerms = extractWeightedTerms(query);
-        if (queryTerms.isEmpty()) {
+        if (EmptyValues.isEmpty(queryTerms)) {
             return List.of();
         }
         double totalQueryWeight =
@@ -215,7 +215,7 @@ public class ConsoleAiKnowledgeBase {
 
     private static List<LexicalSection> splitMarkdownSections(String source, String raw) {
         String normalized = raw.replace("\r\n", "\n").trim();
-        if (normalized.isEmpty()) {
+        if (EmptyValues.isEmpty(normalized)) {
             return List.of();
         }
         String docTitle = extractFirstHeading(normalized);
@@ -223,10 +223,11 @@ public class ConsoleAiKnowledgeBase {
         List<LexicalSection> results = new ArrayList<>();
         for (String part : parts) {
             String trimmed = part.trim();
-            if (trimmed.isEmpty()) {
+            if (EmptyValues.isEmpty(trimmed)) {
                 continue;
             }
-            String enriched = (!trimmed.startsWith("# ") && !docTitle.isEmpty()) ? docTitle + "\n" + trimmed : trimmed;
+            String enriched =
+                    (!trimmed.startsWith("# ") && !EmptyValues.isEmpty(docTitle)) ? docTitle + "\n" + trimmed : trimmed;
             if (enriched.length() <= MAX_SECTION_CHARS) {
                 results.add(buildLexicalSection(source, docTitle, enriched));
             } else {
@@ -244,7 +245,7 @@ public class ConsoleAiKnowledgeBase {
         StringBuilder current = new StringBuilder();
         for (String paragraph : paragraphs) {
             String trimmed = paragraph.trim();
-            if (trimmed.isEmpty()) {
+            if (EmptyValues.isEmpty(trimmed)) {
                 continue;
             }
             if (current.length() > 0 && current.length() + trimmed.length() + 2 > MAX_SECTION_CHARS) {

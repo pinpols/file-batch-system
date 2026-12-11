@@ -182,7 +182,7 @@ public class ConsoleAiConversationService {
                 .replaceAll("[#*`>]+", " ")
                 .replaceAll("\\s{2,}", " ")
                 .trim();
-        if (cleaned.isEmpty()) {
+        if (EmptyValues.isEmpty(cleaned)) {
             return "AI conversation";
         }
         int maxChars = 28;
@@ -315,7 +315,7 @@ public class ConsoleAiConversationService {
                     return derived;
                 }
             }
-        } catch (Exception ignored) {
+        } catch (RuntimeException ignored) {
             // 历史标题兜底解析失败不影响会话分页列表展示
         }
         return EmptyValues.hasText(stored) ? stored : "AI conversation";

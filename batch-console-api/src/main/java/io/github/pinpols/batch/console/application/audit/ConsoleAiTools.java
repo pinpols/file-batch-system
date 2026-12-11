@@ -418,7 +418,7 @@ public class ConsoleAiTools {
         long total = page == null ? 0 : page.total();
         List<ConsoleJobInstanceResponse> items = page == null || page.items() == null ? List.of() : page.items();
         out.append("\n状态 ").append(status.code()).append(" 总数=").append(total);
-        if (!items.isEmpty()) {
+        if (EmptyValues.isNotEmpty(items)) {
             Map<String, Long> byQueue = new LinkedHashMap<>();
             for (ConsoleJobInstanceResponse item : items) {
                 String queue = EmptyValues.isBlank(item.queueCode()) ? "default" : item.queueCode();
