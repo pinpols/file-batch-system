@@ -107,7 +107,7 @@ public class ConsoleAiTools {
                 value(progress.bizDate()),
                 nullToDash(progress.runStatus()),
                 value(progress.generatedAt()),
-                nodeLines.isEmpty() ? "(无节点记录)" : nodeLines).stripTrailing();
+                EmptyValues.isEmpty(nodeLines) ? "(无节点记录)" : nodeLines).stripTrailing();
     }
 
     @Tool(description = "查询指定 job 实例的当前状态、jobCode、失败分类(failureClass)、起止时间与结果摘要。" + "用户提到某个具体实例 id 或问「某次执行为什么失败」时调用。")
