@@ -4,9 +4,10 @@
 
 > A highly reliable distributed batch scheduling and execution platform: it turns the file pipeline — receive → parse → validate → load → dispatch — into a multi-tenant, orchestrated, resumable, observable engineering service, instead of ad-hoc cron scripts scattered across business systems.
 
-[![PR Gate](https://github.com/pinpols/file-batch-system/actions/workflows/pr-gate.yml/badge.svg)](https://github.com/pinpols/file-batch-system/actions/workflows/pr-gate.yml)
-[![Full CI](https://github.com/pinpols/file-batch-system/actions/workflows/full-ci-gate.yml/badge.svg)](https://github.com/pinpols/file-batch-system/actions/workflows/full-ci-gate.yml)
-[![Daily Sim + Strict](https://github.com/pinpols/file-batch-system/actions/workflows/daily-sim-strict-validation.yml/badge.svg)](https://github.com/pinpols/file-batch-system/actions/workflows/daily-sim-strict-validation.yml)
+[![Full CI](https://github.com/pinpols/file-batch-system/actions/workflows/full-ci-gate.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/full-ci-gate.yml?query=branch%3Amain)
+[![CodeQL](https://github.com/pinpols/file-batch-system/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/codeql.yml?query=branch%3Amain)
+[![SonarQube](https://github.com/pinpols/file-batch-system/actions/workflows/sonar-gate.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/sonar-gate.yml?query=branch%3Amain)
+[![Daily Sim + Strict](https://github.com/pinpols/file-batch-system/actions/workflows/daily-sim-strict-validation.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/daily-sim-strict-validation.yml?query=branch%3Amain)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![JDK](https://img.shields.io/badge/JDK-21-blue.svg)](https://adoptium.net/)
 

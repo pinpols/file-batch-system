@@ -4,9 +4,10 @@
 
 > 高可靠的分布式批处理调度与执行平台：把「文件接收 → 解析 → 校验 → 装载 → 分发」这条链路做成多租户、可编排、可续跑、可观测的工程化服务，而不是散落在各业务系统里的定时脚本。
 
-[![PR Gate](https://github.com/pinpols/file-batch-system/actions/workflows/pr-gate.yml/badge.svg)](https://github.com/pinpols/file-batch-system/actions/workflows/pr-gate.yml)
-[![Full CI](https://github.com/pinpols/file-batch-system/actions/workflows/full-ci-gate.yml/badge.svg)](https://github.com/pinpols/file-batch-system/actions/workflows/full-ci-gate.yml)
-[![Daily Sim + Strict](https://github.com/pinpols/file-batch-system/actions/workflows/daily-sim-strict-validation.yml/badge.svg)](https://github.com/pinpols/file-batch-system/actions/workflows/daily-sim-strict-validation.yml)
+[![Full CI](https://github.com/pinpols/file-batch-system/actions/workflows/full-ci-gate.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/full-ci-gate.yml?query=branch%3Amain)
+[![CodeQL](https://github.com/pinpols/file-batch-system/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/codeql.yml?query=branch%3Amain)
+[![SonarQube](https://github.com/pinpols/file-batch-system/actions/workflows/sonar-gate.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/sonar-gate.yml?query=branch%3Amain)
+[![Daily Sim + Strict](https://github.com/pinpols/file-batch-system/actions/workflows/daily-sim-strict-validation.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/daily-sim-strict-validation.yml?query=branch%3Amain)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![JDK](https://img.shields.io/badge/JDK-21-blue.svg)](https://adoptium.net/)
 
