@@ -48,7 +48,7 @@ rdkafka = { version = "0.36", optional = true, default-features = true, features
 # SemVer-compatible tree, so the dual-address regression test must run on lock updates.
 reqwest = { version = "0.12", optional = true, default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde = { version = "1", optional = true, features = ["derive"] }
-serde_json = { version = "1", optional = true }
+serde_json = { version = "1.0.157", optional = true }
 getrandom = "0.2"
 # `log` facade behind `kafka`: warn/error records for withheld / dropped / poison
 # / handler-panic messages. A tiny, dependency-light facade — no logger backend is
