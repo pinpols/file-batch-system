@@ -14,6 +14,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -138,6 +139,8 @@ class ConsoleAiAttachmentServiceTest {
     void shouldRejectUpload_whenContentDiffersFromExistingId() throws Exception {
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(rateLimiter.tryAcquire(anyString(), eq(12))).thenReturn(true);
+        when(rateLimiter.tryAcquire(anyString(), eq(20), eq(Duration.ofDays(1))))
+                .thenReturn(true);
         UUID clientId = UUID.randomUUID();
         ConsoleAiAttachmentEntity existing = new ConsoleAiAttachmentEntity();
         existing.setInputSha256("0".repeat(64));
@@ -155,12 +158,27 @@ class ConsoleAiAttachmentServiceTest {
     void shouldRejectUpload_whenDraftQuotaFull() throws Exception {
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(rateLimiter.tryAcquire(anyString(), eq(12))).thenReturn(true);
+        when(rateLimiter.tryAcquire(anyString(), eq(20), eq(Duration.ofDays(1))))
+                .thenReturn(true);
         when(mapper.activeDraftCount("tenant", "owner")).thenReturn(16);
 
         assertThatThrownBy(() -> service.upload("tenant", "owner", UUID.randomUUID(), png()))
                 .isInstanceOf(BizException.class)
                 .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.RATE_LIMITED));
         verify(mapper, never()).insert(any());
+        verify(store, never()).put(anyString(), anyString(), any(InputStream.class), anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("单日图片上传达到硬上限:按限流拒绝且不写入对象存储")
+    void shouldRejectUpload_whenDailyLimitExceeded() throws Exception {
+        when(rateLimiter.tryAcquire(anyString(), eq(12))).thenReturn(true);
+        when(rateLimiter.tryAcquire(anyString(), eq(20), eq(Duration.ofDays(1))))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> service.upload("tenant", "owner", UUID.randomUUID(), png()))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.RATE_LIMITED));
         verify(store, never()).put(anyString(), anyString(), any(InputStream.class), anyLong(), anyString());
     }
 

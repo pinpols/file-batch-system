@@ -24,6 +24,10 @@ public class ConsoleAiPromptGuard {
     private static final Pattern EXPLICITLY_UNRELATED =
             Pattern.compile("(?:与|跟|和)(?:本|该|这个)?(?:批量调度|作业调度)(?:系统|平台)?(?:完全)?无关");
 
+    /** 前端拼接的文本附件片段，仅用于安全/长度审计，不作为领域相关性“背书”防止无关提问借附件绕过门禁。 */
+    private static final Pattern REFERENCE_FILE_BLOCK =
+            Pattern.compile("(?s)\\R*\\[Reference file:[^\\r\\n]*]\\R.*?\\R\\[/Reference file]");
+
     private static final Set<String> SPECIFIC_DOMAIN_PHRASES = Set.of(
             "job instance",
             "job instances",
@@ -113,20 +117,28 @@ public class ConsoleAiPromptGuard {
                         CommonErrorMessages.PROMPT_VIOLATES_SAFETY_POLICY);
             }
         }
-        if (EXPLICITLY_UNRELATED.matcher(normalized).find()) {
+        String scopeText = stripReferenceFileBlocks(normalized);
+        if (!EmptyValues.hasText(scopeText)) {
+            return AiPromptGateResult.rejected(
+                    AiPromptDecision.REJECTED_SCOPE,
+                    AiPromptCategory.OUT_OF_SCOPE,
+                    CommonErrorMessages.PROMPT_OUT_OF_SCOPE);
+        }
+        String scopeLower = scopeText.toLowerCase(Locale.ROOT);
+        if (EXPLICITLY_UNRELATED.matcher(scopeText).find()) {
             return AiPromptGateResult.rejected(
                     AiPromptDecision.REJECTED_SCOPE,
                     AiPromptCategory.OUT_OF_SCOPE,
                     CommonErrorMessages.PROMPT_OUT_OF_SCOPE);
         }
         String matchedPhrase = SPECIFIC_DOMAIN_PHRASES.stream()
-                .filter(phrase -> lower.contains(phrase.toLowerCase(Locale.ROOT)))
+                .filter(phrase -> scopeLower.contains(phrase.toLowerCase(Locale.ROOT)))
                 .findFirst()
                 .orElse(null);
         if (matchedPhrase != null) { // empty-check: allow - Sonar 需识别匹配结果非空分支
             String categoryKeyword = properties.getDomainKeywords().stream()
                     .filter(keyword -> !GENERIC_DOMAIN_KEYWORDS.contains(keyword.toLowerCase(Locale.ROOT)))
-                    .filter(keyword -> contains(normalized, lower, keyword))
+                    .filter(keyword -> contains(scopeText, scopeLower, keyword))
                     .findFirst()
                     .orElse(matchedPhrase);
             AiPromptCategory resolvedCategory = resolveCategory(categoryKeyword);
@@ -136,6 +148,13 @@ public class ConsoleAiPromptGuard {
                 AiPromptDecision.REJECTED_SCOPE,
                 AiPromptCategory.OUT_OF_SCOPE,
                 CommonErrorMessages.PROMPT_OUT_OF_SCOPE);
+    }
+
+    private static String stripReferenceFileBlocks(String normalized) {
+        if (!normalized.contains("[Reference file:")) {
+            return normalized;
+        }
+        return REFERENCE_FILE_BLOCK.matcher(normalized).replaceAll("").trim();
     }
 
     private boolean contains(String normalized, String lower, String keyword) {

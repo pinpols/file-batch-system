@@ -15788,7 +15788,88 @@ components:
           description: 本次回答实际引用的知识库来源；拒绝、失败或未命中知识库时为空数组。
           items:
             $ref: '#/components/schemas/AiSourceResponse'
+        diagnosis:
+          $ref: '#/components/schemas/AiDiagnosisSummaryResponse'
+          nullable: true
+          description: 服务端二次授权读取实例上下文后生成的结构化诊断摘要；未绑定有效对象时为 null。
       required: [requestId, traceId, sessionId, promptCategory, promptDecision, modelName, answer, refusalReason, sources]
+    AiDiagnosisSummaryResponse:
+      type: object
+      additionalProperties: false
+      description: 服务端基于真实已授权状态生成的结构化故障诊断摘要。
+      properties:
+        category:
+          type: string
+          description: 诊断根因分类（如 NODE_FAILED / UPSTREAM_DEPENDENCY / RESULT_UNCONFIRMED / STEP_FAILED 等）。
+        objectType:
+          type: string
+          enum: [WORKFLOW_RUN, JOB_INSTANCE, DEAD_LETTER]
+        objectId:
+          type: string
+        bizDate:
+          type: string
+          nullable: true
+        status:
+          type: string
+        blockedNodes:
+          type: array
+          items:
+            type: string
+        impactedCount:
+          type: integer
+          format: int32
+        confirmedReason:
+          type: string
+        collectedAt:
+          type: string
+          format: date-time
+        evidences:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiDiagnosisEvidenceResponse'
+        suggestedActions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiDiagnosisActionResponse'
+      required: [category, objectType, objectId, status, blockedNodes, impactedCount, confirmedReason, collectedAt, evidences, suggestedActions]
+    AiDiagnosisEvidenceResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [WORKFLOW_RUN, JOB_INSTANCE, DEPENDENCY_WAIT, DEAD_LETTER, OUTBOX, TRACE, WORKFLOW_DAG, FILES]
+        targetId:
+          type: string
+          nullable: true
+        label:
+          type: string
+        collectedAt:
+          type: string
+          format: date-time
+      required: [kind, label, collectedAt]
+    AiDiagnosisActionResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [NAVIGATE, PROMPT]
+        targetKind:
+          type: string
+          nullable: true
+        targetId:
+          type: string
+          nullable: true
+        label:
+          type: string
+        prompt:
+          type: string
+          nullable: true
+        verificationStatus:
+          type: string
+          enum: [CONFIRMED, UNVERIFIED, EXCLUDED]
+      required: [kind, label, verificationStatus]
     AiSourceResponse:
       type: object
       additionalProperties: false

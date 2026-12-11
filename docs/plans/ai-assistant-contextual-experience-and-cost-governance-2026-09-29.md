@@ -191,3 +191,7 @@ flowchart TB
 - 会话、轮次与月度用量表：[V218__console_ai_conversations_and_cost_usage.sql](../../db/migration/V218__console_ai_conversations_and_cost_usage.sql)
 - 审计保留索引：[V217__index_console_ai_audit_retention.sql](../../db/migration/V217__index_console_ai_audit_retention.sql)
 - 既有边界：[ADR-045-console-ai-ops-assistant.md](../architecture/adr/ADR-045-console-ai-ops-assistant.md)
+- 2026-12-11 垂直领域排错上下文、结构化诊断契约与防刷 Token 护栏：
+  - 新增 [ConsoleAiObjectContextResolver.java](../../batch-console-api/src/main/java/io/github/pinpols/batch/console/application/audit/ConsoleAiObjectContextResolver.java)，支持在 `pageContext.{objectType, objectId}` 传入白名单对象（`WORKFLOW_RUN` / `JOB_INSTANCE` / `DEAD_LETTER`）时，仅使用当前认证租户通过只读服务二次校验拉取实态快照（作业实例附带近期执行日志摘录，死信任务附带错误类与原因）；跨租户或不存在对象静默返回空，不泄露存在性。
+  - 在 `AiChatResponse` 扩展向后兼容可选字段 `diagnosis`（`AiDiagnosisSummaryResponse` / `AiDiagnosisEvidenceResponse` / `AiDiagnosisActionResponse`），同步更新 `docs/api/console-api.openapi.yaml`；在 `ConsoleAiTools` 新增只读工具 `getWorkflowRunProgress`，支撑模型侧回答「卡在哪里、依据是什么、下一步去哪查」。
+  - `ConsoleAiPromptGuard` 在范围裁决阶段剥离 `[Reference file: ...]` 附件块（全量仍走敏感词与长度门禁），阻止无关提问夹带日志附件绕过 `REJECTED_SCOPE`；图片上传增加角色白名单（`ROLE_ADMIN` / `ROLE_OPERATOR` / `ROLE_TENANT_ADMIN`）与单日硬上限（`uploadLimitPerDay=20`），并在 `/capabilities` 中对无权限角色自动收起图片上传入口。

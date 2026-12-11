@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -32,6 +33,8 @@ import io.github.pinpols.batch.console.domain.ops.application.contract.response.
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleShedLockStatusResponse;
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleTerminalChildrenHealthResponse;
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleWorkerConsistencyResponse;
+import io.github.pinpols.batch.console.domain.workflow.application.WorkflowExecutionQueryService;
+import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowExecutionProgressResponse;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AI 工具集:租户绑定、只读查询与结果渲染")
@@ -44,6 +47,9 @@ class ConsoleAiToolsTest {
 
     @Mock
     private ConsoleClusterDiagnosticService diagnosticService;
+
+    @Mock
+    private WorkflowExecutionQueryService workflowExecutionQueryService;
 
     private ConsoleAiTools tools() {
         return new ConsoleAiTools(TENANT, queryService, diagnosticService, 10);
@@ -258,5 +264,44 @@ class ConsoleAiToolsTest {
         verify(queryService).alertEvents(captor.capture());
         assertThat(captor.getValue().getTenantId()).isEqualTo(TENANT);
         assertThat(captor.getValue().getStatus()).isNull();
+    }
+
+    @Test
+    @DisplayName("工作流进度工具:按当前租户渲染节点状态与错误信息")
+    void shouldRenderWorkflowRunProgress_whenServiceAvailable() {
+        ConsoleAiTools wfTools =
+                new ConsoleAiTools(TENANT, queryService, diagnosticService, workflowExecutionQueryService, 10);
+        WorkflowExecutionProgressResponse progress = WorkflowExecutionProgressResponse.builder()
+                .workflowRunId(88L)
+                .tenantId(TENANT)
+                .runStatus("FAILED")
+                .bizDate(LocalDate.of(2026, 12, 10))
+                .generatedAt(Instant.parse("2026-12-11T00:00:00Z"))
+                .nodes(List.of(WorkflowExecutionProgressResponse.NodeProgress.builder()
+                        .nodeCode("settle")
+                        .nodeName("清算")
+                        .nodeStatus("FAILED")
+                        .jobInstanceStatus("FAILED")
+                        .jobInstanceId(301L)
+                        .errorCode("ERR_TIMEOUT")
+                        .build()))
+                .build();
+        when(workflowExecutionQueryService.progress(TENANT, 88L)).thenReturn(progress);
+
+        String out = wfTools.getWorkflowRunProgress(88L);
+
+        assertThat(out).contains("workflowRunId=88").contains("settle(清算)").contains("ERR_TIMEOUT");
+        verify(workflowExecutionQueryService).progress(TENANT, 88L);
+    }
+
+    @Test
+    @DisplayName("工作流进度工具:服务未注入或实例不存在时返回可读提示")
+    void shouldReturnFallbackMessage_whenWorkflowServiceUnavailableOrMissing() {
+        assertThat(tools().getWorkflowRunProgress(1L)).contains("不可用");
+
+        ConsoleAiTools wfTools =
+                new ConsoleAiTools(TENANT, queryService, diagnosticService, workflowExecutionQueryService, 10);
+        when(workflowExecutionQueryService.progress(TENANT, 99L)).thenReturn(null);
+        assertThat(wfTools.getWorkflowRunProgress(99L)).contains("未找到").contains("99");
     }
 }

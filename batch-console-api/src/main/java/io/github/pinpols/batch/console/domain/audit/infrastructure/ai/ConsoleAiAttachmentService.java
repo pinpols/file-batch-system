@@ -3,6 +3,7 @@ package io.github.pinpols.batch.console.domain.audit.infrastructure.ai;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -332,6 +333,14 @@ public class ConsoleAiAttachmentService implements ConsoleAiAttachmentUseCase {
             if (!rateLimiter.tryAcquire(
                     "ai:image-upload:tenant:" + tenantId + ":user:" + ownerUserId,
                     aiProperties.getImage().getUploadLimitPerMinute())) {
+                throw BizException.of(ResultCode.RATE_LIMITED, "error.ai.rate_limited");
+            }
+            int dailyLimit = aiProperties.getImage().getUploadLimitPerDay();
+            if (dailyLimit > 0
+                    && !rateLimiter.tryAcquire(
+                            "ai:image-upload:daily:tenant:" + tenantId + ":user:" + ownerUserId,
+                            dailyLimit,
+                            Duration.ofDays(1))) {
                 throw BizException.of(ResultCode.RATE_LIMITED, "error.ai.rate_limited");
             }
         } catch (DataAccessException exception) {

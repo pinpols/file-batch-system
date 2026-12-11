@@ -23,6 +23,8 @@ import io.github.pinpols.batch.console.domain.ops.application.contract.response.
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleShedLockStatusResponse;
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleTerminalChildrenHealthResponse;
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleWorkerConsistencyResponse;
+import io.github.pinpols.batch.console.domain.workflow.application.WorkflowExecutionQueryService;
+import io.github.pinpols.batch.console.domain.workflow.application.contract.response.WorkflowExecutionProgressResponse;
 
 /**
  * Console AI 的只读诊断工具(L3 function-calling):让模型在需要时拉取「实时系统状态」回答, 把「讲概念」升级成「诊断你眼前这次失败」。
@@ -46,6 +48,7 @@ public class ConsoleAiTools {
     private final String tenantId;
     private final ConsoleQueryApplicationService queryService;
     private final ConsoleClusterDiagnosticService diagnosticService;
+    private final WorkflowExecutionQueryService workflowExecutionQueryService;
     private final int maxRows;
 
     public ConsoleAiTools(
@@ -53,10 +56,58 @@ public class ConsoleAiTools {
             ConsoleQueryApplicationService queryService,
             ConsoleClusterDiagnosticService diagnosticService,
             int maxRows) {
+        this(tenantId, queryService, diagnosticService, null, maxRows);
+    }
+
+    public ConsoleAiTools(
+            String tenantId,
+            ConsoleQueryApplicationService queryService,
+            ConsoleClusterDiagnosticService diagnosticService,
+            WorkflowExecutionQueryService workflowExecutionQueryService,
+            int maxRows) {
         this.tenantId = tenantId;
         this.queryService = queryService;
         this.diagnosticService = diagnosticService;
+        this.workflowExecutionQueryService = workflowExecutionQueryService;
         this.maxRows = Math.max(maxRows, 1);
+    }
+
+    @Tool(
+            description =
+                    "查询指定工作流运行实例（workflowRunId）的实时节点状态、阻塞/失败节点、关联作业状态与采集时间。" + "用户询问「这次工作流为什么没跑完 / 卡在哪个节点 / 下游影响」时调用。")
+    public String getWorkflowRunProgress(@ToolParam(description = "工作流运行实例 id(数字)") long workflowRunId) {
+        if (workflowExecutionQueryService == null) {
+            return "工作流运行进度查询服务当前不可用。";
+        }
+        WorkflowExecutionProgressResponse progress = workflowExecutionQueryService.progress(tenantId, workflowRunId);
+        if (progress == null) {
+            return "未找到工作流运行实例:id=" + workflowRunId + "(当前租户内不存在)";
+        }
+        List<WorkflowExecutionProgressResponse.NodeProgress> nodes =
+                progress.nodes() == null ? List.of() : progress.nodes();
+        String nodeLines = nodes.stream()
+                .limit(maxRows)
+                .map(node -> node.nodeCode()
+                        + "("
+                        + nullToDash(node.nodeName())
+                        + ") status="
+                        + nullToDash(node.nodeStatus())
+                        + " jobStatus="
+                        + nullToDash(node.jobInstanceStatus())
+                        + " jobId="
+                        + value(node.jobInstanceId())
+                        + " err="
+                        + nullToDash(node.errorCode()))
+                .collect(Collectors.joining("\n"));
+        return """
+                [工作流运行进度] workflowRunId=%s bizDate=%s runStatus=%s generatedAt=%s
+                %s
+                """.formatted(
+                progress.workflowRunId(),
+                value(progress.bizDate()),
+                nullToDash(progress.runStatus()),
+                value(progress.generatedAt()),
+                EmptyValues.isEmpty(nodeLines) ? "(无节点记录)" : nodeLines).stripTrailing();
     }
 
     @Tool(description = "查询指定 job 实例的当前状态、jobCode、失败分类(failureClass)、起止时间与结果摘要。" + "用户提到某个具体实例 id 或问「某次执行为什么失败」时调用。")

@@ -16,4 +16,5 @@ public class AiChatResponse {
     private String answer;
     private String refusalReason;
     private List<AiSourceResponse> sources = List.of();
+    private AiDiagnosisSummaryResponse diagnosis;
 }
