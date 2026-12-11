@@ -222,4 +222,52 @@ class ConsoleAiControllerTest {
 
         verify(applicationService).conversationPage("tenant-a", "operator-a", "cursor-1", 2);
     }
+
+    @Test
+    @DisplayName("流式对话推送 status 阶段事件且不提前标记 hasEmitted")
+    void shouldEmitStatusSseEventsWithoutMarkingTextEmitted() throws Exception {
+        when(requestMetadataResolver.current())
+                .thenReturn(new ConsoleRequestMetadata("req-status", "trace-status", "t1", "op1", null, null));
+        ConsoleAiApplicationService.PreparedStream prepared = mock(ConsoleAiApplicationService.PreparedStream.class);
+        when(prepared.requestId()).thenReturn("req-status");
+        when(applicationService.prepareStream(any(), anyString())).thenReturn(prepared);
+        when(prepared.execute(any())).thenAnswer(invocation -> {
+            ConsoleAiApplicationService.StreamObserver observer = invocation.getArgument(0);
+            observer.onStatus(new ConsoleAiApplicationService.StreamStatus(
+                    "TOOL_CALL", "getWorkflowRunProgress", "WORKFLOW_RUN", "1024"));
+            assertThat(observer.hasEmitted()).isFalse();
+            observer.onStatus(
+                    new ConsoleAiApplicationService.StreamStatus("MODEL_GENERATING", "generatingAnswer", null, null));
+            observer.onDelta("诊断完成");
+            assertThat(observer.hasEmitted()).isTrue();
+            AiChatResponse response = new AiChatResponse();
+            response.setRequestId("req-status");
+            response.setAnswer("诊断完成");
+            return response;
+        });
+
+        MvcResult asyncResult = mockMvc.perform(post("/api/console/ai/chat/stream")
+                        .header(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, "idem-status")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                {"tenantId":"t1","prompt":"why stuck"}
+                """))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        MvcResult completed = mockMvc.perform(MockMvcRequestBuilders.asyncDispatch(asyncResult))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String body = completed.getResponse().getContentAsString();
+        assertThat(body)
+                .contains("event:status")
+                .contains("\"phase\":\"TOOL_CALL\"")
+                .contains("\"step\":\"getWorkflowRunProgress\"")
+                .contains("\"targetType\":\"WORKFLOW_RUN\"")
+                .contains("\"targetId\":\"1024\"")
+                .contains("\"phase\":\"MODEL_GENERATING\"")
+                .contains("event:delta")
+                .contains("event:completed");
+    }
 }

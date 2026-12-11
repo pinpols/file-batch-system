@@ -15,11 +15,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -55,6 +57,7 @@ import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiObjectContextResolver;
+import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
 import io.github.pinpols.batch.console.application.contract.request.auth.AiChatRequest;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
@@ -63,6 +66,7 @@ import io.github.pinpols.batch.console.config.ConsoleAiProperties;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiApplicationService;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiTurnStartInput;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiChatResponse;
+import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiDiagnosisSummaryResponse;
 import io.github.pinpols.batch.console.domain.audit.command.AiAuditCommand;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiMonthlyUsageMapper;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
@@ -810,6 +814,88 @@ class DefaultConsoleAiApplicationServiceTest {
                         .decision("REJECTED_BUDGET")
                         .build());
         verify(auditService, never()).record(any());
+    }
+
+    @Test
+    @DisplayName("流式对话解析对象上下文后向 observer 依次推送 CONTEXT_RESOLVE 与 MODEL_GENERATING")
+    void shouldEmitContextAndGeneratingStatusDuringStreamExecution() {
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-st", "trace-st"));
+        when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
+        when(knowledgeBase.retrieve(any())).thenReturn(List.of());
+        ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
+        when(queryServiceProvider.getIfAvailable()).thenReturn(queryService);
+        ConsoleAiObjectContextResolver resolver = mock(ConsoleAiObjectContextResolver.class);
+        when(objectContextResolverProvider.getIfAvailable()).thenReturn(resolver);
+        ConsoleAiTools tools = spy(new ConsoleAiTools("tenant-1", queryService, null, 5));
+        when(resolver.createTools(eq("tenant-1"), eq(queryService), any(), anyInt()))
+                .thenReturn(tools);
+        AiDiagnosisSummaryResponse diagnosis = new AiDiagnosisSummaryResponse(
+                "NODE_FAILED",
+                "WORKFLOW_RUN",
+                "1024",
+                "2026-12-11",
+                "FAILED",
+                List.of("node_a"),
+                1,
+                "节点失败",
+                Instant.parse("2026-12-11T05:00:00Z"),
+                List.of(),
+                List.of());
+        when(resolver.resolve(eq("tenant-1"), any(), any()))
+                .thenReturn(
+                        Optional.of(new ConsoleAiObjectContextResolver.ResolvedObjectContext("[snapshot]", diagnosis)));
+
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.StreamResponseSpec streamSpec = mock(ChatClient.StreamResponseSpec.class);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.options(any(ChatOptions.Builder.class))).thenReturn(requestSpec);
+        when(requestSpec.tools(any(Object[].class))).thenReturn(requestSpec);
+        when(requestSpec.stream()).thenReturn(streamSpec);
+        ChatResponse chunk = new ChatResponse(List.of(new Generation(new AssistantMessage("结论"))));
+        when(streamSpec.chatResponse()).thenReturn(Flux.just(chunk));
+        when(chatClientsProvider.getIfAvailable())
+                .thenReturn(new ConsoleAiClients(new ConsoleAiClients.ProviderClient("openai", chatClient), null));
+
+        List<ConsoleAiApplicationService.StreamStatus> statuses = new ArrayList<>();
+        ConsoleAiApplicationService.StreamObserver observer = new ConsoleAiApplicationService.StreamObserver() {
+            @Override
+            public void onDelta(String text) {}
+
+            @Override
+            public void onStatus(ConsoleAiApplicationService.StreamStatus status) {
+                statuses.add(status);
+            }
+
+            @Override
+            public boolean isCancelled() {
+                return false;
+            }
+
+            @Override
+            public boolean hasEmitted() {
+                return false;
+            }
+
+            @Override
+            public Mono<Void> cancellationSignal() {
+                return Mono.never();
+            }
+        };
+
+        AiChatResponse response =
+                service.prepareStream(request("tenant-1", "这次为什么卡住"), "idem-st").execute(observer);
+
+        assertThat(response.getAnswer()).isEqualTo("结论");
+        verify(tools).attachStatusListener(any());
+        assertThat(statuses)
+                .containsExactly(
+                        new ConsoleAiApplicationService.StreamStatus(
+                                "CONTEXT_RESOLVE", "resolveObjectContext", "WORKFLOW_RUN", "1024"),
+                        new ConsoleAiApplicationService.StreamStatus(
+                                "MODEL_GENERATING", "generatingAnswer", null, null));
     }
 
     private ChatClient.CallResponseSpec stubProviderClient(ChatClient chatClient) {

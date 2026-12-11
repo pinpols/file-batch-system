@@ -27,8 +27,13 @@ public interface ConsoleAiApplicationService {
         AiChatResponse execute(StreamObserver observer);
     }
 
+    /** 流式排错过程的结构化阶段事件，仅携带阶段码与白名单对象标识，不含敏感原文。 */
+    record StreamStatus(String phase, String step, String targetType, String targetId) {}
+
     interface StreamObserver {
         void onDelta(String text);
+
+        default void onStatus(StreamStatus status) {}
 
         boolean isCancelled();
 
