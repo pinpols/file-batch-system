@@ -55,10 +55,10 @@ jobs:
           required=false
           while IFS= read -r path; do
             case "$path" in
-              # workflow 定义文件只调度检查，不参与 Java 编译、字节码或依赖解析输入；
-              # 其语法与权限仍由 workflow-lint、policy 和 security-scan 覆盖。
-              */src/main/*|*/pom.xml|pom.xml|.mvn/*) required=true; break ;;
-              ''|docs/*|*/src/test/*|*.md|LICENSE|NOTICE|.github/workflows/*) ;;
+              # Java 源码、Maven 构建与 Java SDK 改动必须执行 CodeQL 分析。
+              */src/main/*|*/pom.xml|pom.xml|.mvn/*|sdk/java/*) required=true; break ;;
+              # 文档、测试、CI 工具链、运维脚本、部署清单、纯 SQL 迁移与非 Java SDK 不参与 Java CodeQL。
+              ''|docs/*|*/src/test/*|*.md|LICENSE|NOTICE|.github/*|scripts/*|helm/*|deploy/*|load-tests/*|db/migration/*|sdk/go/*|sdk/python/*|sdk/rust/*|sdk/typescript/*) ;;
               *) required=true; break ;;
             esac
           done <<< "$changed"

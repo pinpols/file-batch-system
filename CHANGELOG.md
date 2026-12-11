@@ -94,6 +94,7 @@
 - Dispatch 回执轮询改为「按下次可查时间领取 + 领取租约 + 有上限退避」：新增迁移 `V397__dispatch_receipt_poll_claim.sql`（下次可查时间、查询次数、领取标识、领取到期）与 `V398__dispatch_receipt_poll_due_index.sql`（`NULLS FIRST` 部分索引）；领取在同一事务内先锁定候选行再按主键回写，ACK 与文件状态同事务，异步 ACK/改期按「领取标识 + 外部请求号 + 投递代次」CAS；新增配置 `claim-chunk-size`、`claim-lease-seconds`、`backoff-base-seconds`、`backoff-max-seconds`、`round-budget-millis`，单次调用超时与单轮预算限制在排他锁余量内。
 
 ### Fixed
+- 后端 CI 提速：收窄 `.github/workflows/codeql.yml` 的 PR 范围探测（仅改动 `.github/*`、`scripts/*`、`helm/*`、`deploy/*`、`load-tests/*`、`db/migration/*` 与非 Java SDK 时跳过 Java CodeQL，Java 源码/POM/`sdk/java` 及 `main` push 保持全覆盖）；`.github/actions/setup-build-env/action.yml` 的 `tc-images` 缓存 key 改为仅哈希 `TestContainerImages.java`，避免修改构建环境动作时击穿 4 个容器镜像缓存。
 - CI 全量门禁防 Maven Central HTTP 429：`.github/actions/setup-build-env/action.yml` 默认通过 `scripts/ci/merge-maven-mirror-settings.py` 将 Google Cloud Central 镜像合并进 `$HOME/.m2/settings.xml`（保留 `actions/setup-java` 预置的 `<servers>`，`.github/ci-maven-settings.xml` 同时覆盖 `central,maven-central,maven_central` 仓库别名，可通过 `CI_CENTRAL_MIRROR=false` 回退），并在 `full-ci-gate.yml`/`e2e-maven-prepare.yml` 固定 `MVNW_REPOURL` 且在 `scripts/ci/run-maven-with-resolution-retry.sh` 将 `mvnw` 下载发行包瞬态失败（`wget: Failed to fetch`）纳入退避重试，同步补齐单测。
 - 宽 DAG 启动：迁移 `V396__workflow_run_current_node_code_text.sql` 把 `batch.workflow_run.current_node_code` 与归档镜像扩为 TEXT，首层多节点编码拼接超过 128 字符不再导致根运行启动失败；新增 32 路长编码、127/128/129 边界与重投单根回归。
 - Dispatch 回执：慢渠道未确认时不再长期占满轮询批次；补偿/重发后旧回执无法确认新投递；ACK 后文件状态更新失败会回滚 ACK 并可重新领取。
