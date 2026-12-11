@@ -7,7 +7,7 @@
             <id>google-maven-central</id>
             <name>Google Cloud Maven Central mirror</name>
             <url>https://maven-central.storage-download.googleapis.com/maven2</url>
-            <mirrorOf>central</mirrorOf>
+            <mirrorOf>central,maven-central,maven_central</mirrorOf>
         </mirror>
     </mirrors>
 </settings>
