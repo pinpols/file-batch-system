@@ -49,9 +49,10 @@ runs:
           exit 0
         fi
         settings_file="${GITHUB_WORKSPACE}/.github/ci-maven-settings.xml"
-        if [[ -f "$settings_file" && ! -f "$HOME/.m2/settings.xml" ]]; then
-          mkdir -p "$HOME/.m2"
-          cp "$settings_file" "$HOME/.m2/settings.xml"
+        if [[ -f "$settings_file" ]]; then
+          python3 "${GITHUB_WORKSPACE}/scripts/ci/merge-maven-mirror-settings.py" \
+            "$settings_file" \
+            "$HOME/.m2/settings.xml"
         fi
 
     - name: Cache testcontainer Docker images

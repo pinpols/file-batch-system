@@ -1092,6 +1092,7 @@ Stage 5b 只启用具有专属名称 `[SIM:dispatch-stage5b]` 的 `tb/tb_api_fai
 | [feature_switch_registry.py](feature_switch_registry.py) | 提供功能开关注册表的加载与解析能力。 |
 | [install-upstream-modules.sh](install-upstream-modules.sh) | 安装 E2E 与治理测试依赖的上游 Maven 模块。 |
 | [license-allowlist.sh](license-allowlist.sh) | 提供依赖许可证白名单的公共判定函数。 |
+| [merge-maven-mirror-settings.py](merge-maven-mirror-settings.py) | 将 CI Maven Central 镜像配置幂等合并写入目标 settings.xml，保留 setup-java 预置的 servers。 |
 | [prepare-platform-release.py](prepare-platform-release.py) | 核对双仓版本并计算下一统一版本及 Release 准备参数。 |
 | [report-bounded-context-dependencies.sh](report-bounded-context-dependencies.sh) | 报告模块之间的限界上下文依赖。 |
 | [report-ci-quality-trends.py](report-ci-quality-trends.py) | 生成测试质量快照和 Full Gate 历史趋势报告。 |
