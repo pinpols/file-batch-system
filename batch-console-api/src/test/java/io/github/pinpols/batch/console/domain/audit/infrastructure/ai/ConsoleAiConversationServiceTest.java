@@ -66,6 +66,8 @@ class ConsoleAiConversationServiceTest {
     @Test
     @DisplayName("续问历史只接受同租户同所有者的已完成轮次")
     void shouldRequireOwnedConversationWithCompletedTurn() {
+        when(mapper.selectActiveByOwner("tenant-a", "conversation-a", "operator-b"))
+                .thenReturn(null);
         when(mapper.selectActiveByOwner("tenant-a", "conversation-a", "operator-a"))
                 .thenReturn(new ConsoleAiConversationEntity());
         when(mapper.selectRecentTurnsByStatuses("tenant-a", "conversation-a", 1, List.of("COMPLETE")))
