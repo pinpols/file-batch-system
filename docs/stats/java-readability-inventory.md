@@ -7,34 +7,34 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3158 |
+| 生产 Java 源文件 | 3160 |
 | CGLIB 自注入类 | 0 |
-| `Map<String, Object>` 出现次数 | 2252 |
-| 含 Map 的源文件 | 423 |
+| `Map<String, Object>` 出现次数 | 2253 |
+| 含 Map 的源文件 | 424 |
 | public Map 契约候选 | 60 |
 | public Map 契约候选文件 | 44 |
 | `@SuppressWarnings` | 236 |
 | 含 suppression 的源文件 | 174 |
 | `@Configuration` 类 | 53 |
-| 大于等于 700 行的源文件 | 32 |
+| 大于等于 700 行的源文件 | 33 |
 | `PMD.ExcessiveParameterList` 显式例外 | 29 |
 
 ## 控制流（近似计数，仅作趋势）
 
 | 指标 | 数量 |
 |---|---:|
-| `try` 语句 | 1504 |
-| `catch` 子句 | 1404 |
-| `catch (Exception/Throwable)` | 325 |
-| `else` 分支 | 404 |
-| `else if` 分支 | 125 |
+| `try` 语句 | 1512 |
+| `catch` 子句 | 1412 |
+| `catch (Exception/Throwable)` | 332 |
+| `else` 分支 | 410 |
+| `else if` 分支 | 129 |
 
 ## 模块源文件
 
 | 模块 | 生产 Java 文件 |
 |---|---:|
 | `batch-common` | 368 |
-| `batch-console-api` | 1285 |
+| `batch-console-api` | 1287 |
 | `batch-orchestrator` | 801 |
 | `batch-trigger` | 135 |
 | `batch-worker` | 464 |
@@ -52,7 +52,7 @@
 |---|---:|
 | `batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/runtime/ImportIngressScanner.java` | 1643 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageSheetSpecs.java` | 1497 |
-| `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1392 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1409 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultCompensationService.java` | 1307 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/config/TenantConfigPackageExcelApplyService.java` | 1273 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageExcelValidator.java` | 1254 |
@@ -80,6 +80,7 @@
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/workflow/WorkflowRunExecutionSnapshot.java` | 761 |
 | `batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultTaskExecutionWrapper.java` | 743 |
 | `batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/stage/format/AbstractExportFormat.java` | 728 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/application/observability/ConsoleSystemStatusService.java` | 725 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/application/observability/DefaultConsoleQueryApplicationService.java` | 714 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/workflow/DefaultWorkflowDagService.java` | 709 |
 
