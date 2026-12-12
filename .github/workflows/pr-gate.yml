@@ -136,7 +136,7 @@ jobs:
   # 与供应链和 Java 静态质量分路并发，末尾继续汇总本路所有独立失败。
   # ===========================================================================
   static-policy:
-    name: PR checks / policy and configuration
+    name: Checks / 01 Policy & Config
     needs: changes
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
@@ -813,7 +813,7 @@ jobs:
   # 只在 Maven、镜像、Compose、Helm 或 Trivy 白名单输入变化时做重扫描。
   # ===========================================================================
   static-supply-chain:
-    name: PR checks / supply chain security
+    name: Checks / 02 Supply Chain
     needs: changes
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
@@ -902,7 +902,7 @@ jobs:
   # Java 源码、构建输入、共享 Action、脚本与安全配置仍由 ci/java 范围触发。
   # ===========================================================================
   static-java-quality:
-    name: PR checks / Java code quality
+    name: Checks / 03 Java Quality
     needs: changes
     if: |
       (needs.changes.outputs.java == 'true' || needs.changes.outputs.maven == 'true') &&
@@ -977,7 +977,7 @@ jobs:
   # Job 2: unit-shard-1 — orchestrator + worker-core
   # ===========================================================================
   unit-it-a-main:
-    name: 'PR tests / orchestration, core and SDK'
+    name: 'Unit & IT / 01 Orchestration & Core'
     needs: changes
     # 无 A 分片影响的变更跳过；Java SDK 变更属于 A 分片。
     if: |
@@ -1043,7 +1043,7 @@ jobs:
           retention-days: 14
 
   unit-it-a-extra:
-    name: 'PR tests / orchestration recovery'
+    name: 'Unit & IT / 02 Orchestration Recovery'
     needs: changes
     if: |
       needs.changes.outputs.unit-a-required == 'true' &&
@@ -1154,7 +1154,7 @@ jobs:
   # Job 3: unit-shard-2 — common + trigger + worker-process + worker-dispatch
   # ===========================================================================
   unit-it-b1-main:
-    name: 'PR tests / Trigger and workers unit tests'
+    name: 'Unit & IT / 03 Trigger & Workers (Unit)'
     needs: changes
     if: |
       needs.changes.outputs.unit-b1-required == 'true' &&
@@ -1210,7 +1210,7 @@ jobs:
           retention-days: 14
 
   unit-it-b1-extra:
-    name: 'PR tests / Trigger and workers integration'
+    name: 'Unit & IT / 04 Trigger & Workers (IT)'
     needs: changes
     if: |
       needs.changes.outputs.unit-b1-required == 'true' &&
@@ -1329,7 +1329,7 @@ jobs:
   # Job 4a: worker-import + worker-export + worker-atomic
   # ===========================================================================
   unit-it-b2-workers:
-    name: 'PR tests / import, export and atomic workers'
+    name: 'Unit & IT / 05 Workers (Import / Export / Atomic)'
     needs: changes
     if: |
       needs.changes.outputs.unit-b2-workers-required == 'true' &&
@@ -1399,7 +1399,7 @@ jobs:
   # Job 4b: Console API 独立分片，避免与三个 Worker 串成 PR 长尾。
   # ===========================================================================
   unit-it-b2-console:
-    name: 'PR tests / Console configuration and delivery'
+    name: 'Unit & IT / 06 Console (Config & Delivery)'
     needs: changes
     if: |
       needs.changes.outputs.unit-b2-console-required == 'true' &&
@@ -1463,7 +1463,7 @@ jobs:
 
   # Console 补充场景与主分片并行；两个报告由稳定的 unit-it-b2 汇总。
   unit-it-b2-console-extra:
-    name: 'PR tests / Console queries and operations'
+    name: 'Unit & IT / 07 Console (Query & Ops)'
     needs: changes
     if: |
       needs.changes.outputs.unit-b2-console-required == 'true' &&
@@ -1502,7 +1502,7 @@ jobs:
   # Java 架构/约定守卫独立执行，不与业务 unit/IT 混合；失败仍汇入稳定 required context。
   # ==========================================================================
   java-governance:
-    name: PR tests / Java architecture and conventions
+    name: 'Unit & IT / 08 Java Arch & Conventions'
     needs: changes
     if: |
       needs.changes.outputs.governance-required == 'true' &&
@@ -1634,7 +1634,7 @@ jobs:
             --extra-report batch-console-api=.coverage/console-extra/jacoco.xml
 
   pr-test-summary:
-    name: 'PR tests / consolidated report'
+    name: 'Report / Test Summary'
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     needs: [unit-it-a-main, unit-it-a-extra, unit-it-b1, unit-it-b1-main, unit-it-b1-extra, unit-it-b2-workers, unit-it-b2-console, unit-it-b2-console-extra, java-governance]
     runs-on: ubuntu-latest

@@ -102,7 +102,7 @@ CodeQL 的 `CodeQL Java security analysis` 只有在 `codeql.yml` 已于 main �
 - **`concurrency.group + cancel-in-progress`** 全配 — 同分支并发 push / 同 PR 多次推时,旧 run 自动取消省 runner；CodeQL 的 main push / schedule 例外，见 [CodeQL 构建模式](#codeql-构建模式)
 - **pr-gate 与 full-ci-gate 检查项不完全相同**:见下表(pr-gate 重快速反馈,full-ci-gate 重深度回归 + 安全扫描)
 - **main 红线独立于 PR 绿灯**:PR gate 通过只代表候选变更可合入；合入后的 main 只有最新 `full-ci-gate` 通过才可作为发布基线。
-- **CodeQL 分层执行**。PR 使用 Java `build-mode: none` 和默认高精度查询。只有范围确认全部属于文档或测试目录时才跳过重分析。生产源码、Maven、运行配置、工作流与未知路径都保留分析。获取差异失败由 `codeql-scope` 报错。主干和每周定时运行保留手工全量编译与 `security-extended`。
+- **CodeQL 分层执行**。PR 使用 Java `build-mode: none` 和默认高精度查询。只有范围确认全部属于文档或测试目录时才跳过重分析。生产源码、Maven、运行配置、工作流与未知路径都保留分析。获取差异失败由 `CodeQL / change scope` 报错。主干和每周定时运行保留手工全量编译与 `security-extended`。
 - **非测试 job 不准备 Testcontainers**：静态检查、安全扫描和 CodeQL 通过 `cache-testcontainers: false` 跳过容器镜像恢复；单元/集成/E2E 仍保留镜像缓存。
 - **门禁结果行统一**:本地 hook 与 CI 统一输出 `状态 | code | gate | group | mode | exit_code | action`；跳过时再输出 `reason`。单步中串行运行多个阻断检查时，每项都必须通过共享 `gate_run` 输出独立结果；具体诊断信息可保留各检查器原有内容。
 - **SDK 运行时对齐**：Full Gate 校验 SDK 与配对前端 Node 版本及镜像 digest；支持 Docker `FROM --platform=...`，其正反例在现有 CI 质量守卫测试组执行。
