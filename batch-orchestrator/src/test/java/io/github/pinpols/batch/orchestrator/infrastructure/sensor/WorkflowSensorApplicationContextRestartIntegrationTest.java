@@ -1128,17 +1128,19 @@ class WorkflowSensorApplicationContextRestartIntegrationTest extends AbstractInt
                     () -> application.getBean(WorkflowRunLaunchService.class).launch(launchRequest));
             Long workflowRunId = jdbc.queryForObject(selectIdSql, Long.class, tenantId, workflowDefinitionId, bizDate);
             insertCutoffBatchDay(jdbc, bizDate);
-            jdbc.update(insertFileRecordSql, tenantId, fileName, "s3://test/" + fileName, bizDate);
-            jdbc.update(updateWorkflowNodeRunSql, workflowRunId);
 
             if ("SETTLEMENT_FIRST".equals(firstAction)) {
                 application.getBean(BatchDaySettleScheduler.class).settle();
                 assertThat(batchDayStatus(jdbc, bizDate)).isEqualTo("IN_FLIGHT");
                 assertThat(workflowRunStatus(jdbc, workflowRunId)).isEqualTo("RUNNING");
+                jdbc.update(insertFileRecordSql, tenantId, fileName, "s3://test/" + fileName, bizDate);
+                jdbc.update(updateWorkflowNodeRunSql, workflowRunId);
                 RlsTenantContextHolder.runWithTenant(
                         tenantId,
                         () -> application.getBean(SensorPollScheduler.class).scan());
             } else {
+                jdbc.update(insertFileRecordSql, tenantId, fileName, "s3://test/" + fileName, bizDate);
+                jdbc.update(updateWorkflowNodeRunSql, workflowRunId);
                 RlsTenantContextHolder.runWithTenant(
                         tenantId,
                         () -> application.getBean(SensorPollScheduler.class).scan());

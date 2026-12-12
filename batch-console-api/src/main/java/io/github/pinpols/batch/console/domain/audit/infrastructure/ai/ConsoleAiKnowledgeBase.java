@@ -68,24 +68,73 @@ public class ConsoleAiKnowledgeBase {
     private final AtomicReference<List<Chunk>> index = new AtomicReference<>();
     private final AtomicReference<List<LexicalSection>> lexicalIndex = new AtomicReference<>();
 
+    /** RRF 融合平滑常数（行业通用值 60），平衡向量语义与词法精确命中排名。 */
+    private static final double RRF_K = 60.0;
+
+    /** 页面/技能上下文提示对相关知识片段的轻量加权上限。 */
+    private static final double CONTEXT_HINT_BOOST = 0.12;
+
     /** 检索与 query 最相关的若干片段(已按相关度降序、过滤低于阈值、截断到 topK)。RAG 关闭时返回空。 */
     public List<Snippet> retrieve(String query) {
+        return retrieve(query, null);
+    }
+
+    /**
+     * 结合可选上下文提示（如页面类型、命中技能）检索最相关知识片段。
+     * 当 EmbeddingModel 可用时执行向量 + 词法 RRF 混合检索，兼顾语义理解与精确错误码/表名命中。
+     */
+    public List<Snippet> retrieve(String query, String contextHint) {
         ConsoleAiProperties.Rag rag = properties.getRag();
         boolean knowledgeRetrievalIsUnavailable = !rag.isEnabled() || EmptyValues.isBlank(query);
         if (knowledgeRetrievalIsUnavailable) {
             return List.of();
         }
+        int limit = Math.max(rag.getTopK(), 1);
+        List<Snippet> lexicalHits = retrieveByLexical(query, contextHint, rag, limit * 2);
         EmbeddingModel model = embeddingModelProvider.getIfAvailable();
         if (model != null) {
-            List<Snippet> vectorHits = retrieveByVector(query, model, rag);
+            List<Snippet> vectorHits = retrieveByVector(query, model, rag, limit * 2);
             if (vectorHits != null) {
-                return vectorHits;
+                return fuseHybrid(vectorHits, lexicalHits, limit);
             }
         }
-        return retrieveByLexical(query, rag);
+        return lexicalHits.size() <= limit ? lexicalHits : lexicalHits.subList(0, limit);
     }
 
-    private List<Snippet> retrieveByVector(String query, EmbeddingModel model, ConsoleAiProperties.Rag rag) {
+    private List<Snippet> fuseHybrid(List<Snippet> vectorHits, List<Snippet> lexicalHits, int limit) {
+        if (EmptyValues.isEmpty(lexicalHits)) {
+            return vectorHits.size() <= limit ? vectorHits : vectorHits.subList(0, limit);
+        }
+        if (EmptyValues.isEmpty(vectorHits)) {
+            return lexicalHits.size() <= limit ? lexicalHits : lexicalHits.subList(0, limit);
+        }
+        Map<String, Double> fusedScores = new HashMap<>();
+        Map<String, Snippet> snippetByKey = new HashMap<>();
+        accumulateRrf(vectorHits, fusedScores, snippetByKey);
+        accumulateRrf(lexicalHits, fusedScores, snippetByKey);
+        return fusedScores.entrySet().stream()
+                .sorted(Map.Entry.<String, Double>comparingByValue(Comparator.reverseOrder()))
+                .limit(limit)
+                .map(entry -> {
+                    Snippet base = snippetByKey.get(entry.getKey());
+                    return new Snippet(base.source(), base.text(), entry.getValue());
+                })
+                .toList();
+    }
+
+    private static void accumulateRrf(
+            List<Snippet> hits, Map<String, Double> fusedScores, Map<String, Snippet> snippetByKey) {
+        for (int rank = 0; rank < hits.size(); rank++) {
+            Snippet hit = hits.get(rank);
+            String key = hit.source() + "\u0000" + hit.text();
+            double contribution = 1.0 / (RRF_K + rank + 1.0);
+            fusedScores.merge(key, contribution, Double::sum);
+            snippetByKey.putIfAbsent(key, hit);
+        }
+    }
+
+    private List<Snippet> retrieveByVector(
+            String query, EmbeddingModel model, ConsoleAiProperties.Rag rag, int candidateLimit) {
         List<Chunk> chunks = ensureIndex(model);
         if (chunks.isEmpty()) {
             return null;
@@ -107,11 +156,12 @@ public class ConsoleAiKnowledgeBase {
                 })
                 .filter(snippet -> snippet.score() >= rag.getMinScore())
                 .sorted(Comparator.comparingDouble(Snippet::score).reversed())
-                .limit(Math.max(rag.getTopK(), 1))
+                .limit(Math.max(candidateLimit, 1))
                 .toList();
     }
 
-    private List<Snippet> retrieveByLexical(String query, ConsoleAiProperties.Rag rag) {
+    private List<Snippet> retrieveByLexical(
+            String query, String contextHint, ConsoleAiProperties.Rag rag, int candidateLimit) {
         List<LexicalSection> sections = ensureLexicalIndex();
         if (EmptyValues.isEmpty(sections)) {
             return List.of();
@@ -125,14 +175,35 @@ public class ConsoleAiKnowledgeBase {
         if (totalQueryWeight <= 0) {
             return List.of();
         }
-        int limit = Math.max(rag.getTopK(), 1);
+        Map<String, Double> hintTerms = EmptyValues.hasText(contextHint) ? extractWeightedTerms(contextHint) : Map.of();
+        int limit = Math.max(candidateLimit, 1);
         return sections.stream()
-                .map(section -> new Snippet(
-                        section.source(), section.text(), scoreLexical(section, queryTerms, totalQueryWeight)))
+                .map(section -> {
+                    double baseScore = scoreLexical(section, queryTerms, totalQueryWeight);
+                    double boostedScore = baseScore >= LEXICAL_MIN_SCORE && EmptyValues.isNotEmpty(hintTerms)
+                            ? baseScore + scoreContextHintBoost(section, hintTerms)
+                            : baseScore;
+                    return new Snippet(section.source(), section.text(), boostedScore);
+                })
                 .filter(snippet -> snippet.score() >= LEXICAL_MIN_SCORE)
                 .sorted(Comparator.comparingDouble(Snippet::score).reversed())
                 .limit(limit)
                 .toList();
+    }
+
+    private static double scoreContextHintBoost(LexicalSection section, Map<String, Double> hintTerms) {
+        String sourceLower = section.source().toLowerCase(Locale.ROOT);
+        int matched = 0;
+        for (String term : hintTerms.keySet()) {
+            if (term.length() >= 3
+                    && (sourceLower.contains(term) || section.headingTerms().contains(term))) {
+                matched++;
+            }
+        }
+        if (matched == 0) {
+            return 0.0;
+        }
+        return Math.min(CONTEXT_HINT_BOOST, matched * 0.04);
     }
 
     private List<Chunk> ensureIndex(EmbeddingModel model) {

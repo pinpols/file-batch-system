@@ -476,7 +476,7 @@ class DefaultConsoleAiApplicationServiceTest {
     @DisplayName("模型成功且命中知识库 → 返回去重后的结构化来源，不透出片段正文")
     void shouldReturnDistinctStructuredSources_whenKnowledgeBaseMatches() {
         stubApprovedChatClient(chatResponseWithUsage("按需重试即可。", 20, 8));
-        when(knowledgeBase.retrieve(any()))
+        when(knowledgeBase.retrieve(any(), any()))
                 .thenReturn(List.of(
                         new ConsoleAiKnowledgeBase.Snippet("operations.md", "内部片段一", 0.92),
                         new ConsoleAiKnowledgeBase.Snippet("operations.md", "内部片段二", 0.88),
@@ -493,7 +493,7 @@ class DefaultConsoleAiApplicationServiceTest {
     void shouldStreamProviderChunksAndAuditFinalResponse() throws Exception {
         aiProperties.getTools().setEnabled(false);
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
         ChatClient chatClient = mock(ChatClient.class);
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
         ChatClient.StreamResponseSpec streamSpec = mock(ChatClient.StreamResponseSpec.class);
@@ -558,7 +558,7 @@ class DefaultConsoleAiApplicationServiceTest {
     void shouldSettleAndAuditStoppedStreamAsFailed() {
         aiProperties.getTools().setEnabled(false);
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
         ChatClient chatClient = mock(ChatClient.class);
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
         ChatClient.StreamResponseSpec streamSpec = mock(ChatClient.StreamResponseSpec.class);
@@ -745,7 +745,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.setFailoverEnabled(true);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
         ChatClient primary = mock(ChatClient.class);
         ChatClient fallback = mock(ChatClient.class);
         ChatClient.CallResponseSpec primaryCall = stubProviderClient(primary);
@@ -773,7 +773,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.getTools().setEnabled(false);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
         ChatClient primary = mock(ChatClient.class);
         ChatClient fallback = mock(ChatClient.class);
         ChatClient.CallResponseSpec primaryCall = stubProviderClient(primary);
@@ -851,7 +851,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.getTools().setEnabled(false);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
 
         ChatClient chatClient = mock(ChatClient.class);
         when(chatClientsProvider.getIfAvailable())
@@ -865,7 +865,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.getPersistence().setEnabled(true);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
         when(chatClientsProvider.getIfAvailable())
                 .thenReturn(new ConsoleAiClients(
                         new ConsoleAiClients.ProviderClient("openai", mock(ChatClient.class)), null));
@@ -899,7 +899,7 @@ class DefaultConsoleAiApplicationServiceTest {
     void shouldEmitContextAndGeneratingStatusDuringStreamExecution() {
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-st", "trace-st"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
         ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
         when(queryServiceProvider.getIfAvailable()).thenReturn(queryService);
         ConsoleAiObjectContextResolver resolver = mock(ConsoleAiObjectContextResolver.class);

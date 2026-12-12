@@ -59,13 +59,6 @@ public class ConsoleAiConversationService {
     /** 单次查询会话轮次的条数上限。 */
     private static final int MAX_TURNS_PER_QUERY = 100;
 
-    /** 同租户分享链接有效期上下限（天）与列表上限。 */
-    private static final int DEFAULT_SHARE_EXPIRE_DAYS = 7;
-
-    private static final int MIN_SHARE_EXPIRE_DAYS = 1;
-    private static final int MAX_SHARE_EXPIRE_DAYS = 30;
-    private static final int MAX_ACTIVE_SHARES_PER_CONVERSATION = 20;
-    private static final int SHARE_TOKEN_BYTES = 32;
     private static final Pattern SHARE_TOKEN_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{16,64}$");
     private static final SecureRandom SHARE_TOKEN_RANDOM = new SecureRandom();
 
@@ -504,9 +497,10 @@ public class ConsoleAiConversationService {
         if (maxTurnNo <= 0L) {
             throw BizException.of(ResultCode.INVALID_ARGUMENT, ResultCode.INVALID_ARGUMENT.detailKey());
         }
+        ConsoleAiProperties.Share shareConfig = properties.getShare();
         int ttlDays = expireDays == null
-                ? DEFAULT_SHARE_EXPIRE_DAYS
-                : Math.max(MIN_SHARE_EXPIRE_DAYS, Math.min(expireDays, MAX_SHARE_EXPIRE_DAYS));
+                ? shareConfig.getDefaultExpireDays()
+                : Math.max(shareConfig.getMinExpireDays(), Math.min(expireDays, shareConfig.getMaxExpireDays()));
         OffsetDateTime now = nowUtc();
         OffsetDateTime requestedExpiry = now.plusDays(ttlDays);
         OffsetDateTime conversationExpiry = conversation.getExpiresAt();
@@ -540,7 +534,11 @@ public class ConsoleAiConversationService {
             throw BizException.of(ResultCode.NOT_FOUND, ResultCode.NOT_FOUND.detailKey());
         }
         return mapper
-                .selectActiveSharesByOwner(tenantId, conversationId, ownerUserId, MAX_ACTIVE_SHARES_PER_CONVERSATION)
+                .selectActiveSharesByOwner(
+                        tenantId,
+                        conversationId,
+                        ownerUserId,
+                        properties.getShare().getMaxActiveSharesPerConversation())
                 .stream()
                 .map(row -> new ShareView(
                         row.getShareToken(),
@@ -595,8 +593,8 @@ public class ConsoleAiConversationService {
                 turns);
     }
 
-    private static String generateShareToken() {
-        byte[] bytes = new byte[SHARE_TOKEN_BYTES];
+    private String generateShareToken() {
+        byte[] bytes = new byte[properties.getShare().getTokenBytes()];
         SHARE_TOKEN_RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }

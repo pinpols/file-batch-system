@@ -76,6 +76,23 @@ class ConsoleAiPropertiesTest {
                 .isEqualTo("tenant-ai-attachments");
     }
 
+    @Test
+    @DisplayName("会话分享配置默认保持 7 天与 32 字节令牌，越界配置在启动校验时拒绝")
+    void shareSettings_shouldUseDefaultsAndRejectInvalidBounds() {
+        ConsoleAiProperties defaults = new ConsoleAiProperties();
+        assertThat(defaults.getShare().getDefaultExpireDays()).isEqualTo(7);
+        assertThat(defaults.getShare().getMinExpireDays()).isEqualTo(1);
+        assertThat(defaults.getShare().getMaxExpireDays()).isEqualTo(30);
+        assertThat(defaults.getShare().getMaxActiveSharesPerConversation()).isEqualTo(20);
+        assertThat(defaults.getShare().getTokenBytes()).isEqualTo(32);
+
+        ConsoleAiProperties invalid = new ConsoleAiProperties();
+        invalid.getShare().setDefaultExpireDays(60);
+        assertThatThrownBy(invalid::validateGovernanceSettings)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("share settings");
+    }
+
     private static ConsoleAiProperties bind(String provider) {
         Binder binder = new Binder(new MapConfigurationPropertySource(Map.of("batch.console.ai.provider", provider)));
         return binder.bind("batch.console.ai", Bindable.of(ConsoleAiProperties.class))

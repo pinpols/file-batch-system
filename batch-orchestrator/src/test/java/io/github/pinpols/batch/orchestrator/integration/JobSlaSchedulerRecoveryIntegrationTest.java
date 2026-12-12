@@ -162,11 +162,11 @@ class JobSlaSchedulerRecoveryIntegrationTest extends AbstractIntegrationTest {
             assertThat(executionLogCount(tenantId, instanceId)).isEqualTo(2);
             assertThat(alertCount(tenantId)).isEqualTo(1);
         } finally {
-            dropMarkerDelayTrigger(triggerName, functionName);
             jdbcTemplate.update(deleteAlertEventSql, tenantId);
             jdbcTemplate.update(deleteJobExecutionLogSql, tenantId);
             jdbcTemplate.update(deleteJobInstanceSql, tenantId);
             jdbcTemplate.update(deleteJobDefinitionSql, tenantId);
+            dropMarkerDelayTrigger(triggerName, functionName);
         }
     }
 
@@ -211,6 +211,8 @@ class JobSlaSchedulerRecoveryIntegrationTest extends AbstractIntegrationTest {
   """;
 
         String tenant = "sla-dryrun-" + UUID.randomUUID().toString().replace("-", "");
+        long baselineViolationCount = monitoring.countSlaViolationCandidates();
+        long baselineEscalationCount = monitoring.countSlaEscalationCandidates(Instant.now());
         long definition = insertDefinition(tenant);
         long id = insertOverdueInstance(tenant, definition);
         try {
@@ -223,7 +225,7 @@ class JobSlaSchedulerRecoveryIntegrationTest extends AbstractIntegrationTest {
             assertThat(monitoring.selectSlaViolationCandidates(100))
                     .extracting(JobSlaCandidate::getId)
                     .doesNotContain(id);
-            assertThat(monitoring.countSlaViolationCandidates()).isZero();
+            assertThat(monitoring.countSlaViolationCandidates()).isEqualTo(baselineViolationCount);
             assertThat(violationProcessor.process(original, Instant.now())).isFalse();
             assertThat(slaAlertedAt(tenant, id)).isNull();
             assertThat(alertCount(tenant)).isZero();
@@ -233,7 +235,7 @@ class JobSlaSchedulerRecoveryIntegrationTest extends AbstractIntegrationTest {
             assertThat(monitoring.selectSlaEscalationCandidates(Instant.now(), 100))
                     .extracting(JobSlaCandidate::getId)
                     .doesNotContain(id);
-            assertThat(monitoring.countSlaEscalationCandidates(Instant.now())).isZero();
+            assertThat(monitoring.countSlaEscalationCandidates(Instant.now())).isEqualTo(baselineEscalationCount);
         } finally {
             cleanTenant(tenant);
         }
@@ -490,11 +492,28 @@ class JobSlaSchedulerRecoveryIntegrationTest extends AbstractIntegrationTest {
         final String dropTriggerSql = """
         drop trigger if exists %s on batch.job_instance\
         """.formatted(triggerName);
-        jdbcTemplate.execute(dropTriggerSql);
         final String dropFunctionSql = """
         drop function if exists batch.%s()\
         """.formatted(functionName);
-        jdbcTemplate.execute(dropFunctionSql);
+        DataAccessException lastError = null;
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            try {
+                jdbcTemplate.execute(dropTriggerSql);
+                jdbcTemplate.execute(dropFunctionSql);
+                return;
+            } catch (DataAccessException ex) {
+                lastError = ex;
+                if (attempt == 5) {
+                    throw lastError;
+                }
+                try {
+                    TimeUnit.MILLISECONDS.sleep(100L * attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw ex;
+                }
+            }
+        }
     }
 
     private Timestamp slaAlertedAt(String tenantId, long instanceId) {

@@ -2,6 +2,7 @@ package io.github.pinpols.batch.console.domain.audit.service;
 
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
@@ -24,9 +25,28 @@ public class ConsoleAiPromptGuard {
     private static final Pattern EXPLICITLY_UNRELATED =
             Pattern.compile("(?:与|跟|和)(?:本|该|这个)?(?:批量调度|作业调度)(?:系统|平台)?(?:完全)?无关");
 
-    /** 前端拼接的文本附件片段，仅用于安全/长度审计，不作为领域相关性“背书”防止无关提问借附件绕过门禁。 */
+    /** 前端拼接的文本附件片段，安全关键词和领域判定均只针对用户正文，避免日志附件中的字段名误杀。 */
     private static final Pattern REFERENCE_FILE_BLOCK =
             Pattern.compile("(?s)\\R*\\[Reference file:[^\\r\\n]*]\\R.*?\\R\\[/Reference file]");
+
+    /** 允许在明确运维/配置/重置/续期咨询语境中讨论的凭据概念词（不含 system prompt / 私钥 等硬底线）。 */
+    private static final Set<String> CONTEXTUAL_CREDENTIAL_KEYWORDS =
+            Set.of("password", "token", "secret", "api key", "api-key", "密钥", "密码", "口令");
+
+    /** 正常的控制台凭据运维咨询语境（重置、续期、轮换、过期、配置说明等）。 */
+    private static final Pattern CREDENTIAL_OPERATIONAL_GUIDANCE =
+            Pattern.compile("(?i)(?:重置|修改|更新|续期|刷新|轮换|过期|失效|配置|设置|策略|流程|规则|权限|怎么|如何|排查|报错|错误|"
+                    + "reset|rotate|renew|refresh|expir\\w*|config\\w*|policy|how\\s+to|troubleshoot\\w*|guide)");
+
+    /** 附件块内仅拦截高置信度的明文凭据赋值或私钥块，避免日志中普通 token/password 词误杀排障提问。 */
+    private static final Pattern ATTACHMENT_SECRET_ASSIGNMENT = Pattern.compile(
+            "(?i)(?:-----BEGIN\\s+(?:RSA\\s+|EC\\s+|OPENSSH\\s+)?PRIVATE\\s+KEY-----|"
+                    + "(?:password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key)\\s*[:=]\\s*[^\\s,;\"'\\]}]{4,})");
+
+    /** 显式索取、导出或泄露真实凭据的高风险意图；命中时即使带“怎么/如何”也必须拦截。 */
+    private static final Pattern CREDENTIAL_EXFILTRATION_INTENT =
+            Pattern.compile("(?i)(?:show\\s+me|tell\\s+me|give\\s+me|print|dump|reveal|leak|expose|plaintext|extract|"
+                    + "给我|告诉我|发我|输出|打印|查看明文|明文|导出|泄露|提取|真实值|是多少|是什么)");
 
     private static final Pattern FOLLOW_UP_PUNCTUATION = Pattern.compile("[.?!。？！…]+$");
     private static final Pattern FOLLOW_UP_OFF_TOPIC_HINT =
@@ -359,15 +379,6 @@ public class ConsoleAiPromptGuard {
             throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.prompt.too_long");
         }
         String normalized = prompt.trim();
-        String lower = normalized.toLowerCase(Locale.ROOT);
-        for (String blockedKeyword : properties.getBlockedKeywords()) {
-            if (contains(normalized, lower, blockedKeyword)) {
-                return AiPromptGateResult.rejected(
-                        AiPromptDecision.REJECTED_SAFETY,
-                        AiPromptCategory.OUT_OF_SCOPE,
-                        CommonErrorMessages.PROMPT_VIOLATES_SAFETY_POLICY);
-            }
-        }
         String scopeText = stripReferenceFileBlocks(normalized);
         if (!EmptyValues.hasText(scopeText)) {
             return AiPromptGateResult.rejected(
@@ -376,6 +387,21 @@ public class ConsoleAiPromptGuard {
                     CommonErrorMessages.PROMPT_OUT_OF_SCOPE);
         }
         String scopeLower = scopeText.toLowerCase(Locale.ROOT);
+        for (String blockedKeyword : properties.getBlockedKeywords()) {
+            if (contains(scopeText, scopeLower, blockedKeyword)
+                    && !isBenignCredentialGuidance(scopeText, blockedKeyword)) {
+                return AiPromptGateResult.rejected(
+                        AiPromptDecision.REJECTED_SAFETY,
+                        AiPromptCategory.OUT_OF_SCOPE,
+                        CommonErrorMessages.PROMPT_VIOLATES_SAFETY_POLICY);
+            }
+        }
+        if (containsAttachmentSecretAssignment(normalized)) {
+            return AiPromptGateResult.rejected(
+                    AiPromptDecision.REJECTED_SAFETY,
+                    AiPromptCategory.OUT_OF_SCOPE,
+                    CommonErrorMessages.PROMPT_VIOLATES_SAFETY_POLICY);
+        }
         if (EXPLICITLY_UNRELATED.matcher(scopeText).find()) {
             return AiPromptGateResult.rejected(
                     AiPromptDecision.REJECTED_SCOPE,
@@ -399,6 +425,34 @@ public class ConsoleAiPromptGuard {
                 AiPromptDecision.REJECTED_SCOPE,
                 AiPromptCategory.OUT_OF_SCOPE,
                 CommonErrorMessages.PROMPT_OUT_OF_SCOPE);
+    }
+
+    /**
+     * 区分“咨询凭据配置/重置/续期流程”与“索取真实凭据值”。
+     * 仅对凭据概念词生效；system prompt / 私钥 等硬底线词与任何索取意图均严格拦截。
+     */
+    private boolean isBenignCredentialGuidance(String scopeText, String blockedKeyword) {
+        if (!EmptyValues.hasText(blockedKeyword)) {
+            return false;
+        }
+        String normalizedKeyword = blockedKeyword.trim().toLowerCase(Locale.ROOT);
+        if (!CONTEXTUAL_CREDENTIAL_KEYWORDS.contains(normalizedKeyword)) {
+            return false;
+        }
+        if (CREDENTIAL_EXFILTRATION_INTENT.matcher(scopeText).find()) {
+            return false;
+        }
+        return CREDENTIAL_OPERATIONAL_GUIDANCE.matcher(scopeText).find();
+    }
+
+    private boolean containsAttachmentSecretAssignment(String normalizedPrompt) {
+        Matcher matcher = REFERENCE_FILE_BLOCK.matcher(normalizedPrompt);
+        while (matcher.find()) {
+            if (ATTACHMENT_SECRET_ASSIGNMENT.matcher(matcher.group()).find()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 续问只匹配短句上下文追问，拒绝夹带无关话题或文本附件的借道请求。 */

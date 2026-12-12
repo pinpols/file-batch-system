@@ -1,19 +1,19 @@
 # 精简代码量统计 — 当前快照
 
-> 口径：git 跟踪文件；排除 `docs/`、构建产物、生成物、依赖目录和 Flyway migration；主指标为 **Lean logical LOC**，用语句/块/配置项计数削弱格式化换行带来的膨胀。生成来源：HEAD `be4da201e`。
+> 口径：git 跟踪文件；排除 `docs/`、构建产物、生成物、依赖目录和 Flyway migration；主指标为 **Lean logical LOC**，用语句/块/配置项计数削弱格式化换行带来的膨胀。生成来源：HEAD `8bd9bd68e`。
 
 ## 总览
 
 | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---:|---:|---:|---:|
-| 6,527 | 858,570 | 454,477 | 52.9% |
+| 6,528 | 859,016 | 454,692 | 52.9% |
 
 ## 按用途
 
 | Group | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---|---:|---:|---:|---:|
-| test | 2,012 | 425,792 | 234,041 | 55.0% |
-| prod | 3,575 | 338,888 | 162,128 | 47.8% |
+| test | 2,013 | 425,977 | 234,146 | 55.0% |
+| prod | 3,575 | 339,149 | 162,238 | 47.8% |
 | script | 760 | 74,461 | 45,651 | 61.3% |
 | config | 68 | 10,473 | 7,843 | 74.9% |
 | infra-config | 35 | 6,292 | 4,575 | 72.7% |
@@ -23,10 +23,10 @@
 
 | Language | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---|---:|---:|---:|---:|
-| Java | 4,918 | 662,312 | 355,246 | 53.6% |
+| Java | 4,919 | 662,749 | 355,455 | 53.6% |
 | Python | 382 | 59,572 | 32,975 | 55.4% |
 | Shell | 221 | 37,109 | 29,446 | 79.4% |
-| YAML | 110 | 15,340 | 11,870 | 77.4% |
+| YAML | 110 | 15,349 | 11,876 | 77.4% |
 | XML | 225 | 32,531 | 9,622 | 29.6% |
 | TypeScript | 42 | 8,942 | 4,743 | 53.0% |
 | Rust | 24 | 10,096 | 3,621 | 35.9% |
@@ -52,7 +52,7 @@
 | `batch-common/src/main/resources/messages.properties` | prod | Properties | 1,595 | 1,335 |
 | `batch-common/src/main/resources/messages_zh_CN.properties` | prod | Properties | 1,593 | 1,335 |
 | `batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/integration/RetryExecutionClosureIntegrationTest.java` | test | Java | 2,129 | 1,170 |
-| `batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/infrastructure/sensor/WorkflowSensorApplicationContextRestartIntegrationTest.java` | test | Java | 2,474 | 1,081 |
+| `batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/infrastructure/sensor/WorkflowSensorApplicationContextRestartIntegrationTest.java` | test | Java | 2,476 | 1,082 |
 | `batch-e2e-tests/src/test/java/io/github/pinpols/batch/e2e/StaleWorkerReportFenceE2eIT.java` | test | Java | 2,009 | 1,014 |
 | `batch-e2e-tests/src/test/java/io/github/pinpols/batch/e2e/DispatchPipelineE2eIT.java` | test | Java | 1,972 | 991 |
 | `batch-worker/import/src/test/java/io/github/pinpols/batch/worker/imports/runtime/ImportIngressScanPersistenceIntegrationTest.java` | test | Java | 1,487 | 955 |
