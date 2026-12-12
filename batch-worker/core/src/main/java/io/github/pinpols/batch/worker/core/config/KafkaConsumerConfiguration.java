@@ -68,12 +68,15 @@ public class KafkaConsumerConfiguration {
         properties.put(ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG, consumer.getFetchMaxWait());
         properties.put(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, consumer.getMaxPollIntervalMs());
         // Kafka 要求 connections.max.idle.ms > max.poll.interval.ms，否则 rebalance 期间 coordinator 连接可能被关闭。
-        // 显式配置更高值时保留；缺省或过低时抬到安全下限。
-        long minimumIdleMs = Math.max(consumer.getMaxPollIntervalMs(), 1_800_000L);
+        // 显式配置更高值时保留；缺省或过低时抬到不低于 30 分钟且严格大于 max.poll.interval.ms 的安全下限。
+        long minimumIdleMs = Math.max((long) consumer.getMaxPollIntervalMs() + 60_000L, 1_800_000L);
         Object configuredIdleMs = properties.get(ConsumerConfig.CONNECTIONS_MAX_IDLE_MS_CONFIG);
-        long effectiveIdleMs = configuredIdleMs == null
-                ? minimumIdleMs
-                : Math.max(minimumIdleMs, Long.parseLong(String.valueOf(configuredIdleMs)));
+        long effectiveIdleMs = minimumIdleMs;
+        if (configuredIdleMs != null) {
+            String rawIdleMs = String.valueOf(configuredIdleMs).trim();
+            long parsedIdleMs = Long.parseLong(rawIdleMs);
+            effectiveIdleMs = Math.max(minimumIdleMs, parsedIdleMs);
+        }
         properties.put(ConsumerConfig.CONNECTIONS_MAX_IDLE_MS_CONFIG, effectiveIdleMs);
         properties.put(ConsumerConfig.METADATA_MAX_AGE_CONFIG, consumer.getMetadataMaxAgeMs());
         // 单条与批量监听都使用 MANUAL_IMMEDIATE，必须禁用自动提交；公共 spring.kafka.properties.*

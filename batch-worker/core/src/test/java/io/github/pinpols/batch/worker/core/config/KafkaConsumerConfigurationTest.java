@@ -160,6 +160,20 @@ class KafkaConsumerConfigurationTest {
     }
 
     @Test
+    @DisplayName("max.poll.interval.ms 达到 30 分钟时 connections.max.idle.ms 仍严格高于它")
+    void shouldKeepIdleTimeoutStrictlyAboveLargeMaxPollInterval() {
+        WorkerKafkaProperties properties = new WorkerKafkaProperties();
+        properties.setBootstrapServers("worker-broker:9092");
+        properties.getConsumer().setMaxPollIntervalMs(1_800_000);
+        KafkaConsumerConfiguration configuration = new KafkaConsumerConfiguration(properties);
+
+        ConsumerFactory<String, String> factory = configuration.kafkaConsumerFactory(new KafkaConnectionProperties());
+
+        assertThat(factory.getConfigurationProperties())
+                .containsEntry(ConsumerConfig.CONNECTIONS_MAX_IDLE_MS_CONFIG, 1_860_000L);
+    }
+
+    @Test
     @DisplayName("生产者工厂使用 Worker 引导地址并合并公共连接参数与全局 producer 调优")
     void shouldBuildProducerConfigFromWorkerBootstrapAndCommonProperties() {
         WorkerKafkaProperties properties = new WorkerKafkaProperties();
