@@ -145,6 +145,48 @@ class ConsoleAiPropertiesTest {
                 .hasMessageContaining("diagnosis settings");
     }
 
+    @Test
+    @DisplayName("整轮输入预算与工具输出字符上限具备合理默认值并支持绑定，越界配置在启动校验时拒绝")
+    void shouldUseDefaultRetrievalBudgetSettingsAndRejectInvalidBounds() {
+        ConsoleAiProperties defaults = new ConsoleAiProperties();
+        assertThat(defaults.getMaxTurnInputChars()).isEqualTo(16000);
+        assertThat(defaults.getTools().getMaxOutputChars()).isEqualTo(2400);
+        defaults.validateGovernanceSettings();
+
+        Binder binder = new Binder(new MapConfigurationPropertySource(Map.of(
+                "batch.console.ai.max-turn-input-chars", "12000",
+                "batch.console.ai.tools.max-output-chars", "1800")));
+        ConsoleAiProperties bound = binder.bind("batch.console.ai", Bindable.of(ConsoleAiProperties.class))
+                .get();
+        assertThat(bound.getMaxTurnInputChars()).isEqualTo(12000);
+        assertThat(bound.getTools().getMaxOutputChars()).isEqualTo(1800);
+        bound.validateGovernanceSettings();
+
+        ConsoleAiProperties tooSmallTurnBudget = new ConsoleAiProperties();
+        tooSmallTurnBudget.setMaxTurnInputChars(1999);
+        assertThatThrownBy(tooSmallTurnBudget::validateGovernanceSettings)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("maxTurnInputChars");
+
+        ConsoleAiProperties tooLargeTurnBudget = new ConsoleAiProperties();
+        tooLargeTurnBudget.setMaxTurnInputChars(64001);
+        assertThatThrownBy(tooLargeTurnBudget::validateGovernanceSettings)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("maxTurnInputChars");
+
+        ConsoleAiProperties tooSmallToolBudget = new ConsoleAiProperties();
+        tooSmallToolBudget.getTools().setMaxOutputChars(399);
+        assertThatThrownBy(tooSmallToolBudget::validateGovernanceSettings)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("maxOutputChars");
+
+        ConsoleAiProperties tooLargeToolBudget = new ConsoleAiProperties();
+        tooLargeToolBudget.getTools().setMaxOutputChars(16001);
+        assertThatThrownBy(tooLargeToolBudget::validateGovernanceSettings)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("maxOutputChars");
+    }
+
     private static ConsoleAiProperties bind(String provider) {
         Binder binder = new Binder(new MapConfigurationPropertySource(Map.of("batch.console.ai.provider", provider)));
         return binder.bind("batch.console.ai", Bindable.of(ConsoleAiProperties.class))

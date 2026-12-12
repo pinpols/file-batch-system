@@ -7,7 +7,7 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3218 |
+| 生产 Java 源文件 | 3219 |
 | CGLIB 自注入类 | 0 |
 | `Map<String, Object>` 出现次数 | 2262 |
 | 含 Map 的源文件 | 426 |
@@ -16,7 +16,7 @@
 | `@SuppressWarnings` | 235 |
 | 含 suppression 的源文件 | 173 |
 | `@Configuration` 类 | 55 |
-| 大于等于 700 行的源文件 | 32 |
+| 大于等于 700 行的源文件 | 33 |
 | `PMD.ExcessiveParameterList` 显式例外 | 29 |
 
 ## 控制流（近似计数，仅作趋势）
@@ -26,7 +26,7 @@
 | `try` 语句 | 1540 |
 | `catch` 子句 | 1443 |
 | `catch (Exception/Throwable)` | 328 |
-| `else` 分支 | 426 |
+| `else` 分支 | 428 |
 | `else if` 分支 | 132 |
 
 ## 模块源文件
@@ -34,7 +34,7 @@
 | 模块 | 生产 Java 文件 |
 |---|---:|
 | `batch-common` | 373 |
-| `batch-console-api` | 1339 |
+| `batch-console-api` | 1340 |
 | `batch-orchestrator` | 802 |
 | `batch-trigger` | 135 |
 | `batch-worker` | 464 |
@@ -50,7 +50,7 @@
 
 | 文件 | 行数 |
 |---|---:|
-| `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1652 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1662 |
 | `batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/runtime/ImportIngressScanner.java` | 1643 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageSheetSpecs.java` | 1497 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultCompensationService.java` | 1307 |
@@ -79,6 +79,7 @@
 | `batch-worker/atomic/src/main/java/io/github/pinpols/batch/worker/atomic/http/HttpTaskExecutor.java` | 772 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/workflow/WorkflowRunExecutionSnapshot.java` | 761 |
 | `batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultTaskExecutionWrapper.java` | 743 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/application/audit/ConsoleAiTools.java` | 732 |
 | `batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/stage/format/AbstractExportFormat.java` | 728 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/application/observability/DefaultConsoleQueryApplicationService.java` | 714 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/workflow/DefaultWorkflowDagService.java` | 709 |

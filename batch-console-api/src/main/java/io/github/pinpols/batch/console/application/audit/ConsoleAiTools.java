@@ -3,6 +3,7 @@ package io.github.pinpols.batch.console.application.audit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -17,6 +18,7 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiApplicationService;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiRetrievalPolicy;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiSensitiveDataRedactor;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.BatchDayQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.BatchDayWindowQueryRequest;
@@ -64,6 +66,7 @@ public class ConsoleAiTools {
     private static final String TARGET_TRACE = "TRACE";
     private static final String DEFAULT_CALENDAR_CODE = "DEFAULT";
     private static final int BATCH_DAY_SNAPSHOT_LIMIT = 5;
+    private static final int DEFAULT_MAX_OUTPUT_CHARS = 2400;
     private static final String ADMIN_DIAGNOSTIC_DENIED_MESSAGE = "无权访问集群或实例深度诊断工具：仅管理员（ROLE_ADMIN）可调用该能力。";
 
     private final String tenantId;
@@ -72,6 +75,7 @@ public class ConsoleAiTools {
     private final WorkflowExecutionQueryService workflowExecutionQueryService;
     private final int maxRows;
     private final boolean adminAuthorized;
+    private final AtomicInteger maxOutputChars;
     private final AtomicReference<Consumer<ConsoleAiApplicationService.StreamStatus>> statusListener =
             new AtomicReference<>();
 
@@ -80,7 +84,7 @@ public class ConsoleAiTools {
             ConsoleQueryApplicationService queryService,
             ConsoleClusterDiagnosticService diagnosticService,
             int maxRows) {
-        this(tenantId, queryService, diagnosticService, null, maxRows, true);
+        this(tenantId, queryService, diagnosticService, null, maxRows, true, DEFAULT_MAX_OUTPUT_CHARS);
     }
 
     public ConsoleAiTools(
@@ -89,7 +93,7 @@ public class ConsoleAiTools {
             ConsoleClusterDiagnosticService diagnosticService,
             int maxRows,
             boolean adminAuthorized) {
-        this(tenantId, queryService, diagnosticService, null, maxRows, adminAuthorized);
+        this(tenantId, queryService, diagnosticService, null, maxRows, adminAuthorized, DEFAULT_MAX_OUTPUT_CHARS);
     }
 
     public ConsoleAiTools(
@@ -98,7 +102,14 @@ public class ConsoleAiTools {
             ConsoleClusterDiagnosticService diagnosticService,
             WorkflowExecutionQueryService workflowExecutionQueryService,
             int maxRows) {
-        this(tenantId, queryService, diagnosticService, workflowExecutionQueryService, maxRows, true);
+        this(
+                tenantId,
+                queryService,
+                diagnosticService,
+                workflowExecutionQueryService,
+                maxRows,
+                true,
+                DEFAULT_MAX_OUTPUT_CHARS);
     }
 
     public ConsoleAiTools(
@@ -108,12 +119,40 @@ public class ConsoleAiTools {
             WorkflowExecutionQueryService workflowExecutionQueryService,
             int maxRows,
             boolean adminAuthorized) {
+        this(
+                tenantId,
+                queryService,
+                diagnosticService,
+                workflowExecutionQueryService,
+                maxRows,
+                adminAuthorized,
+                DEFAULT_MAX_OUTPUT_CHARS);
+    }
+
+    public ConsoleAiTools(
+            String tenantId,
+            ConsoleQueryApplicationService queryService,
+            ConsoleClusterDiagnosticService diagnosticService,
+            WorkflowExecutionQueryService workflowExecutionQueryService,
+            int maxRows,
+            boolean adminAuthorized,
+            int maxOutputChars) {
         this.tenantId = tenantId;
         this.queryService = queryService;
         this.diagnosticService = diagnosticService;
         this.workflowExecutionQueryService = workflowExecutionQueryService;
         this.maxRows = Math.max(maxRows, 1);
         this.adminAuthorized = adminAuthorized;
+        this.maxOutputChars = new AtomicInteger(Math.max(maxOutputChars, 1));
+    }
+
+    /** 配置单次工具调用返回文本的最大字符预算。 */
+    public void configureMaxOutputChars(int maxOutputChars) {
+        this.maxOutputChars.set(Math.max(maxOutputChars, 1));
+    }
+
+    private String boundOutput(String output) {
+        return ConsoleAiRetrievalPolicy.boundToolSummary(output, maxOutputChars.get());
     }
 
     /** 绑定流式阶段监听器，工具被模型触发时实时上报查询阶段供前端可视化展示。 */
@@ -156,7 +195,7 @@ public class ConsoleAiTools {
                         + " err="
                         + nullToDash(node.errorCode()))
                 .collect(Collectors.joining("\n"));
-        return """
+        String rendered = """
                 [工作流运行进度] workflowRunId=%s bizDate=%s runStatus=%s generatedAt=%s
                 %s
                 """.formatted(
@@ -165,6 +204,7 @@ public class ConsoleAiTools {
                 nullToDash(progress.runStatus()),
                 value(progress.generatedAt()),
                 EmptyValues.isEmpty(nodeLines) ? "(无节点记录)" : nodeLines).stripTrailing();
+        return boundOutput(rendered);
     }
 
     @Tool(description = "查询指定 job 实例的当前状态、jobCode、失败分类(failureClass)、起止时间与结果摘要。" + "用户提到某个具体实例 id 或问「某次执行为什么失败」时调用。")
@@ -172,9 +212,10 @@ public class ConsoleAiTools {
         emitToolStatus("getJobInstance", TARGET_JOB_INSTANCE, String.valueOf(jobInstanceId));
         ConsoleJobInstanceResponse instance = queryService.jobInstance(tenantId, jobInstanceId);
         if (instance == null) {
-            return "未找到 job 实例:id=" + jobInstanceId + "(当前租户内不存在)";
+            return boundOutput("未找到 job 实例:id=" + jobInstanceId + "(当前租户内不存在)");
         }
-        return renderInstance(instance);
+        String rendered = renderInstance(instance);
+        return boundOutput(rendered);
     }
 
     @Tool(description = "查询指定 job 实例的执行日志(按时间倒序、最多若干条),用于定位失败的具体原因 / 报错信息。")
@@ -187,9 +228,10 @@ public class ConsoleAiTools {
         request.setPageSize(maxRows);
         PageResponse<ConsoleJobExecutionLogResponse> page = queryService.jobExecutionLogs(request);
         if (page.items().isEmpty()) {
-            return "无执行日志:jobInstanceId=" + jobInstanceId;
+            return boundOutput("无执行日志:jobInstanceId=" + jobInstanceId);
         }
-        return page.items().stream().map(this::renderLog).collect(Collectors.joining("\n"));
+        String rendered = page.items().stream().map(this::renderLog).collect(Collectors.joining("\n"));
+        return boundOutput(rendered);
     }
 
     @Tool(description = "列出当前租户最近的失败(FAILED)job 实例,用于发现近期问题或找出要进一步排查的实例 id。")
@@ -202,9 +244,9 @@ public class ConsoleAiTools {
         request.setPageSize(maxRows);
         PageResponse<ConsoleJobInstanceResponse> page = queryService.jobInstances(request);
         if (page.items().isEmpty()) {
-            return "当前租户近期无 FAILED 实例。";
+            return boundOutput("当前租户近期无 FAILED 实例。");
         }
-        return page.items().stream()
+        String rendered = page.items().stream()
                 .map(instance -> "id="
                         + instance.id()
                         + " jobCode="
@@ -214,6 +256,7 @@ public class ConsoleAiTools {
                         + " finishedAt="
                         + instance.finishedAt())
                 .collect(Collectors.joining("\n"));
+        return boundOutput(rendered);
     }
 
     @Tool(
@@ -236,7 +279,7 @@ public class ConsoleAiTools {
         ConsoleWorkerConsistencyResponse workers = diagnostics.workers();
         ConsoleOutboxHealthResponse outbox = diagnostics.outbox();
         ConsoleTerminalChildrenHealthResponse terminal = diagnostics.terminalChildren();
-        return "[集群诊断] 当前租户只读快照(固定阈值,超阈即判不健康)\n"
+        String rendered = "[集群诊断] 当前租户只读快照(固定阈值,超阈即判不健康)\n"
                 + "ShedLock 定时任务租约: totalLocks="
                 + value(shedLock.totalLocks())
                 + " activeLocks="
@@ -271,20 +314,21 @@ public class ConsoleAiTools {
                 + value(terminal.healthy())
                 + " terminalInstancesWithActiveChildren="
                 + value(terminal.terminalInstancesWithActiveChildren());
+        return boundOutput(rendered);
     }
 
     @Tool(description = "深度诊断指定 job 实例的分区、任务、Outbox、Worker 容量和异常发现项。" + "用户询问某个实例卡住、长时间运行或失败根因时调用；只读，不执行重跑或修复。")
     public String diagnoseJobInstance(@ToolParam(description = "job 实例 id(数字)") long jobInstanceId) {
         emitToolStatus("diagnoseJobInstance", TARGET_JOB_INSTANCE, String.valueOf(jobInstanceId));
         if (!adminAuthorized) {
-            return ADMIN_DIAGNOSTIC_DENIED_MESSAGE;
+            return boundOutput(ADMIN_DIAGNOSTIC_DENIED_MESSAGE);
         }
         if (diagnosticService == null) {
-            return "实例诊断服务当前不可用。";
+            return boundOutput("实例诊断服务当前不可用。");
         }
         ConsoleInstanceDiagnosisResponse diagnosis = diagnosticService.instanceDiagnosis(tenantId, jobInstanceId);
         if (diagnosis == null) {
-            return "未找到实例诊断数据:jobInstanceId=" + jobInstanceId;
+            return boundOutput("未找到实例诊断数据:jobInstanceId=" + jobInstanceId);
         }
         String findings = EmptyValues.isEmpty(diagnosis.findings())
                 ? "无异常发现"
@@ -303,11 +347,12 @@ public class ConsoleAiTools {
         String onlineWorkersForGroup = diagnosis.summary() == null
                 ? "-"
                 : String.valueOf(diagnosis.summary().onlineWorkersForGroup());
-        return """
+        String rendered = """
             [实例诊断] jobInstanceId=%s healthy=%s status=%s onlineWorkersForGroup=%s
             %s
-            """.formatted(diagnosis.jobInstanceId(), diagnosis.healthy(), status, onlineWorkersForGroup, findings)
-                .stripTrailing();
+            """.formatted(
+                diagnosis.jobInstanceId(), diagnosis.healthy(), status, onlineWorkersForGroup, findings).stripTrailing();
+        return boundOutput(rendered);
     }
 
     @Tool(
@@ -317,7 +362,8 @@ public class ConsoleAiTools {
     public String getOpenAlerts() {
         emitToolStatus("getOpenAlerts", null, null);
         List<ConsoleAlertEventResponse> alerts = queryAlerts("OPEN");
-        return renderAlerts(alerts, "当前租户暂无未决(OPEN)告警。");
+        String rendered = renderAlerts(alerts, "当前租户暂无未决(OPEN)告警。");
+        return boundOutput(rendered);
     }
 
     @Tool(
@@ -326,7 +372,8 @@ public class ConsoleAiTools {
     public String getRecentAlerts() {
         emitToolStatus("getRecentAlerts", null, null);
         List<ConsoleAlertEventResponse> alerts = queryAlerts(null);
-        return renderAlerts(alerts, "当前租户近期无告警记录。");
+        String rendered = renderAlerts(alerts, "当前租户近期无告警记录。");
+        return boundOutput(rendered);
     }
 
     @Tool(
@@ -336,13 +383,14 @@ public class ConsoleAiTools {
         String normalized = traceId == null ? "" : traceId.trim();
         emitToolStatus("searchByTraceId", TARGET_TRACE, normalized);
         if (EmptyValues.isBlank(normalized)) {
-            return "traceId 不能为空，请提供具体的链路 ID。";
+            return boundOutput("traceId 不能为空，请提供具体的链路 ID。");
         }
         ConsoleTraceSnapshotResponse snapshot = queryService.traceSnapshot(tenantId, normalized);
         if (snapshot == null || isTraceSnapshotEmpty(snapshot)) {
-            return "未在当前租户下检索到 traceId=" + normalized + " 的关联记录（请确认链路 ID 或当前租户）。";
+            return boundOutput("未在当前租户下检索到 traceId=" + normalized + " 的关联记录（请确认链路 ID 或当前租户）。");
         }
-        return renderTraceSnapshot(snapshot);
+        String rendered = renderTraceSnapshot(snapshot);
+        return boundOutput(rendered);
     }
 
     @Tool(
@@ -407,7 +455,8 @@ public class ConsoleAiTools {
         appendQueueDistribution(out, JobInstanceStatus.WAITING);
         appendQueueDistribution(out, JobInstanceStatus.READY);
         appendQueueDistribution(out, JobInstanceStatus.RUNNING);
-        return out.toString().stripTrailing();
+        String rendered = out.toString().stripTrailing();
+        return boundOutput(rendered);
     }
 
     private PageResponse<ConsoleBatchDayResponse> safeQueryBatchDays(BatchDayQueryRequest request) {

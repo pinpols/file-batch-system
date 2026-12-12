@@ -52,6 +52,9 @@ public class ConsoleAiProperties {
     /** 额外上下文序列化后的最大字符数。 */
     private int maxContextChars = 2000;
 
+    /** 整轮发送给模型的用户输入总字符预算上限（含上下文、对象快照、历史轮次与当前提问；2000..64000）。 */
+    private int maxTurnInputChars = 16000;
+
     /** 模型回复长度上限（字符）。超出截断。 */
     private int maxResponseLength = 10000;
 
@@ -218,6 +221,15 @@ public class ConsoleAiProperties {
         if (shareSettingsAreInvalid) {
             throw new IllegalStateException("AI conversation share settings are outside supported bounds");
         }
+        boolean turnInputBudgetIsInvalid = maxTurnInputChars < 2000 || maxTurnInputChars > 64000;
+        if (turnInputBudgetIsInvalid) {
+            throw new IllegalStateException("AI maxTurnInputChars must be between 2000 and 64000");
+        }
+        boolean toolBudgetIsInvalid =
+                tools == null || tools.getMaxOutputChars() < 400 || tools.getMaxOutputChars() > 16000;
+        if (toolBudgetIsInvalid) {
+            throw new IllegalStateException("AI tools maxOutputChars must be between 400 and 16000");
+        }
         boolean diagnosisSettingsAreInvalid = diagnosis == null
                 || diagnosis.getMaxConcurrentRankings() < 1
                 || diagnosis.getMaxConcurrentRankings() > 16
@@ -328,6 +340,9 @@ public class ConsoleAiProperties {
 
         /** 单次工具查询返回的最大行数(日志 / 失败实例列表),控制 token 与噪声。 */
         private int maxRows = 10;
+
+        /** 单次工具调用返回摘要的最大字符数（400..16000），超限时确定性裁剪防止撑爆上下文窗口。 */
+        private int maxOutputChars = 2400;
     }
 
     /** RAG 检索参数。 */

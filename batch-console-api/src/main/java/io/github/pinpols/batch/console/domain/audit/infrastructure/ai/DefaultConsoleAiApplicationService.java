@@ -83,6 +83,7 @@ import io.github.pinpols.batch.console.domain.audit.command.AiAuditCommand;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiTurnEntity;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiPromptGuard;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiRetrievalPolicy;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiSensitiveDataRedactor;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiStreamRedactionBuffer;
 import io.github.pinpols.batch.console.domain.audit.support.AiPromptGateResult;
@@ -340,21 +341,30 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         boolean hasImages = preparedClients.hasImages();
         // 技能路由前置：将命中的专项技能与页面上下文作为检索提示，提升 RAG 相关性与 System Prompt 聚焦度。
         ConsoleAiSkillRouter.SkillSelection skills = skillRouter.select(prompt, gateResult.category(), contextJson);
-        String pageType = request.getPageContext() == null
-                ? null
-                : request.getPageContext().getPageType();
-        String retrievalHint = buildRetrievalHint(pageType, skills);
-        // RAG:检索系统自身语料,让模型基于事实作答(检索为空时退化为「仅 primer」)。
-        List<ConsoleAiKnowledgeBase.Snippet> snippets = knowledgeBase.retrieve(prompt, retrievalHint);
-        // L3:按租户绑定只读诊断工具(模型按需拉取实时工作流/job 状态与日志);未启用或不可用则为 null。
-        ConsoleAiTools tools = resolveTools(tenantId, adminAuthorized);
-        // 对象级页面上下文二次授权读取：仅对白名单对象在当前认证租户下读取实态快照，不泄露跨租户存在性。
+        // 对象级页面上下文二次授权读取：先解析实态快照，供检索路由决策判断是否跳过无关知识/向量检索。
         ConsoleAiObjectContextResolver objectContextResolver = objectContextResolverProvider.getIfAvailable();
         ConsoleAiObjectContextResolver.ResolvedObjectContext resolvedObject = objectContextResolver == null
                 ? null
                 : objectContextResolver
                         .resolve(tenantId, request.getPageContext(), request.getContext())
                         .orElse(null);
+        boolean hasResolvedObjectSnapshot =
+                resolvedObject != null && EmptyValues.hasText(resolvedObject.promptSnapshot());
+        ConsoleAiRetrievalPolicy.RetrievalDecision retrievalDecision =
+                ConsoleAiRetrievalPolicy.decide(prompt, hasResolvedObjectSnapshot);
+        List<ConsoleAiKnowledgeBase.Snippet> snippets;
+        if (retrievalDecision.shouldRetrieve()) {
+            String pageType = request.getPageContext() == null
+                    ? null
+                    : request.getPageContext().getPageType();
+            String retrievalHint = buildRetrievalHint(pageType, skills);
+            // RAG:检索系统自身语料,让模型基于事实作答(检索为空时退化为「仅 primer」)。
+            snippets = knowledgeBase.retrieve(prompt, retrievalHint);
+        } else {
+            snippets = List.of();
+        }
+        // L3:按租户绑定只读诊断工具(模型按需拉取实时工作流/job 状态与日志);未启用或不可用则为 null。
+        ConsoleAiTools tools = resolveTools(tenantId, adminAuthorized);
         ConsoleAiConversationService.StartedTurn persistedTurn = null;
         if (aiProperties.getPersistence().isEnabled()) {
             persistedTurn = beginPersistedTurn(request, requestMetadata, tenantId, prompt);
@@ -1362,35 +1372,34 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         String contextVersion = context.contextVersion();
         List<ConsoleAiTurnEntity> history = context.history();
 
-        StringBuilder builder = new StringBuilder();
-        builder.append("[tenantId]")
+        StringBuilder headerBuilder = new StringBuilder();
+        headerBuilder
+                .append("[tenantId]")
                 .append('\n')
                 .append(tenantId == null ? "" : tenantId)
                 .append('\n');
-        builder.append("[sessionId]").append('\n').append(sessionId).append('\n');
-        builder.append("[category]").append('\n').append(category.code()).append('\n');
-        builder.append("[contextVersion]").append('\n').append(contextVersion).append('\n');
-        builder.append("[context]").append('\n').append(contextJson).append('\n');
-        if (EmptyValues.hasText(context.objectSnapshot())) {
-            builder.append("[authorized_object_snapshot]")
-                    .append('\n')
-                    .append(context.objectSnapshot())
-                    .append('\n');
-        }
-        for (ConsoleAiTurnEntity turn : history) {
-            String redactedPrompt = ConsoleAiSensitiveDataRedactor.redact(turn.getPromptText());
-            String redactedResponse = ConsoleAiSensitiveDataRedactor.redact(turn.getResponseText());
-            builder.append("[previousQuestion]")
-                    .append('\n')
-                    .append(redactedPrompt)
-                    .append('\n');
-            builder.append("[previousAnswer]")
-                    .append('\n')
-                    .append(redactedResponse)
-                    .append('\n');
-        }
-        builder.append("[question]").append('\n').append(prompt);
-        return builder.toString();
+        headerBuilder.append("[sessionId]").append('\n').append(sessionId).append('\n');
+        headerBuilder.append("[category]").append('\n').append(category.code()).append('\n');
+        headerBuilder
+                .append("[contextVersion]")
+                .append('\n')
+                .append(contextVersion)
+                .append('\n');
+
+        List<ConsoleAiRetrievalPolicy.HistoryTurn> redactedHistory = history.stream()
+                .map(turn -> {
+                    String redactedPrompt = ConsoleAiSensitiveDataRedactor.redact(turn.getPromptText());
+                    String redactedResponse = ConsoleAiSensitiveDataRedactor.redact(turn.getResponseText());
+                    return new ConsoleAiRetrievalPolicy.HistoryTurn(redactedPrompt, redactedResponse);
+                })
+                .toList();
+
+        ConsoleAiRetrievalPolicy.TurnInputSections sections = new ConsoleAiRetrievalPolicy.TurnInputSections(
+                headerBuilder.toString(), contextJson, context.objectSnapshot(), redactedHistory, prompt);
+        int maxTurnInputChars = aiProperties.getMaxTurnInputChars();
+        ConsoleAiRetrievalPolicy.TurnInputBudgetResult budgetResult =
+                ConsoleAiRetrievalPolicy.enforceTurnInputBudget(sections, maxTurnInputChars);
+        return budgetResult.payload();
     }
 
     private ConsoleAiTools resolveTools(String tenantId, boolean adminAuthorized) {
@@ -1404,10 +1413,11 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         ConsoleClusterDiagnosticService diagnosticService = diagnosticServiceProvider.getIfAvailable();
         ConsoleAiObjectContextResolver resolver = objectContextResolverProvider.getIfAvailable();
         int maxRows = aiProperties.getTools().getMaxRows();
-        if (resolver != null) {
-            return resolver.createTools(tenantId, queryService, diagnosticService, maxRows, adminAuthorized);
-        }
-        return new ConsoleAiTools(tenantId, queryService, diagnosticService, maxRows, adminAuthorized);
+        ConsoleAiTools tools = resolver != null
+                ? resolver.createTools(tenantId, queryService, diagnosticService, maxRows, adminAuthorized)
+                : new ConsoleAiTools(tenantId, queryService, diagnosticService, maxRows, adminAuthorized);
+        tools.configureMaxOutputChars(aiProperties.getTools().getMaxOutputChars());
+        return tools;
     }
 
     private String buildSystemPrompt(

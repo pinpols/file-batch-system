@@ -12,7 +12,9 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -74,9 +76,11 @@ import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiTurn
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiChatResponse;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiDiagnosisSummaryResponse;
 import io.github.pinpols.batch.console.domain.audit.command.AiAuditCommand;
+import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiTurnEntity;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiMonthlyUsageMapper;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiPromptGuard;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiRetrievalPolicy;
 import io.github.pinpols.batch.console.domain.audit.support.AiPromptGateResult;
 import io.github.pinpols.batch.console.domain.audit.support.ConsoleAiAuditService;
 import io.github.pinpols.batch.console.support.ratelimit.SlidingWindowRateLimiter;
@@ -1172,6 +1176,115 @@ class DefaultConsoleAiApplicationServiceTest {
                         "admin", "n/a", List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
         service.chat(request("tenant-1", "查询集群状态"), "idem-admin");
         verify(resolver).createTools(eq("tenant-1"), eq(queryService), any(), anyInt(), eq(true));
+    }
+
+    @Test
+    @DisplayName("跳过检索场景:纯列表与已绑定实时对象态查询零调用知识库且仅出站一次模型调用")
+    void shouldSkipKnowledgeRetrievalAndMakeSingleOutboundCall_whenPromptIsLiveListOrBoundStatus() {
+        aiProperties.getTools().setEnabled(false);
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-skip", "trace-skip"));
+        when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.CallResponseSpec callSpec = stubProviderClient(chatClient);
+        when(callSpec.chatResponse()).thenReturn(chatResponseWithUsage("近期无失败实例。", 30, 12));
+        when(chatClientsProvider.getIfAvailable())
+                .thenReturn(new ConsoleAiClients(new ConsoleAiClients.ProviderClient("openai", chatClient), null));
+
+        AiChatResponse listResponse = service.chat(request("tenant-1", "列出近期失败作业实例"), "idem-skip-list");
+
+        assertThat(listResponse.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
+        assertThat(listResponse.getSources()).isEmpty();
+        verifyNoInteractions(knowledgeBase);
+        verify(chatClient, times(1)).prompt();
+
+        ConsoleAiObjectContextResolver resolver = mock(ConsoleAiObjectContextResolver.class);
+        when(objectContextResolverProvider.getIfAvailable()).thenReturn(resolver);
+        when(resolver.resolve(eq("tenant-1"), any(), any()))
+                .thenReturn(Optional.of(new ConsoleAiObjectContextResolver.ResolvedObjectContext(
+                        "objectType=JOB_INSTANCE jobInstanceId=42 status=FAILED", null)));
+
+        AiChatResponse statusResponse = service.chat(request("tenant-1", "看看当前状态和最新日志"), "idem-skip-obj");
+
+        assertThat(statusResponse.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
+        verifyNoInteractions(knowledgeBase);
+        verify(chatClient, times(2)).prompt();
+    }
+
+    @Test
+    @DisplayName("知识排障场景:正常触发知识库检索并返回结构化来源")
+    void shouldInvokeKnowledgeRetrieval_whenPromptRequiresTroubleshootingKnowledge() {
+        aiProperties.getTools().setEnabled(false);
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-rag", "trace-rag"));
+        when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
+        when(knowledgeBase.retrieve(eq("排查 ERR_TIMEOUT 失败原因并给重试配置规范"), any()))
+                .thenReturn(List.of(new ConsoleAiKnowledgeBase.Snippet("06-failure-root-causes.md", "超时排查指南", 0.91)));
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.CallResponseSpec callSpec = stubProviderClient(chatClient);
+        when(callSpec.chatResponse()).thenReturn(chatResponseWithUsage("按超时规范核查下游。", 60, 20));
+        when(chatClientsProvider.getIfAvailable())
+                .thenReturn(new ConsoleAiClients(new ConsoleAiClients.ProviderClient("openai", chatClient), null));
+
+        AiChatResponse response = service.chat(request("tenant-1", "排查 ERR_TIMEOUT 失败原因并给重试配置规范"), "idem-rag");
+
+        assertThat(response.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
+        assertThat(response.getSources()).extracting("source").containsExactly("06-failure-root-causes.md");
+        verify(knowledgeBase, times(1)).retrieve(eq("排查 ERR_TIMEOUT 失败原因并给重试配置规范"), any());
+        verify(chatClient, times(1)).prompt();
+    }
+
+    @Test
+    @DisplayName("整轮输入超限降级:超长历史与上下文按预算裁剪，保底保留当前提问与对象快照且会话正常完成")
+    void shouldEnforceTurnInputBudgetAndDegradeGracefully_whenHistoryAndContextExceedLimit() {
+        aiProperties.getTools().setEnabled(false);
+        aiProperties.getPersistence().setEnabled(true);
+        aiProperties.getPersistence().setRetentionDays(7);
+        aiProperties.setMaxTurnInputChars(2000);
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-budget", "trace-budget"));
+        when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
+        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+
+        ConsoleAiObjectContextResolver resolver = mock(ConsoleAiObjectContextResolver.class);
+        when(objectContextResolverProvider.getIfAvailable()).thenReturn(resolver);
+        String snapshot = "objectType=WORKFLOW_RUN workflowRunId=2048 runStatus=FAILED";
+        when(resolver.resolve(eq("tenant-1"), any(), any()))
+                .thenReturn(Optional.of(new ConsoleAiObjectContextResolver.ResolvedObjectContext(snapshot, null)));
+
+        ConsoleAiTurnEntity oldTurn = new ConsoleAiTurnEntity();
+        oldTurn.setPromptText("超长历史提问-" + "h".repeat(1800));
+        oldTurn.setResponseText("超长历史回答-" + "r".repeat(1800));
+        ConsoleAiConversationService.StartedTurn startedTurn =
+                new ConsoleAiConversationService.StartedTurn("conv-budget", 2L, List.of(oldTurn));
+        when(conversationService.beginTurn(any(ConsoleAiTurnStartInput.class))).thenReturn(startedTurn);
+
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec callSpec = mock(ChatClient.CallResponseSpec.class);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.options(any(ChatOptions.Builder.class))).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(callSpec);
+        when(callSpec.chatResponse()).thenReturn(chatResponseWithUsage("预算裁剪后正常作答。", 80, 15));
+        when(chatClientsProvider.getIfAvailable())
+                .thenReturn(new ConsoleAiClients(new ConsoleAiClients.ProviderClient("openai", chatClient), null));
+
+        String currentPrompt = "为什么 workflowRunId=2048 失败了?";
+        AiChatRequest chatRequest = request("tenant-1", currentPrompt);
+        chatRequest.setContext(Map.of("pageType", "workflow-runs", "objectType", "WORKFLOW_RUN", "objectId", "2048"));
+
+        AiChatResponse response = service.chat(chatRequest, "idem-budget");
+
+        assertThat(response.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
+        assertThat(response.getAnswer()).contains("预算裁剪后正常作答");
+        ArgumentCaptor<String> userPromptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(userPromptCaptor.capture());
+        String sentUserPrompt = userPromptCaptor.getValue();
+        assertThat(sentUserPrompt.length()).isLessThanOrEqualTo(2000);
+        assertThat(sentUserPrompt)
+                .contains(currentPrompt)
+                .contains(snapshot)
+                .contains(ConsoleAiRetrievalPolicy.TURN_INPUT_TRUNCATED_MARKER)
+                .doesNotContain("超长历史提问-");
     }
 
     private double tokenCount(String type) {

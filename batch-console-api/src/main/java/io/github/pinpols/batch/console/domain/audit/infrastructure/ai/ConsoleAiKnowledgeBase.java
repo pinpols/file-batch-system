@@ -30,6 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiRetrievalPolicy;
 
 /**
  * Console AI 检索增强(RAG)知识库:把系统自身的权威语料(概念 / 状态机 / 错误码 / 故障处理 / 运维)切片检索,
@@ -77,6 +78,15 @@ public class ConsoleAiKnowledgeBase {
     /** 检索与 query 最相关的若干片段(已按相关度降序、过滤低于阈值、截断到 topK)。RAG 关闭时返回空。 */
     public List<Snippet> retrieve(String query) {
         return retrieve(query, null);
+    }
+
+    /** 按检索路由决策执行知识检索；当决策要求跳过时直接返回空，确保零 EmbeddingModel 向量出站请求。 */
+    public List<Snippet> retrieve(
+            String query, String contextHint, ConsoleAiRetrievalPolicy.RetrievalDecision decision) {
+        if (decision != null && !decision.shouldRetrieve()) {
+            return List.of();
+        }
+        return retrieve(query, contextHint);
     }
 
     /**
