@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -175,6 +176,80 @@ class ObjectStoreStartupCheckTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("statSize");
         verify(store, never()).get(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("copy 后回读内容与源对象不一致时快速失败")
+    void shouldFailFastWhenCopyContentMismatch() {
+        BatchObjectStore store = mock(BatchObjectStore.class);
+        AtomicReference<String> key = new AtomicReference<>();
+        AtomicReference<byte[]> payload = new AtomicReference<>();
+        stubProbeUntilPresign(store, key, payload);
+        when(store.get(anyString(), endsWith("-copy")))
+                .thenAnswer(invocation -> new ByteArrayInputStream(new byte[] {9, 9}));
+
+        ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("copy 后内容与源对象不一致");
+    }
+
+    @Test
+    @DisplayName("getFrom 偏移读取内容不一致时快速失败")
+    void shouldFailFastWhenRangeReadMismatch() {
+        BatchObjectStore store = mock(BatchObjectStore.class);
+        AtomicReference<String> key = new AtomicReference<>();
+        AtomicReference<byte[]> payload = new AtomicReference<>();
+        stubProbeUntilPresign(store, key, payload);
+        when(store.supportsRangeRead()).thenReturn(true);
+        when(store.getFrom(anyString(), anyString(), anyLong()))
+                .thenAnswer(invocation -> new ByteArrayInputStream(new byte[] {1, 2, 3}));
+
+        ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("getFrom 偏移读取内容不一致");
+    }
+
+    @Test
+    @DisplayName("开启预签名可达性校验但 URL 不可达时快速失败")
+    void shouldFailFastWhenPresignedUrlIsUnreachable() {
+        BatchObjectStore store = mock(BatchObjectStore.class);
+        AtomicReference<String> key = new AtomicReference<>();
+        AtomicReference<byte[]> payload = new AtomicReference<>();
+        stubProbeUntilPresign(store, key, payload);
+        when(store.presign(anyString(), anyString(), any())).thenReturn("http://127.0.0.1:1/probe");
+
+        ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET, true);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("presign URL");
+    }
+
+    private static void stubProbeUntilPresign(
+            BatchObjectStore store, AtomicReference<String> key, AtomicReference<byte[]> payload) {
+        doAnswer(invocation -> {
+                    key.set(invocation.getArgument(1));
+                    try (InputStream in = invocation.getArgument(2)) {
+                        payload.set(in.readAllBytes());
+                    }
+                    return null;
+                })
+                .when(store)
+                .put(anyString(), anyString(), any(), anyLong(), anyString());
+        when(store.exists(anyString(), anyString())).thenReturn(true);
+        when(store.statSize(anyString(), anyString())).thenReturn(PROBE_PAYLOAD_LEN);
+        when(store.get(anyString(), anyString())).thenAnswer(invocation -> {
+            byte[] captured = payload.get();
+            return captured == null ? InputStream.nullInputStream() : new ByteArrayInputStream(captured);
+        });
+        when(store.list(anyString(), anyString(), any(), anyInt()))
+                .thenAnswer(invocation -> new ObjectListing(
+                        List.of(new ObjectSummary(key.get(), PROBE_PAYLOAD_LEN, Instant.now(), "e")), null));
+        when(store.presign(anyString(), anyString(), any())).thenReturn("https://example.invalid/probe");
     }
 
     /** 薄委托:除 statSize 在真实值上加固定开销(模拟密文 magic+header+GCM tag)外,全部透传。 */

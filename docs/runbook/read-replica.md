@@ -175,9 +175,14 @@ console-api 的 `ReadReplicaRoutingDataSource` 不是"试一下从库失败就�
 - 配置项：
   - `batch.console.read-replica.lag-threshold-seconds`（默认 30s，0 = 禁用）
   - `batch.console.read-replica.lag-check-interval-seconds`（默认 10s）
+  - `batch.console.replica.quarantine-on-no-streaming-replicas`（默认 `true`）
 - 实现：`ReplicaLagMonitor` 周期采主库 `pg_stat_replication`
-  - 取 `MAX(replay_lag)` 秒数 + `COUNT(*)` streaming replica 数
-  - lag > 阈值，或 streaming 数 = 0 → 调 `ReadReplicaRoutingDataSource.markQuarantined(reason)` 主动隔离
+  - 启动后先检查当前账号是否可观测复制状态（超级用户或 `pg_read_all_stats`）；不可观测时 gauge 保持 `-1`、
+    只 WARN 一次且不隔离副本，避免把托管 PG 的“副本不可见”误判为“副本断流”；权限运行期补齐后下一次采样自动恢复
+  - 可观测时取 `MAX(replay_lag)` 秒数 + `COUNT(*)` streaming replica 数
+  - lag > 阈值，或 streaming 数 = 0 且 `quarantine-on-no-streaming-replicas=true` →
+    调 `ReadReplicaRoutingDataSource.markQuarantined(reason)` 主动隔离
+  - 托管 PG 只读副本不出现在 `pg_stat_replication` 时，将 `quarantine-on-no-streaming-replicas` 设为 `false`
 - Prometheus gauges：
   - `batch.console.replica.replay_lag_seconds` — 当前 max(replay_lag)，-1 = 未知
   - `batch.console.replica.streaming_count` — streaming 状态 replica 数，-1 = 未知

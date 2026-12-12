@@ -53,7 +53,9 @@ bash scripts/ops/inspect-dependencies.sh all
 | DLQ 增长 | DLQ 原因码和 tenant/task | 用 `inspect-dead-letters.sh` 只读核对；人工重放经 Console 审批，UNKNOWN 还须核实未执行并一次性恢复 |
 
 生产 Kafka 至少应满足 `replication.factor >= 3`、`min.insync.replicas >= 2`、关闭 unclean leader
-election；本地 Compose 是单 Broker，只能用于功能和故障注入，不代表 HA 证据。
+election；本地 Compose 是单 Broker，只能用于功能和故障注入，不代表 HA 证据。topic 预建、直连 worker
+清单与排空切换见 [Kafka 预建与切换](kafka-cluster-cutover.md)；`init-kafka-topics.sh` 会拒绝 RF 大于
+broker 数，并在 3 broker 仍用低 RF 或缺 min.insync 时告警。
 
 ## 3. Valkey
 
@@ -70,6 +72,10 @@ election；本地 Compose 是单 Broker，只能用于功能和故障注入，�
 2. quota 使用 `FAIL_CLOSED` 时，短时拒绝新请求是预期保护；不要直接改成 `FAIL_OPEN`。
 3. ShedLock/调度异常按 [redis-shedlock-down.md](./playbooks/redis-shedlock-down.md) 处理，禁止直接清空锁键。
 4. 检查 AOF/RDB 和 Sentinel/Operator 状态后再恢复流量；应用重启不是第一步。
+
+应用启动时会尝试 `CONFIG GET maxmemory-policy`：非 `noeviction` 输出 WARN；托管 Redis 禁用 `CONFIG`
+时输出 INFO 并要求按本节基线人工核对，不阻断启动。生产必须把 `maxmemory-policy=noeviction` 作为
+必须项，不能依赖 `volatile-*`。
 
 生产需要主从/哨兵或等价托管 HA，并明确 maxmemory、淘汰策略、持久化、备份和恢复责任。本仓
 Compose 默认使用 `512MiB limit / 384MiB maxmemory`，HA 清单使用 `1Gi limit / 768MiB maxmemory`；

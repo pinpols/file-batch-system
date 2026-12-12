@@ -23,7 +23,7 @@
   - **本地演练**:`docker-compose.kafka-ha.yml`(可选 override,3 broker + RF=3 + min.insync=2,**默认不启用**,单 broker dev 不受影响)。
   - **topic 创建**:`scripts/data/init-kafka-topics.sh` / `init-tenant-topics.sh` 的 RF 与 min.insync.replicas 均**可配**(`KAFKA_TOPIC_REPLICATION_FACTOR` 默认 1 / `KAFKA_TOPIC_MIN_INSYNC_REPLICAS` 默认空;prod 设 3 / 2,建 topic 时随 `--config min.insync.replicas=2` 一并落地)。
   - **helm**:`helm/values-prod.yaml` `kafka.broker.{replicas=3,replicationFactor=3,minInsyncReplicas=2}` 声明期望拓扑(chart 不自建 broker,值须与 Strimzi CR 一致)。
-- **① 运维件(ops 启用步骤)**:① 装 Strimzi operator(`scripts/ha/install-operators.sh`);② 改 `deploy/ha/20-kafka-strimzi.yaml` 占位符(`STORAGE_CLASS` 等)后 `scripts/ha/apply-stage123.sh`;③ 建业务 topic 时带 `KAFKA_TOPIC_REPLICATION_FACTOR=3 KAFKA_TOPIC_MIN_INSYNC_REPLICAS=2`;④ 存量 RF=1 topic 用 `kafka-reassign-partitions` 提到 RF=3。MSK 路径:3-AZ broker,topic/内部 topic RF=3 + min.insync=2 同理。
+- **① 运维件(ops 启用步骤)**:① 装 Strimzi operator(`scripts/ha/install-operators.sh`);② 改 `deploy/ha/20-kafka-strimzi.yaml` 占位符(`STORAGE_CLASS` 等)后 `scripts/ha/apply-stage123.sh`;③ 建业务 topic 时带 `KAFKA_TOPIC_REPLICATION_FACTOR=3 KAFKA_TOPIC_MIN_INSYNC_REPLICAS=2`;④ 存量 RF=1 topic 用 `kafka-reassign-partitions` 提到 RF=3。MSK 路径:3-AZ broker,topic/内部 topic RF=3 + min.insync=2 同理。topic 脚本会拒绝 RF 大于 broker 数，并对 3 broker 仍用低 RF 或缺 min.insync 输出 WARN；完整预建、直连 worker 清单与排空切换见 [Kafka 预建与切换](kafka-cluster-cutover.md)。
 - **② 应用侧**:✅ **已做**——producer `acks=all` + `enable.idempotence=true` + `retries=5` + `delivery.timeout.ms`(`batch-defaults.yml`);consumer `ack-mode=manual_immediate`(at-least-once)+ CLAIM 唯一性防重复执行。
 - **RPO 目标**:**RF=3 + min.insync.replicas=2 + producer acks=all 下,已确认(acked)的在途事件 RPO=0(0 丢)**——写入要求至少 2 个同步副本落盘才返回成功,单 broker 盘损不丢已 ack 事件;配 `unclean.leader.election=false`(Strimzi CR 推荐)杜绝落后副本当 leader 造成已确认数据回退。对照:当前单 broker RF=1,broker 盘损=在途事件只能靠 outbox republish 回退,无硬 RPO。
 - **验证**:滚动重启 1 broker,生产/消费不中断、无丢消息;`kafka-topics --describe` 看 RF=3 / ISR=3 / Configs 含 `min.insync.replicas=2`。本地用 `docker-compose.kafka-ha.yml`(见其头注释 §验证)先验;真集群按 `deploy/ha/README.md` §验证表(阶段 2)。
@@ -32,7 +32,7 @@
 ### P0-2 PG / Citus coordinator 自动 failover
 - **现状**:流复制 standby 在(primary/replica),但 **failover 是手动 promote**(`playbooks/pg-primary-failover.md`),无 Patroni/etcd。
 - **① 运维件**:Patroni + etcd(或 CloudNativePG);VIP/Service 名指向当前 leader,**app 连 VIP/Service/DNS endpoint，不连固定 IP**。具体地址放在站点私有 values；仓库 `values-prod.yaml` 不再假定数据库 Service 名。上 Citus 时 coordinator 同样要 HA(Citus 13 支持 coordinator 主备),worker 各自也要副本。
-- **② 应用侧**:✅ **已做**——url 走 svc 名非硬编码 IP;Hikari **keepalive=30s**(本次补:`HikariPgSessionSupport`,failover 后主动探活剔除指向旧主的死连接)+ `connection-timeout=5s`;状态机强一致(读写分离仅 console-api)。
+- **② 应用侧**:✅ **已做**——url 走 svc 名非硬编码 IP;Hikari **keepalive=30s**(本次补:`HikariPgSessionSupport`,failover 后主动探活剔除指向旧主的死连接)+ `connection-timeout=5s`;状态机强一致(读写分离仅 console-api)。托管 PG 的只读副本不出现在 `pg_stat_replication` 时，设 `batch.console.replica.quarantine-on-no-streaming-replicas=false`，避免把“不可观测”误判为副本断流，见 [读写分离](read-replica.md#52-lag-aware-quarantine2026-05-新增)。
 - **验证**:Patroni 触发 switchover,观察应用日志——切换窗口内允许少量重试 WARN,**不应** Connection reset 雪崩;keepalive 探活在 ~30s 内剔除旧连接。
 - **回滚**:Patroni `failover`/`switchover` 切回;app 无需动(连 VIP)。
 
@@ -60,7 +60,7 @@
 ### P1-1 Redis Sentinel / Cluster
 - **现状**:Redis 单点。ShedLock 选主 + quota + cache 依赖它。
 - **① 运维件**:Sentinel(3 哨兵 + 1 主 N 从)或 Cluster;或 ElastiCache。
-- **② 应用侧**:✅ cache fail-open(Redis 挂→直通 DB,`worker-cache.enabled` fail-open);⚠️ ShedLock 依赖 Redis,Redis 全挂期间调度互斥退化——可配 ShedLock 走 PG 回退(`docs/runbook/redis-shedlock-down.md`)。
+- **② 应用侧**:✅ cache fail-open(Redis 挂→直通 DB,`worker-cache.enabled` fail-open);⚠️ ShedLock 依赖 Redis,Redis 全挂期间调度互斥退化——可配 ShedLock 走 PG 回退(`docs/runbook/redis-shedlock-down.md`)。**`maxmemory-policy` 必须为 `noeviction`**：应用启动会查询该值，非 `noeviction` WARN；`volatile-*` 会在内存压力下优先驱逐锁、限流和幂等键，见 [依赖运维](dependency-operations.md#3-valkey)。
 - **验证**:Sentinel 主从切换,缓存/选主短暂抖动后恢复,业务不崩。
 
 ### 本地 Compose 故障切换演练

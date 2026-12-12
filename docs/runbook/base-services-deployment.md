@@ -15,7 +15,13 @@
 | MinIO | `${MINIO_IMAGE_REPOSITORY}:${MINIO_IMAGE_TAG}` | 19000 / 19001 | 9000 / 9001 |
 | Valkey | `valkey/valkey:${VALKEY_IMAGE_TAG}` | 16379 | 6379 |
 
-另有 2 个 init 容器：`batch-kafka-init` 建 topic、`batch-minio-init` 建 bucket。一键启停：
+另有 2 个 init 容器：`batch-kafka-init` 建 topic、`batch-minio-init` 建 bucket。
+
+> 生产或共享环境的 topic 必须显式预建并设置 `replication-factor` 与 `min.insync.replicas`；
+> `scripts/data/init-kafka-topics.sh` 会拒绝 RF 大于 broker 数，并在 3 broker 仍用低 RF 或缺 min.insync 时告警。
+> 直连 worker topic 清单、排空切换与回滚见 [Kafka 预建与切换](kafka-cluster-cutover.md)。
+
+一键启停：
 
 ```bash
 make dev-start   # 包装 scripts/local/start-all.sh：up -d 基础依赖 + 启 7 个 app JVM（含 batch-worker-process）

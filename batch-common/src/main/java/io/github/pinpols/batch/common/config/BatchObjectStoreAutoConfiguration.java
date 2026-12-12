@@ -148,7 +148,8 @@ public class BatchObjectStoreAutoConfiguration {
     /**
      * 对象存储启动冒烟自检（{@code batch.storage.startup-check.enabled=true}，默认开）。
      *
-     * <p>启动期对配置 bucket 真做一遍 put→exists→statSize→get→list→delete 探针，任一步不符即 fail-fast 让 boot 失败。
+     * <p>启动期对配置 bucket 真做一遍 put→exists→statSize→get→copy→getFrom(后端支持时)→list→presign→delete
+     * 探针，任一步不符即 fail-fast 让 boot 失败。
      * 把「换了对象存储后端跑起来才发现不兼容 / endpoint 错 / bucket 无权限 / path-style 或 checksum 没配对」从运行时惊吓变成启动期失败。
      *
      * <p>{@link ConditionalOnBean} 守门：只有真存在 {@link BatchObjectStore} bean 的上下文才挂——很多 worker / 测试上下文
@@ -159,6 +160,6 @@ public class BatchObjectStoreAutoConfiguration {
     @ConditionalOnBean(BatchObjectStore.class)
     @ConditionalOnProperty(name = "batch.storage.startup-check.enabled", havingValue = "true", matchIfMissing = true)
     public ApplicationRunner objectStoreStartupCheck(BatchObjectStore objectStore, S3StorageProperties properties) {
-        return new ObjectStoreStartupCheck(objectStore, properties.getBucket());
+        return new ObjectStoreStartupCheck(objectStore, properties.getBucket(), properties.isVerifyPresignReachable());
     }
 }

@@ -5425,67 +5425,6 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/software.amazon.awssdk/aws-query-protocol@2.55.11?type=jar",
-      "group" : "software.amazon.awssdk",
-      "name" : "aws-query-protocol",
-      "version" : "2.55.11",
-      "description" : "The AWS SDK for Java - module holds the classes for AWS Query protocol",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "205c4e9f7647e0e3bfbfefa502c0a441"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "901d5e5409776f76deba89c25d6791eedcab6f26"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "3c94a5dc3de77c2f1cac282d725bbcf74a635f9e3c600f5563953c9d3eea7232"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "09a49217a086eaa975fbe371b1fe2bc5871ea66d906bb74e3687f159b607ff1d1d81f4be2af2e09d887889a8507dd07d24d075cdaefff8c6768e0b7529ded9a9"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "41f5d79c31de47a016be322454d594551a5815054aa4d361ff0d07abe1fd6555ca9dce04ad1200ce375178084e6b12d7"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "c204431c0814efce6f3e1de37071001988da41bea94b993c250ea3dd7afbb9626c4152f484f6462051d5c614e4fe6d87"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "9b53282d41bc535d1b3f07cd145882b6bd07b39060f06a3fdaabad89f59d21f8"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "4b0c76f8c04b0c660a9aeb427f11b727226c4f7a492c1343a08ad5aeee032d5dd1acfd066388651a1ef094b0fe028350aa287aa8a40d248ac5e9661ae128f3cf"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/software.amazon.awssdk/aws-query-protocol@2.55.11?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://aws.amazon.com/sdkforjava"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/aws/aws-sdk-java-v2/core/protocols/aws-query-protocol"
-        }
-      ]
-    },
-    {
-      "type" : "library",
       "bom-ref" : "pkg:maven/software.amazon.awssdk/protocol-core@2.55.11?type=jar",
       "group" : "software.amazon.awssdk",
       "name" : "protocol-core",
@@ -8393,6 +8332,128 @@
         {
           "type" : "vcs",
           "url" : "https://github.com/apache/httpcomponents-core/tree/5.4.4/httpcore5"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/software.amazon.awssdk/sts@2.55.11?type=jar",
+      "group" : "software.amazon.awssdk",
+      "name" : "sts",
+      "version" : "2.55.11",
+      "description" : "The AWS Java SDK for AWS STS module holds the client classes that are used for communicating with AWS Security Token Service",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "2b272cb1f31af5118742d18bacd6292b"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "5492135b779e7f155c6b1bff14da7227de7092bc"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "0703770a6b4418d99c3498186e23bed9ce226ef53fd8e3a1a4c60d6e822e994c"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "ea048c166f54d252b6da66781812bce98502e6c0f5211e36a2fb325cc4b932790d6cf53f63d27793dfdc471b2f591785b4000b8b7770df4c7c8705fa59b3d5c8"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "dd26f1254fd0ce85df848505593ebeddf2f68b2acfc7595d23207e58d769c377fa78ee7585b1fb24326008e932606036"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "08ecb859474a7b99fbb92d26faeecf3421e832e03076366f58f72e9d66bd968f2c8e377a1e1286ffa1307e573fd17f8d"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "6e7d8dfee6115d005c1dc8a8c3a7eed53fad3db383f6243e3712af963b5ea0df"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "2af4923360be4b78110fb8ca1c53098a78257138c71ee273162eb87366038b7e9d3765a3dd3f2ad5cbd058b2e5196f61d01e0af264482b47438c106d12bd8425"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/software.amazon.awssdk/sts@2.55.11?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://aws.amazon.com/sdkforjava"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/aws/aws-sdk-java-v2/services/sts"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/software.amazon.awssdk/aws-query-protocol@2.55.11?type=jar",
+      "group" : "software.amazon.awssdk",
+      "name" : "aws-query-protocol",
+      "version" : "2.55.11",
+      "description" : "The AWS SDK for Java - module holds the classes for AWS Query protocol",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "205c4e9f7647e0e3bfbfefa502c0a441"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "901d5e5409776f76deba89c25d6791eedcab6f26"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "3c94a5dc3de77c2f1cac282d725bbcf74a635f9e3c600f5563953c9d3eea7232"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "09a49217a086eaa975fbe371b1fe2bc5871ea66d906bb74e3687f159b607ff1d1d81f4be2af2e09d887889a8507dd07d24d075cdaefff8c6768e0b7529ded9a9"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "41f5d79c31de47a016be322454d594551a5815054aa4d361ff0d07abe1fd6555ca9dce04ad1200ce375178084e6b12d7"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "c204431c0814efce6f3e1de37071001988da41bea94b993c250ea3dd7afbb9626c4152f484f6462051d5c614e4fe6d87"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "9b53282d41bc535d1b3f07cd145882b6bd07b39060f06a3fdaabad89f59d21f8"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "4b0c76f8c04b0c660a9aeb427f11b727226c4f7a492c1343a08ad5aeee032d5dd1acfd066388651a1ef094b0fe028350aa287aa8a40d248ac5e9661ae128f3cf"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/software.amazon.awssdk/aws-query-protocol@2.55.11?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://aws.amazon.com/sdkforjava"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/aws/aws-sdk-java-v2/core/protocols/aws-query-protocol"
         }
       ]
     },
@@ -26154,6 +26215,7 @@
         "pkg:maven/org.aspectj/aspectjweaver@1.9.27?type=jar",
         "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
         "pkg:maven/software.amazon.awssdk/apache5-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/sts@2.55.11?type=jar",
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
         "pkg:maven/io.micrometer/micrometer-core@1.18.0?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-opentelemetry@4.2.0?type=jar",
@@ -27161,6 +27223,31 @@
         "pkg:maven/io.netty/netty-buffer@4.2.20.Final?type=jar",
         "pkg:maven/io.netty/netty-transport@4.2.20.Final?type=jar",
         "pkg:maven/io.netty/netty-transport-native-unix-common@4.2.20.Final?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/software.amazon.awssdk/sts@2.55.11?type=jar",
+      "dependsOn" : [
+        "pkg:maven/software.amazon.awssdk/aws-query-protocol@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/protocol-core@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/profiles@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/http-auth-aws@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/sdk-core@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/auth@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/http-auth-spi@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/http-auth@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/identity-spi@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/http-client-spi@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/regions@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/annotations@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/utils@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/aws-core@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/metrics-spi@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/json-utils@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/endpoints-spi@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/retries-spi@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/apache5-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/netty-nio-client@2.55.11?type=jar"
       ]
     },
     {

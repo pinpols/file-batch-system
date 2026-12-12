@@ -86,7 +86,8 @@ Worker 身份拆成两个字段：
 
 专用 direct topic 必须由部署流程预创建，分区数至少覆盖目标并行 consumer 数。BFS 不依赖生产 Kafka
 自动建 topic；`scripts/data/init-kafka-topics.sh` 通过 `KAFKA_DIRECT_WORKER_TOPICS` 追加池 topic，同时保留
-五类内置 Worker 的默认 direct topic。
+五类内置 Worker 的默认 direct topic。自定义 worker 清单导出、RF 校验与集群切换步骤见
+[Kafka 预建与切换](../runbook/kafka-cluster-cutover.md)。
 
 ### 3.3 Kubernetes 边界
 

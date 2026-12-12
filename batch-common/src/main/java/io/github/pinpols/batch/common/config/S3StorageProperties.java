@@ -24,8 +24,22 @@ public class S3StorageProperties {
     @NotBlank(message = "batch.storage.s3.endpoint must not be blank")
     private String endpoint;
 
+    /**
+     * 预签名 URL 使用的对外 endpoint。留空时回退 {@link #endpoint}。容器内 endpoint 常为 {@code http://minio:9000}，
+     * 宿主浏览器不可达；托管对象存储需要独立公网/对外域名时在这里配置。
+     */
+    private String publicEndpoint;
+
     private String accessKey;
     private String secretKey;
+
+    /** 凭据模式：{@code static}（默认，显式 AK/SK）或 {@code default-chain}（环境变量 / IRSA / STS / 实例角色）。 */
+    private CredentialsMode credentialsMode = CredentialsMode.STATIC;
+
+    /**
+     * 启动自检是否对预签名 URL 发一次服务端 GET。默认 {@code false}；开启只证明服务端网络可达， 浏览器可达性仍需目标环境人工验证。
+     */
+    private boolean verifyPresignReachable = false;
 
     @NotBlank(message = "batch.storage.s3.bucket must not be blank")
     private String bucket;
@@ -84,4 +98,9 @@ public class S3StorageProperties {
      * #maxAttempts} {@code >0} 或本项为 true 时才覆盖 SDK 默认重试策略。
      */
     private boolean adaptiveRetry = false;
+
+    public enum CredentialsMode {
+        STATIC,
+        DEFAULT_CHAIN
+    }
 }

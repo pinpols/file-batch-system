@@ -29,11 +29,14 @@
 | 键 | 环境变量 | 说明 |
 |---|---|---|
 | `endpoint` | `BATCH_S3_ENDPOINT` | 访问地址(http/https) |
-| `access-key` | `BATCH_S3_ACCESS_KEY` | 访问密钥 ID（腾讯 COS 为 SecretId） |
-| `secret-key` | `BATCH_S3_SECRET_KEY` | 秘密访问密钥 |
+| `public-endpoint` | `BATCH_S3_PUBLIC_ENDPOINT` | 预签名 URL 对外地址；留空回退 `endpoint`。容器内 `minio:9000` 宿主不可达时用它覆盖 |
+| `access-key` | `BATCH_S3_ACCESS_KEY` | 访问密钥 ID（腾讯 COS 为 SecretId）；`credentials-mode=default-chain` 时忽略 |
+| `secret-key` | `BATCH_S3_SECRET_KEY` | 秘密访问密钥；`credentials-mode=default-chain` 时忽略 |
+| `credentials-mode` | `BATCH_S3_CREDENTIALS_MODE` | `static`（默认）或 `default-chain`（环境变量 / IRSA / STS / 实例角色）；OSS/COS 实例角色不在 AWS 凭据链内，仍用静态密钥 |
 | `bucket` | `BATCH_S3_BUCKET` | 默认 bucket |
 | `region` | `BATCH_S3_REGION` | **AWS/OSS/COS 走 SigV4 必填**;自建 S3 兼容服务可留空，运行时回退 `us-east-1` |
-| `auto-create-bucket` | `BATCH_S3_AUTO_CREATE_BUCKET` | bucket 不存在时自动创建。自建默认 `true`;**托管云设 `false`**(bucket 预建、凭据无 CreateBucket 权限) |
+| `auto-create-bucket` | `BATCH_S3_AUTO_CREATE_BUCKET` | bucket 不存在时自动创建。自建默认 `true`;**托管云设 `false`**(bucket 预建、凭据无 CreateBucket 权限)；生产 profile 下为 `true` 时启动 WARN |
+| `verify-presign-reachable` | `BATCH_S3_VERIFY_PRESIGN_REACHABLE` | 启动自检是否对预签名 URL 发一次 GET；默认 `false`，只证明服务端网络可达 |
 | `path-style-enabled` | `BATCH_S3_PATH_STYLE_ENABLED` | 自建 S3 兼容服务通常设 `true`;AWS S3 标准域名、部分云厂商可设 `false` |
 | `request-checksum-calculation` | `BATCH_S3_REQUEST_CHECKSUM_CALCULATION` | 默认 `WHEN_REQUIRED`,避免非 AWS 后端不兼容 aws-chunked trailer |
 | `response-checksum-validation` | `BATCH_S3_RESPONSE_CHECKSUM_VALIDATION` | 默认 `WHEN_REQUIRED`,与请求侧保持兼容优先 |

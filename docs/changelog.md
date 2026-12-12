@@ -1,5 +1,13 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-12 基础设施同协议切换加固（C2–C5）
+
+- Kafka topic 预建：`scripts/data/init-kafka-topics.sh` 在 RF>1 或显式 `min.insync.replicas` 时探测 broker 数，RF 大于 broker 数退出 2，3 broker 低 RF/缺 min.insync 输出 WARN；新增 [Kafka 预建与排空切换](runbook/kafka-cluster-cutover.md)，覆盖自定义 worker 直连 topic 清单与回滚。
+- 对象存储：新增 `public-endpoint`、`credentials-mode=default-chain`、生产建桶 WARN、启动探针 copy/getFrom、可选预签名可达性校验、预签名 TTL 7 天上限和批量删除逐键错误检查；配置说明见 [S3 后端接入](runbook/object-storage-s3-backends.md)。
+- Redis：启动检查 `maxmemory-policy`，非 `noeviction` WARN、`CONFIG` 不可用 INFO，不阻断；运维基线见 [依赖运维](runbook/dependency-operations.md)。
+- PG 只读副本：`ReplicaLagMonitor` 区分“无副本”与“不可观测”，不可观测时 gauge 为 -1 且不隔离副本；托管 PG 可设 `quarantine-on-no-streaming-replicas=false`，见 [读写分离](runbook/read-replica.md)。
+- 配置治理登记与 `.env.example` 同步；本地定向测试与静态门禁结果见[方案 §17](plans/infra-client-port-consolidation-2026-12-12.md#17-c2c5-实施与本地验证2026-12-12)。
+
 ## 2026-12-12 Kafka 客户端配置与 WAIT 探测
 
 - [ADR-028](architecture/adr/ADR-028-sensor-wait-node.md) 补充逐节点截止时间校验与 Kafka 物理主题授权。图校验和运行时按租户检查授权，迟到命中执行既定超时动作。

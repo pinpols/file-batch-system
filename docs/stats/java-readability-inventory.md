@@ -7,7 +7,7 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3167 |
+| 生产 Java 源文件 | 3170 |
 | CGLIB 自注入类 | 0 |
 | `Map<String, Object>` 出现次数 | 2262 |
 | 含 Map 的源文件 | 426 |
@@ -23,9 +23,9 @@
 
 | 指标 | 数量 |
 |---|---:|
-| `try` 语句 | 1519 |
-| `catch` 子句 | 1419 |
-| `catch (Exception/Throwable)` | 325 |
+| `try` 语句 | 1527 |
+| `catch` 子句 | 1428 |
+| `catch (Exception/Throwable)` | 328 |
 | `else` 分支 | 413 |
 | `else if` 分支 | 130 |
 
@@ -33,7 +33,7 @@
 
 | 模块 | 生产 Java 文件 |
 |---|---:|
-| `batch-common` | 370 |
+| `batch-common` | 373 |
 | `batch-console-api` | 1291 |
 | `batch-orchestrator` | 802 |
 | `batch-trigger` | 135 |

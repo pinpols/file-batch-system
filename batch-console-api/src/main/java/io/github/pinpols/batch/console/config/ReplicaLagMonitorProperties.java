@@ -24,4 +24,10 @@ public class ReplicaLagMonitorProperties {
     /** 首次采样延迟（毫秒）。 */
     @Min(value = 0, message = "replica lag monitor initial delay must not be negative")
     private long lagMonitorInitialDelayMillis = 10_000L;
+
+    /**
+     * 主库观测不到 streaming replica 时是否隔离副本。默认保持历史行为；托管 PG 的只读副本不出现在 {@code
+     * pg_stat_replication} 时设为 {@code false}，避免永久隔离。
+     */
+    private boolean quarantineOnNoStreamingReplicas = true;
 }

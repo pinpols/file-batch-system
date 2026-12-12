@@ -16,6 +16,7 @@ io.github.pinpols.batch.common.config.S3AutoConfiguration
 io.github.pinpols.batch.common.config.BatchObjectStoreAutoConfiguration
 io.github.pinpols.batch.common.config.BatchRetryAutoConfiguration
 io.github.pinpols.batch.common.config.BatchShedLockAutoConfiguration
+io.github.pinpols.batch.common.config.BatchRedisEvictionAutoConfiguration
 io.github.pinpols.batch.common.config.BatchObservabilityAutoConfiguration
 io.github.pinpols.batch.common.config.BatchRestClientAutoConfiguration
 io.github.pinpols.batch.common.persistence.mybatis.BatchMybatisAuditAutoConfiguration

@@ -19,9 +19,13 @@ kafka:
 redis:
   host: ""
   port: ""
+  evictionCheckEnabled: true
 
 objectStorage:
   endpoint: ""
+  publicEndpoint: ""
+  credentialsMode: "static"
+  verifyPresignReachable: false
   bucket: ""
 
 networkPolicy:
@@ -33,6 +37,7 @@ consoleApi:
     attachment:
       storageBucket: ""
   readReplica:
+    quarantineOnNoStreamingReplicas: true
     primaryUrl: ""
     replicaUrl: ""
   ingress:
