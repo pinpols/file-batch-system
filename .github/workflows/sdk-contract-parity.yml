@@ -52,7 +52,7 @@ jobs:
   # job 的 `if: ... || github.event_name != 'pull_request'` 再兜一层 →
   # 回退全跑(安全)。手动运行即走此路径:全语言 contract + live-transport 都真跑。
   changes:
-    name: sdk-contract-scope
+    name: Gate / SDK Scope
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -280,7 +280,7 @@ jobs:
         run: cargo check --features kafka
 
   sdk-contract-required:
-    name: sdk-contract-required
+    name: Gate / SDK Contract
     needs:
       [
         changes,

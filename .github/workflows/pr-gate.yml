@@ -53,7 +53,7 @@ jobs:
   # static-checks、security-scan 和稳定 required context。
   # ===========================================================================
   changes:
-    name: pr-gate-scope
+    name: Gate / PR Scope
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -946,7 +946,7 @@ jobs:
   # Job 1d: static-checks — ruleset 绑定的稳定聚合 context
   # ===========================================================================
   static-checks:
-    name: static-checks
+    name: Gate / Static Checks
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     needs:
       - changes
@@ -1079,7 +1079,7 @@ jobs:
           retention-days: 14
 
   unit-it-a:
-    name: unit-it-a
+    name: Gate / Orchestration & Core
     if: >-
       always() &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
@@ -1255,7 +1255,7 @@ jobs:
           retention-days: 14
 
   unit-it-b1:
-    name: unit-it-b1
+    name: Gate / Trigger & Workers
     if: >-
       always() &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
@@ -1544,7 +1544,7 @@ jobs:
   # 同时将独立 Java 治理守卫的失败纳入必需 context。
   # ===========================================================================
   unit-it-b2:
-    name: unit-it-b2
+    name: Gate / Console & Workers
     if: >-
       always() &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
@@ -1691,6 +1691,7 @@ jobs:
   # Job 5: security-scan — secret scan(并发)
   # ===========================================================================
   security-scan:
+    name: Gate / Security Scan
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -508,9 +508,9 @@ make ops-compensate     # 触发补偿
 
 **前置条件**（一次性，repo Settings）：
 - General → "Allow auto-merge" 必须勾上
-- Branch protection / Ruleset 必须要求 `pr-gate-scope`、`sdk-contract-scope`、
-  `static-checks`、`unit-it-a`、`unit-it-b1`、`unit-it-b2`、`security-scan`、
-  `sdk-contract-required`。后者聚合 `validate fixtures` 和五语言契约矩阵，避免矩阵
+- Branch protection / Ruleset 必须要求 `Gate / PR Scope`、`Gate / SDK Scope`、
+  `Gate / Static Checks`、`Gate / Orchestration & Core`、`Gate / Trigger & Workers`、`Gate / Console & Workers`、`Gate / Security Scan`、
+  `Gate / SDK Contract`（对应 YAML job ID 仍为 `changes`、`static-checks`、`unit-it-a`、`unit-it-b1`、`unit-it-b2`、`security-scan`、`sdk-contract-required`）。后者聚合 `SDK checks / fixtures schema` 和五语言契约矩阵，避免矩阵
   版本名漂移导致 Ruleset required context 失效。否则 `--auto` 可能在部分契约检查完成前合并。
 - required contexts 必须与当前 Ruleset 完全一致；merge queue 目前是可选协作策略，只有 Ruleset 实际启用后，才要求相关 workflow 的 `merge_group` 触发覆盖完整。
 
