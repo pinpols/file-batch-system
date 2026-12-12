@@ -148,6 +148,60 @@ class DefaultConsoleAiDiagnosisOrchestratorTest {
         assertThat(permitClosed.get()).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("排序适配器返回空结果时记录许可失败并安全降级回模板")
+    void shouldRecordPermitFailureAndFallback_whenRankingPortReturnsEmpty() {
+        AtomicInteger failuresRecorded = new AtomicInteger();
+        AtomicInteger permitClosed = new AtomicInteger();
+        AllowedCheck check1 = new AllowedCheck("C1", "CHECK_ELIGIBLE_ROUTES", List.of("E1"), false);
+        AllowedCheck check2 = new AllowedCheck("C2", "CHECK_OUTBOX_BACKLOG", List.of("E1"), false);
+        DiagnosisOutboundGate.OutboundPermit permit = new DiagnosisOutboundGate.OutboundPermit() {
+            @Override
+            public void recordFailure() {
+                failuresRecorded.incrementAndGet();
+            }
+
+            @Override
+            public void close() {
+                permitClosed.incrementAndGet();
+            }
+        };
+        DefaultConsoleAiDiagnosisOrchestrator orchestrator = new DefaultConsoleAiDiagnosisOrchestrator(
+                req -> DiagnosisAuthorizationDecision.allow(Set.of("BASIC")),
+                (req, scopes) -> new DiagnosisFactCollectionResult(
+                        "S1",
+                        NOW,
+                        NOW.plusSeconds(60),
+                        List.of(new EvidenceFact(
+                                "E1",
+                                "GROUP_ONLINE",
+                                FactAvailability.KNOWN,
+                                "0",
+                                "worker",
+                                NOW,
+                                NOW,
+                                NOW.plusSeconds(60))),
+                        false),
+                (scenario, facts, now) ->
+                        new DiagnosisRuleEvaluator.RuleEvaluationOutcome(List.of(), List.of(check1, check2)),
+                new DefaultDiagnosisKnowledgeMatcher(List.of()),
+                new DiagnosisProjectionBuilder(),
+                req -> DiagnosisOutboundGate.OutboundGateDecision.allow(permit),
+                projection -> Optional.empty(),
+                new DiagnosisRankingValidator(),
+                FIXED_CLOCK);
+
+        DiagnosisOutcome outcome = orchestrator.diagnoseWithOptionalRanking(sampleRequest(), true);
+
+        assertThat(outcome.modelInvoked()).isTrue();
+        assertThat(outcome.degraded()).isTrue();
+        assertThat(outcome.degradationReason())
+                .isEqualTo(DefaultConsoleAiDiagnosisOrchestrator.REASON_MODEL_EMPTY_OR_UNAVAILABLE);
+        assertThat(outcome.orderedChecks()).containsExactly(check1, check2);
+        assertThat(failuresRecorded.get()).isEqualTo(1);
+        assertThat(permitClosed.get()).isEqualTo(1);
+    }
+
     private static DiagnosisRequest sampleRequest() {
         return new DiagnosisRequest(
                 "tenant-a",

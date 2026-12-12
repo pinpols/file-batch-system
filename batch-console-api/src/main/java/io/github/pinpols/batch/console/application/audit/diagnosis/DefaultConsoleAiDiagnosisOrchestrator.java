@@ -118,9 +118,19 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
         }
 
         Optional<ModelRankingResult> rawRanking;
-        try (DiagnosisOutboundGate.OutboundPermit ignored = gate.permit()) {
+        try (DiagnosisOutboundGate.OutboundPermit permit = gate.permit()) {
             RedactedDiagnosisProjection projection = projectionBuilder.build(snapshot, matchedKnowledgeRefs);
-            rawRanking = rankingPort.rank(projection);
+            try {
+                rawRanking = rankingPort.rank(projection);
+                if (rawRanking.isPresent()) {
+                    permit.recordSuccess();
+                } else {
+                    permit.recordFailure();
+                }
+            } catch (RuntimeException exception) {
+                permit.recordFailure();
+                rawRanking = Optional.empty();
+            }
         }
 
         DiagnosisAuthorizationDecision recheckAuth = authorizationPort.authorize(request);

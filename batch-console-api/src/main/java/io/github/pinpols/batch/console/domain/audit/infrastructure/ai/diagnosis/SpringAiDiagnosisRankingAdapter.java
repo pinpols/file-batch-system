@@ -1,0 +1,224 @@
+package io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.springframework.ai.chat.client.ChatClient;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+
+import lombok.extern.slf4j.Slf4j;
+
+import io.github.pinpols.batch.common.utils.EmptyValues;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.ModelRankingResult;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RankedCheckItem;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RedactedDiagnosisProjection;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.port.DiagnosisRankingPort;
+
+/**
+ * 受控 Spring AI 诊断候选排序适配器（AI-H03）。
+ *
+ * <p>严格遵守只读与最小暴露契约：
+ *
+ * <ul>
+ *   <li>仅接收最小脱敏投影 {@link RedactedDiagnosisProjection}，不接触业务对象、原始日志、工具或数据库；
+ *   <li>单次请求最多触发一次模型调用并施加应用层硬超时，不启用工具调用、自动重试或跨供应商故障切换；
+ *   <li>严格校验返回 JSON 结构，任何超时、网络异常、非法 JSON 或空列表均安全返回 {@link Optional#empty()}，绝不抛出异常阻断事实卡。
+ * </ul>
+ */
+@Slf4j
+public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPort, AutoCloseable {
+
+    private static final String SYSTEM_PROMPT = """
+            You are a read-only batch job diagnosis ranking assistant.
+            Rank the candidate checks in allowedChecks using ONLY the provided redacted facts, findings, and matchedKnowledgeRefs.
+            Never invent new check IDs or evidence references. Do not call any tools.
+            Return ONLY a single valid JSON object matching this exact schema with no markdown fences or extra text:
+            {"rankedChecks":[{"checkId":"...","reason":"...","evidenceRefs":["..."]}]}
+            """;
+
+    private static final AtomicInteger THREAD_COUNTER = new AtomicInteger(1);
+
+    private final ChatClient chatClient;
+    private final ObjectMapper objectMapper;
+    private final ObjectReader payloadReader;
+    private final Duration rankingTimeout;
+    private final ExecutorService executorService;
+    private final boolean ownsExecutor;
+
+    public SpringAiDiagnosisRankingAdapter(ChatClient chatClient, ObjectMapper objectMapper, Duration rankingTimeout) {
+        this(chatClient, objectMapper, rankingTimeout, createDefaultExecutor(), true);
+    }
+
+    SpringAiDiagnosisRankingAdapter(
+            ChatClient chatClient,
+            ObjectMapper objectMapper,
+            Duration rankingTimeout,
+            ExecutorService executorService) {
+        this(chatClient, objectMapper, rankingTimeout, executorService, false);
+    }
+
+    private SpringAiDiagnosisRankingAdapter(
+            ChatClient chatClient,
+            ObjectMapper objectMapper,
+            Duration rankingTimeout,
+            ExecutorService executorService,
+            boolean ownsExecutor) {
+        this.chatClient = Objects.requireNonNull(chatClient, "chatClient must not be null");
+        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
+        this.rankingTimeout = Objects.requireNonNull(rankingTimeout, "rankingTimeout must not be null");
+        if (rankingTimeout.isNegative() || rankingTimeout.isZero()) {
+            throw new IllegalArgumentException("rankingTimeout must be positive");
+        }
+        this.executorService = Objects.requireNonNull(executorService, "executorService must not be null");
+        this.ownsExecutor = ownsExecutor;
+        ObjectReader baseReader = this.objectMapper.readerFor(RankingPayload.class);
+        this.payloadReader = baseReader.with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    }
+
+    @Override
+    public Optional<ModelRankingResult> rank(RedactedDiagnosisProjection projection) {
+        if (projection == null) {
+            return Optional.empty();
+        }
+        String userPayload = serializeProjection(projection);
+        if (EmptyValues.isBlank(userPayload)) {
+            return Optional.empty();
+        }
+        String rawResponse = invokeModelWithTimeout(projection.snapshotRef(), userPayload);
+        if (EmptyValues.isBlank(rawResponse)) {
+            return Optional.empty();
+        }
+        return parseRankingResponse(projection.snapshotRef(), rawResponse);
+    }
+
+    @Override
+    public void close() {
+        if (ownsExecutor) {
+            executorService.shutdownNow();
+        }
+    }
+
+    private String serializeProjection(RedactedDiagnosisProjection projection) {
+        try {
+            return objectMapper.writeValueAsString(projection);
+        } catch (JsonProcessingException exception) {
+            log.warn(
+                    "Failed to serialize redacted diagnosis projection snapshotRef={}",
+                    projection.snapshotRef(),
+                    exception);
+            return null;
+        }
+    }
+
+    private String invokeModelWithTimeout(String snapshotRef, String userPayload) {
+        long timeoutMillis = Math.max(1L, rankingTimeout.toMillis());
+        Future<String> future;
+        try {
+            future = executorService.submit(() -> executeSingleModelCall(userPayload));
+        } catch (RuntimeException exception) {
+            log.warn("Failed to schedule diagnosis ranking call snapshotRef={}", snapshotRef, exception);
+            return null;
+        }
+        try {
+            return future.get(timeoutMillis, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException exception) {
+            future.cancel(true);
+            log.warn("Diagnosis ranking model call timed out after {}ms snapshotRef={}", timeoutMillis, snapshotRef);
+            return null;
+        } catch (InterruptedException exception) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            log.warn("Diagnosis ranking model call interrupted snapshotRef={}", snapshotRef);
+            return null;
+        } catch (ExecutionException exception) {
+            future.cancel(true);
+            log.warn("Diagnosis ranking model call failed snapshotRef={}", snapshotRef, exception.getCause());
+            return null;
+        } catch (RuntimeException exception) {
+            future.cancel(true);
+            log.warn("Unexpected diagnosis ranking call error snapshotRef={}", snapshotRef, exception);
+            return null;
+        }
+    }
+
+    private String executeSingleModelCall(String userPayload) {
+        ChatClient.ChatClientRequestSpec requestSpec = chatClient.prompt();
+        requestSpec = requestSpec.system(SYSTEM_PROMPT);
+        requestSpec = requestSpec.user(userPayload);
+        ChatClient.CallResponseSpec responseSpec = requestSpec.call();
+        return responseSpec.content();
+    }
+
+    private Optional<ModelRankingResult> parseRankingResponse(String snapshotRef, String rawResponse) {
+        String trimmed = rawResponse.trim();
+        RankingPayload payload;
+        try {
+            payload = payloadReader.readValue(trimmed);
+        } catch (JsonProcessingException exception) {
+            log.warn("Diagnosis ranking model returned invalid JSON snapshotRef={}", snapshotRef);
+            return Optional.empty();
+        }
+        if (payload == null || EmptyValues.isEmpty(payload.rankedChecks())) {
+            return Optional.empty();
+        }
+        List<RankedCheckItem> orderedChecks =
+                new ArrayList<>(payload.rankedChecks().size());
+        for (RankedCheckPayload item : payload.rankedChecks()) {
+            if (item == null || EmptyValues.isBlank(item.checkId())) {
+                return Optional.empty();
+            }
+            List<String> supportRefs = normalizeEvidenceRefs(item.evidenceRefs());
+            if (supportRefs == null) {
+                return Optional.empty();
+            }
+            String checkId = item.checkId().trim();
+            orderedChecks.add(new RankedCheckItem(checkId, supportRefs));
+        }
+        if (EmptyValues.isEmpty(orderedChecks)) {
+            return Optional.empty();
+        }
+        return Optional.of(new ModelRankingResult(snapshotRef, orderedChecks));
+    }
+
+    private static List<String> normalizeEvidenceRefs(List<String> rawRefs) {
+        if (EmptyValues.isEmpty(rawRefs)) {
+            return List.of();
+        }
+        List<String> normalized = new ArrayList<>(rawRefs.size());
+        for (String ref : rawRefs) {
+            if (EmptyValues.isBlank(ref)) {
+                return null;
+            }
+            normalized.add(ref.trim());
+        }
+        return normalized;
+    }
+
+    private static ExecutorService createDefaultExecutor() {
+        ThreadFactory threadFactory = runnable -> {
+            Thread thread = new Thread(runnable, "console-ai-diagnosis-ranking-" + THREAD_COUNTER.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        };
+        return Executors.newCachedThreadPool(threadFactory);
+    }
+
+    private record RankingPayload(List<RankedCheckPayload> rankedChecks) {}
+
+    private record RankedCheckPayload(String checkId, String reason, List<String> evidenceRefs) {}
+}

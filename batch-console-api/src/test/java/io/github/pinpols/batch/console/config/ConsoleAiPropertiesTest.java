@@ -3,6 +3,7 @@ package io.github.pinpols.batch.console.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
@@ -91,6 +92,57 @@ class ConsoleAiPropertiesTest {
         assertThatThrownBy(invalid::validateGovernanceSettings)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("share settings");
+    }
+
+    @Test
+    @DisplayName("诊断排序配置默认严格关闭并具备合理隔离边界, 越界配置在启动校验时拒绝")
+    void shouldUseDefaultDiagnosisSettingsAndRejectInvalidBounds() {
+        ConsoleAiProperties defaults = new ConsoleAiProperties();
+        ConsoleAiProperties.Diagnosis diagnosis = defaults.getDiagnosis();
+        assertThat(diagnosis.isRankingEnabled()).isFalse();
+        assertThat(diagnosis.getMaxConcurrentRankings()).isEqualTo(2);
+        assertThat(diagnosis.getRankingTimeout()).isEqualTo(Duration.ofSeconds(8));
+        assertThat(diagnosis.getCircuitBreakerFailureThreshold()).isEqualTo(3);
+        assertThat(diagnosis.getCircuitBreakerOpenDuration()).isEqualTo(Duration.ofSeconds(60));
+        defaults.validateGovernanceSettings();
+
+        Binder binder = new Binder(new MapConfigurationPropertySource(Map.of(
+                "batch.console.ai.diagnosis.ranking-enabled", "true",
+                "batch.console.ai.diagnosis.max-concurrent-rankings", "4",
+                "batch.console.ai.diagnosis.ranking-timeout", "12s",
+                "batch.console.ai.diagnosis.circuit-breaker-failure-threshold", "5",
+                "batch.console.ai.diagnosis.circuit-breaker-open-duration", "120s")));
+        ConsoleAiProperties bound = binder.bind("batch.console.ai", Bindable.of(ConsoleAiProperties.class))
+                .get();
+        assertThat(bound.getDiagnosis().isRankingEnabled()).isTrue();
+        assertThat(bound.getDiagnosis().getMaxConcurrentRankings()).isEqualTo(4);
+        assertThat(bound.getDiagnosis().getRankingTimeout()).isEqualTo(Duration.ofSeconds(12));
+        assertThat(bound.getDiagnosis().getCircuitBreakerFailureThreshold()).isEqualTo(5);
+        assertThat(bound.getDiagnosis().getCircuitBreakerOpenDuration()).isEqualTo(Duration.ofSeconds(120));
+
+        ConsoleAiProperties invalidConcurrency = new ConsoleAiProperties();
+        invalidConcurrency.getDiagnosis().setMaxConcurrentRankings(17);
+        assertThatThrownBy(invalidConcurrency::validateGovernanceSettings)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("diagnosis settings");
+
+        ConsoleAiProperties invalidTimeout = new ConsoleAiProperties();
+        invalidTimeout.getDiagnosis().setRankingTimeout(Duration.ofMillis(500));
+        assertThatThrownBy(invalidTimeout::validateGovernanceSettings)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("diagnosis settings");
+
+        ConsoleAiProperties invalidThreshold = new ConsoleAiProperties();
+        invalidThreshold.getDiagnosis().setCircuitBreakerFailureThreshold(21);
+        assertThatThrownBy(invalidThreshold::validateGovernanceSettings)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("diagnosis settings");
+
+        ConsoleAiProperties invalidOpenDuration = new ConsoleAiProperties();
+        invalidOpenDuration.getDiagnosis().setCircuitBreakerOpenDuration(Duration.ofSeconds(4));
+        assertThatThrownBy(invalidOpenDuration::validateGovernanceSettings)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("diagnosis settings");
     }
 
     private static ConsoleAiProperties bind(String provider) {

@@ -169,6 +169,9 @@ public class ConsoleAiProperties {
     /** 只读诊断工具(function-calling):让模型按需拉取实时 job 状态 / 日志 / 失败实例。 */
     private Tools tools = new Tools();
 
+    /** 诊断候选排序外发门控、并发与熔断隔离配置；默认严格关闭。 */
+    private Diagnosis diagnosis = new Diagnosis();
+
     @PostConstruct
     void validateGovernanceSettings() {
         boolean imageLimitsAreInvalid = image.getMaxFileBytes() < 1
@@ -214,6 +217,20 @@ public class ConsoleAiProperties {
                 || share.getTokenBytes() > 48;
         if (shareSettingsAreInvalid) {
             throw new IllegalStateException("AI conversation share settings are outside supported bounds");
+        }
+        boolean diagnosisSettingsAreInvalid = diagnosis == null
+                || diagnosis.getMaxConcurrentRankings() < 1
+                || diagnosis.getMaxConcurrentRankings() > 16
+                || diagnosis.getRankingTimeout() == null
+                || diagnosis.getRankingTimeout().compareTo(Duration.ofSeconds(1)) < 0
+                || diagnosis.getRankingTimeout().compareTo(Duration.ofSeconds(60)) > 0
+                || diagnosis.getCircuitBreakerFailureThreshold() < 1
+                || diagnosis.getCircuitBreakerFailureThreshold() > 20
+                || diagnosis.getCircuitBreakerOpenDuration() == null
+                || diagnosis.getCircuitBreakerOpenDuration().compareTo(Duration.ofSeconds(5)) < 0
+                || diagnosis.getCircuitBreakerOpenDuration().compareTo(Duration.ofSeconds(600)) > 0;
+        if (diagnosisSettingsAreInvalid) {
+            throw new IllegalStateException("AI diagnosis settings are outside supported bounds");
         }
         boolean costSettingsAreInvalid = cost.getMonthlyBudgetUsd() == null
                 || cost.getMonthlyBudgetUsd().signum() < 0
@@ -376,6 +393,25 @@ public class ConsoleAiProperties {
 
         /** 随机分享令牌字节长度（Base64URL 编码后需在 16-64 字符范围内）。 */
         private int tokenBytes = 32;
+    }
+
+    @Data
+    public static class Diagnosis {
+
+        /** 诊断候选排序外发开关；默认严格关闭，仅在受控试点验收后按需开启。 */
+        private boolean rankingEnabled = false;
+
+        /** 允许同时执行诊断排序的模型并发上限（1..16）。 */
+        private int maxConcurrentRankings = 2;
+
+        /** 单次诊断排序模型调用硬超时（1s..60s）。 */
+        private Duration rankingTimeout = Duration.ofSeconds(8);
+
+        /** 连续失败达到阈值后打开熔断器（1..20）。 */
+        private int circuitBreakerFailureThreshold = 3;
+
+        /** 熔断器打开后的冷却窗口时长（5s..600s）。 */
+        private Duration circuitBreakerOpenDuration = Duration.ofSeconds(60);
     }
 
     @Data

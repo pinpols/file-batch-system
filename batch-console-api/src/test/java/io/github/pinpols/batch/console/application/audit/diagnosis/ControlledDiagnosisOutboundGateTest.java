@@ -1,0 +1,187 @@
+package io.github.pinpols.batch.console.application.audit.diagnosis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import io.github.pinpols.batch.console.config.ConsoleAiProperties;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
+
+@DisplayName("受控诊断排序外发门控测试: 开关关闭、并发限流、幂等释放与熔断冷却恢复")
+class ControlledDiagnosisOutboundGateTest {
+
+    private static final Instant BASE_TIME = Instant.parse("2026-12-12T10:00:00Z");
+
+    @Test
+    @DisplayName("排序开关关闭时拒绝外发并返回 MODEL_RANKING_DISABLED")
+    void shouldDenyWhenRankingDisabled() {
+        ConsoleAiProperties.Diagnosis diagnosis = new ConsoleAiProperties.Diagnosis();
+        diagnosis.setRankingEnabled(false);
+        MutableClock clock = new MutableClock(BASE_TIME);
+        ControlledDiagnosisOutboundGate gate = new ControlledDiagnosisOutboundGate(diagnosis, clock);
+
+        DiagnosisOutboundGate.OutboundGateDecision decision = gate.acquire(sampleRequest());
+
+        assertThat(decision.permitted()).isFalse();
+        assertThat(decision.reasonCode()).isEqualTo(ControlledDiagnosisOutboundGate.REASON_MODEL_RANKING_DISABLED);
+        assertThat(decision.permit()).isSameAs(DiagnosisOutboundGate.OutboundPermit.NOOP);
+    }
+
+    @Test
+    @DisplayName("并发槽位饱和时立即拒绝, 许可幂等关闭后恢复对应槽位")
+    void shouldDenyImmediatelyWhenConcurrencySaturatedAndRecoverAfterIdempotentClose() {
+        ConsoleAiProperties.Diagnosis diagnosis = enabledDiagnosis(2, 3, Duration.ofSeconds(60));
+        MutableClock clock = new MutableClock(BASE_TIME);
+        ControlledDiagnosisOutboundGate gate = new ControlledDiagnosisOutboundGate(diagnosis, clock);
+
+        DiagnosisOutboundGate.OutboundGateDecision first = gate.acquire(sampleRequest());
+        DiagnosisOutboundGate.OutboundGateDecision second = gate.acquire(sampleRequest());
+        DiagnosisOutboundGate.OutboundGateDecision third = gate.acquire(sampleRequest());
+
+        assertThat(first.permitted()).isTrue();
+        assertThat(second.permitted()).isTrue();
+        assertThat(third.permitted()).isFalse();
+        assertThat(third.reasonCode()).isEqualTo(ControlledDiagnosisOutboundGate.REASON_CONCURRENCY_LIMITED);
+
+        // 连续关闭两次仅释放 1 个信号量槽位，确保不会超额释放
+        first.permit().close();
+        first.permit().close();
+
+        DiagnosisOutboundGate.OutboundGateDecision recovered = gate.acquire(sampleRequest());
+        DiagnosisOutboundGate.OutboundGateDecision saturatedAgain = gate.acquire(sampleRequest());
+
+        assertThat(recovered.permitted()).isTrue();
+        assertThat(saturatedAgain.permitted()).isFalse();
+        assertThat(saturatedAgain.reasonCode()).isEqualTo(ControlledDiagnosisOutboundGate.REASON_CONCURRENCY_LIMITED);
+
+        second.permit().close();
+        recovered.permit().close();
+    }
+
+    @Test
+    @DisplayName("连续失败达到阈值后打开熔断器, 冷却期满放行半开探针并在成功后重置计数")
+    void shouldOpenCircuitAfterConsecutiveFailuresAndResetAfterHalfOpenSuccess() {
+        ConsoleAiProperties.Diagnosis diagnosis = enabledDiagnosis(2, 3, Duration.ofSeconds(60));
+        MutableClock clock = new MutableClock(BASE_TIME);
+        ControlledDiagnosisOutboundGate gate = new ControlledDiagnosisOutboundGate(diagnosis, clock);
+
+        for (int index = 0; index < 3; index++) {
+            DiagnosisOutboundGate.OutboundGateDecision decision = gate.acquire(sampleRequest());
+            assertThat(decision.permitted()).isTrue();
+            try (DiagnosisOutboundGate.OutboundPermit permit = decision.permit()) {
+                permit.recordFailure();
+            }
+        }
+
+        DiagnosisOutboundGate.OutboundGateDecision blockedImmediately = gate.acquire(sampleRequest());
+        assertThat(blockedImmediately.permitted()).isFalse();
+        assertThat(blockedImmediately.reasonCode()).isEqualTo(ControlledDiagnosisOutboundGate.REASON_CIRCUIT_OPEN);
+
+        clock.advance(Duration.ofSeconds(59));
+        DiagnosisOutboundGate.OutboundGateDecision stillBlocked = gate.acquire(sampleRequest());
+        assertThat(stillBlocked.permitted()).isFalse();
+        assertThat(stillBlocked.reasonCode()).isEqualTo(ControlledDiagnosisOutboundGate.REASON_CIRCUIT_OPEN);
+
+        clock.advance(Duration.ofSeconds(1));
+        DiagnosisOutboundGate.OutboundGateDecision halfOpenProbe = gate.acquire(sampleRequest());
+        assertThat(halfOpenProbe.permitted()).isTrue();
+        try (DiagnosisOutboundGate.OutboundPermit permit = halfOpenProbe.permit()) {
+            permit.recordSuccess();
+        }
+
+        // 成功重置后，单次失败不会立即重新打开熔断器
+        DiagnosisOutboundGate.OutboundGateDecision afterReset = gate.acquire(sampleRequest());
+        assertThat(afterReset.permitted()).isTrue();
+        try (DiagnosisOutboundGate.OutboundPermit permit = afterReset.permit()) {
+            permit.recordFailure();
+        }
+
+        DiagnosisOutboundGate.OutboundGateDecision stillOpenForBusiness = gate.acquire(sampleRequest());
+        assertThat(stillOpenForBusiness.permitted()).isTrue();
+        stillOpenForBusiness.permit().close();
+    }
+
+    @Test
+    @DisplayName("冷却期满后半开探针再次失败时立即重新打开熔断器")
+    void shouldReopenCircuitImmediatelyWhenHalfOpenProbeFails() {
+        ConsoleAiProperties.Diagnosis diagnosis = enabledDiagnosis(2, 2, Duration.ofSeconds(30));
+        MutableClock clock = new MutableClock(BASE_TIME);
+        ControlledDiagnosisOutboundGate gate = new ControlledDiagnosisOutboundGate(diagnosis, clock);
+
+        gate.recordFailure();
+        gate.recordFailure();
+
+        assertThat(gate.acquire(sampleRequest()).reasonCode())
+                .isEqualTo(ControlledDiagnosisOutboundGate.REASON_CIRCUIT_OPEN);
+
+        clock.advance(Duration.ofSeconds(30));
+        DiagnosisOutboundGate.OutboundGateDecision probe = gate.acquire(sampleRequest());
+        assertThat(probe.permitted()).isTrue();
+        try (DiagnosisOutboundGate.OutboundPermit permit = probe.permit()) {
+            permit.recordFailure();
+        }
+
+        DiagnosisOutboundGate.OutboundGateDecision reopened = gate.acquire(sampleRequest());
+        assertThat(reopened.permitted()).isFalse();
+        assertThat(reopened.reasonCode()).isEqualTo(ControlledDiagnosisOutboundGate.REASON_CIRCUIT_OPEN);
+    }
+
+    private static ConsoleAiProperties.Diagnosis enabledDiagnosis(
+            int maxConcurrent, int failureThreshold, Duration openDuration) {
+        ConsoleAiProperties.Diagnosis diagnosis = new ConsoleAiProperties.Diagnosis();
+        diagnosis.setRankingEnabled(true);
+        diagnosis.setMaxConcurrentRankings(maxConcurrent);
+        diagnosis.setCircuitBreakerFailureThreshold(failureThreshold);
+        diagnosis.setCircuitBreakerOpenDuration(openDuration);
+        return diagnosis;
+    }
+
+    private static DiagnosisRequest sampleRequest() {
+        return new DiagnosisRequest(
+                "tenant-a",
+                "admin-1",
+                Set.of("ROLE_ADMIN"),
+                DiagnosisScenario.JOB_STUCK,
+                DiagnosisTargetType.JOB_INSTANCE,
+                1001L,
+                BASE_TIME);
+    }
+
+    private static final class MutableClock extends Clock {
+
+        private final AtomicReference<Instant> current;
+
+        private MutableClock(Instant initial) {
+            this.current = new AtomicReference<>(initial);
+        }
+
+        void advance(Duration delta) {
+            current.updateAndGet(now -> now.plus(delta));
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return current.get();
+        }
+    }
+}
