@@ -27,7 +27,11 @@ permissions:
 
 concurrency:
   group: codeql-${{ github.ref }}
-  cancel-in-progress: true
+  # 仅 PR 取消被新推送取代的旧 run。main push / 定时 run 一旦被取消，
+  # CodeQL 会以 "unsuccessful execution, exit code: 0" 写入失败分析，
+  # 让 Security → Code scanning 的 CodeQL 配置页长期显示错误。
+  # 主干发生连续合并且前一次分析尚未结束时，新 run 排队等待而不是取消。
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:

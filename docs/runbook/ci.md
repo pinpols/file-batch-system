@@ -99,7 +99,7 @@ CodeQL 的 `CodeQL Java security analysis` 只有在 `codeql.yml` 已于 main �
 - **边界守卫登记**。本地推送和 PR / Full CI 的静态策略门禁运行 `check-guard-boundaries.py`，要求 Controller、Worker、Mapper、SDK 四个边界齐全，并按实际治理测试清单核对全限定类名。
 - **工程结构与生成物检查**。PR 和 Full 检查模块及目录登记、配置目录、LOC、可读性和 schema 资产。涉及 API 的 PR 以解析出的配对前端提交校验生成类型，Full 对照前端主干。共享 Action 可配置缓存，门禁名称、分片和执行条件由受版本控制的工作流及变更分类器维护。[工程流程 Harness](engineering-flow-harness.md)
 - **可选 CI 开关**。用仓库 Actions Variables 启停 OpenSSF Scorecard、Jazzer、季度依赖盘点和 Sonar，运行记录显示条件跳过。变量名、默认值和适用事件见 [CI 定时策略](ci-schedule-governance.md#后端可选-ci-开关)。
-- **`concurrency.group + cancel-in-progress`** 全配 — 同分支并发 push / 同 PR 多次推时,旧 run 自动取消省 runner
+- **`concurrency.group + cancel-in-progress`** 全配 — 同分支并发 push / 同 PR 多次推时,旧 run 自动取消省 runner；CodeQL 的 main push / schedule 例外，见 [CodeQL 构建模式](#codeql-构建模式)
 - **pr-gate 与 full-ci-gate 检查项不完全相同**:见下表(pr-gate 重快速反馈,full-ci-gate 重深度回归 + 安全扫描)
 - **main 红线独立于 PR 绿灯**:PR gate 通过只代表候选变更可合入；合入后的 main 只有最新 `full-ci-gate` 通过才可作为发布基线。
 - **CodeQL 分层执行**。PR 使用 Java `build-mode: none` 和默认高精度查询。只有范围确认全部属于文档或测试目录时才跳过重分析。生产源码、Maven、运行配置、工作流与未知路径都保留分析。获取差异失败由 `codeql-scope` 报错。主干和每周定时运行保留手工全量编译与 `security-extended`。
@@ -612,6 +612,7 @@ bash scripts/ci/run-flaky-quarantine.sh
 - 分析结果保持 CodeQL 默认聚合。`--no-group-results` 曾消除状态页 “relatedLocations were ignored” 警告，但把已判误报的 CSRF 端点按位置展开为 1144 条新指纹，2026-11-04 已撤回。裁剪只保留 GitHub 原本会展示的前 100 个相关位置，不改变规则、主位置和指纹。详见[安全告警处置第十节](../verifications/security-alert-remediation-2026-10-31.md#十关闭状态复核2026-11-04)。
 - 无构建模式只适用于当前纯 Java 仓库；引入 Kotlin 或发现生成源码漏析时必须恢复 PR 手工构建。
 - PR 与 main 告警差异需要人工解释，不能仅因 PR 更快就认定覆盖等价。
+- 并发取消策略按事件区分：只有 `pull_request` 取消被新推送取代的旧 run。`push`/`schedule` 使用排队，因为已启动的 CodeQL run 被取消时会上传失败分析，Code Scanning 的 CodeQL 配置页会记录 `unsuccessful execution, exit code: 0`，直到同一 ref 出现新的成功分析才恢复。连续合入 main 时不要用取消换取少量 runner 时间；失败 run 被删除也不会消除已写入的分析错误记录。
 
 ### SonarQube CI
 
