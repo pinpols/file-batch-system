@@ -11,7 +11,8 @@ GENERATED_SBOM="target/bom.json"
 TRACKED_SBOM="docs/compliance/sbom.json"
 
 if [[ "${1:-}" != "--reuse-generated" || ! -f "$GENERATED_SBOM" ]]; then
-  ./mvnw -q -P compliance cyclonedx:makeAggregateBom -DskipTests
+  bash "$ROOT_DIR/scripts/ci/run-maven-with-resolution-retry.sh" -- \
+    ./mvnw -q -P compliance cyclonedx:makeAggregateBom -DskipTests
 fi
 
 if [[ ! -f "$GENERATED_SBOM" ]]; then

@@ -13,4 +13,5 @@ if ! rg -q '@FlakyTest\s*\(' --glob '**/src/test/**/*.java'; then
   exit 0
 fi
 
-./mvnw -B -Pflaky-quarantine test -DfailIfNoTests=false
+bash "$ROOT_DIR/scripts/ci/run-maven-with-resolution-retry.sh" -- \
+  ./mvnw -B -Pflaky-quarantine test -DfailIfNoTests=false

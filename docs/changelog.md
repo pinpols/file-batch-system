@@ -4,6 +4,7 @@
 
 - `check-dependency-licenses.sh` 改走 `run-maven-with-resolution-retry.sh`，Maven Central 429/网络抖动按依赖解析失败重试；重试耗尽时明确提示“未进入许可证扫描、不视为许可证违规”，真实构建失败与红线许可证命中仍按原逻辑阻断。
 - Maven 重试包装同时覆盖 `[FATAL]` 父 POM 解析失败，并新增 429 回归；许可证检查在 PR Gate 中使用 5 次重试、20s 起步退避和 300s 预算。
+- 许可证/SBOM 合规、安全扫描、Flaky/变异测试、SDK transport、Console 增量覆盖与 Full Regression 的 Maven 调用统一改走同一重试包装，避免同类网络瞬态在各门禁重复误报。
 
 ## 2026-12-12 Kafka 客户端配置与 WAIT 探测
 

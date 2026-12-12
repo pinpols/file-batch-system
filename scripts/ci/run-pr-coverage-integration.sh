@@ -18,7 +18,8 @@ run_group() {
     printf '%s\t%s\n' "$module" "$tests"
     return
   fi
-  ./mvnw -ntp test -pl "$module" "-Dtest=$tests" -DskipITs=true \
+  bash "$ROOT/scripts/ci/run-maven-with-resolution-retry.sh" -- \
+    ./mvnw -ntp test -pl "$module" "-Dtest=$tests" -DskipITs=true \
     -Djacoco.append=true -Dspotless.check.skip=true -Dpmd.skip=true -B
 }
 
