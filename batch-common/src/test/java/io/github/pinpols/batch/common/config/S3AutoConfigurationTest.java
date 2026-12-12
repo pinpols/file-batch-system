@@ -10,6 +10,10 @@ import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.mock.env.MockEnvironment;
 
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+
 @DisplayName("对象存储自动配置的生产凭据校验:凭据缺失与默认弱凭据拒绝,以及本地开发凭据放行")
 class S3AutoConfigurationTest {
 
@@ -77,6 +81,44 @@ class S3AutoConfigurationTest {
         properties.setPublicEndpoint("https://objects.example.com");
 
         assertThat(S3AutoConfiguration.resolvePresignEndpoint(properties)).isEqualTo("https://objects.example.com");
+    }
+
+    @Test
+    @DisplayName("按配置构造 S3Client 与 S3Presigner,不发起网络请求")
+    void shouldBuildClientAndPresigner() {
+        S3StorageProperties properties = new S3StorageProperties();
+        properties.setEndpoint("http://localhost:19000");
+        properties.setBucket("bucket");
+        properties.setAccessKey("test-access-key");
+        properties.setSecretKey("test-secret-key");
+        MockEnvironment environment = new MockEnvironment();
+
+        S3AutoConfiguration configuration = new S3AutoConfiguration();
+        try (S3Client client = configuration.s3Client(properties, environment);
+                S3Presigner presigner = configuration.s3Presigner(properties)) {
+            assertThat(client).isNotNull();
+            assertThat(presigner).isNotNull();
+        }
+    }
+
+    @Test
+    @DisplayName("生产环境自动建桶开启时只记录告警,不抛异常")
+    void shouldWarnWhenAutoCreateBucketInProduction() {
+        S3StorageProperties properties = new S3StorageProperties();
+        properties.setAutoCreateBucket(true);
+        MockEnvironment environment = environmentWithProfile("prod");
+
+        assertThatCode(() -> S3AutoConfiguration.warnAutoCreateBucketInProduction(properties, environment))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("default-chain 凭据模式返回默认凭据链")
+    void shouldUseDefaultCredentialsProviderForDefaultChain() {
+        S3StorageProperties properties = new S3StorageProperties();
+        properties.setCredentialsMode(S3StorageProperties.CredentialsMode.DEFAULT_CHAIN);
+
+        assertThat(S3AutoConfiguration.credentialsProvider(properties)).isInstanceOf(DefaultCredentialsProvider.class);
     }
 
     @Test
