@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Configuration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisMetrics;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ControlledDiagnosisOutboundGate;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultConsoleAiDiagnosisOrchestrator;
@@ -32,6 +33,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRule
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
+import io.micrometer.core.instrument.MeterRegistry;
 
 /**
  * Console AI 诊断 Harness 默认装配配置。
@@ -133,13 +135,23 @@ public class ConsoleAiDiagnosisConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean(ConsoleAiDiagnosisMetrics.class)
+    public ConsoleAiDiagnosisMetrics consoleAiDiagnosisMetrics(ObjectProvider<MeterRegistry> meterRegistryProvider) {
+        return new ConsoleAiDiagnosisMetrics(meterRegistryProvider);
+    }
+
+    @Bean
     @ConditionalOnMissingBean(ConsoleAiDiagnosisOrchestrator.class)
     public ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
             DiagnosisAuthorizationPort authorizationPort,
             DiagnosisFactCollector factCollector,
             DiagnosisOutboundGate outboundGate,
             DiagnosisKernelComponents kernelComponents,
-            ObjectProvider<Clock> clockProvider) {
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider) {
+        Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemUTC);
+        ConsoleAiDiagnosisMetrics effectiveMetrics =
+                metricsProvider == null ? ConsoleAiDiagnosisMetrics.NOOP : metricsProvider.getIfAvailable();
         return new DefaultConsoleAiDiagnosisOrchestrator(
                 authorizationPort,
                 factCollector,
@@ -149,7 +161,8 @@ public class ConsoleAiDiagnosisConfiguration {
                 outboundGate,
                 kernelComponents.rankingPort(),
                 kernelComponents.rankingValidator(),
-                clockProvider.getIfAvailable(Clock::systemUTC));
+                effectiveClock,
+                effectiveMetrics);
     }
 
     record DiagnosisKernelComponents(

@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.application.audit.diagnosis;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -48,6 +49,7 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
     private final DiagnosisRankingPort rankingPort;
     private final DiagnosisRankingValidator rankingValidator;
     private final Clock clock;
+    private final ConsoleAiDiagnosisMetrics metrics;
 
     public DefaultConsoleAiDiagnosisOrchestrator(
             DiagnosisAuthorizationPort authorizationPort,
@@ -59,6 +61,30 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
             DiagnosisRankingPort rankingPort,
             DiagnosisRankingValidator rankingValidator,
             Clock clock) {
+        this(
+                authorizationPort,
+                factCollector,
+                ruleEvaluator,
+                knowledgeMatcher,
+                projectionBuilder,
+                outboundGate,
+                rankingPort,
+                rankingValidator,
+                clock,
+                ConsoleAiDiagnosisMetrics.NOOP);
+    }
+
+    public DefaultConsoleAiDiagnosisOrchestrator(
+            DiagnosisAuthorizationPort authorizationPort,
+            DiagnosisFactCollector factCollector,
+            DiagnosisRuleEvaluator ruleEvaluator,
+            DiagnosisKnowledgeMatcher knowledgeMatcher,
+            DiagnosisProjectionBuilder projectionBuilder,
+            DiagnosisOutboundGate outboundGate,
+            DiagnosisRankingPort rankingPort,
+            DiagnosisRankingValidator rankingValidator,
+            Clock clock,
+            ConsoleAiDiagnosisMetrics metrics) {
         this.authorizationPort = Objects.requireNonNull(authorizationPort, "authorizationPort must not be null");
         this.factCollector = Objects.requireNonNull(factCollector, "factCollector must not be null");
         this.ruleEvaluator = Objects.requireNonNull(ruleEvaluator, "ruleEvaluator must not be null");
@@ -68,6 +94,7 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
         this.rankingPort = Objects.requireNonNull(rankingPort, "rankingPort must not be null");
         this.rankingValidator = Objects.requireNonNull(rankingValidator, "rankingValidator must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.metrics = metrics == null ? ConsoleAiDiagnosisMetrics.NOOP : metrics;
     }
 
     @Override
@@ -78,6 +105,15 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
     @Override
     public DiagnosisOutcome diagnoseWithOptionalRanking(DiagnosisRequest request, boolean rankingRequested) {
         Objects.requireNonNull(request, "request must not be null");
+        long startNanos = System.nanoTime();
+        DiagnosisOutcome outcome = executeDiagnosis(request, rankingRequested);
+        long elapsedNanos = Math.max(0L, System.nanoTime() - startNanos);
+        Duration elapsed = Duration.ofNanos(elapsedNanos);
+        metrics.recordOutcome(request.scenario(), rankingRequested, outcome, elapsed);
+        return outcome;
+    }
+
+    private DiagnosisOutcome executeDiagnosis(DiagnosisRequest request, boolean rankingRequested) {
 
         DiagnosisAuthorizationDecision auth = authorizationPort.authorize(request);
         if (!auth.allowed()) {
