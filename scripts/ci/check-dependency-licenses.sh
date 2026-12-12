@@ -36,11 +36,25 @@ REPORT_FILE="${REPORT_DIR}/THIRD-PARTY.txt"
 
 echo "[license-gate] 跑 mvn -P compliance license:aggregate-add-third-party ..."
 mkdir -p "$REPORT_DIR"
-mvn -q -P compliance \
+MVN_LOG="${REPORT_DIR}/maven-resolution.log"
+if bash scripts/ci/run-maven-with-resolution-retry.sh -- mvn -q -P compliance \
     license:aggregate-add-third-party \
     -Dlicense.outputDirectory="$REPORT_DIR" \
     -Dlicense.thirdPartyFilename=THIRD-PARTY.txt \
-    -DskipTests
+    -DskipTests 2>&1 | tee "$MVN_LOG"; then
+  :
+else
+  mvn_status=${PIPESTATUS[0]}
+  echo
+  if grep -Eq 'TRANSIENT_RESOLUTION_EXHAUSTED|status( code)?[:= ]+429|Too Many Requests' "$MVN_LOG"; then
+    echo "[license-gate] FAIL: Maven 依赖解析瞬态失败（Maven Central 429/网络）"
+    echo "[license-gate] 未进入许可证扫描，这不是许可证违规；请稍后重跑该 job。"
+  else
+    echo "[license-gate] FAIL: Maven 执行失败（退出码 ${mvn_status}），未生成许可证报告"
+    echo "[license-gate] 请按上方日志排查构建或插件问题；此结果不代表许可证违规。"
+  fi
+  exit 1
+fi
 
 if [[ ! -f "$REPORT_FILE" ]]; then
   echo "[license-gate] FAIL: 未生成 $REPORT_FILE"

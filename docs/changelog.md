@@ -1,5 +1,10 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-12 许可证门禁区分瞬态依赖解析失败
+
+- `check-dependency-licenses.sh` 改走 `run-maven-with-resolution-retry.sh`，Maven Central 429/网络抖动按依赖解析失败重试；重试耗尽时明确提示“未进入许可证扫描、不视为许可证违规”，真实构建失败与红线许可证命中仍按原逻辑阻断。
+- Maven 重试包装同时覆盖 `[FATAL]` 父 POM 解析失败，并新增 429 回归；许可证检查在 PR Gate 中使用 5 次重试、20s 起步退避和 300s 预算。
+- 许可证/SBOM 合规、安全扫描、Flaky/变异测试、SDK transport、Console 增量覆盖与 Full Regression 的 Maven 调用统一改走同一重试包装，避免同类网络瞬态在各门禁重复误报。
 ## 2026-12-12 基础设施同协议切换加固（C2–C5）
 
 - Kafka topic 预建：`scripts/data/init-kafka-topics.sh` 在 RF>1 或显式 `min.insync.replicas` 时探测 broker 数，RF 大于 broker 数退出 2，3 broker 低 RF/缺 min.insync 输出 WARN；新增 [Kafka 预建与排空切换](runbook/kafka-cluster-cutover.md)，覆盖自定义 worker 直连 topic 清单与回滚。

@@ -74,7 +74,8 @@ mkdir -p "$ROOT_DIR/target/security-scan-report"
 if [[ "$BUILD_MODULE" == "true" ]]; then
   mvn_skip_flag=()
   [[ "$SKIP_TESTS" == "true" ]] && mvn_skip_flag+=("-DskipTests")
-  mvn -f "$ROOT_DIR/security-scan/pom.xml" package "${mvn_skip_flag[@]}"
+  bash "$ROOT_DIR/scripts/ci/run-maven-with-resolution-retry.sh" -- \
+    mvn -f "$ROOT_DIR/security-scan/pom.xml" package "${mvn_skip_flag[@]}"
 fi
 
 # 通过 glob 解析实际产物，避开硬编码版本号；${revision} 改动或 release 升版后无需同步此处。

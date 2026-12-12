@@ -6,13 +6,15 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
-./mvnw -B -pl batch-orchestrator -am -DskipTests install
+bash "$ROOT_DIR/scripts/ci/run-maven-with-resolution-retry.sh" -- \
+  ./mvnw -B -pl batch-orchestrator -am -DskipTests install
 
 run_target() {
   local module="$1"
   local target_class="$2"
   local target_test="$3"
-  ./mvnw -B -Pmutation-critical -pl "$module" test-compile \
+  bash "$ROOT_DIR/scripts/ci/run-maven-with-resolution-retry.sh" -- \
+    ./mvnw -B -Pmutation-critical -pl "$module" test-compile \
     org.pitest:pitest-maven:mutationCoverage \
     -DtargetClasses="$target_class" \
     -DtargetTests="$target_test"

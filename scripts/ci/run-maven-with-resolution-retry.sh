@@ -67,7 +67,7 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
        grep -Eq '^(.*\/)?g?timeout: sending signal (TERM|KILL) to command' "$log_file"; then
         exhausted retry_timeout
     fi
-    if ! grep -Eiq "\[ERROR\].*($transfer_pattern).*($transient_pattern)" "$log_file" &&
+    if ! grep -Eiq "\[(ERROR|FATAL)\].*($transfer_pattern).*($transient_pattern)" "$log_file" &&
        ! grep -Eiq "$wrapper_download_pattern" "$log_file"; then
         exit "$status"
     fi

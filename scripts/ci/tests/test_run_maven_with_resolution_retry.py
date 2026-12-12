@@ -69,6 +69,22 @@ class MavenResolutionRetryTest(unittest.TestCase):
         self.assertEqual(0, result.returncode)
         self.assertIn("wrapper-ok", result.stdout)
 
+
+    def test_fatal_parent_pom_resolution_failure_is_retried(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mvn-retry-") as workdir:
+            marker = Path(workdir) / "attempt"
+            command = (
+                f"if [ ! -f {marker} ]; then touch {marker}; "
+                "echo '[FATAL] Non-resolvable parent POM: Could not transfer artifact "
+                "org.springframework.boot:spring-boot-starter-parent:pom:4.2.0 from/to central: "
+                "status code: 429, reason phrase: Too Many Requests (429)'; "
+                "exit 1; fi; echo fatal-retry-ok"
+            )
+            result = self.run_wrapper(command)
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn("fatal-retry-ok", result.stdout)
+
     def test_business_failure_is_not_retried(self) -> None:
         with tempfile.TemporaryDirectory(prefix="mvn-retry-") as workdir:
             counter = Path(workdir) / "attempts"

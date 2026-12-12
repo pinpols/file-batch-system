@@ -144,6 +144,10 @@ class PrCoverageIntegrationTest(unittest.TestCase):
             scripts = root / "scripts/ci"
             scripts.mkdir(parents=True)
             shutil.copy(SCRIPT, scripts / SCRIPT.name)
+            shutil.copy(
+                SCRIPT.parent / "run-maven-with-resolution-retry.sh",
+                scripts / "run-maven-with-resolution-retry.sh",
+            )
             capture = root / "calls"
             mvn = root / "mvnw"
             mvn.write_text(

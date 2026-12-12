@@ -84,7 +84,7 @@ banner() {
 }
 
 run_mvn() {
-  local -a cmd=(mvn -q "$@")
+  local -a cmd=(bash "$ROOT_DIR/scripts/ci/run-maven-with-resolution-retry.sh" -- mvn -q "$@")
   if (( ${#EXTRA_MVN_ARGS[@]} > 0 )); then
     cmd+=("${EXTRA_MVN_ARGS[@]}")
   fi

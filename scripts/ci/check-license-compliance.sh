@@ -28,7 +28,8 @@ fi
 # 默认始终重建，避免 target 中的旧产物掩盖 POM 漂移；调用方确认刚生成时才复用。
 if ((reuse_generated == 0)) || [[ ! -f "$THIRD_PARTY" || ! -f target/bom.json ]]; then
   echo "ℹ️  生成第三方许可证清单 + SBOM(-P compliance)..."
-  ./mvnw -q -P compliance license:aggregate-add-third-party cyclonedx:makeAggregateBom -DskipTests
+  bash "$ROOT_DIR/scripts/ci/run-maven-with-resolution-retry.sh" -- \
+    ./mvnw -q -P compliance license:aggregate-add-third-party cyclonedx:makeAggregateBom -DskipTests
 fi
 
 bash scripts/ci/check-sbom-sync.sh --reuse-generated
