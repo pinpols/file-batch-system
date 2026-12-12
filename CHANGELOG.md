@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Fixed
+- 修复 `Backend / Full CI gate` 中 `ScheduledOccurrenceMapperIntegrationTest#shouldConcurrentCalendarChangeRollbackPlannerAndNextPassRestoreCoverage` 对 MyBatis 接口 `default` 方法 `supersedeFuturePlanned` 做 Mockito spy stubbing 导致的 `UnfinishedStubbingException`，改为对紧邻的抽象方法 `lockTenantConfigurationRevision` 做一次性拦截并通过 `SqlSessionTemplate` 执行同事务真实查询。
 - 修复 AI 提示词安全守卫对排障附件中普通 `token`/`password` 日志词及控制台密码重置/Token 续期咨询的误杀（保留对明文凭据赋值、私钥块、索取凭据意图与 `system prompt` 的拦截），并补齐单测（F3）。
 - 修复 `WorkflowSensorApplicationContextRestartIntegrationTest` 中 `SETTLEMENT_FIRST` 与后台 `SensorPollScheduler` 竞态，以及 `JobSlaSchedulerRecoveryIntegrationTest` 清理顺序/删除触发器死锁重试与基线计数隔离；同步刷新代码量与可读性快照。
 - PG-R5 分区维护避免锁住热分区：owner 侧脚本 `add-future-process-staging-partitions.sql` 与应用侧 `createDailyPartition` 对已合规（ENABLE + FORCE RLS、strict policy、无 transition policy）的日分区只读校验后跳过，不再每次 `ALTER TABLE` / `DROP|CREATE POLICY` 申请 `ACCESS EXCLUSIVE` 锁；两处均设 `lock_timeout`（脚本默认 `5s` 可调），锁冲突时快速失败并由下一轮重试。本地业务库 bootstrap（`scripts/lib/business-db-bootstrap.sh`）在 RLS 之后以 owner 预建 30 天日分区（`BIZ_PROCESS_STAGING_DAYS_AHEAD` 可调），本地 worker-process 以受限 `batch_business_writer` 运行时不再每轮 WARN、数据不再全部落入 DEFAULT。真实 PostgreSQL 回归覆盖合规跳过、并发写锁不阻塞、transition/恒真/额外 PERMISSIVE 策略修复、错位分区拒绝与锁超时快速失败。

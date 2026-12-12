@@ -3,7 +3,6 @@ package io.github.pinpols.batch.trigger.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -1754,14 +1753,18 @@ class ScheduledOccurrenceMapperIntegrationTest extends AbstractIntegrationTest {
                 .build();
         CountDownLatch occurrenceWritten = new CountDownLatch(1);
         CountDownLatch configurationChanged = new CountDownLatch(1);
+        AtomicBoolean pauseOnce = new AtomicBoolean(true);
         doAnswer(invocation -> {
-                    int superseded = (int) invocation.callRealMethod();
-                    occurrenceWritten.countDown();
-                    awaitLatch(configurationChanged);
-                    return superseded;
+                    if (pauseOnce.compareAndSet(true, false)) {
+                        occurrenceWritten.countDown();
+                        awaitLatch(configurationChanged);
+                    }
+                    return sqlSessionTemplate.selectOne(
+                            "io.github.pinpols.batch.trigger.mapper.ScheduledOccurrenceMapper.lockTenantConfigurationRevision",
+                            invocation.getArgument(0));
                 })
                 .when(mapper)
-                .supersedeFuturePlanned(eq(tenantId), eq(workflowDefinitionId), eq(9), any(Instant.class));
+                .lockTenantConfigurationRevision(tenantId);
         ExecutorService executor = Executors.newSingleThreadExecutor();
         Future<Integer> materialization = executor.submit(() ->
                 planner.materialize(descriptor, QuartzScheduledFireEnumerator.fireTimeSource(quartzTrigger), now));
