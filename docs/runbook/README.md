@@ -77,6 +77,7 @@
 | 27 | [script-execution-permissions.md](./script-execution-permissions.md) | macOS/Linux 本地脚本执行权限检查与一键恢复 |
 | 28 | [gitlab-self-managed-migration.md](./gitlab-self-managed-migration.md) | GitLab Self-Managed Free + 自建 Docker Runner 迁移、隔离、验收和回滚方案 |
 | 29 | [quarterly-dependency-governance.md](./quarterly-dependency-governance.md) | 依赖持续告警、季度集中盘点、单 PR 实施与紧急漏洞例外流程 |
+| 30 | [console-ai-diagnosis-harness.md](./console-ai-diagnosis-harness.md) | Console AI 诊断 Harness 开关治理、紧急回退、可观测指标与值班排障 SOP |
 
 ## 专题入口
 
@@ -90,7 +91,7 @@
 | Worker 与恢复 | [重任务容量与资源池](./heavy-workload-operations.md)、[Atomic 隔离](./atomic-worker-production-isolation.md)、[Worker 扩缩容边界](./k8s-worker-scaling-boundary.md)、[checkpoint](./platform-worker-checkpoint-howto.md)、[Dispatch 模板](./dispatch-adapter-template.md) |
 | 文件与对象存储 | [Filesystem](./object-storage-filesystem.md)、[S3 后端](./object-storage-s3-backends.md)、[文件完整性与恢复](../design/file-integrity-recovery.md)、[控制总数对账](./control-total-reconciliation-howto.md) |
 | 安全与权限 | [密码安全](../design/multi-tenant-and-security.md)、[角色治理](./role-redesign-config-admin-audit.md)、[租户 Worker 接入](./per-tenant-worker-onboarding.md) |
-| 观测与韧性 | [SLO / SLI 目录](./slo-sli-catalog.md)、[分布式追踪](./distributed-tracing.md)、[锁检查](./distributed-locking-checklist.md)、[维护模式](./maintenance-mode.md)、[降级](./downstream-degradation.md)、[告警升级](./alert-escalation.md)、[Job 与 Workflow 终态通知](workflow-terminal-notifications.md)、[OpenLineage](./openlineage-lineage.md)、[本地日志](./local-log-layout.md) |
+| 观测与韧性 | [SLO / SLI 目录](./slo-sli-catalog.md)、[Console AI 诊断 Harness](./console-ai-diagnosis-harness.md)、[分布式追踪](./distributed-tracing.md)、[锁检查](./distributed-locking-checklist.md)、[维护模式](./maintenance-mode.md)、[降级](./downstream-degradation.md)、[告警升级](./alert-escalation.md)、[Job 与 Workflow 终态通知](workflow-terminal-notifications.md)、[OpenLineage](./openlineage-lineage.md)、[本地日志](./local-log-layout.md) |
 | 测试与 CI | [BE 验收](./be-acceptance.md)、[E2E 分层](./e2e-tier-strategy.md)、[后端 Sim 可靠性场景组](../testing/backend-sim-reliability.md)、[种子校验](./seed-validation.md)、[CI 门禁耗时分析](../verifications/ci-gate-runtime-optimization-2026-10-07.md)、[取证回放](./forensic-replay-howto.md) |
 | SDK 发布 | [双轨灰度](./sdk-dual-rollout.md)、[SDK 发布](./sdk-release.md)、[Python 发布](./sdk-python-release.md) |
 | 故障剧本 | [Playbooks 索引](./playbooks/README.md) |
