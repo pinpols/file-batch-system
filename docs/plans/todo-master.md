@@ -45,6 +45,24 @@
 | 可选 CI 集中配置 | 暂缓 | 开关增加或与 Ruleset 漂移时再登记 |
 
 
+## 2026-12-12：AI 设计审查待办
+
+来源（前端仓）：[AI 助手前后端设计与实现审查](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-12-12-ai-design-review.md) 与 [AI 助手前端设计（2026-12-12 基线）](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ai-frontend-design-2026-12-12.md)。本节只登记后端交付物；前端对应项见[前端 AI 台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md)。
+
+| ID | 优先级 | 工作项 | 状态 | 依赖 / 验收 |
+|---|---|---|---|---|
+| **BE-AI-REV-1** | P1 | 修复提示词拦截对附件和普通 `token/password` 问题的误杀：安全词只扫用户正文，附件走敏感字段检测；对“如何重置密码”等意图放行；拒绝返回稳定原因/规则标识 | ⏳ 待做 | 为误杀与放行分别补表驱动测试；保持密钥/提示词/跨租户/越权对象硬拒绝；同步 `ConsoleAiPromptGuard` 文档与 OpenAPI 错误字段（如新增） |
+| **BE-AI-REV-2** | P1 | 分享安全与配置：TTL、最大分享数、token 长度进入 `ConsoleAiProperties` 并支持租户覆盖；分享创建/撤销/读取失败写 AI 审计 | ⏳ 待做 | 所有者与租户隔离回归；审计查询可回读；配置默认值与越界校验；前端分享 UI 不感知内部审计 |
+| **BE-AI-REV-3** | P2 | AI 服务端配置层：页面 starter、技能关键词/文档/优先级、可运营拦截词与分享 TTL 的版本化配置（租户/环境覆盖、审批/审计、缓存失效） | ⏳ 待做 | 先定最小表模型（`console_ai_page_starter`/`console_ai_skill`/`console_ai_guard_rule`）或版本化 YAML；OpenAPI 暴露只读/管理接口；硬底线规则仍由代码执行，配置只能加严 |
+| **BE-AI-REV-4** | P2 | 拆分后端 AI 大文件：`DefaultConsoleAiApplicationService`、`ConsoleAiTools`、`ConsoleAiPromptGuard`、`ConsoleAiKnowledgeBase`；分享拆独立 `ConsoleAiShareService`，工具拆领域注册表 | ⏳ 待做 | 单文件规模与职责收敛；现有流式/门禁/工具/分享测试不回归；分享映射保持既有字段 |
+| **BE-AI-REV-5** | P2 | 对象上下文能力契约：扩展 `ConsoleAiObjectContextResolver` 支持更多对象，或明确 OpenAPI 仅支持 3 类并让前端选择器标注“仅文本引用” | ⏳ 待做 | 与前端 FE-AI-REV-2 同步；越权/跨租户拒绝不泄露存在性；契约测试覆盖支持与不支持类型 |
+| **BE-AI-REV-6** | P2 | 结构化诊断持久化：`ConsoleAiTurnView`/存储增加 `diagnosis/timeline/evidenceLinks/suggestedActions`（或明确只在运行时返回）；历史刷新后可回放 | ⏳ 待做 | 依赖前端 FE-AI-REV-6；历史/分享/删除不泄露敏感字段；旧数据兼容为空 |
+| **BE-AI-REV-7** | P3 | 后端 AI 兜底文案 i18n：分享标题兜底、过期/撤销错误、技能/知识库文档按 locale 选择 | ⏳ 待做 | 不改变 API 字段；zh-CN/en-US 配对；分享页与错误响应均验证 |
+| **BE-AI-REV-8** | P3 | AI 配置属性完整暴露与文档化：`domainKeywords`、`blockedKeywords`、分享 TTL 等进入 `application.yml`/配置治理登记，列出默认值、范围与变更影响 | ⏳ 待做 | 配置治理门禁与部署手册同步；不包含密钥；变更可回滚 |
+| **BE-AI-REV-9** | P3 | 技能路由可观测：审计/调试响应可选返回 `skillId`、命中原因与版本，不进入普通聊天正文 | ⏳ 待做 | 依赖前端 FE-AI-REV-8；仅审计角色可读；无命中时明确空值 |
+
+原有 AI 会话、成本、真实 provider 与目标环境验收项继续按[统一索引](#2026-11-03全部开放事项统一索引)跟踪；本节为 2026-12-12 静态设计审查新增的后端整改项。
+
 ## 2026-11-28：三项后端整改
 
 本节记录已合入的实施批次。仍在推进的是数据库其余引用关系和目标环境验收，以及 Workflow W3 滚动发布。
@@ -79,7 +97,7 @@ Worker P1 Export 分页及续跑、P2 Process 增量水位和 Console Export 配
 | 前端产品信息架构整改 | 批次 1–4 已随前端 #394、#411 合入，后端菜单清理由 #1482 交付。前端 #414 已留档本地真实后端四角色联调与 E2E 回归；剩余目标环境发布验收，P9-4 还需含真实补跑审批数据的过滤回归。见[前端整改方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/product-ia-remediation-plan-2026-11-06.md#进度)。 |
 | 产品旅程与租户配置 | 四角色/无障碍/完整旅程验收、TCFG 阶段 4、敏感信息分类、容量与多副本组合恢复，见[产品旅程审计](#产品用户旅程对抗审计2026-10-10)和[租户配置主线及旁支](#租户作业配置简化与旁支2026-10-11)。 |
 | 告警与可观测性 | 六类时限告警的部署/供应商验收、OBS-ENV-01–06、生产容量与持续观察，见[时限告警](#作业与-workflow-六类时限告警2026-10-252026-10-26复核)、[监控目标环境验收](#事件与可用性监控目标环境验收2026-10-26)和[容量治理](../runbook/production-capacity-governance.md)。 |
-| AI、使用率与维护降级 | AI 原文留存/权限/成本与真实 provider、使用率业务对账（版本维度、业务租户切换、生产数据证据）、维护降级阈值与全量写按钮验收，以及前端移动软键盘、真实模型并发、provider 限流/超时、受控试生产、后置 HITL 和真实移动设备/其它下游恢复，见[AI 治理方案](ai-assistant-contextual-experience-and-cost-governance-2026-09-29.md)、[使用率方案](console-usage-statistics-plan-2026-09-29.md)、[维护降级方案](maintenance-degradation-hardening-plan-2026-09-29.md)、[前端配套台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md)（2026-11-29 前端 76 项、后端 22 项本地复验通过，剩余仅真机软键盘、真实 provider 并发/限流超时、受控试生产、生产用量对账与真实移动设备恢复，见[本地收尾复验](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md#2026-11-29-本地收尾复验)）、[前端 AI 实施方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ai-assistant-frontend.md)和[前端维护与降级方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/maintenance-degradation.md#2-当前实现与缺口)。 |
+| AI、使用率与维护降级 | AI 原文留存/权限/成本与真实 provider、使用率业务对账（版本维度、业务租户切换、生产数据证据）、维护降级阈值与全量写按钮验收，以及前端移动软键盘、真实模型并发、provider 限流/超时、受控试生产、后置 HITL 和真实移动设备/其它下游恢复，见[AI 治理方案](ai-assistant-contextual-experience-and-cost-governance-2026-09-29.md)、[使用率方案](console-usage-statistics-plan-2026-09-29.md)、[维护降级方案](maintenance-degradation-hardening-plan-2026-09-29.md)、[前端配套台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md)（2026-11-29 前端 76 项、后端 22 项本地复验通过，剩余仅真机软键盘、真实 provider 并发/限流超时、受控试生产、生产用量对账与真实移动设备恢复，见[本地收尾复验](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md#2026-11-29-本地收尾复验)）、[前端 AI 实施方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ai-assistant-frontend.md)和[前端维护与降级方案](https://github.com/pinpols/batch-console/blob/main/docs/engineering/maintenance-degradation.md#2-当前实现与缺口)。2026-12-12 AI 设计与实现审查新增前端 8 项、后端 9 项待办，分别见[前端 AI 台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md)的 2026-12-12 节与本文「2026-12-12：AI 设计审查待办」。 |
 | SDK 制品来源证明 | npm 发布已启用 provenance。统一 GitHub SLSA 证明随真实发布接入，见[接入条件](../runbook/sdk-release.md#sdk-制品来源证明)。 |
 | CI、发布与 GitOps | GDRIFT 的真实 PR/CI/staging、Actions 镜像证据、Compose CD 故障/回滚和 GitOps 接入，以及前端 staging release set、四角色/跨浏览器、故障阻断、回滚兼容和制品留存，见[漂移治理](#前后端约定与-ci-漂移治理2026-10-12)、[部署与持续交付](#部署与持续交付)、[Compose CD 路线](../runbook/compose-cd-roadmap.md#8-待办)、[前端 Compose CD 目标环境验收](https://github.com/pinpols/batch-console/blob/main/docs/runbook/compose-cd-roadmap.md#目标环境待验收)和[前端上线准入清单](https://github.com/pinpols/batch-console/blob/main/docs/runbook/go-live-readiness-checklist.md)；main Full CI E2E 8 的 `WorkflowOccurrenceCatchUpApprovalE2eIT.triggerApiAdmissionRacingBatchDaySettlementShouldConverge[2]` 在 968e4adfd 偶发超时（同代码 e5d2d140e 通过，本地整类 36/36 未复现），超时诊断改进见 [#1315](https://github.com/pinpols/file-batch-system/pull/1315)；截至 2026-11-06，#1315 合入后 `main` Full CI 连续 8 次成功、未再复现，根因仍待下次失败的子进程证据。 |
 | 集群、合规与 IPv6 | Worker drain/接管/force-offline 集群验证、SBOM 条件项、IPv6 staging，见[外部环境阻塞](#九-本地不能做需-ops--staging--dba--业务方-配合)和[IPv6 渐进路线](ipv6-happy-eyeballs-rollout-2026-09-24.md)。 |
