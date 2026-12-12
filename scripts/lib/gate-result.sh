@@ -200,6 +200,88 @@ gate_filter_legacy_status_lines() {
   done
 }
 
+gate_stats_file() {
+  printf '%s\n' "${BATCH_GATE_STATS_FILE:-}"
+}
+
+gate_section() {
+  local num="$1" title="$2"
+  local prefix="" reset=""
+  if [[ "${CI:-0}" != "1" && -t 1 ]]; then
+    prefix='\033[1;34m'
+    reset='\033[0m'
+  fi
+  printf '\n%b━━ [%s] %s ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%b\n' "$prefix" "$num" "$title" "$reset"
+}
+
+gate_record_stat() {
+  local stats_file status code name group mode exit_code duration
+  stats_file="$(gate_stats_file)"
+  [[ -n "$stats_file" ]] || return 0
+  status="$1"
+  code="$(gate_escape_field "$2")"
+  name="$(gate_escape_field "$3")"
+  group="$(gate_escape_field "${4:-${BATCH_GATE_GROUP:-general}}")"
+  mode="$(gate_escape_field "${5:-enforce}")"
+  exit_code="${6:-0}"
+  duration="${7:-0}"
+  mkdir -p "$(dirname "$stats_file")" 2>/dev/null || return 0
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$status" "$code" "$name" "$group" "$mode" "$exit_code" "$duration" >>"$stats_file"
+}
+
+gate_print_summary() {
+  local title="${1:-本地门禁汇总}"
+  local stats_file
+  stats_file="$(gate_stats_file)"
+  [[ -n "$stats_file" && -s "$stats_file" ]] || return 0
+
+  local total=0 pass_count=0 fail_count=0 report_count=0 skip_count=0 ignore_count=0 total_sec=0
+  local status code name group mode exit_code duration badge
+  while IFS=$'\t' read -r status code name group mode exit_code duration; do
+    total=$((total + 1))
+    total_sec=$((total_sec + ${duration:-0}))
+    case "$status" in
+      PASS) pass_count=$((pass_count + 1)) ;;
+      FAIL) fail_count=$((fail_count + 1)) ;;
+      REPORT) report_count=$((report_count + 1)) ;;
+      SKIP) skip_count=$((skip_count + 1)) ;;
+      IGNORE) ignore_count=$((ignore_count + 1)) ;;
+    esac
+  done <"$stats_file"
+
+  local color_head="" color_reset=""
+  if [[ "${CI:-0}" != "1" && -t 1 ]]; then
+    if ((fail_count > 0)); then
+      color_head='\033[1;31m'
+    else
+      color_head='\033[1;32m'
+    fi
+    color_reset='\033[0m'
+  fi
+
+  printf '\n%b━━ %s ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%b\n' "$color_head" "$title" "$color_reset"
+  printf '%b共 %d 项 │ ✅ 通过 %d │ 🔴 不通过 %d │ ⚠️ 报告 %d │ ⏭️ 跳过 %d │ ⏭️ 忽略 %d │ 耗时 %ds%b\n\n' \
+    "$color_head" "$total" "$pass_count" "$fail_count" "$report_count" "$skip_count" "$ignore_count" "$total_sec" "$color_reset"
+
+  local idx=0
+  while IFS=$'\t' read -r status code name group mode exit_code duration; do
+    idx=$((idx + 1))
+    gate_decode_field code "$code"
+    gate_decode_field name "$name"
+    gate_decode_field group "$group"
+    case "$status" in
+      PASS) badge='✅ 通过  ' ;;
+      FAIL) badge='🔴 不通过' ;;
+      REPORT) badge='⚠️ 报告  ' ;;
+      SKIP) badge='⏭️ 跳过  ' ;;
+      IGNORE) badge='⏭️ 忽略  ' ;;
+      *) badge="$status" ;;
+    esac
+    printf '  %02d  %s  %-14s  %3ds  %s (%s)\n' "$idx" "$badge" "[${group}]" "${duration:-0}" "$name" "$code"
+  done <"$stats_file"
+  printf '%b━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%b\n' "$color_head" "$color_reset"
+}
+
 gate_run() {
   if (($# < 2)); then gate_control_error 'gate_run 缺少 CODE 或名称'; return 2; fi
   local code="$1"
@@ -207,6 +289,8 @@ gate_run() {
   shift 2
   local group="${BATCH_GATE_GROUP:-general}"
   local mode
+  local start_sec=$SECONDS
+  local elapsed=0
   if (($# > 0)) && [[ "$1" == --group ]]; then
     if (($# < 2)); then gate_control_error '--group 缺少值'; return 2; fi
     group="$2"; shift 2
@@ -226,17 +310,23 @@ gate_run() {
 
   gate_emit_decision "$code" "$mode"
   if [[ "$mode" == ignore ]]; then
+    gate_record_stat IGNORE "$code" "$name" "$group" "$mode" 0 0
     gate_result IGNORE "$code" "$name" "统一控制配置未执行该门禁" "$group" "$mode"
     return 0
   fi
   if "$@" > >(gate_filter_legacy_status_lines) 2> >(gate_filter_legacy_status_lines >&2); then
+    elapsed=$((SECONDS - start_sec))
+    gate_record_stat PASS "$code" "$name" "$group" "$mode" 0 "$elapsed"
     gate_result PASS "$code" "$name" 0 "$group" "$mode"
   else
     local exit_code=$?
+    elapsed=$((SECONDS - start_sec))
     if [[ "$mode" == report ]]; then
+      gate_record_stat REPORT "$code" "$name" "$group" "$mode" "$exit_code" "$elapsed"
       gate_result REPORT "$code" "$name" "$exit_code" "$group" "$mode"
       return 0
     fi
+    gate_record_stat FAIL "$code" "$name" "$group" "$mode" "$exit_code" "$elapsed"
     gate_result FAIL "$code" "$name" "$exit_code" "$group" "$mode"
     if [[ "${BATCH_GATE_COLLECT:-0}" == "1" ]]; then
       gate_record_failure "$code" "$name" "$exit_code" "$group" "$mode"
@@ -268,6 +358,7 @@ gate_reset_collected() {
 gate_assert_collected() {
   local failure_file
   failure_file="$(gate_failure_file)"
+  gate_print_summary "${BATCH_GATE_SUMMARY_TITLE:-本地门禁汇总}"
   if [[ ! -s "$failure_file" ]]; then
     gate_result PASS GATE_COLLECTION_SUMMARY "门禁失败汇总" 0 "${BATCH_GATE_GROUP:-general}"
     return 0
@@ -288,6 +379,7 @@ gate_assert_collected() {
 
 gate_skip() {
   gate_decision_record "$1" skipped "${3:-${2:-}}"
+  gate_record_stat SKIP "$1" "$2" "${BATCH_GATE_GROUP:-general}" conditional 0 0
   gate_result SKIP "$1" "$2" "$3"
 }
 

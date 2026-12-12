@@ -11,7 +11,7 @@
 | --- | --- |
 | 包结构 + 8 子包(`client / dispatcher / handler / internal / retry / scheduler / task / testkit`) | 完成 |
 | 工具链 (ruff, mypy, pytest) | 完成 |
-| CI (`.github/workflows/sdk-python.yml`) | 完成 |
+| CI (`.github/workflows/sdk-contract-parity.yml`) | 完成 |
 | 契约 fixture runner(12 个 JSON) | 完成,与 Java SDK 跑同一份 fixture |
 | `BatchPlatformClient` + `TaskDispatcher` + `KafkaTaskConsumer` + heartbeat/lease scheduler | 完成 |
 | `@batch_task` 装饰器 + `collect_registered_handlers()` | 完成 |

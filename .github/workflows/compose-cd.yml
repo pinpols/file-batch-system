@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   resolve-revisions:
-    name: Resolve backend and frontend revisions
+    name: Deploy / 01 resolve revisions
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -77,7 +77,7 @@ jobs:
           echo "frontend_sha=$frontend_sha" >> "$GITHUB_OUTPUT"
 
   build-backend:
-    name: Build backend image
+    name: Deploy / 02 build backend image
     needs: resolve-revisions
     permissions:
       contents: read
@@ -87,7 +87,7 @@ jobs:
       publish: true
 
   build-frontend:
-    name: Build frontend image
+    name: Deploy / 03 build frontend image
     needs: resolve-revisions
     permissions:
       contents: read
@@ -100,7 +100,7 @@ jobs:
       VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
 
   assemble-release:
-    name: Assemble release manifest
+    name: Deploy / 04 assemble manifest
     needs:
       - resolve-revisions
       - build-backend
@@ -178,7 +178,7 @@ jobs:
           retention-days: 30
 
   deploy-staging:
-    name: Deploy release to staging
+    name: Deploy / 05 deploy staging
     needs:
       - resolve-revisions
       - assemble-release
@@ -271,7 +271,7 @@ jobs:
           rm -f "$key_file" "$known_hosts_file"
 
   staging-smoke:
-    name: Run staging smoke checks
+    name: Deploy / 06 staging smoke
     needs:
       - resolve-revisions
       - deploy-staging
@@ -307,7 +307,7 @@ jobs:
           done
 
   staging-e2e:
-    name: Run staging end-to-end tests
+    name: Deploy / 07 staging E2E
     needs:
       - resolve-revisions
       - staging-smoke
@@ -366,7 +366,7 @@ jobs:
         run: bash scripts/ci/run-gate.sh --group testing CD_E2E_CROSS_BROWSER "跨浏览器冒烟测试" -- npm run test:e2e:all -- e2e/smoke.spec.ts --grep @cross-browser
 
   staging-lighthouse:
-    name: Run staging Lighthouse audit
+    name: Deploy / 08 staging Lighthouse
     needs:
       - resolve-revisions
       - staging-smoke
@@ -393,7 +393,7 @@ jobs:
           configPath: .github/lighthouse-budget.json
 
   rollback-staging-on-smoke-failure:
-    name: Roll back staging after smoke failure
+    name: Deploy / 09 rollback on failure
     needs:
       - resolve-revisions
       - assemble-release

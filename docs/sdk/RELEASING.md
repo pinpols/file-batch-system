@@ -2,7 +2,7 @@
 
 多语言 BYO Worker SDK(Java / Python / TypeScript / Go / Rust)的对外发布流程、所需凭据、以及**首次发布前必须替换的占位命名**。
 
-> 现状:发布**管线已搭好**(`.github/workflows/sdk-release-validation.yml` 全 5 语言 conformance gate → breaking-change gate → package+smoke → supply-chain → gated publish;`sdk-python-publish.yml` 单独的 PyPI 通道)。Java groupId 已是真实命名空间 `io.github.pinpols.batch`,**仅 TypeScript 包名 `@batch/worker-sdk` 仍是占位**(registry 不接受未注册的 scope);且各 registry 凭据需仓库管理员配 secrets。本文件列清"从占位到真发"的待办。
+> 现状:发布**管线已搭好**(`.github/workflows/sdk-release-validation.yml` 全 5 语言 conformance gate → breaking-change gate → package+smoke → supply-chain → gated publish,含 `sdk-python-v*.*.*` tag 触发的 PyPI 通道)。Java groupId 已是真实命名空间 `io.github.pinpols.batch`,**仅 TypeScript 包名 `@batch/worker-sdk` 仍是占位**(registry 不接受未注册的 scope);且各 registry 凭据需仓库管理员配 secrets。本文件列清"从占位到真发"的待办。
 
 ---
 
@@ -23,7 +23,7 @@
 ### 0.2 注册 registry 账号 + 命名空间所有权
 
 - **Maven Central**:在 [Sonatype Central Portal](https://central.sonatype.com/) 注册并**验证 namespace 所有权**(`io.yourorg` 需 DNS TXT 或 GitHub 验证)。生成 Portal token(user token)。
-- **PyPI**:推荐 **Trusted Publishing(OIDC)**——在 PyPI 项目 Settings → Publishing 里把本仓库 + workflow(`sdk-release-validation.yml` 的 `publish-pypi` job / `sdk-python-publish.yml`)加为可信发布者,**无需 token**。
+- **PyPI**:推荐 **Trusted Publishing(OIDC)**——在 PyPI 项目 Settings → Publishing 里把本仓库 + workflow(`sdk-release-validation.yml` 的 `publish-pypi` job)加为可信发布者,**无需 token**。
 - **npm**:创建 org `@yourorg`,生成 **automation** access token(可发 scoped 包)。
 - **crates.io**:登录获取 API token(`cargo login`)。
 - **Go**:无 registry——发布 = 打 git tag,`proxy.golang.org` 首次 `go get` 自动抓取。
@@ -68,7 +68,7 @@
 
 **演练(不真发)**:`workflow_dispatch` 手动触发,`dry-run` 默认 `true`——只跑校验 + package/smoke,所有 publish job 被 skip。验证管线绿了再建 Release 真发。
 
-Python 也可走独立的 `sdk-python-publish.yml`(tag `sdk-python-v*.*.*` 触发;`workflow_dispatch` + `dry-run` 上传 TestPyPI)。
+Python 也可通过 `sdk-release-validation.yml` 的 tag `sdk-python-v*.*.*` 触发发布(或手动 `workflow_dispatch`)。
 
 ---
 
@@ -77,7 +77,7 @@ Python 也可走独立的 `sdk-python-publish.yml`(tag `sdk-python-v*.*.*` 触�
 | 语言 | 产物 | 发布机制 | gated job |
 |---|---|---|---|
 | **Java** | jar + sources + javadoc + 签名 | `mvn -Prelease deploy` → central-publishing-maven-plugin 上传 Central(`autoPublish=false`,控制台人工确认) | `publish-maven` |
-| **Python** | wheel + sdist | `gh-action-pypi-publish`(Trusted Publishing/OIDC) | `publish-pypi` / `sdk-python-publish.yml` |
+| **Python** | wheel + sdist | `gh-action-pypi-publish`(Trusted Publishing/OIDC) | `publish-pypi` (`sdk-release-validation.yml`) |
 | **TypeScript** | npm tarball | `npm publish --provenance --access restricted` | `publish-npm` |
 | **Rust** | `.crate` | `cargo publish` | `publish-crates` |
 | **Go** | 无(tag-based) | 打 git tag,proxy 自动抓 | `publish-go`(仅留痕) |
@@ -124,7 +124,7 @@ mvn -pl sdk/java/core -am -DskipTests -Prelease -Dgpg.skip=true package
 ## 5. 关联
 
 - `.github/workflows/sdk-release-validation.yml` —— 主发布管线
-- `.github/workflows/sdk-python-publish.yml` —— Python 独立 PyPI 通道
+- `.github/workflows/sdk-release-validation.yml` —— 全 5 语言发布校验与 PyPI/npm/Maven/crates 通道
 - `.github/workflows/sdk-contract-parity.yml` —— per-PR 契约不漂移门禁
 - `docs/sdk/byo-conformance-contract.md` —— 跨语言契约
 - `docs/sdk/wire-protocol.md` —— 协议权威(§A schema / §B 错误 / §C 重试)

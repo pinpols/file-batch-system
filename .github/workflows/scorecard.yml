@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   scorecard:
-    name: scorecard-report
+    name: Supply chain / OpenSSF scorecard
     if: vars.CI_ENABLE_SCORECARD != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20

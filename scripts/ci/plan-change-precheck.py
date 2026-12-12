@@ -146,15 +146,15 @@ def pr_jobs(files: list[str], result: dict[str, object], modules: list[str]) -> 
         & {"java", "maven", "sql", "database", "api", "tests", "config", "unknown", "governance"}
     )
     if java_governance:
-        jobs.append(gate("PR tests / Java architecture and conventions", "Java/治理/数据/契约输入"))
+        jobs.append(gate("Unit & IT / 08 Java Arch & Conventions", "Java/治理/数据/契约输入"))
     if "java" in scopes or "maven" in scopes:
-        jobs.append(gate("PR checks / Java code quality", "Java 或构建输入变化"))
+        jobs.append(gate("Checks / 03 Java Quality", "Java 或构建输入变化"))
     if "sdk" in scopes:
         jobs.append(gate("SDK tests / consolidated report", "SDK 契约与传输"))
     if "docs" in scopes and not (scopes - {"docs"}):
-        jobs.append(gate("PR checks / policy and configuration", "文档治理门禁"))
+        jobs.append(gate("Checks / 01 Policy & Config", "文档治理门禁"))
     else:
-        jobs.append(gate("PR checks / policy and configuration", "策略、脚本、配置与契约门禁"))
+        jobs.append(gate("Checks / 01 Policy & Config", "策略、脚本、配置与契约门禁"))
     if "api" in scopes:
         jobs.append(gate("pr-gate contract jobs", "OpenAPI/前端契约同步"))
     if modules:
