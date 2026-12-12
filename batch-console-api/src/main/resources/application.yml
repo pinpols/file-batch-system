@@ -244,6 +244,13 @@ batch:
         token-bytes: ${BATCH_CONSOLE_AI_SHARE_TOKEN_BYTES:32}
       # 领域/阻断关键词默认清单由 ConsoleAiProperties 维护，可按需通过
       # batch.console.ai.domain-keywords / batch.console.ai.blocked-keywords 覆盖（不含密钥）
+      diagnosis:
+        # 诊断候选排序模型外发开关；默认严格关闭，仅在受控试点与验收通过后按需开启
+        ranking-enabled: ${BATCH_CONSOLE_AI_DIAGNOSIS_RANKING_ENABLED:false}
+        max-concurrent-rankings: ${BATCH_CONSOLE_AI_DIAGNOSIS_MAX_CONCURRENT_RANKINGS:2}
+        ranking-timeout: ${BATCH_CONSOLE_AI_DIAGNOSIS_RANKING_TIMEOUT:8s}
+        circuit-breaker-failure-threshold: ${BATCH_CONSOLE_AI_DIAGNOSIS_CIRCUIT_BREAKER_FAILURE_THRESHOLD:3}
+        circuit-breaker-open-duration: ${BATCH_CONSOLE_AI_DIAGNOSIS_CIRCUIT_BREAKER_OPEN_DURATION:60s}
       cost:
         monthly-budget-usd: ${BATCH_CONSOLE_AI_COST_MONTHLY_BUDGET_USD:0}
         reservation-margin: ${BATCH_CONSOLE_AI_COST_RESERVATION_MARGIN:1.25}

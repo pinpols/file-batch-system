@@ -13,9 +13,13 @@ import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
+import io.github.pinpols.batch.console.application.audit.diagnosis.ControlledDiagnosisOutboundGate;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultDiagnosisAuthorizationPort;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultDiagnosisFactCollector;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisAuthorizationPort;
@@ -33,6 +37,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.Diagnosi
 import io.github.pinpols.batch.console.domain.audit.diagnosis.port.DiagnosisRankingPort;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
+import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 
 @DisplayName("Console AI 诊断默认装配测试: 纯 Java 组件与只读编排器默认就绪且外发 fail-closed")
@@ -41,21 +46,78 @@ class ConsoleAiDiagnosisConfigurationTest {
     private static final Instant NOW = Instant.parse("2026-12-12T10:00:00Z");
 
     @Test
-    @DisplayName("默认装配提供无状态投影与校验组件, 且排序端口与外发门控均默认关闭")
+    @DisplayName("默认关闭排序开关时仍装配 fail-closed 排序适配器与外发门控")
     void shouldProvideFailClosedRankingAdapterAndOutboundGateByDefault() {
         ConsoleAiDiagnosisConfiguration configuration = new ConsoleAiDiagnosisConfiguration();
+        ConsoleAiProperties defaults = new ConsoleAiProperties();
+        ObjectProvider<ConsoleAiProperties> propertiesProvider = providerOf(defaults);
+        ObjectProvider<ConsoleAiClients> aiClientsProvider = providerOf(null);
+        ObjectProvider<ChatClient> chatClientProvider = providerOf(null);
+        ObjectProvider<ObjectMapper> objectMapperProvider = objectMapperProviderOf(new ObjectMapper());
+        ObjectProvider<Clock> clockProvider = clockProviderOf(Clock.fixed(NOW, ZoneOffset.UTC));
 
         assertThat(configuration.diagnosisProjectionBuilder()).isNotNull();
         assertThat(configuration.diagnosisRankingValidator()).isNotNull();
 
-        DiagnosisRankingPort port = configuration.diagnosisRankingPort();
+        DiagnosisRankingPort port = configuration.diagnosisRankingPort(
+                propertiesProvider, aiClientsProvider, chatClientProvider, objectMapperProvider);
         assertThat(port).isInstanceOf(DisabledDiagnosisRankingAdapter.class);
-        assertThat(port.rank(new RedactedDiagnosisProjection(
-                        "1", DiagnosisScenario.JOB_STUCK, "S1", List.of(), List.of(), List.of(), List.of())))
-                .isEmpty();
+        RedactedDiagnosisProjection projection = new RedactedDiagnosisProjection(
+                "1", DiagnosisScenario.JOB_STUCK, "S1", List.of(), List.of(), List.of(), List.of());
+        assertThat(port.rank(projection)).isEmpty();
 
-        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate();
+        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(propertiesProvider, clockProvider);
         assertThat(gate).isInstanceOf(FailClosedDiagnosisOutboundGate.class);
+    }
+
+    @Test
+    @DisplayName("开启排序开关但缺少 ChatClient 时仍安全回退至 DisabledDiagnosisRankingAdapter")
+    void shouldFallbackToDisabledAdapterWhenRankingEnabledWithoutChatClient() {
+        ConsoleAiDiagnosisConfiguration configuration = new ConsoleAiDiagnosisConfiguration();
+        ConsoleAiProperties enabled = new ConsoleAiProperties();
+        enabled.getDiagnosis().setRankingEnabled(true);
+        ObjectProvider<ConsoleAiProperties> propertiesProvider = providerOf(enabled);
+        ObjectProvider<ConsoleAiClients> aiClientsProvider = providerOf(null);
+        ObjectProvider<ChatClient> chatClientProvider = providerOf(null);
+        ObjectProvider<ObjectMapper> objectMapperProvider = objectMapperProviderOf(new ObjectMapper());
+        ObjectProvider<Clock> clockProvider = clockProviderOf(Clock.fixed(NOW, ZoneOffset.UTC));
+
+        DiagnosisRankingPort port = configuration.diagnosisRankingPort(
+                propertiesProvider, aiClientsProvider, chatClientProvider, objectMapperProvider);
+        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(propertiesProvider, clockProvider);
+
+        assertThat(port).isInstanceOf(DisabledDiagnosisRankingAdapter.class);
+        assertThat(gate).isInstanceOf(ControlledDiagnosisOutboundGate.class);
+    }
+
+    @Test
+    @DisplayName("开启排序开关且主模型客户端就绪时装配受控 SpringAiDiagnosisRankingAdapter 与受控门控")
+    void shouldAssembleControlledAdapterAndGateWhenRankingEnabledAndChatClientAvailable() throws Exception {
+        ConsoleAiDiagnosisConfiguration configuration = new ConsoleAiDiagnosisConfiguration();
+        ConsoleAiProperties enabled = new ConsoleAiProperties();
+        enabled.getDiagnosis().setRankingEnabled(true);
+        ChatClient chatClient = mock(ChatClient.class);
+        ConsoleAiClients.ProviderClient primary = new ConsoleAiClients.ProviderClient("anthropic", chatClient);
+        ConsoleAiClients clients = new ConsoleAiClients(primary, null);
+
+        ObjectProvider<ConsoleAiProperties> propertiesProvider = providerOf(enabled);
+        ObjectProvider<ConsoleAiClients> aiClientsProvider = providerOf(clients);
+        ObjectProvider<ChatClient> chatClientProvider = providerOf(null);
+        ObjectProvider<ObjectMapper> objectMapperProvider = objectMapperProviderOf(new ObjectMapper());
+        ObjectProvider<Clock> clockProvider = clockProviderOf(Clock.fixed(NOW, ZoneOffset.UTC));
+
+        DiagnosisRankingPort port = configuration.diagnosisRankingPort(
+                propertiesProvider, aiClientsProvider, chatClientProvider, objectMapperProvider);
+        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(propertiesProvider, clockProvider);
+
+        try {
+            assertThat(port).isInstanceOf(SpringAiDiagnosisRankingAdapter.class);
+            assertThat(gate).isInstanceOf(ControlledDiagnosisOutboundGate.class);
+        } finally {
+            if (port instanceof AutoCloseable closeable) {
+                closeable.close();
+            }
+        }
     }
 
     @Test
@@ -63,29 +125,35 @@ class ConsoleAiDiagnosisConfigurationTest {
     void shouldAssembleReadOnlyOrchestratorWithNullSafeDefaults() {
         ConsoleAiDiagnosisConfiguration configuration = new ConsoleAiDiagnosisConfiguration();
         ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
-        when(queryService.jobInstance("tenant-a", 1001L))
-                .thenReturn(ConsoleJobInstanceResponse.builder()
-                        .id(1001L)
-                        .tenantId("tenant-a")
-                        .jobCode("SETTLE_DAILY")
-                        .instanceStatus("FAILED")
-                        .build());
+        ConsoleJobInstanceResponse instanceResponse = ConsoleJobInstanceResponse.builder()
+                .id(1001L)
+                .tenantId("tenant-a")
+                .jobCode("SETTLE_DAILY")
+                .instanceStatus("FAILED")
+                .build();
+        when(queryService.jobInstance("tenant-a", 1001L)).thenReturn(instanceResponse);
 
         ObjectProvider<ConsoleQueryApplicationService> queryProvider = providerOf(queryService);
         ObjectProvider<ConsoleClusterDiagnosticService> clusterProvider = providerOf(null);
         ObjectProvider<Clock> clockProvider = clockProviderOf(Clock.fixed(NOW, ZoneOffset.UTC));
+        ObjectProvider<ConsoleAiProperties> propertiesProvider = providerOf(new ConsoleAiProperties());
+        ObjectProvider<ConsoleAiClients> aiClientsProvider = providerOf(null);
+        ObjectProvider<ChatClient> chatClientProvider = providerOf(null);
+        ObjectProvider<ObjectMapper> objectMapperProvider = objectMapperProviderOf(new ObjectMapper());
 
         DiagnosisRuleEvaluator ruleEvaluator = configuration.diagnosisRuleEvaluator();
         DiagnosisKnowledgeMatcher knowledgeMatcher = configuration.diagnosisKnowledgeMatcher();
         DiagnosisAuthorizationPort authPort = configuration.diagnosisAuthorizationPort(queryProvider);
         DiagnosisFactCollector collector =
                 configuration.diagnosisFactCollector(queryProvider, clusterProvider, clockProvider);
-        DiagnosisOutboundGate outboundGate = configuration.diagnosisOutboundGate();
+        DiagnosisOutboundGate outboundGate = configuration.diagnosisOutboundGate(propertiesProvider, clockProvider);
+        DiagnosisRankingPort rankingPort = configuration.diagnosisRankingPort(
+                propertiesProvider, aiClientsProvider, chatClientProvider, objectMapperProvider);
         ConsoleAiDiagnosisConfiguration.DiagnosisKernelComponents kernel = configuration.diagnosisKernelComponents(
                 ruleEvaluator,
                 knowledgeMatcher,
                 configuration.diagnosisProjectionBuilder(),
-                configuration.diagnosisRankingPort(),
+                rankingPort,
                 configuration.diagnosisRankingValidator());
         ConsoleAiDiagnosisOrchestrator orchestrator =
                 configuration.consoleAiDiagnosisOrchestrator(authPort, collector, outboundGate, kernel, clockProvider);
@@ -93,14 +161,15 @@ class ConsoleAiDiagnosisConfigurationTest {
         assertThat(authPort).isInstanceOf(DefaultDiagnosisAuthorizationPort.class);
         assertThat(collector).isInstanceOf(DefaultDiagnosisFactCollector.class);
 
-        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(new DiagnosisRequest(
+        DiagnosisRequest request = new DiagnosisRequest(
                 "tenant-a",
                 "auditor-1",
                 Set.of("ROLE_AUDITOR"),
                 DiagnosisScenario.JOB_FAILED,
                 DiagnosisTargetType.JOB_INSTANCE,
                 1001L,
-                NOW));
+                NOW);
+        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(request);
 
         assertThat(outcome.snapshot()).isNotNull();
         assertThat(outcome.snapshot().facts()).isNotEmpty();
@@ -120,6 +189,13 @@ class ConsoleAiDiagnosisConfigurationTest {
     private static ObjectProvider<Clock> clockProviderOf(Clock clock) {
         ObjectProvider<Clock> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable(any())).thenReturn(clock);
+        return provider;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ObjectProvider<ObjectMapper> objectMapperProviderOf(ObjectMapper mapper) {
+        ObjectProvider<ObjectMapper> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable(any())).thenReturn(mapper);
         return provider;
     }
 }

@@ -1,0 +1,174 @@
+package io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.client.ChatClient;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.AllowedCheck;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFinding;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.ModelRankingResult;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RankedCheckItem;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RedactedDiagnosisProjection;
+
+@DisplayName("受控 Spring AI 诊断排序适配器测试: 严格 JSON 解析、超时取消与异常安全降级")
+class SpringAiDiagnosisRankingAdapterTest {
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Test
+    @DisplayName("模型返回合法 JSON 时解析为 ModelRankingResult 且仅发起单次模型调用")
+    void shouldParseValidJsonResponseIntoModelRankingResult() {
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        String jsonPayload = """
+                {
+                  "rankedChecks": [
+                    {
+                      "checkId": "C2",
+                      "reason": "outbox backlog directly explains stuck dispatch",
+                      "evidenceRefs": ["F1", "E1"]
+                    },
+                    {
+                      "checkId": "C1",
+                      "reason": "secondary route verification",
+                      "evidenceRefs": ["E1"]
+                    }
+                  ]
+                }
+                """;
+        when(responseSpec.content()).thenReturn(jsonPayload);
+
+        try (SpringAiDiagnosisRankingAdapter adapter =
+                new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, Duration.ofSeconds(2))) {
+            Optional<ModelRankingResult> result = adapter.rank(sampleProjection());
+
+            assertThat(result).isPresent();
+            ModelRankingResult ranking = result.get();
+            assertThat(ranking.snapshotRef()).isEqualTo("S1");
+            assertThat(ranking.orderedChecks())
+                    .containsExactly(
+                            new RankedCheckItem("C2", List.of("F1", "E1")), new RankedCheckItem("C1", List.of("E1")));
+            verify(chatClient, times(1)).prompt();
+            verify(requestSpec, times(1)).call();
+        }
+    }
+
+    @Test
+    @DisplayName("模型返回非法 JSON 或空排序列表时安全返回 empty 且不抛异常")
+    void shouldReturnEmptyWhenModelReturnsInvalidJsonOrEmptyList() {
+        ChatClient invalidJsonClient = mockClientReturning("not a json payload");
+        ChatClient emptyListClient = mockClientReturning("{\"rankedChecks\":[]}");
+        ChatClient blankCheckIdClient = mockClientReturning(
+                "{\"rankedChecks\":[{\"checkId\":\" \",\"reason\":\"x\",\"evidenceRefs\":[\"E1\"]}]}");
+
+        try (SpringAiDiagnosisRankingAdapter invalidAdapter =
+                        new SpringAiDiagnosisRankingAdapter(invalidJsonClient, objectMapper, Duration.ofSeconds(2));
+                SpringAiDiagnosisRankingAdapter emptyAdapter =
+                        new SpringAiDiagnosisRankingAdapter(emptyListClient, objectMapper, Duration.ofSeconds(2));
+                SpringAiDiagnosisRankingAdapter blankIdAdapter =
+                        new SpringAiDiagnosisRankingAdapter(blankCheckIdClient, objectMapper, Duration.ofSeconds(2))) {
+            assertThat(invalidAdapter.rank(sampleProjection())).isEmpty();
+            assertThat(emptyAdapter.rank(sampleProjection())).isEmpty();
+            assertThat(blankIdAdapter.rank(sampleProjection())).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("模型调用超过硬超时时立即取消并安全返回 empty")
+    void shouldReturnEmptyWhenModelCallTimesOut() {
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        CountDownLatch blocker = new CountDownLatch(1);
+
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenAnswer(invocation -> {
+            blocker.await(5, TimeUnit.SECONDS);
+            return "{\"rankedChecks\":[{\"checkId\":\"C1\",\"reason\":\"late\",\"evidenceRefs\":[\"E1\"]}]}";
+        });
+
+        try (SpringAiDiagnosisRankingAdapter adapter =
+                new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, Duration.ofMillis(120))) {
+            Optional<ModelRankingResult> result = adapter.rank(sampleProjection());
+
+            assertThat(result).isEmpty();
+        } finally {
+            blocker.countDown();
+        }
+    }
+
+    @Test
+    @DisplayName("模型调用抛出网络或运行时异常时安全捕获并返回 empty")
+    void shouldReturnEmptyWhenModelCallThrowsRuntimeException() {
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenThrow(new IllegalStateException("upstream connection reset"));
+
+        try (SpringAiDiagnosisRankingAdapter adapter =
+                new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, Duration.ofSeconds(2))) {
+            Optional<ModelRankingResult> result = adapter.rank(sampleProjection());
+
+            assertThat(result).isEmpty();
+        }
+    }
+
+    private static ChatClient mockClientReturning(String content) {
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenReturn(content);
+        return chatClient;
+    }
+
+    private static RedactedDiagnosisProjection sampleProjection() {
+        RedactedDiagnosisProjection.ProjectedFact fact =
+                new RedactedDiagnosisProjection.ProjectedFact("E1", "GROUP_ONLINE", FactAvailability.KNOWN, "0");
+        EvidenceFinding finding = new EvidenceFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true);
+        AllowedCheck check1 = new AllowedCheck("C1", "CHECK_ELIGIBLE_ROUTES", List.of("E1"), false);
+        AllowedCheck check2 = new AllowedCheck("C2", "CHECK_OUTBOX_BACKLOG", List.of("F1"), false);
+        return new RedactedDiagnosisProjection(
+                "1",
+                DiagnosisScenario.JOB_STUCK,
+                "S1",
+                List.of(fact),
+                List.of(finding),
+                List.of(check1, check2),
+                List.of("KB-001"));
+    }
+}

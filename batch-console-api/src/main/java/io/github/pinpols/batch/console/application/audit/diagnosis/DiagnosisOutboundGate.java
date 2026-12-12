@@ -24,6 +24,12 @@ public interface DiagnosisOutboundGate {
     interface OutboundPermit extends AutoCloseable {
         OutboundPermit NOOP = () -> {};
 
+        /** 标记本次受控外发调用成功，供门控重置连续失败计数与熔断状态。 */
+        default void recordSuccess() {}
+
+        /** 标记本次受控外发调用失败，供门控累计失败并在达阈值时打开熔断器。 */
+        default void recordFailure() {}
+
         @Override
         void close();
     }

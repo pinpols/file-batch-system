@@ -1,13 +1,18 @@
 package io.github.pinpols.batch.console.config;
 
 import java.time.Clock;
+import java.time.Duration;
 
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
+import io.github.pinpols.batch.console.application.audit.diagnosis.ControlledDiagnosisOutboundGate;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultConsoleAiDiagnosisOrchestrator;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultDiagnosisAuthorizationPort;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultDiagnosisFactCollector;
@@ -26,6 +31,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisProj
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
+import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
 
 /**
  * Console AI 诊断 Harness 默认装配配置。
@@ -47,8 +53,22 @@ public class ConsoleAiDiagnosisConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(DiagnosisRankingPort.class)
-    public DiagnosisRankingPort diagnosisRankingPort() {
-        return new DisabledDiagnosisRankingAdapter();
+    public DiagnosisRankingPort diagnosisRankingPort(
+            ObjectProvider<ConsoleAiProperties> propertiesProvider,
+            ObjectProvider<ConsoleAiClients> aiClientsProvider,
+            ObjectProvider<ChatClient> chatClientProvider,
+            ObjectProvider<ObjectMapper> objectMapperProvider) {
+        ConsoleAiProperties properties = propertiesProvider.getIfAvailable();
+        if (properties == null || !properties.getDiagnosis().isRankingEnabled()) {
+            return new DisabledDiagnosisRankingAdapter();
+        }
+        ChatClient chatClient = resolveRankingChatClient(aiClientsProvider, chatClientProvider);
+        if (chatClient == null) {
+            return new DisabledDiagnosisRankingAdapter();
+        }
+        ObjectMapper objectMapper = objectMapperProvider.getIfAvailable(ObjectMapper::new);
+        Duration rankingTimeout = properties.getDiagnosis().getRankingTimeout();
+        return new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, rankingTimeout);
     }
 
     @Bean
@@ -82,8 +102,23 @@ public class ConsoleAiDiagnosisConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(DiagnosisOutboundGate.class)
-    public DiagnosisOutboundGate diagnosisOutboundGate() {
-        return new FailClosedDiagnosisOutboundGate();
+    public DiagnosisOutboundGate diagnosisOutboundGate(
+            ObjectProvider<ConsoleAiProperties> propertiesProvider, ObjectProvider<Clock> clockProvider) {
+        ConsoleAiProperties properties = propertiesProvider.getIfAvailable();
+        if (properties == null || !properties.getDiagnosis().isRankingEnabled()) {
+            return new FailClosedDiagnosisOutboundGate();
+        }
+        Clock clock = clockProvider.getIfAvailable(Clock::systemUTC);
+        return new ControlledDiagnosisOutboundGate(properties.getDiagnosis(), clock);
+    }
+
+    private static ChatClient resolveRankingChatClient(
+            ObjectProvider<ConsoleAiClients> aiClientsProvider, ObjectProvider<ChatClient> chatClientProvider) {
+        ConsoleAiClients clients = aiClientsProvider.getIfAvailable();
+        if (clients != null && clients.primary() != null && clients.primary().client() != null) {
+            return clients.primary().client();
+        }
+        return chatClientProvider.getIfAvailable();
     }
 
     @Bean

@@ -87,7 +87,7 @@
 | AI-SEC-11 | P1 | 待验 | 审计与运维核对出域记录、最小留存与删除，禁止审计正文二次泄露 |
 | AI-SEC-12 | P1 | 待验 | 平台核对供应商数据处理、留存、区域、出口白名单及备用路径，未批准禁止转发 |
 | AI-REL-01 | P0 | 待做 | 调度、Console 与报表维护者验证关闭 AI 后启动、运行、诊断、分析及出数独立可用，明确 ADR-045 启动条件 |
-| AI-REL-02 | P0 | 待做 | 平台限制 AI 并发和资源占用，验证慢调用、饱和与熔断不阻塞业务，关联 H03 |
+| AI-REL-02 | P0 | 已落地（单测验证，待压测对照） | 已落地 `ControlledDiagnosisOutboundGate` 非阻塞并发限流（`maxConcurrentRankings`）+ 连续失败熔断器 + 硬超时（`rankingTimeout`）与自动回退模板，覆盖单测；剩余真实负载压测对照 |
 | AI-REL-03 | P0 | 待做 | 测试、值班与交付负责人按 §4.6 对照报表、文件、回执及 SLO，关闭解释并演练恢复，关联 H04 |
 
 ### 诊断 Harness 交付顺序
@@ -100,7 +100,7 @@
 |---|---|---|---|
 | AI-H01 | P0 | 已落地（待真实环境联测） | 已落地 `DefaultDiagnosisAuthorizationPort`（ADMIN/AUDITOR 深度诊断分级）、`DefaultDiagnosisFactCollector`（缺测不填零）、`FailClosedDiagnosisOutboundGate` 与 `GET /api/console/ops/job-instances/{instanceId}/diagnosis-harness` 只读入口及单测；剩余真实双租户环境联测 |
 | AI-H02 | P0 | ✅ 已完成（#1576） | 已随 #1576 落地 `DefaultDiagnosisRuleEvaluator`、`BuiltInDiagnosisKnowledgeCatalog`（14 条）与 `test-data/ai-diagnosis/golden-cases-v1.json` 首批 46 例离线评测（51/51 + ArchUnit 4/4 PASS），并已装配至 `ConsoleAiDiagnosisConfiguration` |
-| AI-H03 | P1 | 待做 | 配对前端先展示事实，可选检查项排序默认关，校验后展示并验证降级 |
+| AI-H03 | P1 | 已落地（默认关闭，待试点盲评） | 已落地 `ConsoleAiProperties.Diagnosis`（默认 `rankingEnabled=false`）、`ControlledDiagnosisOutboundGate`（并发信号量 + 连续失败熔断与冷却恢复）与 `SpringAiDiagnosisRankingAdapter`（仅传脱敏投影、硬超时、非法 JSON/异常自动回退模板），配对前端 PR #480 已接入可选「AI 辅助排序」与局部降级 |
 | AI-H04 | P1 | 待授权样本与预算 | 固定事实和知识版本盲评模板与模型排序，按取数、规则、知识匹配、模型排序追踪误判并补回归。结合并发对照、成本核对和回退演练决定是否启用 |
 | AI-H05 | P2 | 未立项 | 获批后按工作流、文件与 DQ 场景补足 60 例，后续场景按收益分别决策 |
 
