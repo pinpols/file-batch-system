@@ -13,7 +13,7 @@ public record RedactedDiagnosisProjection(
         DiagnosisScenario scenario,
         String snapshotRef,
         List<ProjectedFact> facts,
-        List<DiagnosisFinding> findings,
+        List<EvidenceFinding> findings,
         List<AllowedCheck> allowedChecks,
         List<String> matchedKnowledgeRefs) {
 

@@ -12,7 +12,7 @@ public record EvidenceSnapshot(
         Instant collectedAt,
         Instant validUntil,
         List<EvidenceFact> facts,
-        List<DiagnosisFinding> findings,
+        List<EvidenceFinding> findings,
         List<AllowedCheck> allowedChecks) {
 
     public static final String CURRENT_SCHEMA_VERSION = "1";

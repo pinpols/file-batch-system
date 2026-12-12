@@ -14,11 +14,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.AllowedCheck;
-import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFinding;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisOutcome;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFact;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFinding;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.ModelRankingResult;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RankedCheckItem;
@@ -129,7 +129,7 @@ class DefaultConsoleAiDiagnosisOrchestratorTest {
                                 NOW.plusSeconds(60))),
                         false),
                 (scenario, facts, now) -> new DiagnosisRuleEvaluator.RuleEvaluationOutcome(
-                        List.of(new DiagnosisFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true)),
+                        List.of(new EvidenceFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true)),
                         List.of(check1, check2)),
                 new DefaultDiagnosisKnowledgeMatcher(List.of()),
                 new DiagnosisProjectionBuilder(),

@@ -6,8 +6,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import io.github.pinpols.batch.common.utils.EmptyValues;
-import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFinding;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFinding;
 
 /**
  * 基于已审核条目清单的本地确定性知识匹配器。
@@ -23,13 +23,13 @@ public final class DefaultDiagnosisKnowledgeMatcher implements DiagnosisKnowledg
     }
 
     @Override
-    public List<KnowledgeApplicabilityEntry> match(DiagnosisScenario scenario, List<DiagnosisFinding> findings) {
+    public List<KnowledgeApplicabilityEntry> match(DiagnosisScenario scenario, List<EvidenceFinding> findings) {
         Objects.requireNonNull(scenario, "scenario must not be null");
         Set<String> confirmedCodes = findings == null
                 ? Set.of()
                 : findings.stream()
-                        .filter(DiagnosisFinding::confirmed)
-                        .map(DiagnosisFinding::code)
+                        .filter(EvidenceFinding::confirmed)
+                        .map(EvidenceFinding::code)
                         .collect(Collectors.toSet());
         return entries.stream()
                 .filter(entry -> entry.scenario() == scenario)

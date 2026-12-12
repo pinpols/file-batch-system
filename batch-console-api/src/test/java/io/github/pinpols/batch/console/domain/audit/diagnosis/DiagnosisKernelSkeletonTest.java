@@ -10,10 +10,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.AllowedCheck;
-import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFinding;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisValidationResult;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFact;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFinding;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceSnapshot;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.ModelRankingResult;
@@ -67,7 +67,7 @@ class DiagnosisKernelSkeletonTest {
                                 COLLECTED_AT,
                                 COLLECTED_AT,
                                 VALID_UNTIL)),
-                List.of(new DiagnosisFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true)),
+                List.of(new EvidenceFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true)),
                 List.of(new AllowedCheck("C1", "CHECK_ELIGIBLE_ROUTES", List.of("F1", "E1"), false)));
 
         RedactedDiagnosisProjection projection = new DiagnosisProjectionBuilder().build(snapshot, List.of("KB-07-01"));
@@ -98,7 +98,7 @@ class DiagnosisKernelSkeletonTest {
 
         List<KnowledgeApplicabilityEntry> withoutSharedPool = matcher.match(
                 DiagnosisScenario.JOB_STUCK,
-                List.of(new DiagnosisFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true)));
+                List.of(new EvidenceFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true)));
         assertThat(withoutSharedPool)
                 .extracting(KnowledgeApplicabilityEntry::entryId)
                 .containsExactly("KB-07-NO-WORKER");
@@ -106,8 +106,8 @@ class DiagnosisKernelSkeletonTest {
         List<KnowledgeApplicabilityEntry> withSharedPool = matcher.match(
                 DiagnosisScenario.JOB_STUCK,
                 List.of(
-                        new DiagnosisFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true),
-                        new DiagnosisFinding("F2", "SHARED_POOL_FALLBACK_AVAILABLE", List.of("E3"), true)));
+                        new EvidenceFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true),
+                        new EvidenceFinding("F2", "SHARED_POOL_FALLBACK_AVAILABLE", List.of("E3"), true)));
         assertThat(withSharedPool).isEmpty();
     }
 
@@ -142,7 +142,7 @@ class DiagnosisKernelSkeletonTest {
                                 COLLECTED_AT,
                                 COLLECTED_AT,
                                 VALID_UNTIL)),
-                List.of(new DiagnosisFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true)),
+                List.of(new EvidenceFinding("F1", "NO_ONLINE_WORKER_FOR_GROUP", List.of("E1"), true)),
                 List.of(mandatory, optional1, optional2));
 
         DiagnosisRankingValidator validator = new DiagnosisRankingValidator();

@@ -10,9 +10,9 @@ import java.util.Set;
 
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.AllowedCheck;
-import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFinding;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisValidationResult;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFact;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFinding;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceSnapshot;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.ModelRankingResult;
@@ -93,7 +93,7 @@ public final class DiagnosisRankingValidator {
                 refs.add(fact.id());
             }
         }
-        for (DiagnosisFinding finding : snapshot.findings()) {
+        for (EvidenceFinding finding : snapshot.findings()) {
             refs.add(finding.id());
         }
         return refs;
