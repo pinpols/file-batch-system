@@ -98,8 +98,8 @@
 
 | 批次 | 优先级 | 当前状态 | 下一步及退出条件 |
 |---|---|---|---|
-| AI-H01 | P0 | 骨架开发中，业务接入待验 | 对齐深度诊断与工具的角色、租户及对象权限，完成失败/卡住事实投影，验证证据来源、时效、当前尝试和缺测反例 |
-| AI-H02 | P0 | 待做 | 固定证据契约和依赖边界，按[诊断数据与知识评测](console-ai-diagnostic-harness-2026-12-12.md#诊断数据与知识评测)复核根因与阻塞知识，在首批 46 例中覆盖适用与误判反例，建立模板基准 |
+| AI-H01 | P0 | 已落地（待真实环境联测） | 已落地 `DefaultDiagnosisAuthorizationPort`（ADMIN/AUDITOR 深度诊断分级）、`DefaultDiagnosisFactCollector`（缺测不填零）、`FailClosedDiagnosisOutboundGate` 与 `GET /api/console/ops/job-instances/{instanceId}/diagnosis-harness` 只读入口及单测；剩余真实双租户环境联测 |
+| AI-H02 | P0 | ✅ 已完成（#1576） | 已随 #1576 落地 `DefaultDiagnosisRuleEvaluator`、`BuiltInDiagnosisKnowledgeCatalog`（14 条）与 `test-data/ai-diagnosis/golden-cases-v1.json` 首批 46 例离线评测（51/51 + ArchUnit 4/4 PASS），并已装配至 `ConsoleAiDiagnosisConfiguration` |
 | AI-H03 | P1 | 待做 | 配对前端先展示事实，可选检查项排序默认关，校验后展示并验证降级 |
 | AI-H04 | P1 | 待授权样本与预算 | 固定事实和知识版本盲评模板与模型排序，按取数、规则、知识匹配、模型排序追踪误判并补回归。结合并发对照、成本核对和回退演练决定是否启用 |
 | AI-H05 | P2 | 未立项 | 获批后按工作流、文件与 DQ 场景补足 60 例，后续场景按收益分别决策 |

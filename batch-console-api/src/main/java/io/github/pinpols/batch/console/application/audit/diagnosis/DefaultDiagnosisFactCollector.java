@@ -1,0 +1,464 @@
+package io.github.pinpols.batch.console.application.audit.diagnosis;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+import org.springframework.beans.factory.ObjectProvider;
+
+import io.github.pinpols.batch.common.model.PageResponse;
+import io.github.pinpols.batch.common.utils.EmptyValues;
+import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
+import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFactCodes;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFact;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
+import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
+import io.github.pinpols.batch.console.domain.job.application.contract.query.JobStepInstanceQueryRequest;
+import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
+import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobStepInstanceResponse;
+import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse;
+import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse.DiagnosisSummary;
+import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse.Finding;
+import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse.OutboxStatusCount;
+import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse.StatusCount;
+
+/**
+ * 默认单实例只读事实采集器（AI-H01）。
+ *
+ * <p>严格遵循以下采集契约：
+ *
+ * <ul>
+ *   <li>仅在认证租户范围内调用已有只读查询服务，不写业务状态、不透传原始异常栈或动态 Map。
+ *   <li>严格按 {@code allowedFieldScopes} 分层采数：缺少 {@link DiagnosisFieldScopes#CLUSTER_DEEP} 时绝不调用
+ *       {@link ConsoleClusterDiagnosticService}，并将深度字段显式标为 {@link FactAvailability#UNAUTHORIZED}。
+ *   <li>缺测或查询失败字段显式标为 {@link FactAvailability#NOT_COLLECTED} 且 {@code value=null}，绝不填 0。
+ * </ul>
+ */
+public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollector {
+
+    static final Duration DEFAULT_SNAPSHOT_TTL = Duration.ofSeconds(60);
+
+    private static final String SOURCE_JOB_INSTANCE = "job_instance";
+    private static final String SOURCE_JOB_STEP_INSTANCE = "job_step_instance";
+    private static final String SOURCE_CLUSTER_DIAGNOSTIC = "cluster_diagnostic";
+    private static final String SOURCE_DEPENDENCY_WAIT = "dependency_wait";
+
+    private static final int STEP_QUERY_LIMIT = 50;
+    private static final int PEER_ATTEMPT_QUERY_LIMIT = 20;
+
+    private static final Set<String> FAILED_STEP_STATUSES = Set.of("FAILED", "FAILED_DRY_RUN", "TERMINATED", "TIMEOUT");
+    private static final Set<String> FAILED_TASK_STATUSES = Set.of("FAILED", "FAILED_DRY_RUN");
+    private static final Set<String> PENDING_OUTBOX_STATUSES = Set.of("NEW", "PUBLISHING");
+    private static final Set<String> FAILED_OUTBOX_STATUSES = Set.of("FAILED", "GIVE_UP");
+    private static final Set<String> EXPIRED_LEASE_REASON_CODES = Set.of(
+            "RUNNING_TASK_HEARTBEAT_STALE", "WORKER_NOT_REGISTERED", "WORKER_NOT_AVAILABLE", "TASK_LEASE_EXPIRED");
+
+    private final ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider;
+    private final ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider;
+    private final Clock clock;
+
+    public DefaultDiagnosisFactCollector(
+            ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
+            ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider,
+            Clock clock) {
+        this.queryServiceProvider = queryServiceProvider;
+        this.clusterDiagnosticServiceProvider = clusterDiagnosticServiceProvider;
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+    }
+
+    @Override
+    public DiagnosisFactCollectionResult collect(DiagnosisRequest request, Set<String> allowedFieldScopes) {
+        Objects.requireNonNull(request, "request must not be null");
+        Set<String> effectiveScopes = allowedFieldScopes == null ? Set.of() : allowedFieldScopes;
+        Instant collectedAt = Instant.now(clock);
+        Instant validUntil = collectedAt.plus(DEFAULT_SNAPSHOT_TTL);
+        String snapshotRef = "S-" + request.targetId() + "-" + collectedAt.toEpochMilli();
+
+        FactAccumulator facts = new FactAccumulator(collectedAt, validUntil);
+        ConsoleQueryApplicationService queryService =
+                queryServiceProvider == null ? null : queryServiceProvider.getIfAvailable();
+
+        ConsoleJobInstanceResponse instance = fetchJobInstance(queryService, request, effectiveScopes);
+        StepFacts stepFacts = fetchStepFacts(queryService, request, effectiveScopes);
+        Boolean hasNewerAttempt = detectNewerAttempt(queryService, request, instance, effectiveScopes);
+
+        appendBasicFacts(facts, effectiveScopes, instance, stepFacts, hasNewerAttempt);
+
+        boolean clusterAuthorized = effectiveScopes.contains(DiagnosisFieldScopes.CLUSTER_DEEP);
+        ConsoleInstanceDiagnosisResponse clusterDiag =
+                clusterAuthorized ? fetchClusterDiagnosis(request.tenantId(), request.targetId()) : null;
+        appendClusterFacts(facts, clusterAuthorized, clusterDiag);
+
+        facts.addUnavailable(
+                DiagnosisFactCodes.UPSTREAM_UNMET_COUNT,
+                effectiveScopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE)
+                        ? FactAvailability.NOT_COLLECTED
+                        : FactAvailability.UNAUTHORIZED,
+                SOURCE_DEPENDENCY_WAIT);
+
+        boolean attemptConflict = isAttemptConflict(instance, hasNewerAttempt, clusterDiag);
+        return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), attemptConflict);
+    }
+
+    private ConsoleJobInstanceResponse fetchJobInstance(
+            ConsoleQueryApplicationService queryService, DiagnosisRequest request, Set<String> scopes) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE) || queryService == null) {
+            return null;
+        }
+        try {
+            ConsoleJobInstanceResponse instance = queryService.jobInstance(request.tenantId(), request.targetId());
+            if (instance == null || !request.tenantId().equals(instance.tenantId())) {
+                return null;
+            }
+            return instance;
+        } catch (RuntimeException ex) {
+            // 采集失败按缺测处理，不抛异常栈也不填 0。
+            return null;
+        }
+    }
+
+    private StepFacts fetchStepFacts(
+            ConsoleQueryApplicationService queryService, DiagnosisRequest request, Set<String> scopes) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE) || queryService == null) {
+            return StepFacts.EMPTY;
+        }
+        JobStepInstanceQueryRequest stepQuery = new JobStepInstanceQueryRequest();
+        stepQuery.setTenantId(request.tenantId());
+        stepQuery.setJobInstanceId(request.targetId());
+        stepQuery.setPageNo(1);
+        stepQuery.setPageSize(STEP_QUERY_LIMIT);
+        try {
+            PageResponse<ConsoleJobStepInstanceResponse> page = queryService.jobStepInstances(stepQuery);
+            if (page == null || EmptyValues.isEmpty(page.items())) {
+                return StepFacts.EMPTY;
+            }
+            return extractStepFacts(page.items());
+        } catch (RuntimeException ex) {
+            // 步骤查询异常按缺测处理，禁止透传异常栈。
+            return StepFacts.EMPTY;
+        }
+    }
+
+    private static StepFacts extractStepFacts(List<ConsoleJobStepInstanceResponse> steps) {
+        Integer maxAttemptNo = null;
+        String failedStepCode = null;
+        String errorCode = null;
+        for (ConsoleJobStepInstanceResponse step : steps) {
+            if (step == null) {
+                continue;
+            }
+            if (step.retryCount() != null) {
+                int candidateAttempt = step.retryCount() + 1;
+                if (maxAttemptNo == null || candidateAttempt > maxAttemptNo) {
+                    maxAttemptNo = candidateAttempt;
+                }
+            }
+            boolean isFailedStep =
+                    (EmptyValues.hasText(step.stepStatus()) && FAILED_STEP_STATUSES.contains(step.stepStatus()))
+                            || EmptyValues.hasText(step.errorCode());
+            if (isFailedStep) {
+                if (failedStepCode == null && EmptyValues.hasText(step.stepCode())) {
+                    failedStepCode = step.stepCode();
+                }
+                if (errorCode == null && EmptyValues.hasText(step.errorCode())) {
+                    errorCode = step.errorCode();
+                }
+            }
+        }
+        return new StepFacts(maxAttemptNo, failedStepCode, errorCode);
+    }
+
+    private Boolean detectNewerAttempt(
+            ConsoleQueryApplicationService queryService,
+            DiagnosisRequest request,
+            ConsoleJobInstanceResponse instance,
+            Set<String> scopes) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE)
+                || queryService == null
+                || instance == null
+                || EmptyValues.isBlank(instance.jobCode())
+                || instance.bizDate() == null) {
+            return null;
+        }
+        JobInstanceQueryRequest peerQuery = new JobInstanceQueryRequest();
+        peerQuery.setTenantId(request.tenantId());
+        peerQuery.setExactJobCode(instance.jobCode());
+        peerQuery.setBizDate(instance.bizDate().toString());
+        peerQuery.setPageNo(1);
+        peerQuery.setPageSize(PEER_ATTEMPT_QUERY_LIMIT);
+        try {
+            PageResponse<ConsoleJobInstanceResponse> page = queryService.jobInstances(peerQuery);
+            if (page == null) {
+                return null;
+            }
+            List<ConsoleJobInstanceResponse> peers = page.items();
+            if (EmptyValues.isEmpty(peers)) {
+                return Boolean.FALSE;
+            }
+            for (ConsoleJobInstanceResponse peer : peers) {
+                if (peer == null || !request.tenantId().equals(peer.tenantId())) {
+                    continue;
+                }
+                boolean isNewerId = peer.id() != null && peer.id() > request.targetId();
+                boolean isChildRetry = peer.parentInstanceId() != null && peer.parentInstanceId() == request.targetId();
+                if (isNewerId || isChildRetry) {
+                    return Boolean.TRUE;
+                }
+            }
+            return Boolean.FALSE;
+        } catch (RuntimeException ex) {
+            // 同业务日重试查询异常按缺测处理，不默认判定为 false。
+            return null;
+        }
+    }
+
+    private ConsoleInstanceDiagnosisResponse fetchClusterDiagnosis(String tenantId, long instanceId) {
+        ConsoleClusterDiagnosticService service =
+                clusterDiagnosticServiceProvider == null ? null : clusterDiagnosticServiceProvider.getIfAvailable();
+        if (service == null) {
+            return null;
+        }
+        try {
+            ConsoleInstanceDiagnosisResponse response = service.instanceDiagnosis(tenantId, instanceId);
+            if (response == null) {
+                return null;
+            }
+            if (EmptyValues.hasText(response.tenantId()) && !tenantId.equals(response.tenantId())) {
+                return null;
+            }
+            return response;
+        } catch (RuntimeException ex) {
+            // 深度诊断采集异常按缺测处理，绝不填 0 或泄露异常栈。
+            return null;
+        }
+    }
+
+    private static void appendBasicFacts(
+            FactAccumulator facts,
+            Set<String> scopes,
+            ConsoleJobInstanceResponse instance,
+            StepFacts stepFacts,
+            Boolean hasNewerAttempt) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE)) {
+            facts.addUnavailable(
+                    DiagnosisFactCodes.INSTANCE_STATUS, FactAvailability.UNAUTHORIZED, SOURCE_JOB_INSTANCE);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.CURRENT_ATTEMPT_NO, FactAvailability.UNAUTHORIZED, SOURCE_JOB_STEP_INSTANCE);
+            facts.addUnavailable(DiagnosisFactCodes.FAILURE_CLASS, FactAvailability.UNAUTHORIZED, SOURCE_JOB_INSTANCE);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.ERROR_CODE, FactAvailability.UNAUTHORIZED, SOURCE_JOB_STEP_INSTANCE);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.FAILED_STEP_CODE, FactAvailability.UNAUTHORIZED, SOURCE_JOB_STEP_INSTANCE);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.HAS_NEWER_ATTEMPT, FactAvailability.UNAUTHORIZED, SOURCE_JOB_INSTANCE);
+            return;
+        }
+        facts.addTextOrMissing(
+                DiagnosisFactCodes.INSTANCE_STATUS,
+                instance == null ? null : instance.instanceStatus(),
+                SOURCE_JOB_INSTANCE);
+        facts.addNumberOrMissing(
+                DiagnosisFactCodes.CURRENT_ATTEMPT_NO, stepFacts.currentAttemptNo(), SOURCE_JOB_STEP_INSTANCE);
+        facts.addTextOrMissing(
+                DiagnosisFactCodes.FAILURE_CLASS,
+                instance == null ? null : instance.failureClass(),
+                SOURCE_JOB_INSTANCE);
+        facts.addTextOrMissing(DiagnosisFactCodes.ERROR_CODE, stepFacts.errorCode(), SOURCE_JOB_STEP_INSTANCE);
+        facts.addTextOrMissing(
+                DiagnosisFactCodes.FAILED_STEP_CODE, stepFacts.failedStepCode(), SOURCE_JOB_STEP_INSTANCE);
+        facts.addBooleanOrMissing(DiagnosisFactCodes.HAS_NEWER_ATTEMPT, hasNewerAttempt, SOURCE_JOB_INSTANCE);
+    }
+
+    private static void appendClusterFacts(
+            FactAccumulator facts, boolean clusterAuthorized, ConsoleInstanceDiagnosisResponse clusterDiag) {
+        if (!clusterAuthorized) {
+            appendAllClusterFactsWithStatus(facts, FactAvailability.UNAUTHORIZED);
+            return;
+        }
+        if (clusterDiag == null || clusterDiag.summary() == null) {
+            appendAllClusterFactsWithStatus(facts, FactAvailability.NOT_COLLECTED);
+            return;
+        }
+        DiagnosisSummary summary = clusterDiag.summary();
+        List<StatusCount> taskCounts = summary.taskStatusCounts();
+        if (taskCounts == null) {
+            facts.addUnavailable(
+                    DiagnosisFactCodes.READY_TASK_COUNT, FactAvailability.NOT_COLLECTED, SOURCE_CLUSTER_DIAGNOSTIC);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.RUNNING_TASK_COUNT, FactAvailability.NOT_COLLECTED, SOURCE_CLUSTER_DIAGNOSTIC);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.FAILED_TASK_COUNT, FactAvailability.NOT_COLLECTED, SOURCE_CLUSTER_DIAGNOSTIC);
+        } else {
+            long readyCount = sumStatusCounts(taskCounts, Set.of("READY"));
+            long runningCount = sumStatusCounts(taskCounts, Set.of("RUNNING"));
+            long failedCount = sumStatusCounts(taskCounts, FAILED_TASK_STATUSES);
+            facts.addKnown(DiagnosisFactCodes.READY_TASK_COUNT, String.valueOf(readyCount), SOURCE_CLUSTER_DIAGNOSTIC);
+            facts.addKnown(
+                    DiagnosisFactCodes.RUNNING_TASK_COUNT, String.valueOf(runningCount), SOURCE_CLUSTER_DIAGNOSTIC);
+            facts.addKnown(
+                    DiagnosisFactCodes.FAILED_TASK_COUNT, String.valueOf(failedCount), SOURCE_CLUSTER_DIAGNOSTIC);
+        }
+
+        if (clusterDiag.findings() == null) {
+            facts.addUnavailable(
+                    DiagnosisFactCodes.EXPIRED_LEASE_COUNT, FactAvailability.NOT_COLLECTED, SOURCE_CLUSTER_DIAGNOSTIC);
+        } else {
+            long expiredLeaseCount = countExpiredLeaseFindings(clusterDiag.findings());
+            facts.addKnown(
+                    DiagnosisFactCodes.EXPIRED_LEASE_COUNT,
+                    String.valueOf(expiredLeaseCount),
+                    SOURCE_CLUSTER_DIAGNOSTIC);
+        }
+
+        List<OutboxStatusCount> outboxCounts = summary.outboxStatusCounts();
+        if (outboxCounts == null) {
+            facts.addUnavailable(
+                    DiagnosisFactCodes.OUTBOX_PENDING_COUNT, FactAvailability.NOT_COLLECTED, SOURCE_CLUSTER_DIAGNOSTIC);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.OUTBOX_FAILED_COUNT, FactAvailability.NOT_COLLECTED, SOURCE_CLUSTER_DIAGNOSTIC);
+        } else {
+            facts.addKnown(
+                    DiagnosisFactCodes.OUTBOX_PENDING_COUNT,
+                    String.valueOf(sumOutboxCounts(outboxCounts, PENDING_OUTBOX_STATUSES)),
+                    SOURCE_CLUSTER_DIAGNOSTIC);
+            facts.addKnown(
+                    DiagnosisFactCodes.OUTBOX_FAILED_COUNT,
+                    String.valueOf(sumOutboxCounts(outboxCounts, FAILED_OUTBOX_STATUSES)),
+                    SOURCE_CLUSTER_DIAGNOSTIC);
+        }
+
+        facts.addNumberOrMissing(
+                DiagnosisFactCodes.TARGET_GROUP_ONLINE_WORKERS,
+                summary.onlineWorkersForGroup(),
+                SOURCE_CLUSTER_DIAGNOSTIC);
+        facts.addUnavailable(
+                DiagnosisFactCodes.SHARED_POOL_FALLBACK_ONLINE_WORKERS,
+                FactAvailability.NOT_COLLECTED,
+                SOURCE_CLUSTER_DIAGNOSTIC);
+    }
+
+    private static void appendAllClusterFactsWithStatus(FactAccumulator facts, FactAvailability availability) {
+        facts.addUnavailable(DiagnosisFactCodes.READY_TASK_COUNT, availability, SOURCE_CLUSTER_DIAGNOSTIC);
+        facts.addUnavailable(DiagnosisFactCodes.RUNNING_TASK_COUNT, availability, SOURCE_CLUSTER_DIAGNOSTIC);
+        facts.addUnavailable(DiagnosisFactCodes.FAILED_TASK_COUNT, availability, SOURCE_CLUSTER_DIAGNOSTIC);
+        facts.addUnavailable(DiagnosisFactCodes.EXPIRED_LEASE_COUNT, availability, SOURCE_CLUSTER_DIAGNOSTIC);
+        facts.addUnavailable(DiagnosisFactCodes.OUTBOX_PENDING_COUNT, availability, SOURCE_CLUSTER_DIAGNOSTIC);
+        facts.addUnavailable(DiagnosisFactCodes.OUTBOX_FAILED_COUNT, availability, SOURCE_CLUSTER_DIAGNOSTIC);
+        facts.addUnavailable(DiagnosisFactCodes.TARGET_GROUP_ONLINE_WORKERS, availability, SOURCE_CLUSTER_DIAGNOSTIC);
+        facts.addUnavailable(
+                DiagnosisFactCodes.SHARED_POOL_FALLBACK_ONLINE_WORKERS, availability, SOURCE_CLUSTER_DIAGNOSTIC);
+    }
+
+    private static long sumStatusCounts(List<StatusCount> rows, Set<String> statuses) {
+        long total = 0L;
+        for (StatusCount row : rows) {
+            if (row != null && row.status() != null && statuses.contains(row.status()) && row.count() != null) {
+                total += row.count();
+            }
+        }
+        return total;
+    }
+
+    private static long sumOutboxCounts(List<OutboxStatusCount> rows, Set<String> statuses) {
+        long total = 0L;
+        for (OutboxStatusCount row : rows) {
+            if (row != null && row.status() != null && statuses.contains(row.status()) && row.count() != null) {
+                total += row.count();
+            }
+        }
+        return total;
+    }
+
+    private static long countExpiredLeaseFindings(List<Finding> findings) {
+        long count = 0L;
+        for (Finding finding : findings) {
+            if (finding != null
+                    && EmptyValues.hasText(finding.reasonCode())
+                    && EXPIRED_LEASE_REASON_CODES.contains(finding.reasonCode())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static boolean isAttemptConflict(
+            ConsoleJobInstanceResponse instance,
+            Boolean hasNewerAttempt,
+            ConsoleInstanceDiagnosisResponse clusterDiag) {
+        if (Boolean.TRUE.equals(hasNewerAttempt)) {
+            return true;
+        }
+        if (instance == null || clusterDiag == null || clusterDiag.instance() == null) {
+            return false;
+        }
+        String basicStatus = instance.instanceStatus();
+        String clusterStatus = clusterDiag.instance().instanceStatus();
+        return EmptyValues.hasText(basicStatus)
+                && EmptyValues.hasText(clusterStatus)
+                && !basicStatus.equals(clusterStatus);
+    }
+
+    private record StepFacts(Integer currentAttemptNo, String failedStepCode, String errorCode) {
+        private static final StepFacts EMPTY = new StepFacts(null, null, null);
+    }
+
+    private static final class FactAccumulator {
+
+        private final Instant collectedAt;
+        private final Instant validUntil;
+        private final List<EvidenceFact> facts = new ArrayList<>();
+        private int sequence = 1;
+
+        private FactAccumulator(Instant collectedAt, Instant validUntil) {
+            this.collectedAt = collectedAt;
+            this.validUntil = validUntil;
+        }
+
+        private void addKnown(String code, String value, String source) {
+            facts.add(new EvidenceFact(
+                    nextId(), code, FactAvailability.KNOWN, value, source, collectedAt, collectedAt, validUntil));
+        }
+
+        private void addUnavailable(String code, FactAvailability availability, String source) {
+            facts.add(
+                    new EvidenceFact(nextId(), code, availability, null, source, collectedAt, collectedAt, validUntil));
+        }
+
+        private void addTextOrMissing(String code, String value, String source) {
+            if (EmptyValues.hasText(value)) {
+                addKnown(code, value.trim(), source);
+            } else {
+                addUnavailable(code, FactAvailability.NOT_COLLECTED, source);
+            }
+        }
+
+        private void addNumberOrMissing(String code, Number value, String source) {
+            if (value != null) {
+                addKnown(code, String.valueOf(value), source);
+            } else {
+                addUnavailable(code, FactAvailability.NOT_COLLECTED, source);
+            }
+        }
+
+        private void addBooleanOrMissing(String code, Boolean value, String source) {
+            if (value != null) {
+                addKnown(code, String.valueOf(value), source);
+            } else {
+                addUnavailable(code, FactAvailability.NOT_COLLECTED, source);
+            }
+        }
+
+        private String nextId() {
+            return "E" + sequence++;
+        }
+
+        private List<EvidenceFact> build() {
+            return List.copyOf(facts);
+        }
+    }
+}

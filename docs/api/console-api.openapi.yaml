@@ -10320,6 +10320,68 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CommonResponseInstanceDiagnosis'
+  /api/console/ops/job-instances/{instanceId}/diagnosis-harness:
+    get:
+      tags: [Ops]
+      summary: Single job instance read-only diagnosis harness
+      description: >
+        按认证租户与角色分级执行单作业实例只读诊断编排（默认零外部模型调用）。
+        返回结构化授权事实、确定性规则发现、必看/可选检查项与本地已审核知识引用；缺测字段显式标注状态不填零。
+      operationId: diagnoseJobInstanceHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - in: path
+          name: instanceId
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - in: query
+          name: scenario
+          required: false
+          schema:
+            type: string
+            enum: [JOB_FAILED, JOB_STUCK]
+        - in: query
+          name: rankingRequested
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Read-only diagnosis harness outcome
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      available: { type: boolean }
+                      schemaVersion: { type: string, nullable: true }
+                      scenario: { type: string, nullable: true }
+                      snapshotRef: { type: string, nullable: true }
+                      collectedAt: { type: string, format: date-time, nullable: true }
+                      validUntil: { type: string, format: date-time, nullable: true }
+                      facts:
+                        type: array
+                        items: { type: object }
+                      findings:
+                        type: array
+                        items: { type: object }
+                      orderedChecks:
+                        type: array
+                        items: { type: object }
+                      matchedKnowledgeRefs:
+                        type: array
+                        items: { type: string }
+                      degraded: { type: boolean }
+                      degradationReason: { type: string, nullable: true }
+                      modelInvoked: { type: boolean }
   /api/console/tenants:
     get:
       tags: [Tenants]
