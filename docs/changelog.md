@@ -1,5 +1,11 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-12 本地运行时 WARN 噪声收敛
+
+- Worker Kafka 消费者显式设置 `connections.max.idle.ms`（≥30 分钟且不低于 `max.poll.interval.ms`），消除 coordinator 连接提前关闭告警。
+- 本地运行时 WARN 策略登记 dispatch/notification SSRF、资产新鲜度扫描、弱 JWT、Workflow 校验与入站 scope 等仅 local profile 的预期告警；`LOCAL_ATOMIC_GUARD` 保持 ACTION_REQUIRED，不静默放行平台库 DataSource 风险。
+- 清理本地 5 个陈旧 RUNNING Workflow 运行，避免 stuck reconciler 因无效执行快照持续重复告警。
+
 ## 2026-12-12 许可证门禁区分瞬态依赖解析失败
 
 - `check-dependency-licenses.sh` 改走 `run-maven-with-resolution-retry.sh`，Maven Central 429/网络抖动按依赖解析失败重试；重试耗尽时明确提示“未进入许可证扫描、不视为许可证违规”，真实构建失败与红线许可证命中仍按原逻辑阻断。

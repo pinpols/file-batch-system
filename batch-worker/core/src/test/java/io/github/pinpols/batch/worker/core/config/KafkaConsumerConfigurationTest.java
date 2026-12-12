@@ -131,6 +131,49 @@ class KafkaConsumerConfigurationTest {
     }
 
     @Test
+    @DisplayName("消费者连接空闲时间必须高于 max.poll.interval.ms，避免 rebalance 期间断开 coordinator")
+    void shouldKeepCoordinatorConnectionIdleAboveMaxPollInterval() {
+        WorkerKafkaProperties properties = new WorkerKafkaProperties();
+        properties.setBootstrapServers("worker-broker:9092");
+        properties.getConsumer().setMaxPollIntervalMs(1_200_000);
+        KafkaConsumerConfiguration configuration = new KafkaConsumerConfiguration(properties);
+
+        ConsumerFactory<String, String> factory = configuration.kafkaConsumerFactory(new KafkaConnectionProperties());
+
+        assertThat(factory.getConfigurationProperties())
+                .containsEntry(ConsumerConfig.CONNECTIONS_MAX_IDLE_MS_CONFIG, 1_800_000L);
+    }
+
+    @Test
+    @DisplayName("显式配置更高的 connections.max.idle.ms 时保留原值")
+    void shouldPreserveHigherConfiguredIdleTimeout() {
+        WorkerKafkaProperties properties = new WorkerKafkaProperties();
+        properties.setBootstrapServers("worker-broker:9092");
+        KafkaConnectionProperties connection = new KafkaConnectionProperties();
+        connection.getProperties().put("connections.max.idle.ms", "2400000");
+        KafkaConsumerConfiguration configuration = new KafkaConsumerConfiguration(properties);
+
+        ConsumerFactory<String, String> factory = configuration.kafkaConsumerFactory(connection);
+
+        assertThat(factory.getConfigurationProperties())
+                .containsEntry(ConsumerConfig.CONNECTIONS_MAX_IDLE_MS_CONFIG, 2_400_000L);
+    }
+
+    @Test
+    @DisplayName("max.poll.interval.ms 达到 30 分钟时 connections.max.idle.ms 仍严格高于它")
+    void shouldKeepIdleTimeoutStrictlyAboveLargeMaxPollInterval() {
+        WorkerKafkaProperties properties = new WorkerKafkaProperties();
+        properties.setBootstrapServers("worker-broker:9092");
+        properties.getConsumer().setMaxPollIntervalMs(1_800_000);
+        KafkaConsumerConfiguration configuration = new KafkaConsumerConfiguration(properties);
+
+        ConsumerFactory<String, String> factory = configuration.kafkaConsumerFactory(new KafkaConnectionProperties());
+
+        assertThat(factory.getConfigurationProperties())
+                .containsEntry(ConsumerConfig.CONNECTIONS_MAX_IDLE_MS_CONFIG, 1_860_000L);
+    }
+
+    @Test
     @DisplayName("生产者工厂使用 Worker 引导地址并合并公共连接参数与全局 producer 调优")
     void shouldBuildProducerConfigFromWorkerBootstrapAndCommonProperties() {
         WorkerKafkaProperties properties = new WorkerKafkaProperties();
