@@ -205,6 +205,190 @@ class ConsoleAiAttachmentServiceTest {
         verify(crypto, never()).decrypt(any(byte[].class));
     }
 
+    @Test
+    @DisplayName("跨租户读取、绑定与删除附件均被拒绝，且零对象存储读取与零写入")
+    void shouldRejectCrossTenantReadBindAndDelete_whenTenantAlphaReferencesTenantBetaAttachment() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        UUID attachmentId = UUID.randomUUID();
+        Instant expiration = Instant.now().plusSeconds(3600);
+        ConsoleAiAttachmentEntity betaBoundRow = new ConsoleAiAttachmentEntity();
+        betaBoundRow.setId(attachmentId);
+        betaBoundRow.setTenantId("tenant-beta");
+        betaBoundRow.setOwnerUserId("owner-a");
+        betaBoundRow.setStatus("BOUND");
+        betaBoundRow.setObjectKey("ai/images/beta-secret");
+        betaBoundRow.setByteSize(32L);
+        betaBoundRow.setExpiresAt(expiration);
+        when(mapper.byId("tenant-alpha", attachmentId)).thenReturn(betaBoundRow);
+
+        assertThatThrownBy(() -> service.content("tenant-alpha", "owner-a", attachmentId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        ConsoleAiAttachmentEntity betaDraftRow = new ConsoleAiAttachmentEntity();
+        betaDraftRow.setId(attachmentId);
+        betaDraftRow.setTenantId("tenant-beta");
+        betaDraftRow.setOwnerUserId("owner-a");
+        betaDraftRow.setStatus("DRAFT");
+        betaDraftRow.setByteSize(32L);
+        betaDraftRow.setExpiresAt(expiration);
+        when(mapper.byId("tenant-alpha", attachmentId)).thenReturn(betaDraftRow);
+
+        ConsoleAiAttachmentBindingInput crossTenantBind = ConsoleAiAttachmentBindingInput.builder()
+                .tenantId("tenant-alpha")
+                .ownerUserId("owner-a")
+                .ids(List.of(attachmentId))
+                .conversationId("conv-alpha")
+                .turnNo(1L)
+                .expiresAt(expiration)
+                .build();
+        assertThatThrownBy(() -> service.bind(crossTenantBind))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        assertThatThrownBy(() -> service.deleteDraft("tenant-alpha", "owner-a", attachmentId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        verify(store, never()).get(anyString(), anyString());
+        verify(crypto, never()).decrypt(any(byte[].class));
+        verify(mapper, never()).bind(any(ConsoleAiAttachmentBindParam.class));
+        verify(mapper, never()).enqueueOne(anyString(), any(UUID.class));
+        verify(mapper, never()).deleteOne(anyString(), any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("同租户非所有者绑定、读取与删除附件均被拒绝，且零对象存储读取与零绑定写入")
+    void shouldRejectCrossUserDraftBindReadAndDelete_whenSameTenantNonOwnerAccessesAttachment() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        UUID attachmentId = UUID.randomUUID();
+        Instant expiration = Instant.now().plusSeconds(3600);
+        ConsoleAiAttachmentEntity ownerDraft = new ConsoleAiAttachmentEntity();
+        ownerDraft.setId(attachmentId);
+        ownerDraft.setTenantId("tenant-alpha");
+        ownerDraft.setOwnerUserId("owner-a");
+        ownerDraft.setStatus("DRAFT");
+        ownerDraft.setObjectKey("ai/images/owner-a-draft");
+        ownerDraft.setByteSize(64L);
+        ownerDraft.setExpiresAt(expiration);
+        when(mapper.byId("tenant-alpha", attachmentId)).thenReturn(ownerDraft);
+
+        ConsoleAiAttachmentBindingInput nonOwnerBind = ConsoleAiAttachmentBindingInput.builder()
+                .tenantId("tenant-alpha")
+                .ownerUserId("owner-b")
+                .ids(List.of(attachmentId))
+                .conversationId("conv-b")
+                .turnNo(2L)
+                .expiresAt(expiration)
+                .build();
+        assertThatThrownBy(() -> service.bind(nonOwnerBind))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        assertThatThrownBy(() -> service.content("tenant-alpha", "owner-b", attachmentId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        assertThatThrownBy(() -> service.deleteDraft("tenant-alpha", "owner-b", attachmentId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        ownerDraft.setStatus("BOUND");
+        assertThatThrownBy(() -> service.content("tenant-alpha", "owner-b", attachmentId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        verify(store, never()).get(anyString(), anyString());
+        verify(crypto, never()).decrypt(any(byte[].class));
+        verify(mapper, never()).bind(any(ConsoleAiAttachmentBindParam.class));
+        verify(mapper, never()).enqueueOne(anyString(), any(UUID.class));
+        verify(mapper, never()).deleteOne(anyString(), any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("草稿态或已过期附件读取在访问对象存储前被拦截，零对象存储读取")
+    void shouldAvoidObjectStoreRead_whenReadingDraftOrExpiredAttachment() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        UUID draftId = UUID.randomUUID();
+        ConsoleAiAttachmentEntity draftRow = new ConsoleAiAttachmentEntity();
+        draftRow.setId(draftId);
+        draftRow.setTenantId("tenant-alpha");
+        draftRow.setOwnerUserId("owner-a");
+        draftRow.setStatus("DRAFT");
+        draftRow.setObjectKey("ai/images/draft-only");
+        draftRow.setExpiresAt(Instant.now().plusSeconds(3600));
+        when(mapper.byId("tenant-alpha", draftId)).thenReturn(draftRow);
+
+        assertThatThrownBy(() -> service.content("tenant-alpha", "owner-a", draftId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        UUID expiredId = UUID.randomUUID();
+        ConsoleAiAttachmentEntity expiredRow = new ConsoleAiAttachmentEntity();
+        expiredRow.setId(expiredId);
+        expiredRow.setTenantId("tenant-alpha");
+        expiredRow.setOwnerUserId("owner-a");
+        expiredRow.setStatus("BOUND");
+        expiredRow.setObjectKey("ai/images/expired-bound");
+        expiredRow.setExpiresAt(Instant.now().minusSeconds(60));
+        when(mapper.byId("tenant-alpha", expiredId)).thenReturn(expiredRow);
+
+        assertThatThrownBy(() -> service.content("tenant-alpha", "owner-a", expiredId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        verify(store, never()).get(anyString(), anyString());
+        verify(crypto, never()).decrypt(any(byte[].class));
+    }
+
+    @Test
+    @DisplayName("状态查询、删除与读取遇到空白租户/主体或过期/缺失记录时 fail-closed 返回 NOT_FOUND")
+    void shouldRejectBlankIdentityOrMissingExpiredStatus_withNotFound() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        UUID attachmentId = UUID.randomUUID();
+        assertThatThrownBy(() -> service.status(" ", "owner-a", attachmentId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+        assertThatThrownBy(() -> service.status("tenant-alpha", "owner-a", null))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+        assertThatThrownBy(() -> service.deleteDraft(" ", "owner-a", attachmentId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+        assertThatThrownBy(() -> service.content(" ", "owner-a", attachmentId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        when(mapper.byClientId("tenant-alpha", "owner-a", attachmentId)).thenReturn(null);
+        assertThatThrownBy(() -> service.status("tenant-alpha", "owner-a", attachmentId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        ConsoleAiAttachmentEntity expired = new ConsoleAiAttachmentEntity();
+        expired.setId(attachmentId);
+        expired.setTenantId("tenant-alpha");
+        expired.setOwnerUserId("owner-a");
+        expired.setStatus("DRAFT");
+        expired.setExpiresAt(Instant.now().minusSeconds(10));
+        when(mapper.byClientId("tenant-alpha", "owner-a", attachmentId)).thenReturn(expired);
+        assertThatThrownBy(() -> service.status("tenant-alpha", "owner-a", attachmentId))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+
+        ConsoleAiAttachmentEntity valid = new ConsoleAiAttachmentEntity();
+        valid.setId(attachmentId);
+        valid.setTenantId("tenant-alpha");
+        valid.setOwnerUserId("owner-a");
+        valid.setStatus("DRAFT");
+        valid.setMediaType("image/png");
+        valid.setByteSize(64L);
+        valid.setWidth(1);
+        valid.setHeight(1);
+        valid.setExpiresAt(Instant.now().plusSeconds(600));
+        when(mapper.byClientId("tenant-alpha", "owner-a", attachmentId)).thenReturn(valid);
+        assertThat(service.status("tenant-alpha", "owner-a", attachmentId).id()).isEqualTo(attachmentId);
+    }
+
     private static byte[] png() throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", output);

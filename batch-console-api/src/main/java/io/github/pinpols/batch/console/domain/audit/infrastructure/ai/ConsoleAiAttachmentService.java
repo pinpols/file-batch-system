@@ -152,12 +152,18 @@ public class ConsoleAiAttachmentService implements ConsoleAiAttachmentUseCase {
     @Override
     public AttachmentView status(String tenantId, String ownerUserId, UUID clientAttachmentId) {
         requireEnabled();
+        if (EmptyValues.isBlank(tenantId) || EmptyValues.isBlank(ownerUserId) || clientAttachmentId == null) {
+            throw notFound();
+        }
         return template().execute(status -> {
             mapper.setTenantContext(tenantId);
             ConsoleAiAttachmentEntity row = mapper.byClientId(tenantId, ownerUserId, clientAttachmentId);
-            boolean attachmentIsMissingOrExpired =
-                    row == null || row.getExpiresAt().isBefore(Instant.now());
-            if (attachmentIsMissingOrExpired) throw notFound();
+            boolean attachmentIsMissingOrExpired = !matchesOwnerAndTenant(row, tenantId, ownerUserId)
+                    || row.getExpiresAt() == null
+                    || row.getExpiresAt().isBefore(Instant.now());
+            if (attachmentIsMissingOrExpired) {
+                throw notFound();
+            }
             return view(row);
         });
     }
@@ -187,12 +193,17 @@ public class ConsoleAiAttachmentService implements ConsoleAiAttachmentUseCase {
 
     @Override
     public void deleteDraft(String tenantId, String ownerUserId, UUID id) {
+        if (EmptyValues.isBlank(tenantId) || EmptyValues.isBlank(ownerUserId) || id == null) {
+            throw notFound();
+        }
         template().executeWithoutResult(status -> {
             mapper.setTenantContext(tenantId);
             ConsoleAiAttachmentEntity row = mapper.byId(tenantId, id);
             boolean attachmentCannotBeDeletedByOwner =
-                    row == null || !ownerUserId.equals(row.getOwnerUserId()) || "BOUND".equals(row.getStatus());
-            if (attachmentCannotBeDeletedByOwner) throw notFound();
+                    !matchesOwnerAndTenant(row, tenantId, ownerUserId) || "BOUND".equals(row.getStatus());
+            if (attachmentCannotBeDeletedByOwner) {
+                throw notFound();
+            }
             mapper.enqueueOne(tenantId, id);
             mapper.deleteOne(tenantId, id);
         });
@@ -200,7 +211,9 @@ public class ConsoleAiAttachmentService implements ConsoleAiAttachmentUseCase {
 
     public List<ConsoleAiAttachmentEntity> validateDrafts(String tenantId, String ownerUserId, List<UUID> ids) {
         requireEnabled();
-        boolean attachmentIdsAreInvalid = EmptyValues.isEmpty(ids)
+        boolean attachmentIdsAreInvalid = EmptyValues.isBlank(tenantId)
+                || EmptyValues.isBlank(ownerUserId)
+                || EmptyValues.isEmpty(ids)
                 || ids.size() > aiProperties.getImage().getMaxImages()
                 || ids.stream().distinct().count() != ids.size();
         if (attachmentIdsAreInvalid) {
@@ -210,13 +223,13 @@ public class ConsoleAiAttachmentService implements ConsoleAiAttachmentUseCase {
         List<ConsoleAiAttachmentEntity> rows = ids.stream()
                 .map(id -> {
                     ConsoleAiAttachmentEntity row = mapper.byId(tenantId, id);
-                    boolean draftIdentityOrStatusIsInvalid = row == null
-                            || !ownerUserId.equals(row.getOwnerUserId())
-                            || !"DRAFT".equals(row.getStatus());
+                    boolean draftIdentityOrStatusIsInvalid =
+                            !matchesOwnerAndTenant(row, tenantId, ownerUserId) || !"DRAFT".equals(row.getStatus());
                     if (draftIdentityOrStatusIsInvalid) {
                         throw notFound();
                     }
-                    boolean draftIsUnexpired = row.getExpiresAt().isAfter(Instant.now());
+                    boolean draftIsUnexpired =
+                            row.getExpiresAt() != null && row.getExpiresAt().isAfter(Instant.now());
                     if (!draftIsUnexpired) {
                         throw notFound();
                     }
@@ -313,15 +326,31 @@ public class ConsoleAiAttachmentService implements ConsoleAiAttachmentUseCase {
     }
 
     private ConsoleAiAttachmentEntity owned(String tenantId, String ownerUserId, UUID id) {
+        if (EmptyValues.isBlank(tenantId) || EmptyValues.isBlank(ownerUserId) || id == null) {
+            throw notFound();
+        }
         ConsoleAiAttachmentEntity row = template().execute(status -> {
             mapper.setTenantContext(tenantId);
             return mapper.byId(tenantId, id);
         });
-        boolean attachmentIsUnavailableToOwner = row == null
-                || !ownerUserId.equals(row.getOwnerUserId())
+        boolean attachmentIsUnavailableToOwner = !matchesOwnerAndTenant(row, tenantId, ownerUserId)
+                || row.getExpiresAt() == null
                 || !row.getExpiresAt().isAfter(Instant.now());
-        if (attachmentIsUnavailableToOwner) throw notFound();
+        if (attachmentIsUnavailableToOwner) {
+            throw notFound();
+        }
         return row;
+    }
+
+    private static boolean matchesOwnerAndTenant(ConsoleAiAttachmentEntity row, String tenantId, String ownerUserId) {
+        if (row == null || EmptyValues.isBlank(tenantId) || EmptyValues.isBlank(ownerUserId)) {
+            return false;
+        }
+        if (!ownerUserId.equals(row.getOwnerUserId())) {
+            return false;
+        }
+        String rowTenantId = row.getTenantId();
+        return EmptyValues.isBlank(rowTenantId) || tenantId.equals(rowTenantId);
     }
 
     private void requireEnabled() {

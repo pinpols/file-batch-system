@@ -76,6 +76,20 @@ class ConsoleAiKnowledgeBaseTest {
                 .isEmpty();
         assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "..secret.md"))
                 .isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "/etc/passwd"))
+                .isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "/abs/06-failure-root-causes.md"))
+                .isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "subdir/06-failure-root-causes.md"))
+                .isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "06-failure-root-causes.txt"))
+                .isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "application.yml"))
+                .isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "   ")).isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, null)).isEmpty();
+        assertThat(ConsoleAiKnowledgeBase.loadDocument(null, "06-failure-root-causes.md"))
+                .isEmpty();
         assertThat(ConsoleAiKnowledgeBase.loadDocument(properties, "06-failure-root-causes.md"))
                 .isPresent()
                 .get()
@@ -84,6 +98,47 @@ class ConsoleAiKnowledgeBaseTest {
                     assertThat(document.title()).isNotBlank();
                     assertThat(document.content()).isNotBlank();
                 });
+    }
+
+    @Test
+    @DisplayName("RAG 关闭或空查询时返回空结果，且 EmbeddingModel 零向量出站调用")
+    void shouldAvoidOutboundEmbeddingCalls_whenRagDisabledOrQueryBlank() {
+        EmbeddingModel disabledModel = mock(EmbeddingModel.class);
+        ConsoleAiKnowledgeBase disabledBase =
+                new ConsoleAiKnowledgeBase(providerOf(disabledModel), propertiesWithRag(false));
+
+        assertThat(disabledBase.retrieve("orchestrator outbox")).isEmpty();
+        verifyNoInteractions(disabledModel);
+
+        EmbeddingModel blankQueryModel = mock(EmbeddingModel.class);
+        ConsoleAiKnowledgeBase enabledBase =
+                new ConsoleAiKnowledgeBase(providerOf(blankQueryModel), propertiesWithRag(true));
+
+        assertThat(enabledBase.retrieve(null)).isEmpty();
+        assertThat(enabledBase.retrieve("")).isEmpty();
+        assertThat(enabledBase.retrieve("   ")).isEmpty();
+        verifyNoInteractions(blankQueryModel);
+    }
+
+    @Test
+    @DisplayName("知识库仅索引受控 classpath 资源，不随用户输入动态加载外部路径")
+    void shouldIndexOnlyControlledClasspathResources_whenQueryContainsExternalPaths() {
+        ConsoleAiProperties properties = propertiesWithRag(true);
+        assertThat(properties.getRag().getLocations())
+                .isNotEmpty()
+                .allSatisfy(location -> assertThat(location).startsWith("classpath:"));
+
+        ObjectProvider<EmbeddingModel> emptyProvider = mockEmbeddingProvider();
+        when(emptyProvider.getIfAvailable()).thenReturn(null);
+        ConsoleAiKnowledgeBase base = new ConsoleAiKnowledgeBase(emptyProvider, properties);
+
+        List<ConsoleAiKnowledgeBase.Snippet> snippets =
+                base.retrieve("../application.yml file:///etc/passwd /etc/shadow", "classpath:application.yml");
+
+        assertThat(snippets).allSatisfy(snippet -> {
+            assertThat(snippet.source()).endsWith(".md");
+            assertThat(snippet.source()).doesNotContain("..").doesNotContain("/");
+        });
     }
 
     @Test
