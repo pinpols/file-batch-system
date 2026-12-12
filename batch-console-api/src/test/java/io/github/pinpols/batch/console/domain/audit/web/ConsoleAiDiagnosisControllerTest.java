@@ -1,0 +1,223 @@
+package io.github.pinpols.batch.console.domain.audit.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Set;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+
+import io.github.pinpols.batch.common.dto.ResponseMeta;
+import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
+import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
+import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisAuthorizationDecision;
+import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisRequest;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.AllowedCheck;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFactCodes;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisOutcome;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFact;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFinding;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceSnapshot;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
+import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
+import io.github.pinpols.batch.console.shared.security.ConsolePrincipal;
+import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
+import io.github.pinpols.batch.console.support.web.ConsoleApiExceptionHandler;
+import io.github.pinpols.batch.console.support.web.ConsoleRequestMetadataResolver;
+
+@DisplayName("诊断 Harness REST 控制器测试: 契约字段对齐、无权限字段省略与不可用统一返回")
+@ExtendWith(MockitoExtension.class)
+class ConsoleAiDiagnosisControllerTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-12T10:00:00Z");
+    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+
+    @Mock
+    private ConsoleAiDiagnosisOrchestrator orchestrator;
+
+    @Mock
+    private TenantIdResolver tenantIdResolver;
+
+    @Mock
+    private ConsoleRequestMetadataResolver requestMetadataResolver;
+
+    @Mock
+    private ObjectProvider<Clock> clockProvider;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        ConsoleResponseFactory responseFactory = new ConsoleResponseFactory(requestMetadataResolver);
+        ConsoleApiExceptionHandler exceptionHandler = ConsoleApiExceptionHandler.forStandaloneTest(responseFactory);
+        when(requestMetadataResolver.responseMeta())
+                .thenReturn(new ResponseMeta("req-1", "trace-1", BatchDateTimeSupport.utcNow()));
+
+        LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
+        validator.afterPropertiesSet();
+
+        mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleAiDiagnosisController(
+                        orchestrator, tenantIdResolver, responseFactory, clockProvider))
+                .setControllerAdvice(exceptionHandler)
+                .setValidator(validator)
+                .build();
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("合法请求返回完整 Harness 契约字段并自动省略 UNAUTHORIZED 事实")
+    void shouldReturnHarnessContractAndOmitUnauthorizedFacts() throws Exception {
+        authenticate("auditor-1", "tenant-a", Set.of("ROLE_AUDITOR"));
+        when(tenantIdResolver.resolveTenant("tenant-a")).thenReturn("tenant-a");
+        when(clockProvider.getIfAvailable(any())).thenReturn(FIXED_CLOCK);
+
+        EvidenceSnapshot snapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.JOB_STUCK,
+                "S-42-1",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(
+                        new EvidenceFact(
+                                "E1",
+                                DiagnosisFactCodes.INSTANCE_STATUS,
+                                FactAvailability.KNOWN,
+                                "RUNNING",
+                                "job_instance",
+                                NOW,
+                                NOW,
+                                NOW.plusSeconds(60)),
+                        new EvidenceFact(
+                                "E2",
+                                DiagnosisFactCodes.READY_TASK_COUNT,
+                                FactAvailability.UNAUTHORIZED,
+                                null,
+                                "cluster_diagnostic",
+                                NOW,
+                                NOW,
+                                NOW.plusSeconds(60)),
+                        new EvidenceFact(
+                                "E3",
+                                DiagnosisFactCodes.UPSTREAM_UNMET_COUNT,
+                                FactAvailability.NOT_COLLECTED,
+                                null,
+                                "dependency_wait",
+                                NOW,
+                                NOW,
+                                NOW.plusSeconds(60))),
+                List.of(new EvidenceFinding("F1", "INSTANCE_STILL_RUNNING", List.of("E1"), true)),
+                List.of(new AllowedCheck("C1", "CHECK_INSTANCE_TIMELINE", List.of("E1"), true)));
+        DiagnosisOutcome outcome =
+                new DiagnosisOutcome(snapshot, List.of("KB-07-01"), snapshot.allowedChecks(), false, null, false);
+        when(orchestrator.diagnoseWithOptionalRanking(any(DiagnosisRequest.class), eq(false)))
+                .thenReturn(outcome);
+
+        mockMvc.perform(get("/api/console/ops/job-instances/42/diagnosis-harness")
+                        .param("tenantId", "tenant-a")
+                        .param("scenario", "JOB_STUCK"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.available").value(true))
+                .andExpect(jsonPath("$.data.schemaVersion").value("1"))
+                .andExpect(jsonPath("$.data.scenario").value("JOB_STUCK"))
+                .andExpect(jsonPath("$.data.snapshotRef").value("S-42-1"))
+                .andExpect(jsonPath("$.data.facts.length()").value(2))
+                .andExpect(jsonPath("$.data.facts[0].code").value(DiagnosisFactCodes.INSTANCE_STATUS))
+                .andExpect(jsonPath("$.data.facts[0].value").value("RUNNING"))
+                .andExpect(jsonPath("$.data.facts[1].code").value(DiagnosisFactCodes.UPSTREAM_UNMET_COUNT))
+                .andExpect(jsonPath("$.data.facts[1].availability").value("NOT_COLLECTED"))
+                .andExpect(jsonPath("$.data.facts[1].value").doesNotExist())
+                .andExpect(jsonPath("$.data.findings[0].code").value("INSTANCE_STILL_RUNNING"))
+                .andExpect(jsonPath("$.data.orderedChecks[0].code").value("CHECK_INSTANCE_TIMELINE"))
+                .andExpect(jsonPath("$.data.matchedKnowledgeRefs[0]").value("KB-07-01"))
+                .andExpect(jsonPath("$.data.degraded").value(false))
+                .andExpect(jsonPath("$.data.modelInvoked").value(false));
+
+        ArgumentCaptor<DiagnosisRequest> captor = ArgumentCaptor.forClass(DiagnosisRequest.class);
+        verify(orchestrator).diagnoseWithOptionalRanking(captor.capture(), eq(false));
+        assertThat(captor.getValue().tenantId()).isEqualTo("tenant-a");
+        assertThat(captor.getValue().actorUserId()).isEqualTo("auditor-1");
+        assertThat(captor.getValue().actorRoles()).containsExactly("ROLE_AUDITOR");
+        assertThat(captor.getValue().targetType()).isEqualTo(DiagnosisTargetType.JOB_INSTANCE);
+        assertThat(captor.getValue().targetId()).isEqualTo(42L);
+    }
+
+    @Test
+    @DisplayName("省略 scenario 时默认使用 JOB_FAILED, 不可用结果返回 available=false 且不泄露详情")
+    void shouldDefaultScenarioToJobFailedAndReturnUnavailableContract() throws Exception {
+        authenticate("tenant-user-1", "tenant-a", Set.of("ROLE_TENANT_USER"));
+        when(tenantIdResolver.resolveTenant(null)).thenReturn("tenant-a");
+        when(clockProvider.getIfAvailable(any())).thenReturn(FIXED_CLOCK);
+        when(orchestrator.diagnoseWithOptionalRanking(any(DiagnosisRequest.class), eq(true)))
+                .thenReturn(DiagnosisOutcome.unavailable(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE));
+
+        mockMvc.perform(get("/api/console/ops/job-instances/99/diagnosis-harness")
+                        .param("rankingRequested", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.available").value(false))
+                .andExpect(jsonPath("$.data.degraded").value(true))
+                .andExpect(jsonPath("$.data.degradationReason").value(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE))
+                .andExpect(jsonPath("$.data.modelInvoked").value(false))
+                .andExpect(jsonPath("$.data.facts").isEmpty());
+
+        ArgumentCaptor<DiagnosisRequest> captor = ArgumentCaptor.forClass(DiagnosisRequest.class);
+        verify(orchestrator).diagnoseWithOptionalRanking(captor.capture(), eq(true));
+        assertThat(captor.getValue().scenario()).isEqualTo(DiagnosisScenario.JOB_FAILED);
+    }
+
+    @Test
+    @DisplayName("未认证上下文直接返回统一不可用, 不调用编排器")
+    void shouldReturnUnavailableWithoutCallingOrchestrator_whenUnauthenticated() throws Exception {
+        SecurityContextHolder.clearContext();
+
+        mockMvc.perform(get("/api/console/ops/job-instances/42/diagnosis-harness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.available").value(false))
+                .andExpect(jsonPath("$.data.degradationReason").value(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE))
+                .andExpect(jsonPath("$.data.modelInvoked").value(false));
+
+        verifyNoInteractions(orchestrator);
+    }
+
+    private static void authenticate(String username, String tenantId, Set<String> roles) {
+        ConsolePrincipal principal = new ConsolePrincipal(username, tenantId, roles);
+        List<SimpleGrantedAuthority> authorities =
+                roles.stream().map(SimpleGrantedAuthority::new).toList();
+        UsernamePasswordAuthenticationToken token =
+                new UsernamePasswordAuthenticationToken(principal, "n/a", authorities);
+        SecurityContextHolder.getContext().setAuthentication(token);
+    }
+}

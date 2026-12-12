@@ -1,19 +1,36 @@
 package io.github.pinpols.batch.console.config;
 
+import java.time.Clock;
+
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
+import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultConsoleAiDiagnosisOrchestrator;
+import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultDiagnosisAuthorizationPort;
+import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultDiagnosisFactCollector;
+import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisAuthorizationPort;
+import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisFactCollector;
+import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisOutboundGate;
+import io.github.pinpols.batch.console.application.audit.diagnosis.FailClosedDiagnosisOutboundGate;
+import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
+import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.BuiltInDiagnosisKnowledgeCatalog;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.DefaultDiagnosisKnowledgeMatcher;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.DiagnosisKnowledgeMatcher;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.port.DiagnosisRankingPort;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DefaultDiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisProjectionBuilder;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
 
 /**
- * Console AI 诊断 Harness 默认装配骨架。
+ * Console AI 诊断 Harness 默认装配配置。
  *
- * <p>默认仅装配无状态纯 Java 投影构造器、校验器与 fail-closed 的 {@link DisabledDiagnosisRankingAdapter}，不引入任何外部模型客户端依赖；后续
- * H01–H03 批次按需挂载授权、取数、规则与受控推理适配器。
+ * <p>装配只读授权端口、事实采集器、fail-closed 外发门控与默认编排器；当外部尚未注册规则评估器或知识匹配器 Bean 时自动回退为空安全默认实现，不引入任何外部模型客户端依赖。
  */
 @Configuration(proxyBeanMethods = false)
 public class ConsoleAiDiagnosisConfiguration {
@@ -33,4 +50,77 @@ public class ConsoleAiDiagnosisConfiguration {
     public DiagnosisRankingPort diagnosisRankingPort() {
         return new DisabledDiagnosisRankingAdapter();
     }
+
+    @Bean
+    @ConditionalOnMissingBean(DiagnosisRuleEvaluator.class)
+    public DiagnosisRuleEvaluator diagnosisRuleEvaluator() {
+        return new DefaultDiagnosisRuleEvaluator();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(DiagnosisKnowledgeMatcher.class)
+    public DiagnosisKnowledgeMatcher diagnosisKnowledgeMatcher() {
+        return new DefaultDiagnosisKnowledgeMatcher(BuiltInDiagnosisKnowledgeCatalog.entries());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(DiagnosisAuthorizationPort.class)
+    public DiagnosisAuthorizationPort diagnosisAuthorizationPort(
+            ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider) {
+        return new DefaultDiagnosisAuthorizationPort(queryServiceProvider);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(DiagnosisFactCollector.class)
+    public DiagnosisFactCollector diagnosisFactCollector(
+            ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
+            ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider,
+            ObjectProvider<Clock> clockProvider) {
+        return new DefaultDiagnosisFactCollector(
+                queryServiceProvider, clusterDiagnosticServiceProvider, clockProvider.getIfAvailable(Clock::systemUTC));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(DiagnosisOutboundGate.class)
+    public DiagnosisOutboundGate diagnosisOutboundGate() {
+        return new FailClosedDiagnosisOutboundGate();
+    }
+
+    @Bean
+    DiagnosisKernelComponents diagnosisKernelComponents(
+            DiagnosisRuleEvaluator ruleEvaluator,
+            DiagnosisKnowledgeMatcher knowledgeMatcher,
+            DiagnosisProjectionBuilder projectionBuilder,
+            DiagnosisRankingPort rankingPort,
+            DiagnosisRankingValidator rankingValidator) {
+        return new DiagnosisKernelComponents(
+                ruleEvaluator, knowledgeMatcher, projectionBuilder, rankingPort, rankingValidator);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(ConsoleAiDiagnosisOrchestrator.class)
+    public ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
+            DiagnosisAuthorizationPort authorizationPort,
+            DiagnosisFactCollector factCollector,
+            DiagnosisOutboundGate outboundGate,
+            DiagnosisKernelComponents kernelComponents,
+            ObjectProvider<Clock> clockProvider) {
+        return new DefaultConsoleAiDiagnosisOrchestrator(
+                authorizationPort,
+                factCollector,
+                kernelComponents.ruleEvaluator(),
+                kernelComponents.knowledgeMatcher(),
+                kernelComponents.projectionBuilder(),
+                outboundGate,
+                kernelComponents.rankingPort(),
+                kernelComponents.rankingValidator(),
+                clockProvider.getIfAvailable(Clock::systemUTC));
+    }
+
+    record DiagnosisKernelComponents(
+            DiagnosisRuleEvaluator ruleEvaluator,
+            DiagnosisKnowledgeMatcher knowledgeMatcher,
+            DiagnosisProjectionBuilder projectionBuilder,
+            DiagnosisRankingPort rankingPort,
+            DiagnosisRankingValidator rankingValidator) {}
 }
