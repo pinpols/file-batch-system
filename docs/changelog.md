@@ -1,5 +1,10 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-12 Console AI 诊断方案草案
+
+- 新增[诊断 Harness 与模块边界评估](plans/console-ai-diagnostic-harness-2026-12-12.md)，关联原接入、成本治理方案和 AI-H01 至 H05 待办。未变更运行时、授权与部署。
+- 补充[多租户与安全设计 §11](design/multi-tenant-and-security.md#11-ai-输入脱敏与权限边界)及 AI-SEC-01 至 12、AI-REL-01 至 03 待验清单，明确业务运行、诊断、分析和出数独立于模型。
+
 ## 2026-12-12 本地运行时 WARN 噪声收敛
 
 - Worker Kafka 消费者显式设置 `connections.max.idle.ms`（≥30 分钟且不低于 `max.poll.interval.ms`），消除 coordinator 连接提前关闭告警。
