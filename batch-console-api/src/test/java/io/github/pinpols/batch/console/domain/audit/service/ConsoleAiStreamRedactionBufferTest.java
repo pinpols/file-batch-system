@@ -1,0 +1,85 @@
+package io.github.pinpols.batch.console.domain.audit.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+@DisplayName("AI 流式 SSE 跨分片脱敏缓冲器:滑动窗口、边界安全与普通文本透传")
+class ConsoleAiStreamRedactionBufferTest {
+
+    @Test
+    @DisplayName("敏感凭据按 3-5 字符跨多帧拆分时，任何单帧均不提前泄露明文，flush 后完整脱敏输出")
+    void shouldNeverLeakPlaintextAcrossSmallChunksForSecrets() {
+        String prefix = "A".repeat(70) + " ";
+        String syntheticApiKey = String.join("-", "sk", "live1234567890");
+        String secretPayload = "auth=Bearer secret_token_123456 password=TopSecret!99 key=" + syntheticApiKey;
+        String suffix = " " + "B".repeat(70);
+        String full = prefix + secretPayload + suffix;
+
+        ConsoleAiStreamRedactionBuffer buffer = new ConsoleAiStreamRedactionBuffer();
+        List<String> frames = new ArrayList<>();
+        int index = 0;
+        while (index < full.length()) {
+            int step = (index % 3) + 3;
+            int end = Math.min(full.length(), index + step);
+            String emitted = buffer.append(full.substring(index, end));
+            if (!emitted.isEmpty()) {
+                frames.add(emitted);
+                assertThat(emitted)
+                        .doesNotContain("secret_token")
+                        .doesNotContain("TopSecret")
+                        .doesNotContain("sk-live");
+            }
+            index = end;
+        }
+        String tail = buffer.flush();
+        if (!tail.isEmpty()) {
+            frames.add(tail);
+        }
+
+        String combined = String.join("", frames);
+        assertThat(combined)
+                .doesNotContain("secret_token_123456")
+                .doesNotContain("TopSecret!99")
+                .doesNotContain("sk-live1234567890")
+                .contains(ConsoleAiSensitiveDataRedactor.REDACTED_SECRET)
+                .startsWith(prefix)
+                .endsWith(suffix);
+    }
+
+    @Test
+    @DisplayName("敏感串跨 2 帧与 3 帧拆分且总长小于窗口时，append 期间不输出，flush 一次性脱敏")
+    void shouldBufferShortSplitSecretUntilFlush() {
+        ConsoleAiStreamRedactionBuffer twoFrame = new ConsoleAiStreamRedactionBuffer();
+        assertThat(twoFrame.append("Bearer sec")).isEmpty();
+        assertThat(twoFrame.append("ret_token_123456")).isEmpty();
+        assertThat(twoFrame.flush()).isEqualTo(ConsoleAiSensitiveDataRedactor.REDACTED_SECRET);
+
+        ConsoleAiStreamRedactionBuffer threeFrame = new ConsoleAiStreamRedactionBuffer();
+        assertThat(threeFrame.append("pass")).isEmpty();
+        assertThat(threeFrame.append("word=Top")).isEmpty();
+        assertThat(threeFrame.append("Secret!99")).isEmpty();
+        assertThat(threeFrame.flush()).isEqualTo("password=" + ConsoleAiSensitiveDataRedactor.REDACTED_SECRET);
+    }
+
+    @Test
+    @DisplayName("普通业务文本流式透传:拼接所有释放帧与 flush 后与原文完全一致")
+    void shouldPassThroughNormalBusinessTextIntact() {
+        String text = "作业 JOB_SETTLE 在 2026-12-13T08:00:00Z 失败，instanceId=12345，租户 tenant-alpha，"
+                + "请前往控制台核查下游超时原因与重跑窗口，确认依赖状态后再触发恢复流程。";
+        ConsoleAiStreamRedactionBuffer buffer = new ConsoleAiStreamRedactionBuffer();
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < text.length(); i += 10) {
+            String chunk = text.substring(i, Math.min(text.length(), i + 10));
+            out.append(buffer.append(chunk));
+        }
+        out.append(buffer.flush());
+
+        assertThat(out.toString()).isEqualTo(text);
+        assertThat(buffer.flush()).isEmpty();
+    }
+}

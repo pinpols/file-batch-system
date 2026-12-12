@@ -26,6 +26,7 @@ import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticS
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiDiagnosisActionResponse;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiDiagnosisEvidenceResponse;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiDiagnosisSummaryResponse;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiSensitiveDataRedactor;
 import io.github.pinpols.batch.console.domain.governance.application.contract.query.DeadLetterQueryRequest;
 import io.github.pinpols.batch.console.domain.governance.application.contract.response.ConsoleDeadLetterTaskResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
@@ -67,8 +68,18 @@ public class ConsoleAiObjectContextResolver {
             ConsoleQueryApplicationService queryService,
             ConsoleClusterDiagnosticService diagnosticService,
             int maxRows) {
+        return createTools(tenantId, queryService, diagnosticService, maxRows, false);
+    }
+
+    /** 在应用协调层装配租户绑定工具集，并显式透传实时管理员角色判定（默认 fail-closed）。 */
+    public ConsoleAiTools createTools(
+            String tenantId,
+            ConsoleQueryApplicationService queryService,
+            ConsoleClusterDiagnosticService diagnosticService,
+            int maxRows,
+            boolean adminAuthorized) {
         WorkflowExecutionQueryService workflowService = workflowExecutionQueryServiceProvider.getIfAvailable();
-        return new ConsoleAiTools(tenantId, queryService, diagnosticService, workflowService, maxRows);
+        return new ConsoleAiTools(tenantId, queryService, diagnosticService, workflowService, maxRows, adminAuthorized);
     }
 
     public Optional<ResolvedObjectContext> resolve(
@@ -280,7 +291,8 @@ public class ConsoleAiObjectContextResolver {
         String taskIdText = String.valueOf(task.id());
         String status = EmptyValues.hasText(task.replayStatus()) ? task.replayStatus() : "PENDING";
         String errorClass = EmptyValues.hasText(task.errorClass()) ? task.errorClass() : "-";
-        String deadLetterReason = truncate(task.deadLetterReason(), MAX_LOG_MESSAGE_CHARS);
+        String redactedReason = ConsoleAiSensitiveDataRedactor.redact(task.deadLetterReason());
+        String deadLetterReason = truncate(redactedReason, MAX_LOG_MESSAGE_CHARS);
         String reason = "死信任务 #" + taskIdText + "（" + task.sourceType() + "）错误类=" + errorClass + "：" + deadLetterReason;
 
         String traceId = task.traceId();
@@ -347,12 +359,18 @@ public class ConsoleAiObjectContextResolver {
             }
             return page.items().stream()
                     .limit(MAX_LOG_SNIPPETS)
-                    .map(log -> "[" + log.logLevel() + "] " + truncate(log.message(), MAX_LOG_MESSAGE_CHARS))
+                    .map(ConsoleAiObjectContextResolver::formatLogExcerpt)
                     .reduce((a, b) -> a + " | " + b)
                     .orElse("-");
         } catch (RuntimeException ex) {
             return "-";
         }
+    }
+
+    private static String formatLogExcerpt(ConsoleJobExecutionLogResponse log) {
+        String redactedMessage = ConsoleAiSensitiveDataRedactor.redact(log.message());
+        String truncatedMessage = truncate(redactedMessage, MAX_LOG_MESSAGE_CHARS);
+        return "[" + log.logLevel() + "] " + truncatedMessage;
     }
 
     private WorkflowClassification classifyWorkflow(

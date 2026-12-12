@@ -17,6 +17,7 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiApplicationService;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiSensitiveDataRedactor;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.BatchDayQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.BatchDayWindowQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
@@ -63,12 +64,14 @@ public class ConsoleAiTools {
     private static final String TARGET_TRACE = "TRACE";
     private static final String DEFAULT_CALENDAR_CODE = "DEFAULT";
     private static final int BATCH_DAY_SNAPSHOT_LIMIT = 5;
+    private static final String ADMIN_DIAGNOSTIC_DENIED_MESSAGE = "无权访问集群或实例深度诊断工具：仅管理员（ROLE_ADMIN）可调用该能力。";
 
     private final String tenantId;
     private final ConsoleQueryApplicationService queryService;
     private final ConsoleClusterDiagnosticService diagnosticService;
     private final WorkflowExecutionQueryService workflowExecutionQueryService;
     private final int maxRows;
+    private final boolean adminAuthorized;
     private final AtomicReference<Consumer<ConsoleAiApplicationService.StreamStatus>> statusListener =
             new AtomicReference<>();
 
@@ -77,7 +80,16 @@ public class ConsoleAiTools {
             ConsoleQueryApplicationService queryService,
             ConsoleClusterDiagnosticService diagnosticService,
             int maxRows) {
-        this(tenantId, queryService, diagnosticService, null, maxRows);
+        this(tenantId, queryService, diagnosticService, null, maxRows, true);
+    }
+
+    public ConsoleAiTools(
+            String tenantId,
+            ConsoleQueryApplicationService queryService,
+            ConsoleClusterDiagnosticService diagnosticService,
+            int maxRows,
+            boolean adminAuthorized) {
+        this(tenantId, queryService, diagnosticService, null, maxRows, adminAuthorized);
     }
 
     public ConsoleAiTools(
@@ -86,11 +98,22 @@ public class ConsoleAiTools {
             ConsoleClusterDiagnosticService diagnosticService,
             WorkflowExecutionQueryService workflowExecutionQueryService,
             int maxRows) {
+        this(tenantId, queryService, diagnosticService, workflowExecutionQueryService, maxRows, true);
+    }
+
+    public ConsoleAiTools(
+            String tenantId,
+            ConsoleQueryApplicationService queryService,
+            ConsoleClusterDiagnosticService diagnosticService,
+            WorkflowExecutionQueryService workflowExecutionQueryService,
+            int maxRows,
+            boolean adminAuthorized) {
         this.tenantId = tenantId;
         this.queryService = queryService;
         this.diagnosticService = diagnosticService;
         this.workflowExecutionQueryService = workflowExecutionQueryService;
         this.maxRows = Math.max(maxRows, 1);
+        this.adminAuthorized = adminAuthorized;
     }
 
     /** 绑定流式阶段监听器，工具被模型触发时实时上报查询阶段供前端可视化展示。 */
@@ -199,6 +222,9 @@ public class ConsoleAiTools {
                     + "worker 失联 / 事件积压』等集群面问题,判断卡点在哪一层并给处置建议。无需任何参数。")
     public String getClusterDiagnostics() {
         emitToolStatus("getClusterDiagnostics", null, null);
+        if (!adminAuthorized) {
+            return ADMIN_DIAGNOSTIC_DENIED_MESSAGE;
+        }
         if (diagnosticService == null) {
             return "集群诊断服务当前不可用(诊断能力未装配)。";
         }
@@ -250,6 +276,9 @@ public class ConsoleAiTools {
     @Tool(description = "深度诊断指定 job 实例的分区、任务、Outbox、Worker 容量和异常发现项。" + "用户询问某个实例卡住、长时间运行或失败根因时调用；只读，不执行重跑或修复。")
     public String diagnoseJobInstance(@ToolParam(description = "job 实例 id(数字)") long jobInstanceId) {
         emitToolStatus("diagnoseJobInstance", TARGET_JOB_INSTANCE, String.valueOf(jobInstanceId));
+        if (!adminAuthorized) {
+            return ADMIN_DIAGNOSTIC_DENIED_MESSAGE;
+        }
         if (diagnosticService == null) {
             return "实例诊断服务当前不可用。";
         }
@@ -264,7 +293,7 @@ public class ConsoleAiTools {
                                 + ":"
                                 + finding.reasonCode()
                                 + " "
-                                + finding.message()
+                                + ConsoleAiSensitiveDataRedactor.redact(finding.message())
                                 + " 建议="
                                 + String.join(";", finding.suggestedActions()))
                         .collect(Collectors.joining("\n"));
@@ -500,16 +529,18 @@ public class ConsoleAiTools {
         }
         if (!EmptyValues.isEmpty(snapshot.deadLetters())) {
             out.append("\n关联死信:");
-            snapshot.deadLetters().stream()
-                    .limit(maxRows)
-                    .forEach(dlq -> out.append("\n- deadLetterId=")
-                            .append(value(dlq.id()))
-                            .append(" replayStatus=")
-                            .append(nullToDash(dlq.replayStatus()))
-                            .append(" errorClass=")
-                            .append(nullToDash(dlq.errorClass()))
-                            .append(" reason=")
-                            .append(truncate(dlq.deadLetterReason(), ALERT_TITLE_MAX_LENGTH)));
+            snapshot.deadLetters().stream().limit(maxRows).forEach(dlq -> {
+                String redactedReason = ConsoleAiSensitiveDataRedactor.redact(dlq.deadLetterReason());
+                String truncatedReason = truncate(redactedReason, ALERT_TITLE_MAX_LENGTH);
+                out.append("\n- deadLetterId=")
+                        .append(value(dlq.id()))
+                        .append(" replayStatus=")
+                        .append(nullToDash(dlq.replayStatus()))
+                        .append(" errorClass=")
+                        .append(nullToDash(dlq.errorClass()))
+                        .append(" reason=")
+                        .append(truncatedReason);
+            });
         }
         if (!EmptyValues.isEmpty(snapshot.timeline())) {
             out.append("\n关键时间线:");
@@ -521,6 +552,8 @@ public class ConsoleAiTools {
     }
 
     private static String renderTimelineItem(ConsoleTraceTimelineItem item) {
+        String redactedMessage = ConsoleAiSensitiveDataRedactor.redact(item.message());
+        String truncatedMessage = truncate(redactedMessage, ALERT_TITLE_MAX_LENGTH);
         return "["
                 + value(item.occurredAt())
                 + "] "
@@ -532,7 +565,7 @@ public class ConsoleAiTools {
                 + " status="
                 + nullToDash(item.status())
                 + " | "
-                + truncate(item.message(), ALERT_TITLE_MAX_LENGTH);
+                + truncatedMessage;
     }
 
     private static int sizeOf(List<?> items) {
@@ -557,6 +590,8 @@ public class ConsoleAiTools {
     }
 
     private String renderAlert(ConsoleAlertEventResponse alert) {
+        String redactedTitle = ConsoleAiSensitiveDataRedactor.redact(alert.title());
+        String truncatedTitle = truncate(redactedTitle, ALERT_TITLE_MAX_LENGTH);
         return "id="
                 + alert.id()
                 + " alertType="
@@ -574,7 +609,7 @@ public class ConsoleAiTools {
                 + " traceId="
                 + nullToDash(alert.traceId())
                 + " | "
-                + truncate(alert.title(), ALERT_TITLE_MAX_LENGTH);
+                + truncatedTitle;
     }
 
     private static String value(Object value) {
@@ -584,7 +619,8 @@ public class ConsoleAiTools {
     private String renderInstance(ConsoleJobInstanceResponse instance) {
         String displayFailureClass = nullToDash(instance.failureClass());
         String displayTraceId = nullToDash(instance.traceId());
-        String displayResultSummary = truncate(instance.resultSummary(), RESULT_SUMMARY_MAX_LENGTH);
+        String redactedSummary = ConsoleAiSensitiveDataRedactor.redact(instance.resultSummary());
+        String displayResultSummary = truncate(redactedSummary, RESULT_SUMMARY_MAX_LENGTH);
         String formattedInstance = """
         id=%s
         jobCode=%s
@@ -615,6 +651,8 @@ public class ConsoleAiTools {
     }
 
     private String renderLog(ConsoleJobExecutionLogResponse log) {
+        String redactedMessage = ConsoleAiSensitiveDataRedactor.redact(log.message());
+        String truncatedMessage = truncate(redactedMessage, LOG_MESSAGE_MAX_LENGTH);
         return "["
                 + log.createdAt()
                 + "] "
@@ -624,7 +662,7 @@ public class ConsoleAiTools {
                 + " partition="
                 + log.jobPartitionId()
                 + " | "
-                + truncate(log.message(), LOG_MESSAGE_MAX_LENGTH);
+                + truncatedMessage;
     }
 
     private static String nullToDash(String value) {
