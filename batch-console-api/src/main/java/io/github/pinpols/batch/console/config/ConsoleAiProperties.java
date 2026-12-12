@@ -151,6 +151,9 @@ public class ConsoleAiProperties {
     /** 服务端会话持久化；默认关闭，开启前必须配置正数保留期。 */
     private Persistence persistence = new Persistence();
 
+    /** 会话分享策略配置（TTL、最大分享数与 token 字节长度）。 */
+    private Share share = new Share();
+
     /** 私有图片上传边界；未经显式验收时能力保持关闭。 */
     private Image image = new Image();
 
@@ -200,6 +203,17 @@ public class ConsoleAiProperties {
                 || persistence.getConversationPageSize() < 1;
         if (conversationHistoryLimitsAreInvalid) {
             throw new IllegalStateException("AI conversation history and page limits must be positive");
+        }
+        boolean shareSettingsAreInvalid = share.getMinExpireDays() < 1
+                || share.getMaxExpireDays() < share.getMinExpireDays()
+                || share.getMaxExpireDays() > 365
+                || share.getDefaultExpireDays() < share.getMinExpireDays()
+                || share.getDefaultExpireDays() > share.getMaxExpireDays()
+                || share.getMaxActiveSharesPerConversation() < 1
+                || share.getTokenBytes() < 16
+                || share.getTokenBytes() > 48;
+        if (shareSettingsAreInvalid) {
+            throw new IllegalStateException("AI conversation share settings are outside supported bounds");
         }
         boolean costSettingsAreInvalid = cost.getMonthlyBudgetUsd() == null
                 || cost.getMonthlyBudgetUsd().signum() < 0
@@ -343,6 +357,25 @@ public class ConsoleAiProperties {
         private BigDecimal reservationMargin = new BigDecimal("1.25");
 
         private Map<String, ProviderRate> providerRates = new LinkedHashMap<>();
+    }
+
+    @Data
+    public static class Share {
+
+        /** 同租户分享链接默认有效期（天）。 */
+        private int defaultExpireDays = 7;
+
+        /** 分享链接允许的最短有效期（天）。 */
+        private int minExpireDays = 1;
+
+        /** 分享链接允许的最长有效期（天）。 */
+        private int maxExpireDays = 30;
+
+        /** 单会话最多展示的活跃分享条数。 */
+        private int maxActiveSharesPerConversation = 20;
+
+        /** 随机分享令牌字节长度（Base64URL 编码后需在 16-64 字符范围内）。 */
+        private int tokenBytes = 32;
     }
 
     @Data

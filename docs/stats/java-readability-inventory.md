@@ -23,8 +23,8 @@
 
 | 指标 | 数量 |
 |---|---:|
-| `try` 语句 | 1527 |
-| `catch` 子句 | 1428 |
+| `try` 语句 | 1528 |
+| `catch` 子句 | 1429 |
 | `catch (Exception/Throwable)` | 328 |
 | `else` 分支 | 413 |
 | `else if` 分支 | 130 |
@@ -51,8 +51,8 @@
 | 文件 | 行数 |
 |---|---:|
 | `batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/runtime/ImportIngressScanner.java` | 1643 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1527 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageSheetSpecs.java` | 1497 |
-| `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1493 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultCompensationService.java` | 1307 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/config/TenantConfigPackageExcelApplyService.java` | 1273 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageExcelValidator.java` | 1254 |

@@ -633,6 +633,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         assertRequestIdentity(tenantId, ownerUserId);
         ConsoleAiConversationService.ShareView view =
                 conversationService.createShare(tenantId, ownerUserId, conversationId, expireDays);
+        recordShareAudit(tenantId, ownerUserId, conversationId, view.shareToken(), "SHARE_CREATE", "APPROVED", null);
         return toShareSummary(view);
     }
 
@@ -649,13 +650,19 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
     public void revokeShare(String tenantId, String ownerUserId, String conversationId, String shareToken) {
         assertRequestIdentity(tenantId, ownerUserId);
         conversationService.revokeShare(tenantId, ownerUserId, conversationId, shareToken);
+        recordShareAudit(tenantId, ownerUserId, conversationId, shareToken, "SHARE_REVOKE", "APPROVED", null);
     }
 
     @Override
     public ConsoleAiApplicationService.SharedConversationDetail sharedConversation(String tenantId, String shareToken) {
         assertTenantIdentity(tenantId);
-        ConsoleAiConversationService.SharedConversationView view =
-                conversationService.getSharedConversation(tenantId, shareToken);
+        ConsoleAiConversationService.SharedConversationView view;
+        try {
+            view = conversationService.getSharedConversation(tenantId, shareToken);
+        } catch (BizException ex) {
+            recordShareAudit(tenantId, null, null, shareToken, "SHARE_READ", "REJECTED_ACCESS", ex.getMessageKey());
+            throw ex;
+        }
         List<ConsoleAiApplicationService.SharedTurnSummary> turns = view.turns().stream()
                 .map(turn -> new ConsoleAiApplicationService.SharedTurnSummary(
                         turn.turnNo(),
@@ -675,6 +682,33 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                 view.createdAt(),
                 view.expiresAt(),
                 turns);
+    }
+
+    private void recordShareAudit(
+            String tenantId,
+            String operatorId,
+            String conversationId,
+            String shareToken,
+            String category,
+            String decision,
+            String refusalReason) {
+        String tokenDigest = EmptyValues.hasText(shareToken) ? hash(shareToken) : null;
+        AiAuditCommand command = AiAuditCommand.builder()
+                .tenantId(tenantId)
+                .requestId(UUID.randomUUID().toString())
+                .sessionId(conversationId)
+                .operatorId(operatorId)
+                .promptCategory(category)
+                .promptDecision(decision)
+                .promptHash(tokenDigest)
+                .refusalReason(
+                        EmptyValues.hasText(refusalReason)
+                                ? ConsoleTextSanitizer.safeInput(refusalReason, REFUSAL_REASON_MAX_LENGTH)
+                                : null)
+                .costStatus("UNPRICED")
+                .createdAt(BatchDateTimeSupport.utcNow())
+                .build();
+        auditService.record(command);
     }
 
     private static ConsoleAiApplicationService.ConversationShareSummary toShareSummary(

@@ -9,9 +9,12 @@
 ## [Unreleased]
 
 ### Fixed
+- 修复 AI 提示词安全守卫对排障附件中普通 `token`/`password` 日志词及控制台密码重置/Token 续期咨询的误杀（保留对明文凭据赋值、私钥块、索取凭据意图与 `system prompt` 的拦截），并补齐单测（F3）。
+- 修复 `WorkflowSensorApplicationContextRestartIntegrationTest` 中 `SETTLEMENT_FIRST` 与后台 `SensorPollScheduler` 竞态，以及 `JobSlaSchedulerRecoveryIntegrationTest` 清理顺序/删除触发器死锁重试与基线计数隔离；同步刷新代码量与可读性快照。
 - PG-R5 分区维护避免锁住热分区：owner 侧脚本 `add-future-process-staging-partitions.sql` 与应用侧 `createDailyPartition` 对已合规（ENABLE + FORCE RLS、strict policy、无 transition policy）的日分区只读校验后跳过，不再每次 `ALTER TABLE` / `DROP|CREATE POLICY` 申请 `ACCESS EXCLUSIVE` 锁；两处均设 `lock_timeout`（脚本默认 `5s` 可调），锁冲突时快速失败并由下一轮重试。本地业务库 bootstrap（`scripts/lib/business-db-bootstrap.sh`）在 RLS 之后以 owner 预建 30 天日分区（`BIZ_PROCESS_STAGING_DAYS_AHEAD` 可调），本地 worker-process 以受限 `batch_business_writer` 运行时不再每轮 WARN、数据不再全部落入 DEFAULT。真实 PostgreSQL 回归覆盖合规跳过、并发写锁不阻塞、transition/恒真/额外 PERMISSIVE 策略修复、错位分区拒绝与锁超时快速失败。
 
 ### Added
+- 控制台 AI 会话分享策略配置化与审计补齐（F8）：在 `ConsoleAiProperties.Share` 暴露有效期上下限、单会话最大活跃分享数与令牌字节长度并加启动校验；`createShare`/`revokeShare` 及 `sharedConversation` 拒绝路径写入 `console_ai_audit_log`（仅记录 token SHA-256 摘要）。
 - PG-R5 `batch.process_staging` 分区维护：新增 owner 侧幂等脚本 `scripts/db/business/add-future-process-staging-partitions.sql`（按日预建、启用 strict RLS、失败非零退出、DEFAULT 冲突不自动迁移）与受限角色只读复核脚本 `check-process-staging-partition-privileges.sql`；新增 `batch.worker.process.staging-cleanup.partition-maintenance-enabled`（默认 `true`，受限业务角色部署设 `false`），同步 Compose/Helm 透传、启动审计与分区运维手册。本地一次性 PostgreSQL 17 容器验证幂等、DEFAULT 冲突回滚与 writer 复核，目标托管 PG 调度与账号复核待执行；见[演练记录](docs/verifications/process-staging-partition-owner-drill-2026-12-12.md)。
 - Kafka topic 预建加固（MQ-R3/R4/R5）：`scripts/data/init-kafka-topics.sh` 在 RF>1 或显式设置 `min.insync.replicas` 时探测 broker 数，RF 大于 broker 数、RF/min.insync 非正整数或 min.insync 大于 RF 时直接退出 2，broker 数无法确认时只 WARN，3 broker 集群低 RF 或缺 `min.insync.replicas` 时输出 WARN；新增 `docs/runbook/kafka-cluster-cutover.md`，覆盖直连 worker topic 清单 SQL、新集群预建、排空切换与回滚，并新增脚本单测。
 - 对象存储托管切换能力（S3-R1/R2/R3/R4/R5/R7）：`batch.storage.s3.public-endpoint` 让预签名 URL 使用对外地址（缺省回退 `endpoint`）；`credentials-mode=default-chain` 支持环境变量 / IRSA / STS / 实例角色（默认 `static` 不变）；生产 profile 下 `auto-create-bucket=true` 启动 WARN；启动自检新增 `copy`、`getFrom` 校验与可选 `verify-presign-reachable`；`presign-expiry-seconds` 增加 SigV4 7 天上限校验；批量删除检查逐键 `errors()`，不再静默忽略失败。
