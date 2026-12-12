@@ -33,6 +33,7 @@ import org.springframework.kafka.listener.KafkaMessageListenerContainer;
 import org.springframework.kafka.test.utils.ContainerTestUtils;
 import org.springframework.test.context.TestPropertySource;
 
+import io.github.pinpols.batch.common.config.KafkaConnectionProperties;
 import io.github.pinpols.batch.common.dto.LaunchEnvelope;
 import io.github.pinpols.batch.common.dto.LaunchRequest;
 import io.github.pinpols.batch.common.enums.TriggerType;
@@ -108,7 +109,8 @@ class TriggerRecoveryKafkaOffsetIntegrationTest extends AbstractIntegrationTest 
             containerProperties.setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
             containerProperties.setPollTimeout(200);
             KafkaMessageListenerContainer<String, String> container = new KafkaMessageListenerContainer<>(
-                    configuration.triggerLaunchConsumerFactory(KAFKA.getBootstrapServers()), containerProperties);
+                    configuration.triggerLaunchConsumerFactory(connectionProperties(KAFKA.getBootstrapServers())),
+                    containerProperties);
             container.setCommonErrorHandler(handler);
             AtomicInteger deliveries = new AtomicInteger();
             LaunchApplicationService launchService = mock(LaunchApplicationService.class);
@@ -161,6 +163,12 @@ class TriggerRecoveryKafkaOffsetIntegrationTest extends AbstractIntegrationTest 
                 container.stop();
             }
         }
+    }
+
+    private static KafkaConnectionProperties connectionProperties(String bootstrapServers) {
+        KafkaConnectionProperties properties = new KafkaConnectionProperties();
+        properties.setBootstrapServers(bootstrapServers);
+        return properties;
     }
 
     private static String envelope(String tenant, String requestId, String job) {

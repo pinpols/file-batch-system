@@ -6,6 +6,7 @@
 
 | 文档 | 用途 |
 |---|---|
+| [基础设施客户端端口收敛评估](infra-client-port-consolidation-2026-12-12.md) | S3 / Kafka / Redis / PostgreSQL 四类客户端直连盘点与端口化守卫；换同协议产品的风险台账、整改批次与切换前检查清单 |
 | [本地钩子与 CI 门禁按需触发方案](ci-on-demand-gates-plan-2026-12-09.md) | 暂存和推送快照、门禁去重、跨入口路由与全量验收 |
 | [分布式批量调度整改方案](distributed-batch-remediation-2026-12-08.md) | 宽 DAG 启动、回执轮询公平性、容量统计修复，以及首派发拆分的实验条件 |
 | [API/Redis/Key 收口与门禁](convention-closure-api-redis-governance-2026-12-04.md) | 10 个 Console schema、Redis/Header/MDC/Map 边界与 5 份空基线收口；含门禁、验证与剩余边界 |

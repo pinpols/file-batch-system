@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.ContainerProperties;
 
+import io.github.pinpols.batch.common.config.KafkaConnectionProperties;
 import io.micrometer.observation.ObservationRegistry;
 
 @DisplayName("Kafka 消费者容器工厂: 批量领取开关下的并发容量校验")
@@ -72,7 +73,7 @@ class KafkaConsumerConfigurationTest {
         properties.getConsumer().setMaxPollRecords(2);
         properties.getListener().setConcurrency(3);
         KafkaConsumerConfiguration configuration = new KafkaConsumerConfiguration(properties);
-        ConsumerFactory<String, String> consumer = configuration.kafkaConsumerFactory();
+        ConsumerFactory<String, String> consumer = configuration.kafkaConsumerFactory(new KafkaConnectionProperties());
         assertThat(consumer.getConfigurationProperties())
                 .containsEntry(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, "broker-a:9092,broker-b:9092")
                 .containsEntry(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
@@ -93,6 +94,39 @@ class KafkaConsumerConfigurationTest {
         assertThat(single.getContainerProperties().isObservationEnabled()).isTrue();
         assertThat(batch.getContainerProperties().isObservationEnabled()).isTrue();
         assertThat(batch.isBatchListener()).isTrue();
+    }
+
+    @Test
+    @DisplayName("消费者工厂合并 spring.kafka.properties.* 公共连接参数, 模块专属参数仍生效")
+    void shouldMergeCommonPropertiesIntoConsumerConfig() {
+        WorkerKafkaProperties properties = new WorkerKafkaProperties();
+        properties.setBootstrapServers("broker:9092");
+        KafkaConnectionProperties connection = new KafkaConnectionProperties();
+        connection.setBootstrapServers("broker:9092");
+        connection.getProperties().put("security.protocol", "SASL_SSL");
+        connection.getProperties().put("sasl.mechanism", "PLAIN");
+
+        KafkaConsumerConfiguration configuration = new KafkaConsumerConfiguration(properties);
+
+        assertThat(configuration.kafkaConsumerFactory(connection).getConfigurationProperties())
+                .containsEntry("security.protocol", "SASL_SSL")
+                .containsEntry("sasl.mechanism", "PLAIN")
+                .containsEntry(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, "broker:9092");
+    }
+
+    @Test
+    @DisplayName("公共属性误设 enable.auto.commit=true 时, Worker 消费者仍强制关闭自动提交")
+    void shouldForceDisableAutoCommit_whenCommonPropertiesEnableIt() {
+        WorkerKafkaProperties properties = new WorkerKafkaProperties();
+        properties.setBootstrapServers("broker:9092");
+        KafkaConnectionProperties connection = new KafkaConnectionProperties();
+        connection.setBootstrapServers("broker:9092");
+        connection.getProperties().put("enable.auto.commit", "true");
+
+        KafkaConsumerConfiguration configuration = new KafkaConsumerConfiguration(properties);
+
+        assertThat(configuration.kafkaConsumerFactory(connection).getConfigurationProperties())
+                .containsEntry(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
     }
 
     private static KafkaConsumerConfiguration configuration(int concurrency, int maxPollRecords) {

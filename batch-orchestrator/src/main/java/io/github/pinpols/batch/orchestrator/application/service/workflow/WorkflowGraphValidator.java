@@ -71,7 +71,6 @@ public class WorkflowGraphValidator {
     private static final Pattern DSL_OUTPUT_KEY_REF = Pattern.compile("\\$\\.nodes\\.(\\w+)\\.output\\.(\\w+)");
     private static final TypeReference<List<CrossDayDependencySpec>> SPEC_LIST_TYPE = new TypeReference<>() {};
     private static final int MAX_RANGE_DAYS = 90;
-    private final WorkflowWaitSensorSpecValidator waitSensorSpecValidator = new WorkflowWaitSensorSpecValidator();
 
     /**
      * 节点产出 {@code fileId} 的 orchestrator 侧局部常量。
@@ -132,6 +131,7 @@ public class WorkflowGraphValidator {
     private final WorkflowNodeMapper workflowNodeMapper;
     private final WorkflowEdgeMapper workflowEdgeMapper;
     private final JobDefinitionMapper jobDefinitionMapper;
+    private final WorkflowWaitSensorSpecValidator waitSensorSpecValidator;
 
     public WorkflowValidationResult validate(Long workflowDefinitionId) {
         if (workflowDefinitionId == null) {

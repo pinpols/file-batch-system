@@ -8,7 +8,7 @@
       "prefix": "spring.kafka.producer",
       "source": "STATIC",
       "activation": "RESTART_REQUIRED",
-      "sensitivity": "PUBLIC"
+      "sensitivity": "SECRET"
     },
     {
       "id": "batch-common/src/main/java/io/github/pinpols/batch/common/config/BatchKmsProperties.java#BatchKmsProperties",
@@ -96,7 +96,7 @@
       "prefix": "spring.kafka",
       "source": "STATIC",
       "activation": "RESTART_REQUIRED",
-      "sensitivity": "PUBLIC"
+      "sensitivity": "SECRET"
     },
     {
       "id": "batch-common/src/main/java/io/github/pinpols/batch/common/config/KafkaConsumerTimingProperties.java#KafkaConsumerTimingProperties",

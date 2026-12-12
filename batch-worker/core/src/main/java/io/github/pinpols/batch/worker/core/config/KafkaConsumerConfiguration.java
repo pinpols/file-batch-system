@@ -1,10 +1,8 @@
 package io.github.pinpols.batch.worker.core.config;
 
-import java.util.HashMap;
 import java.util.Map;
 
 import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,8 +16,10 @@ import org.springframework.kafka.listener.ContainerProperties;
 
 import lombok.RequiredArgsConstructor;
 
+import io.github.pinpols.batch.common.config.BatchKafkaClientSupport;
 import io.github.pinpols.batch.common.config.BatchKafkaProducerProperties;
 import io.github.pinpols.batch.common.config.BatchKafkaProducerSupport;
+import io.github.pinpols.batch.common.config.KafkaConnectionProperties;
 import io.micrometer.observation.ObservationRegistry;
 
 @Configuration(proxyBeanMethods = false)
@@ -27,7 +27,8 @@ import io.micrometer.observation.ObservationRegistry;
 @EnableConfigurationProperties({
     BatchKafkaProducerProperties.class,
     WorkerBatchClaimProperties.class,
-    WorkerKafkaProperties.class
+    WorkerKafkaProperties.class,
+    KafkaConnectionProperties.class
 })
 public class KafkaConsumerConfiguration {
 
@@ -38,9 +39,10 @@ public class KafkaConsumerConfiguration {
     // 之前 hand-build 缺 buffer.memory & max.block.ms,broker 抖动时 send() 可能在 buffer 满后久阻塞;
     // 收敛到 BatchKafkaProducerSupport 后与 orchestrator / trigger 同源,消除三处漂移。
     @Bean
-    public ProducerFactory<String, String> kafkaProducerFactory(BatchKafkaProducerProperties kafkaProducerProperties) {
+    public ProducerFactory<String, String> kafkaProducerFactory(
+            BatchKafkaProducerProperties kafkaProducerProperties, KafkaConnectionProperties connectionProperties) {
         Map<String, Object> producerConfig = BatchKafkaProducerSupport.stringProducerConfig(
-                kafkaProperties.getBootstrapServers(), kafkaProducerProperties);
+                kafkaProperties.getBootstrapServers(), connectionProperties.getProperties(), kafkaProducerProperties);
         return new DefaultKafkaProducerFactory<>(producerConfig);
     }
 
@@ -54,18 +56,21 @@ public class KafkaConsumerConfiguration {
     }
 
     @Bean
-    public ConsumerFactory<String, String> kafkaConsumerFactory() {
-        Map<String, Object> properties = new HashMap<>();
+    public ConsumerFactory<String, String> kafkaConsumerFactory(KafkaConnectionProperties connectionProperties) {
+        // 基础配置带 bootstrap、String 反序列化器与 spring.kafka.properties.*(安全协议 / SASL / SSL);
+        // worker 专属的拉取、offset 与 metadata 参数在此之上覆盖。
+        Map<String, Object> properties = BatchKafkaClientSupport.stringConsumerConfig(
+                kafkaProperties.getBootstrapServers(), connectionProperties.getProperties());
         WorkerKafkaProperties.Consumer consumer = kafkaProperties.getConsumer();
-        properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaProperties.getBootstrapServers());
-        properties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-        properties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, consumer.getAutoOffsetReset());
         properties.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, consumer.getMaxPollRecords());
         properties.put(ConsumerConfig.FETCH_MIN_BYTES_CONFIG, consumer.getFetchMinSize());
         properties.put(ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG, consumer.getFetchMaxWait());
         properties.put(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, consumer.getMaxPollIntervalMs());
         properties.put(ConsumerConfig.METADATA_MAX_AGE_CONFIG, consumer.getMetadataMaxAgeMs());
+        // 单条与批量监听都使用 MANUAL_IMMEDIATE，必须禁用自动提交；公共 spring.kafka.properties.*
+        // 可能误带 enable.auto.commit=true，这里在合并后强制覆盖，避免监听容器启动期被 Spring Kafka 拒绝。
+        properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
         return new DefaultKafkaConsumerFactory<>(properties);
     }
 

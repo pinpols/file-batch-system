@@ -1,13 +1,10 @@
 package io.github.pinpols.batch.orchestrator.config;
 
-import java.util.HashMap;
 import java.util.Map;
 
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.annotation.EnableKafka;
@@ -22,6 +19,8 @@ import org.springframework.util.backoff.FixedBackOff;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import io.github.pinpols.batch.common.config.BatchKafkaClientSupport;
+import io.github.pinpols.batch.common.config.KafkaConnectionProperties;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.orchestrator.application.error.OperationFailure;
@@ -74,11 +73,8 @@ public class OrchestratorKafkaConsumerConfiguration {
 
     @Bean
     public ConsumerFactory<String, String> triggerLaunchConsumerFactory(
-            @Value("${spring.kafka.bootstrap-servers}") String bootstrapServers) {
-        Map<String, Object> properties = new HashMap<>();
-        properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-        properties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-        properties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+            KafkaConnectionProperties connectionProperties) {
+        Map<String, Object> properties = BatchKafkaClientSupport.stringConsumerConfig(connectionProperties);
         properties.put(ConsumerConfig.GROUP_ID_CONFIG, consumerProperties.getGroupId());
         // earliest 回退:首次起服 / 重置时不丢消息;正常运行靠 commit offset
         properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, consumerProperties.getAutoOffsetReset());

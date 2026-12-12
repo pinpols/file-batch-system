@@ -196,6 +196,18 @@ docker compose \
 
 私有 env 文件设置 `APP_EXTERNAL_NETWORK=batch-production`、`IMAGE_TAG`、`BATCH_PLATFORM_DB_URL`、`BATCH_DATASOURCE_BUSINESS_URL`、`BATCH_KAFKA_BOOTSTRAP_SERVERS`、`COMPOSE_REDIS_HOST/PORT`、`BATCH_S3_ENDPOINT` 及各依赖凭据、服务间密钥和应用端口即可。Overlay 将平台 DB 和 Kafka 的 canonical endpoint 映射到 Spring 与 worker 两类配置键，避免维护两份同义地址。关键 endpoint 使用 Compose 必填插值，遗漏配置会在启动前失败。此模式只负责接入外部依赖，不提供跨主机调度、自动故障转移或 HA；生产多副本和网络策略优先使用 Kubernetes/Helm。
 
+**外部 Kafka 和位点探测。** 八个应用的公共连接参数通过 `SPRING_KAFKA_PROPERTIES_*` 注入。私有环境文件可按需设置 `SECURITY_PROTOCOL`、`SASL_MECHANISM` 和 `SASL_JAAS_CONFIG` 等后缀。使用双向 TLS 时，`SPRING_KAFKA_PROPERTIES_SSL_KEYSTORE_PASSWORD` 用于打开密钥库，`SPRING_KAFKA_PROPERTIES_SSL_KEY_PASSWORD` 用于解密私钥。两者不同必须分别提供。不要把真实凭据写进仓库或打印完整的 Compose 渲染结果。
+
+使用 JKS 文件时，在站点 Compose 覆盖文件中为使用证书的每个服务只读挂载目录，例如 `/secure/kafka:/run/kafka:ro`。将 `SPRING_KAFKA_PROPERTIES_SSL_KEYSTORE_LOCATION` 和 `SPRING_KAFKA_PROPERTIES_SSL_TRUSTSTORE_LOCATION` 指向容器内可读文件。环境变量只传递路径。Helm 使用站点 Secret 和对应挂载，Atomic Worker 需单独注入受限 Secret。密钥轮换后重建容器或滚动重启 Pod，检查生产、消费、积压查询和位点探测。
+
+启用过 `KAFKA_OFFSET` 的环境须在升级前核对存量工作流和在途快照。按照实际租户及物理 Topic，在私有 Compose 环境文件设置 Orchestrator 专属参数，例如
+
+```dotenv
+ORCHESTRATOR_SPRING_APPLICATION_JSON='{"batch":{"sensor":{"kafka-topic-grants":[{"topic":"upstream.settle.v1","tenant-ids":["ta","tb"]}]}}}'
+```
+
+裸 JVM 和 Helm 可在 Orchestrator 的 Spring 配置中提供同一列表。已有 `SPRING_APPLICATION_JSON` 时合并内容。租户和主题均按完整名称区分大小写，未配置或未授权时拒绝查询。修改后重启全部 Orchestrator 实例，分别验证一个授权租户和一个未授权租户。撤销时恢复先前的授权列表并重启，保留 broker 最小权限。
+
 生产 Kubernetes 使用 `helm/values-prod.yaml` 时必须叠加站点私有 values。该文件只声明生产安全策略和运行参数，不含镜像仓库、集群 DNS、Ingress 域名、namespace selector、监控标签、数据库/Kafka/Redis/对象存储地址。字段模板见 [`helm/values-site.example.yaml`](../../helm/values-site.example.yaml)，复制到私有配置仓库后填写。Helm 会在 `production.requireExplicitTopology=true` 时拒绝缺少关键拓扑；内部服务地址从 release 名、namespace、`clusterDomain` 和服务端口推导。模板验证使用 `helm/batch-platform/examples/values-production-topology-test.yaml`，它是虚构 fixture，不可部署到真实环境。
 
 实时部署/回滚验证必须提供 `BATCH_DEPLOY_SMOKE_VALUES_FILE` 或 `BATCH_DEPLOY_VERIFICATION_VALUES_FILE`，指向站点拥有的 values overlay；静态门禁使用测试 fixture，不会连接或修改集群。

@@ -32,6 +32,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.pinpols.batch.common.enums.SensorType;
 import io.github.pinpols.batch.common.persistence.entity.WorkflowRunEntity;
 import io.github.pinpols.batch.common.service.SecretPayloadProtector;
+import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.common.utils.JsonUtils;
 import io.github.pinpols.batch.orchestrator.application.service.task.OrchestratorJobMappers;
 import io.github.pinpols.batch.orchestrator.application.service.task.TaskOutcomeService;
@@ -91,6 +92,9 @@ class SensorStateMachineTest {
     @Mock
     private WorkflowNodeTerminalFinalizer workflowNodeTerminalFinalizer;
 
+    @Mock
+    private BatchDateTimeSupport time;
+
     private SensorStateMachine sm;
     private static final Instant NOW = Instant.parse("2026-05-13T12:00:00Z");
     private static final Instant STARTED = Instant.parse("2026-05-13T11:59:00Z"); // 60s elapsed
@@ -112,7 +116,9 @@ class SensorStateMachineTest {
                 workflowDagService,
                 dispatchProvider,
                 workflowNodeTerminalFinalizer,
-                secretPayloadProtector);
+                secretPayloadProtector,
+                time);
+        when(time.nowInstant()).thenReturn(NOW);
         when(filePolicy.type()).thenReturn(SensorType.FILE_ARRIVAL);
         when(registry.resolve(SensorType.FILE_ARRIVAL)).thenReturn(filePolicy);
     }
@@ -123,7 +129,7 @@ class SensorStateMachineTest {
         seedHappyPath();
         when(filePolicy.probe(any())).thenReturn(SensorProbeResult.matched(Map.of("fileId", 42L)));
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         ArgumentCaptor<NodeRunFinishCommand> cap = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
         verify(taskOutcomeService).recordNodeRunFinish(cap.capture());
@@ -137,7 +143,7 @@ class SensorStateMachineTest {
         seedHappyPath();
         when(filePolicy.probe(any())).thenReturn(SensorProbeResult.notYet());
 
-        sm.probeAndAdvance(nodeRun(5, 0), NOW);
+        sm.probeAndAdvance(nodeRun(5, 0));
 
         verify(taskOutcomeService, never()).recordNodeRunFinish(any());
         Instant expectedNext = NOW.plusSeconds(30); // pollInterval=30
@@ -157,7 +163,7 @@ class SensorStateMachineTest {
         seedHappyPath();
         when(filePolicy.probe(any())).thenReturn(SensorProbeResult.error("error.x", List.of()));
 
-        sm.probeAndAdvance(nodeRun(2, 1), NOW); // already 1 error
+        sm.probeAndAdvance(nodeRun(2, 1)); // already 1 error
 
         verify(taskOutcomeService, never()).recordNodeRunFinish(any());
         // exponential backoff: errors=2 → 2x poll
@@ -178,7 +184,7 @@ class SensorStateMachineTest {
         seedHappyPath();
         when(filePolicy.probe(any())).thenThrow(new RuntimeException()); // getMessage() == null
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW); // 1st error, below threshold → 仅记探针状态,不 finish
+        sm.probeAndAdvance(nodeRun(0, 0)); // 1st error, below threshold → 仅记探针状态,不 finish
 
         verify(taskOutcomeService, never()).recordNodeRunFinish(any());
         verify(nodeRunMapper)
@@ -198,7 +204,7 @@ class SensorStateMachineTest {
                         SensorProbeResult.error("error.workflow.sensor_probe_failed", List.of("FILE_ARRIVAL", "boom")));
 
         // 已有连续 2 次错误；本次将是第 3 次，因此应判定失败。
-        sm.probeAndAdvance(nodeRun(2, 2), NOW);
+        sm.probeAndAdvance(nodeRun(2, 2));
 
         ArgumentCaptor<NodeRunFinishCommand> cap = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
         verify(taskOutcomeService).recordNodeRunFinish(cap.capture());
@@ -212,7 +218,7 @@ class SensorStateMachineTest {
         seedHappyPath();
         when(filePolicy.probe(any()))
                 .thenThrow(new RuntimeException("db failed password=sample-secret token=sample-token"));
-        sm.probeAndAdvance(nodeRun(2, 2), NOW);
+        sm.probeAndAdvance(nodeRun(2, 2));
         ArgumentCaptor<NodeRunFinishCommand> captor = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
         verify(taskOutcomeService).recordNodeRunFinish(captor.capture());
         assertThat(captor.getValue().errorArgs()).contains("db failed").doesNotContain("sample-secret", "sample-token");
@@ -228,7 +234,7 @@ class SensorStateMachineTest {
                         Map.of(),
                         "error.workflow.sensor_probe_failed",
                         List.of("FILE_ARRIVAL", "db failed password=sample-secret")));
-        sm.probeAndAdvance(nodeRun(2, 2), NOW);
+        sm.probeAndAdvance(nodeRun(2, 2));
         ArgumentCaptor<NodeRunFinishCommand> captor = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
         verify(taskOutcomeService).recordNodeRunFinish(captor.capture());
         assertThat(captor.getValue().errorArgs()).contains("db failed").doesNotContain("sample-secret");
@@ -242,13 +248,73 @@ class SensorStateMachineTest {
         // started 1 hour ago, timeout=120 → timeout
         stale.setStartedAt(NOW.minusSeconds(3600));
 
-        sm.probeAndAdvance(stale, NOW);
+        sm.probeAndAdvance(stale);
 
         verify(filePolicy, never()).probe(any());
         ArgumentCaptor<NodeRunFinishCommand> cap = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
         verify(taskOutcomeService).recordNodeRunFinish(cap.capture());
         assertThat(cap.getValue().success()).isFalse();
         assertThat(cap.getValue().errorKey()).isEqualTo("error.workflow.sensor_timeout");
+    }
+
+    @Test
+    @DisplayName("同批后一节点在排队期间到期时不再发起探测")
+    void shouldSkipProbe_whenSecondNodeExpiresInQueue() {
+        seedHappyPath();
+        when(time.nowInstant()).thenReturn(NOW, NOW.plusSeconds(2), NOW.plusSeconds(3));
+        when(filePolicy.probe(any())).thenReturn(SensorProbeResult.notYet());
+        WorkflowNodeRunEntity second = nodeRun(0, 0);
+        second.setId(100L);
+        second.setStartedAt(NOW.minusSeconds(117));
+
+        sm.probeAndAdvance(nodeRun(0, 0));
+        sm.probeAndAdvance(second);
+
+        verify(filePolicy, times(1)).probe(any());
+        ArgumentCaptor<NodeRunFinishCommand> command = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
+        verify(taskOutcomeService).recordNodeRunFinish(command.capture());
+        assertThat(command.getValue().errorKey()).isEqualTo("error.workflow.sensor_timeout");
+    }
+
+    @Test
+    @DisplayName("探测命中时恰好到期，按超时失败处理，不执行成功分支")
+    void shouldFailTimeout_whenMatchedAtDeadline() {
+        seedHappyPath();
+        when(time.nowInstant()).thenReturn(NOW, NOW.plusSeconds(60));
+        when(filePolicy.probe(any())).thenReturn(SensorProbeResult.matched(Map.of("fileId", 42L)));
+
+        sm.probeAndAdvance(nodeRun(0, 0));
+
+        ArgumentCaptor<NodeRunFinishCommand> command = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
+        verify(taskOutcomeService).recordNodeRunFinish(command.capture());
+        assertThat(command.getValue().errorKey()).isEqualTo("error.workflow.sensor_timeout");
+        assertThat(command.getValue().success()).isFalse();
+        assertThat(command.getValue().outputJson()).isNull();
+        verify(workflowDagService, never()).resolveNextNodesForRun(any(), any(), eq(true), any());
+    }
+
+    @Test
+    @DisplayName("迟到命中按跳过下游策略结算，不记录成功输出")
+    void shouldSkipDownstream_whenMatchedAfterDeadline() {
+        seedHappyPath();
+        WorkflowNodeEntity wait = new WorkflowNodeEntity();
+        wait.setNodeType("WAIT");
+        wait.setNodeParams("""
+                {"sensor_type":"FILE_ARRIVAL","sensor_spec":{},"timeout_seconds":120,
+                 "poll_interval_seconds":30,"on_timeout":"SKIP_DOWNSTREAM"}
+                """);
+        when(nodeMapper.selectByWorkflowDefinitionIdAndNodeCode(7L, "wait-1")).thenReturn(wait);
+        when(time.nowInstant()).thenReturn(NOW, NOW.plusSeconds(61));
+        when(filePolicy.probe(any())).thenReturn(SensorProbeResult.matched(Map.of("fileId", 42L)));
+        when(nodeRunMapper.updateStatus(any())).thenReturn(1);
+
+        sm.probeAndAdvance(nodeRun(0, 0));
+
+        verify(nodeRunMapper)
+                .updateStatus(ArgumentMatchers.argThat(
+                        update -> "SKIPPED".equals(update.getNodeStatus()) && update.getOutput() == null));
+        verify(workflowDagService).cascadeSkipDownstreamForRun(any(), eq("wait-1"), any());
+        verify(taskOutcomeService, never()).recordNodeRunFinish(any());
     }
 
     @Test
@@ -265,7 +331,7 @@ class SensorStateMachineTest {
         wfNode.setNodeParams("{\"sensor_type\":\"FILE_ARRIVAL\"}"); // missing spec/timeout/etc
         when(nodeMapper.selectByWorkflowDefinitionIdAndNodeCode(7L, "wait-1")).thenReturn(wfNode);
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         verify(filePolicy, never()).probe(any());
         ArgumentCaptor<NodeRunFinishCommand> cap = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
@@ -294,7 +360,7 @@ class SensorStateMachineTest {
         """.stripTrailing());
         when(nodeMapper.selectByWorkflowDefinitionIdAndNodeCode(7L, "wait-1")).thenReturn(wfNode);
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         verify(taskOutcomeService).recordNodeRunFinish(any());
     }
@@ -313,7 +379,7 @@ class SensorStateMachineTest {
         when(workflowDagService.resolveNextNodesForRun(any(), eq("wait-1"), eq(true), any()))
                 .thenReturn(List.of(new DagNodeResolution("job-a", "JOB")));
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         verify(dispatchService)
                 .dispatchNode(
@@ -335,7 +401,7 @@ class SensorStateMachineTest {
         when(dispatchService.dispatchNode(any(), any(), eq(downstream), any(), any()))
                 .thenThrow(new IllegalStateException("outbox unavailable"));
 
-        assertThatThrownBy(() -> sm.probeAndAdvance(nodeRun(0, 0), NOW))
+        assertThatThrownBy(() -> sm.probeAndAdvance(nodeRun(0, 0)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("outbox unavailable");
 
@@ -352,7 +418,7 @@ class SensorStateMachineTest {
         when(workflowDagService.isNodeReadyForRunDispatch(any(), eq("END"), any()))
                 .thenReturn(true);
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         verify(dispatchService, never()).dispatchNode(any(), any(), any(), any(), any());
         // WAIT finish + END finish = 2 calls
@@ -374,7 +440,7 @@ class SensorStateMachineTest {
         when(workflowDagService.resolveNextNodesForRun(any(), eq("wait-1"), eq(true), any()))
                 .thenReturn(List.of(new DagNodeResolution("job-a", "JOB")));
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         verify(taskOutcomeService).recordNodeRunFinish(any());
         verify(dispatchService)
@@ -424,7 +490,7 @@ class SensorStateMachineTest {
         when(workflowDagService.isNodeReadyForRunDispatch(any(), eq("END"), any()))
                 .thenReturn(true);
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         verify(nodeMapper, never()).selectByWorkflowDefinitionIdAndNodeCode(7L, "wait-1");
         verify(taskOutcomeService, times(2)).recordNodeRunFinish(any());
@@ -440,7 +506,7 @@ class SensorStateMachineTest {
         when(workflowDagService.resolveNextNodesForRun(any(), eq("wait-1"), eq(false), any()))
                 .thenReturn(List.of(new DagNodeResolution("on-fail-node", "TASK")));
 
-        sm.probeAndAdvance(stale, NOW);
+        sm.probeAndAdvance(stale);
 
         verify(filePolicy, never()).probe(any());
         verify(dispatchService)
@@ -489,7 +555,7 @@ class SensorStateMachineTest {
         seedExtremeInterval();
         when(filePolicy.probe(any())).thenReturn(SensorProbeResult.matched(Map.of("fileId", 7L)));
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         ArgumentCaptor<NodeRunFinishCommand> command = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
         verify(taskOutcomeService).recordNodeRunFinish(command.capture());
@@ -505,7 +571,7 @@ class SensorStateMachineTest {
         when(filePolicy.probe(any()))
                 .thenReturn(SensorProbeResult.error("error.workflow.sensor_probe_failed", List.of("failed")));
 
-        sm.probeAndAdvance(nodeRun(0, 2), NOW);
+        sm.probeAndAdvance(nodeRun(0, 2));
 
         ArgumentCaptor<NodeRunFinishCommand> command = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
         verify(taskOutcomeService).recordNodeRunFinish(command.capture());
@@ -520,7 +586,7 @@ class SensorStateMachineTest {
         seedExtremeInterval();
         when(filePolicy.probe(any())).thenReturn(SensorProbeResult.notYet());
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         ArgumentCaptor<NodeRunFinishCommand> command = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
         verify(taskOutcomeService).recordNodeRunFinish(command.capture());
@@ -535,7 +601,7 @@ class SensorStateMachineTest {
         when(filePolicy.probe(any()))
                 .thenReturn(SensorProbeResult.error("error.workflow.sensor_probe_failed", List.of("failed")));
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         ArgumentCaptor<NodeRunFinishCommand> command = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
         verify(taskOutcomeService).recordNodeRunFinish(command.capture());
@@ -549,7 +615,7 @@ class SensorStateMachineTest {
         seedInterval(10_000_000_000_000L, 10_000_000_000_001L);
         when(filePolicy.probe(any())).thenReturn(SensorProbeResult.notYet());
 
-        sm.probeAndAdvance(nodeRun(0, 0), NOW);
+        sm.probeAndAdvance(nodeRun(0, 0));
 
         ArgumentCaptor<NodeRunFinishCommand> command = ArgumentCaptor.forClass(NodeRunFinishCommand.class);
         verify(taskOutcomeService).recordNodeRunFinish(command.capture());
@@ -564,7 +630,7 @@ class SensorStateMachineTest {
         WorkflowNodeRunEntity run = nodeRun(0, 0);
         run.setStartedAt(NOW.minusSeconds(115));
 
-        sm.probeAndAdvance(run, NOW);
+        sm.probeAndAdvance(run);
 
         verify(nodeRunMapper)
                 .updateSensorProbeState(
@@ -580,7 +646,7 @@ class SensorStateMachineTest {
         WorkflowNodeRunEntity run = nodeRun(0, 0);
         run.setStartedAt(NOW.minusSeconds(115));
 
-        sm.probeAndAdvance(run, NOW);
+        sm.probeAndAdvance(run);
 
         verify(nodeRunMapper)
                 .updateSensorProbeState(

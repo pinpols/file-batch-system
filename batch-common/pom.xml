@@ -96,6 +96,16 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
+        <!--
+          KafkaAdmin 共享自动配置（BatchKafkaAdminAutoConfiguration）需要 spring-kafka 类型。
+          optional=true：不向不使用 Kafka 的模块传递 kafka-clients；所有 Kafka 运行时模块
+          （orchestrator / trigger / console / worker-core）已显式声明 spring-kafka。
+        -->
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+            <optional>true</optional>
+        </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>

@@ -96,9 +96,13 @@
 - 集中更新 Maven 依赖和 GitHub Actions，并同步依赖物料清单；OpenTelemetry appender 暂保留与 Spring Boot 管理版本兼容的版本。
 
 ### Changed
+- Kafka 客户端连接配置统一上收：`batch-common` 新增 `BatchKafkaAdminAutoConfiguration`、`BatchKafkaClientSupport`，`KafkaConnectionProperties` 增加 `spring.kafka.properties.*` 与 `spring.kafka.admin.properties.*` 绑定；orchestrator / trigger / console / worker-core 的 Admin、Producer、Consumer 工厂全部改为共享连接配置，删除 trigger / console 各自只带 bootstrap 的 `KafkaAdmin`。Compose 共享运行时环境增加 Kafka `security.protocol`、`sasl.*` 与 `ssl.truststore/keystore` 裸键透传，仅宿主显式设置时注入。
 - Dispatch 回执轮询改为「按下次可查时间领取 + 领取租约 + 有上限退避」：新增迁移 `V397__dispatch_receipt_poll_claim.sql`（下次可查时间、查询次数、领取标识、领取到期）与 `V398__dispatch_receipt_poll_due_index.sql`（`NULLS FIRST` 部分索引）；领取在同一事务内先锁定候选行再按主键回写，ACK 与文件状态同事务，异步 ACK/改期按「领取标识 + 外部请求号 + 投递代次」CAS；新增配置 `claim-chunk-size`、`claim-lease-seconds`、`backoff-base-seconds`、`backoff-max-seconds`、`round-budget-millis`，单次调用超时与单轮预算限制在排他锁余量内。
 
 ### Fixed
+- WAIT 逐节点检查截止时间，迟到的探测不再触发成功分支。**升级前**须为 Kafka 位点探测配置 `batch.sensor.kafka-topic-grants`，未授权的租户与 Topic 组合默认拒绝，旧快照同样受限。Kafka 凭据配置按 SECRET 登记，字符串表示排除敏感属性，Compose 支持独立私钥密码。见[部署手册](docs/runbook/docker-deployment.md)。
+- 修复 orchestrator 的 `KAFKA_OFFSET` 传感器从未装配：`KafkaOffsetSensorPolicy` 去掉组件扫描上的 `@ConditionalOnBean(KafkaAdmin.class)`，改由 `KafkaOffsetSensorConfiguration` 在 `batch.sensor.kafka-offset.enabled=true` 时显式 `@Bean` 并注入共享 `KafkaAdmin`。此前工作流首次探测直接以 `no policy registered` 失败且不重试，现注册表可通过 `SensorPolicyRegistry.resolve(KAFKA_OFFSET)` 解析到策略。
+- 修复 Worker 消费者在公共属性携带 `enable.auto.commit=true` 时的监听容器启动回归：消费者工厂在合并 `spring.kafka.properties.*` 后强制 `enable.auto.commit=false`，与单条/批量监听的 `MANUAL_IMMEDIATE` 保持一致，并补充冲突配置回归用例。
 - 后端 CI 提速：收窄 `.github/workflows/codeql.yml` 的 PR 范围探测（仅改动 `.github/*`、`scripts/*`、`helm/*`、`deploy/*`、`load-tests/*`、`db/migration/*` 与非 Java SDK 时跳过 Java CodeQL，Java 源码/POM/`sdk/java` 及 `main` push 保持全覆盖）；`.github/actions/setup-build-env/action.yml` 的 `tc-images` 缓存 key 改为仅哈希 `TestContainerImages.java`，避免修改构建环境动作时击穿 4 个容器镜像缓存。
 - CI 全量门禁防 Maven Central HTTP 429：`.github/actions/setup-build-env/action.yml` 默认通过 `scripts/ci/merge-maven-mirror-settings.py` 将 Google Cloud Central 镜像合并进 `$HOME/.m2/settings.xml`（保留 `actions/setup-java` 预置的 `<servers>`，`.github/ci-maven-settings.xml` 同时覆盖 `central,maven-central,maven_central` 仓库别名，可通过 `CI_CENTRAL_MIRROR=false` 回退），并在 `full-ci-gate.yml`/`e2e-maven-prepare.yml` 固定 `MVNW_REPOURL` 且在 `scripts/ci/run-maven-with-resolution-retry.sh` 将 `mvnw` 下载发行包瞬态失败（`wget: Failed to fetch`）纳入退避重试，同步补齐单测。
 - 宽 DAG 启动：迁移 `V396__workflow_run_current_node_code_text.sql` 把 `batch.workflow_run.current_node_code` 与归档镜像扩为 TEXT，首层多节点编码拼接超过 128 字符不再导致根运行启动失败；新增 32 路长编码、127/128/129 边界与重投单根回归。

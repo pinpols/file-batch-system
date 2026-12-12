@@ -7,15 +7,15 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3164 |
+| 生产 Java 源文件 | 3167 |
 | CGLIB 自注入类 | 0 |
-| `Map<String, Object>` 出现次数 | 2253 |
-| 含 Map 的源文件 | 424 |
-| public Map 契约候选 | 60 |
-| public Map 契约候选文件 | 44 |
-| `@SuppressWarnings` | 236 |
-| 含 suppression 的源文件 | 174 |
-| `@Configuration` 类 | 53 |
+| `Map<String, Object>` 出现次数 | 2262 |
+| 含 Map 的源文件 | 426 |
+| public Map 契约候选 | 65 |
+| public Map 契约候选文件 | 45 |
+| `@SuppressWarnings` | 235 |
+| 含 suppression 的源文件 | 173 |
+| `@Configuration` 类 | 54 |
 | 大于等于 700 行的源文件 | 32 |
 | `PMD.ExcessiveParameterList` 显式例外 | 29 |
 
@@ -26,16 +26,16 @@
 | `try` 语句 | 1519 |
 | `catch` 子句 | 1419 |
 | `catch (Exception/Throwable)` | 325 |
-| `else` 分支 | 412 |
-| `else if` 分支 | 129 |
+| `else` 分支 | 413 |
+| `else if` 分支 | 130 |
 
 ## 模块源文件
 
 | 模块 | 生产 Java 文件 |
 |---|---:|
-| `batch-common` | 368 |
+| `batch-common` | 370 |
 | `batch-console-api` | 1291 |
-| `batch-orchestrator` | 801 |
+| `batch-orchestrator` | 802 |
 | `batch-trigger` | 135 |
 | `batch-worker` | 464 |
 | `sdk` | 96 |
@@ -89,7 +89,8 @@
 
 | 文件 | 候选方法 |
 |---|---|
-| `batch-common/src/main/java/io/github/pinpols/batch/common/config/BatchKafkaProducerSupport.java` | `L35: public static Map<String, Object> stringProducerConfig` |
+| `batch-common/src/main/java/io/github/pinpols/batch/common/config/BatchKafkaClientSupport.java` | `L27: public static Map<String, Object> adminConfig`<br>`L36: public static Map<String, Object> stringConsumerConfig`<br>`L41: public static Map<String, Object> stringConsumerConfig` |
+| `batch-common/src/main/java/io/github/pinpols/batch/common/config/BatchKafkaProducerSupport.java` | `L36: public static Map<String, Object> stringProducerConfig`<br>`L49: public static Map<String, Object> stringProducerConfig`<br>`L62: public static Map<String, Object> stringProducerConfig` |
 | `batch-common/src/main/java/io/github/pinpols/batch/common/context/RunModeSupport.java` | `L19: public static Map<String, Object> copyWithDefault` |
 | `batch-common/src/main/java/io/github/pinpols/batch/common/diagnostics/BatchRuntimeStatusEndpoint.java` | `L53: public Map<String, Object> status` |
 | `batch-common/src/main/java/io/github/pinpols/batch/common/page/CursorCodec.java` | `L47: public static Map<String, Object> decode` |

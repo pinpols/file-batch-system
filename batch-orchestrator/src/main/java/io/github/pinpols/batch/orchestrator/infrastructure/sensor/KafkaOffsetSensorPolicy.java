@@ -9,15 +9,15 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 import org.apache.kafka.clients.admin.AdminClient;
+import org.apache.kafka.clients.admin.ListOffsetsOptions;
 import org.apache.kafka.clients.admin.ListOffsetsResult;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.TopicPartition;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.apache.kafka.common.protocol.Errors;
 import org.springframework.kafka.core.KafkaAdmin;
-import org.springframework.stereotype.Component;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -48,22 +48,25 @@ import jakarta.annotation.PreDestroy;
  * <p>output：{@code currentOffset / topicPartition}。
  *
  * <p>不消费消息：使用 AdminClient.listOffsets(LATEST) 仅读 LEO（log-end-offset），无 group/commit 副作用。
+ *
+ * <p>由 {@code KafkaOffsetSensorConfiguration} 在开关开启时显式装配，构造参数必须注入共享 {@link KafkaAdmin}；
+ * 不再使用组件扫描 + {@code @ConditionalOnBean}，避免自动配置 bean 尚未注册时策略被静默漏装。
  */
 @Slf4j
-@Component
-@ConditionalOnProperty(prefix = "batch.sensor.kafka-offset", name = "enabled", havingValue = "true")
-@ConditionalOnBean(KafkaAdmin.class)
-@SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection") // 条件成立后才创建，KafkaAdmin 由 Kafka 自动配置提供。
 public class KafkaOffsetSensorPolicy implements SensorPolicy {
 
-    private final KafkaAdmin kafkaAdmin;
+    private final Supplier<AdminClient> adminClientFactory;
     private final SensorProperties props;
     private final Object adminClientMonitor = new Object();
     private final AtomicBoolean stopping = new AtomicBoolean();
     private AdminClient adminClient;
 
     public KafkaOffsetSensorPolicy(KafkaAdmin kafkaAdmin, SensorProperties props) {
-        this.kafkaAdmin = kafkaAdmin;
+        this(() -> AdminClient.create(kafkaAdmin.getConfigurationProperties()), props);
+    }
+
+    KafkaOffsetSensorPolicy(Supplier<AdminClient> adminClientFactory, SensorProperties props) {
+        this.adminClientFactory = adminClientFactory;
         this.props = props;
     }
 
@@ -75,7 +78,7 @@ public class KafkaOffsetSensorPolicy implements SensorPolicy {
     @Override
     public SensorProbeResult probe(SensorContext ctx) {
         Map<String, Object> spec = ctx.sensorSpec();
-        String topic = SensorSpecs.string(spec, "topic");
+        String topic = spec != null && spec.get("topic") instanceof String name ? name : null;
         Integer partition = SensorSpecs.intValue(spec, "partition");
         Long minOffset = SensorSpecs.longValue(spec, "minOffset");
         boolean kafkaOffsetTargetIsIncomplete =
@@ -86,15 +89,22 @@ public class KafkaOffsetSensorPolicy implements SensorPolicy {
                     List.of("KAFKA_OFFSET", "topic and non-negative integer partition/minOffset required"));
         }
 
-        TopicPartition tp = new TopicPartition(topic, partition);
-        long timeoutMs = props.getKafkaAdminTimeout().toMillis();
+        // 历史快照可能早于本次授权变更，执行时按工作流所属租户重新核对。
+        if (!props.allowsKafkaTopic(ctx.tenantId(), topic)) {
+            return SensorProbeResult.error(
+                    "error.workflow.sensor_spec_invalid", List.of("KAFKA_OFFSET", "topic not allowed for tenant"));
+        }
 
+        Duration adminTimeout = props.getKafkaAdminTimeout();
+        Duration remaining = ctx.timeRemaining();
+        boolean limitedByWait = remaining != null && remaining.compareTo(adminTimeout) <= 0;
+        Duration budget = limitedByWait ? remaining : adminTimeout;
+        if (budget.toMillis() <= 0) {
+            return SensorProbeResult.notYet();
+        }
+        TopicPartition tp = new TopicPartition(topic, partition);
         try {
-            AdminClient client = adminClient();
-            ListOffsetsResult result = client.listOffsets(Map.of(tp, OffsetSpec.latest()));
-            long endOffset = result.partitionResult(tp)
-                    .get(timeoutMs, TimeUnit.MILLISECONDS)
-                    .offset();
+            long endOffset = latestOffset(tp, budget);
             if (endOffset >= minOffset) {
                 Map<String, Object> output = new LinkedHashMap<>();
                 output.put("currentOffset", endOffset);
@@ -103,6 +113,10 @@ public class KafkaOffsetSensorPolicy implements SensorPolicy {
             }
             return SensorProbeResult.notYet();
         } catch (TimeoutException ex) {
+            // WAIT 的最后一次短探测不消耗故障重试次数，超时动作由状态机统一决定。
+            if (limitedByWait) {
+                return SensorProbeResult.notYet();
+            }
             log.warn("KAFKA_OFFSET admin timeout topic={} partition={}", topic, partition);
             return SensorProbeResult.error(
                     "error.workflow.sensor_probe_failed", List.of("KAFKA_OFFSET", "admin timeout"));
@@ -115,6 +129,10 @@ public class KafkaOffsetSensorPolicy implements SensorPolicy {
                     SwallowedExceptionLogger.summary(e));
             return sensorFailure(e);
         } catch (ExecutionException e) {
+            // Broker 可能先于本地 Future 的等待上限返回请求超时。
+            if (limitedByWait && Errors.forException(e.getCause()) == Errors.REQUEST_TIMED_OUT) {
+                return SensorProbeResult.notYet();
+            }
             log.warn(
                     "KAFKA_OFFSET probe error topic={} partition={} err={}",
                     topic,
@@ -125,6 +143,26 @@ public class KafkaOffsetSensorPolicy implements SensorPolicy {
             log.warn("KAFKA_OFFSET unexpected error topic={} err={}", topic, SwallowedExceptionLogger.summary(e));
             return sensorFailure(e);
         }
+    }
+
+    private long latestOffset(TopicPartition partition, Duration budget)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        // 首次创建客户端、提交请求和等待结果共享同一个预算，不能各自重新计时。
+        long deadline = System.nanoTime() + budget.toNanos();
+        AdminClient client = adminClient();
+        long timeoutMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+        if (timeoutMs <= 0) {
+            throw new TimeoutException();
+        }
+        ListOffsetsOptions options = new ListOffsetsOptions().timeoutMs(Math.toIntExact(timeoutMs));
+        ListOffsetsResult result = client.listOffsets(Map.of(partition, OffsetSpec.latest()), options);
+        long remainingNanos = deadline - System.nanoTime();
+        if (remainingNanos <= 0) {
+            throw new TimeoutException();
+        }
+        return result.partitionResult(partition)
+                .get(remainingNanos, TimeUnit.NANOSECONDS)
+                .offset();
     }
 
     private static SensorProbeResult sensorFailure(Exception error) {
@@ -140,7 +178,7 @@ public class KafkaOffsetSensorPolicy implements SensorPolicy {
                 throw new IllegalStateException("Kafka offset sensor is stopping");
             }
             if (adminClient == null) {
-                adminClient = AdminClient.create(kafkaAdmin.getConfigurationProperties());
+                adminClient = adminClientFactory.get();
             }
             return adminClient;
         }
