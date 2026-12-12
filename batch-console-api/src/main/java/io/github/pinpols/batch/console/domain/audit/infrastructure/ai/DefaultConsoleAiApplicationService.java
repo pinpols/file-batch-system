@@ -639,7 +639,14 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         assertRequestIdentity(tenantId, ownerUserId);
         ConsoleAiConversationService.ShareView view =
                 conversationService.createShare(tenantId, ownerUserId, conversationId, expireDays);
-        recordShareAudit(tenantId, ownerUserId, conversationId, view.shareToken(), "SHARE_CREATE", "APPROVED", null);
+        recordShareAudit(ShareAuditEvent.builder()
+                .tenantId(tenantId)
+                .operatorId(ownerUserId)
+                .conversationId(conversationId)
+                .shareToken(view.shareToken())
+                .category("SHARE_CREATE")
+                .decision("APPROVED")
+                .build());
         return toShareSummary(view);
     }
 
@@ -656,7 +663,14 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
     public void revokeShare(String tenantId, String ownerUserId, String conversationId, String shareToken) {
         assertRequestIdentity(tenantId, ownerUserId);
         conversationService.revokeShare(tenantId, ownerUserId, conversationId, shareToken);
-        recordShareAudit(tenantId, ownerUserId, conversationId, shareToken, "SHARE_REVOKE", "APPROVED", null);
+        recordShareAudit(ShareAuditEvent.builder()
+                .tenantId(tenantId)
+                .operatorId(ownerUserId)
+                .conversationId(conversationId)
+                .shareToken(shareToken)
+                .category("SHARE_REVOKE")
+                .decision("APPROVED")
+                .build());
     }
 
     @Override
@@ -666,7 +680,13 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         try {
             view = conversationService.getSharedConversation(tenantId, shareToken);
         } catch (BizException ex) {
-            recordShareAudit(tenantId, null, null, shareToken, "SHARE_READ", "REJECTED_ACCESS", ex.getMessageKey());
+            recordShareAudit(ShareAuditEvent.builder()
+                    .tenantId(tenantId)
+                    .shareToken(shareToken)
+                    .category("SHARE_READ")
+                    .decision("REJECTED_ACCESS")
+                    .refusalReason(ex.getMessageKey())
+                    .build());
             throw ex;
         }
         List<ConsoleAiApplicationService.SharedTurnSummary> turns = view.turns().stream()
@@ -690,32 +710,35 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                 turns);
     }
 
-    private void recordShareAudit(
-            String tenantId,
-            String operatorId,
-            String conversationId,
-            String shareToken,
-            String category,
-            String decision,
-            String refusalReason) {
-        String tokenDigest = EmptyValues.hasText(shareToken) ? hash(shareToken) : null;
+    private void recordShareAudit(ShareAuditEvent event) {
+        String tokenDigest = EmptyValues.hasText(event.shareToken()) ? hash(event.shareToken()) : null;
         AiAuditCommand command = AiAuditCommand.builder()
-                .tenantId(tenantId)
+                .tenantId(event.tenantId())
                 .requestId(UUID.randomUUID().toString())
-                .sessionId(conversationId)
-                .operatorId(operatorId)
-                .promptCategory(category)
-                .promptDecision(decision)
+                .sessionId(event.conversationId())
+                .operatorId(event.operatorId())
+                .promptCategory(event.category())
+                .promptDecision(event.decision())
                 .promptHash(tokenDigest)
                 .refusalReason(
-                        EmptyValues.hasText(refusalReason)
-                                ? ConsoleTextSanitizer.safeInput(refusalReason, REFUSAL_REASON_MAX_LENGTH)
+                        EmptyValues.hasText(event.refusalReason())
+                                ? ConsoleTextSanitizer.safeInput(event.refusalReason(), REFUSAL_REASON_MAX_LENGTH)
                                 : null)
                 .costStatus("UNPRICED")
                 .createdAt(BatchDateTimeSupport.utcNow())
                 .build();
         auditService.record(command);
     }
+
+    @Builder
+    private record ShareAuditEvent(
+            String tenantId,
+            String operatorId,
+            String conversationId,
+            String shareToken,
+            String category,
+            String decision,
+            String refusalReason) {}
 
     private static ConsoleAiApplicationService.ConversationShareSummary toShareSummary(
             ConsoleAiConversationService.ShareView view) {
