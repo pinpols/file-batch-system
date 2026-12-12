@@ -133,7 +133,7 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
             return DiagnosisOutcome.unavailable(REASON_SNAPSHOT_EXPIRED);
         }
 
-        if (rawRanking.isEmpty()) {
+        if (rawRanking.isEmpty()) { // empty-check: allow - Optional absence check
             return new DiagnosisOutcome(
                     snapshot,
                     matchedKnowledgeRefs,

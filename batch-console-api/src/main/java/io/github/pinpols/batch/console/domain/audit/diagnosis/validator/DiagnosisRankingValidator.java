@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.AllowedCheck;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFinding;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisValidationResult;
@@ -41,7 +42,7 @@ public final class DiagnosisRankingValidator {
 
     public DiagnosisValidationResult validate(EvidenceSnapshot snapshot, ModelRankingResult rankingResult) {
         Objects.requireNonNull(snapshot, "snapshot must not be null");
-        if (rankingResult == null || rankingResult.orderedChecks().isEmpty()) {
+        if (rankingResult == null || EmptyValues.isEmpty(rankingResult.orderedChecks())) {
             return DiagnosisValidationResult.rejected(REJECT_EMPTY_RESULT, "model returned empty ranking");
         }
         if (!snapshot.snapshotRef().equals(rankingResult.snapshotRef())) {

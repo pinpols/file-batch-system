@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFinding;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 
@@ -32,7 +33,7 @@ public final class DefaultDiagnosisKnowledgeMatcher implements DiagnosisKnowledg
                         .collect(Collectors.toSet());
         return entries.stream()
                 .filter(entry -> entry.scenario() == scenario)
-                .filter(entry -> !entry.requiredFindingCodes().isEmpty())
+                .filter(entry -> !EmptyValues.isEmpty(entry.requiredFindingCodes()))
                 .filter(entry -> confirmedCodes.containsAll(entry.requiredFindingCodes()))
                 .filter(entry -> entry.excludedFindingCodes().stream().noneMatch(confirmedCodes::contains))
                 .toList();
