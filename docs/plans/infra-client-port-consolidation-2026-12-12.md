@@ -598,7 +598,8 @@ PostgreSQL：
 
 验证：
 
-- 先写回归、后改实现：`ProcessStagingMapperIntegrationTest` 新增“合规分区不重建策略且并发写锁不阻塞”“transition 分区修复为 strict、修复遇锁按 `55P03` 快速失败”两个用例。对旧 Mapper 运行时两者均因无限等待锁而超时失败，改后 12/12 通过；`ProcessStagingPartitionMaintenanceTest` 6/6 通过。
+- 先写回归、后改实现：`ProcessStagingMapperIntegrationTest` 新增“合规分区不重建策略且并发写锁不阻塞”“transition 分区修复为 strict、修复遇锁按 `55P03` 快速失败”“恒真 strict 策略必须修复”“日分区名与日期错位时拒绝维护”四个用例，17/17 通过；`ProcessStagingPartitionMaintenanceTest` 6/6 通过。
+- 新增 `ProcessStagingPartitionScriptIntegrationTest`（真实 PostgreSQL 17 容器）覆盖 owner 维护与 writer 只读复核两个脚本：错位分区均非零退出、恒真策略被复核拒绝并由维护脚本重建、额外 PERMISSIVE 策略被双方拒绝、合规分区重复维护 `created=0/repaired=0/unchanged=1` 且策略 OID 与 relfilenode 不变，4/4 通过。
 - 一次性 `postgres:17.11`（`create_biz_tables.sql` + `rls-phase-a.sql`）验证 owner 脚本：首次 `created=4`；重跑 `unchanged=4` 且策略 OID 不变；人为改成 transition 后 `repaired=1` 并恢复为 strict；另一会话对当天分区持 `ROW EXCLUSIVE` 时重跑 0s 完成；对父表持锁且需新建分区时，`lock_timeout=2s` 下 2s 非零退出并提示锁等待超时。
 - 同库以 `batch_business_writer` 执行 Mapper 的 DO 块：已合规分区退出 0（不再 WARN），未预建日期仍按预期报权限不足；受限角色复核脚本退出 0。
 - `python3 -m unittest scripts.ci.tests.test_sdk_orchestrator_e2e_scripts` 8 项通过，新增断言：分区预建在 RLS 之后执行。

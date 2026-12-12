@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.ContainerProperties;
 
+import io.github.pinpols.batch.common.config.BatchKafkaProducerProperties;
 import io.github.pinpols.batch.common.config.KafkaConnectionProperties;
 import io.micrometer.observation.ObservationRegistry;
 
@@ -127,6 +128,28 @@ class KafkaConsumerConfigurationTest {
 
         assertThat(configuration.kafkaConsumerFactory(connection).getConfigurationProperties())
                 .containsEntry(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+    }
+
+    @Test
+    @DisplayName("生产者工厂使用 Worker 引导地址并合并公共连接参数与全局 producer 调优")
+    void shouldBuildProducerConfigFromWorkerBootstrapAndCommonProperties() {
+        WorkerKafkaProperties properties = new WorkerKafkaProperties();
+        properties.setBootstrapServers("worker-broker:9092");
+        KafkaConnectionProperties connection = new KafkaConnectionProperties();
+        connection.getProperties().put("security.protocol", "SASL_SSL");
+        BatchKafkaProducerProperties producerProperties = new BatchKafkaProducerProperties();
+        producerProperties.getProperties().put("buffer.memory", "33554432");
+
+        KafkaConsumerConfiguration configuration = new KafkaConsumerConfiguration(properties);
+
+        assertThat(configuration
+                        .kafkaProducerFactory(producerProperties, connection)
+                        .getConfigurationProperties())
+                .containsEntry("bootstrap.servers", "worker-broker:9092")
+                .containsEntry("security.protocol", "SASL_SSL")
+                .containsEntry("acks", "all")
+                .containsEntry("retries", 5)
+                .containsEntry("buffer.memory", "33554432");
     }
 
     private static KafkaConsumerConfiguration configuration(int concurrency, int maxPollRecords) {

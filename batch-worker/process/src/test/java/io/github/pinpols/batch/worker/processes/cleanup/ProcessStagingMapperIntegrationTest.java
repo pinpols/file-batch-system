@@ -680,6 +680,23 @@ class ProcessStagingMapperIntegrationTest {
     }
 
     @Test
+    @DisplayName("存在额外 PERMISSIVE 策略时拒绝自动维护，不静默放行也不删除未知策略")
+    void shouldRejectExtraPermissivePolicyWithoutDroppingIt() {
+        createDetachedDailyPartition();
+        final String createPolicySql = """
+        CREATE POLICY unrelated_permit ON batch.process_staging_p20261016
+        AS PERMISSIVE FOR SELECT TO PUBLIC USING (true)
+        """;
+        jdbcTemplate.execute(createPolicySql);
+        Long before = strictPolicyOid();
+
+        assertThatThrownBy(this::maintainDetachedDailyPartition).rootCause().hasMessageContaining("额外 PERMISSIVE");
+
+        Long after = strictPolicyOid();
+        assertThat(after).isEqualTo(before);
+    }
+
+    @Test
     @DisplayName("已合规叶子再次维护时不重建策略，并发写事务持锁也不被阻塞")
     void shouldSkipPolicyRebuildForCompliantPartitionWithoutWaitingForWriterLocks() throws Exception {
         createDetachedDailyPartition();
@@ -730,6 +747,43 @@ class ProcessStagingMapperIntegrationTest {
         """;
         String policyNames = jdbcTemplate.queryForObject(policyNamesSql, String.class);
         assertThat(policyNames).isEqualTo("tenant_isolation_strict");
+    }
+
+    @Test
+    @DisplayName("strict 策略被改为恒真时必须修复为租户与代际收窄")
+    void shouldRepairAlwaysTrueStrictPolicy() {
+        createDetachedDailyPartition();
+        final String tautologyPolicy = """
+        ALTER POLICY tenant_isolation_strict ON batch.process_staging_p20261016
+        USING (true) WITH CHECK (true)
+        """;
+        jdbcTemplate.execute(tautologyPolicy);
+
+        maintainDetachedDailyPartition();
+
+        final String predicateSql = """
+        select pg_get_expr(polqual, polrelid) || '|' || pg_get_expr(polwithcheck, polrelid)
+        from pg_policy
+        where polrelid = 'batch.process_staging_p20261016'::regclass
+          and polname = 'tenant_isolation_strict'
+        """;
+        String predicate = jdbcTemplate.queryForObject(predicateSql, String.class);
+        assertThat(predicate)
+                .contains("app.tenant_id")
+                .contains("app.process_staging_generation_id")
+                .doesNotContain("|true");
+    }
+
+    @Test
+    @DisplayName("日分区名与实际日期错位时拒绝维护且不修改策略")
+    void shouldRejectMisalignedDailyPartitionByBounds() {
+        createDetachedDailyPartition();
+        Long before = strictPolicyOid();
+        assertThatThrownBy(() -> mapper.createDailyPartition(
+                        "process_staging_p20261016", "2026-10-22 00:00:00+00", "2026-10-23 00:00:00+00"))
+                .rootCause()
+                .hasMessageContaining("分区边界");
+        assertThat(strictPolicyOid()).isEqualTo(before);
     }
 
     private void createDetachedDailyPartition() {
