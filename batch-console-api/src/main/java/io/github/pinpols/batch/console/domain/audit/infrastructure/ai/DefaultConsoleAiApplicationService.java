@@ -34,6 +34,10 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.dao.DataAccessException;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MimeType;
 import org.springframework.util.MimeTypeUtils;
@@ -79,6 +83,8 @@ import io.github.pinpols.batch.console.domain.audit.command.AiAuditCommand;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiTurnEntity;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiPromptGuard;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiSensitiveDataRedactor;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiStreamRedactionBuffer;
 import io.github.pinpols.batch.console.domain.audit.support.AiPromptGateResult;
 import io.github.pinpols.batch.console.domain.audit.support.ConsoleAiAuditService;
 import io.github.pinpols.batch.console.support.ratelimit.SlidingWindowRateLimiter;
@@ -134,6 +140,9 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
     /** 模型调用空闲线程的回收秒数。 */
     private static final long MODEL_CALL_KEEP_ALIVE_SECONDS = 60L;
 
+    /** 集群与实例深度诊断工具所需的管理员角色标识。 */
+    private static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
+
     /** AiPromptDecision → 拒绝文案（展示层文案，归属 service 而非 batch-common 枚举）。 */
     private static final Map<AiPromptDecision, String> REFUSAL_MESSAGE_KEYS = Map.of(
             AiPromptDecision.REJECTED_DISABLED, "error.ai.rejected_disabled",
@@ -183,7 +192,8 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
     /** 执行一轮 AI 对话并写审计。 */
     AiChatResponse chat(AiChatRequest request, String idempotencyKey) {
         authorizationService.assertAllowed();
-        return executeChat(request, requestMetadataResolver.current(), null);
+        boolean adminAuthorized = isCurrentUserAdmin();
+        return executeChat(request, requestMetadataResolver.current(), null, adminAuthorized);
     }
 
     @Override
@@ -191,6 +201,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         authorizationService.assertAllowed();
         ConsoleRequestMetadata metadata = requestMetadataResolver.current();
         requireRequestIdentity(metadata);
+        boolean adminAuthorized = isCurrentUserAdmin();
         String requestId = metadata.requestId() == null ? IdGenerator.newBusinessNo("ai") : metadata.requestId();
         ConsoleRequestMetadata captured = new ConsoleRequestMetadata(
                 requestId,
@@ -207,9 +218,22 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
 
             @Override
             public AiChatResponse execute(StreamObserver observer) {
-                return executeChat(request, captured, observer);
+                return executeChat(request, captured, observer, adminAuthorized);
             }
         };
+    }
+
+    private static boolean isCurrentUserAdmin() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken
+                || authentication.getAuthorities() == null) {
+            return false;
+        }
+        return authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(ADMIN_AUTHORITY::equals);
     }
 
     private ConsoleRequestMetadata requireRequestIdentity(ConsoleRequestMetadata metadata) {
@@ -238,7 +262,10 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
     }
 
     private AiChatResponse executeChat(
-            AiChatRequest request, ConsoleRequestMetadata requestMetadata, StreamObserver observer) {
+            AiChatRequest request,
+            ConsoleRequestMetadata requestMetadata,
+            StreamObserver observer,
+            boolean adminAuthorized) {
         String tenantId = resolveTenantId(request.getTenantId(), requestMetadata.tenantId());
         // 调用限流:AI 每次都烧 token + 调外部 LLM,独立更严;key 含 tenant 防跨租户压制(#779)。超限直接 429。
         enforceRateLimit(tenantId, requestMetadata.operatorId());
@@ -255,7 +282,8 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         if (!gateResult.approved()) {
             return rejectChat(identity, requestMetadata, prompt, gateResult);
         }
-        PreparedChatCall prepared = prepareApprovedChat(identity, request, requestMetadata, prompt, gateResult);
+        PreparedChatCall prepared =
+                prepareApprovedChat(identity, request, requestMetadata, prompt, gateResult, adminAuthorized);
         return executeApprovedChat(prepared, requestMetadata, prompt, gateResult, observer);
     }
 
@@ -298,7 +326,8 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             AiChatRequest request,
             ConsoleRequestMetadata requestMetadata,
             String prompt,
-            AiPromptGateResult gateResult) {
+            AiPromptGateResult gateResult,
+            boolean adminAuthorized) {
         String tenantId = identity.tenantId();
         String sessionId = identity.sessionId();
         String contextJson = ConsoleAiContextSanitizer.sanitize(
@@ -318,7 +347,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         // RAG:检索系统自身语料,让模型基于事实作答(检索为空时退化为「仅 primer」)。
         List<ConsoleAiKnowledgeBase.Snippet> snippets = knowledgeBase.retrieve(prompt, retrievalHint);
         // L3:按租户绑定只读诊断工具(模型按需拉取实时工作流/job 状态与日志);未启用或不可用则为 null。
-        ConsoleAiTools tools = resolveTools(tenantId);
+        ConsoleAiTools tools = resolveTools(tenantId, adminAuthorized);
         // 对象级页面上下文二次授权读取：仅对白名单对象在当前认证租户下读取实态快照，不泄露跨租户存在性。
         ConsoleAiObjectContextResolver objectContextResolver = objectContextResolverProvider.getIfAvailable();
         ConsoleAiObjectContextResolver.ResolvedObjectContext resolvedObject = objectContextResolver == null
@@ -574,8 +603,9 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
 
     private static ConsoleAiApplicationService.ConversationSummary toConversationSummary(
             ConsoleAiConversationService.ConversationView view) {
+        String safeTitle = ConsoleAiSensitiveDataRedactor.redact(view.title());
         return new ConsoleAiApplicationService.ConversationSummary(
-                view.id(), view.title(), view.contextVersion(), view.createdAt(), view.updatedAt(), view.expiresAt());
+                view.id(), safeTitle, view.contextVersion(), view.createdAt(), view.updatedAt(), view.expiresAt());
     }
 
     @Override
@@ -609,12 +639,14 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                 .map(item -> new ConsoleAiApplicationService.AttachmentSummary(
                         item.id(), item.mediaType(), item.byteSize(), item.width(), item.height()))
                 .toList();
+        String safePrompt = ConsoleAiSensitiveDataRedactor.redact(view.prompt());
+        String safeResponse = ConsoleAiSensitiveDataRedactor.redact(view.response());
         return ConsoleAiApplicationService.TurnSummary.builder()
                 .turnNo(view.turnNo())
                 .clientTurnId(view.clientTurnId())
                 .contextVersion(view.contextVersion())
-                .prompt(view.prompt())
-                .response(view.response())
+                .prompt(safePrompt)
+                .response(safeResponse)
                 .status(view.status())
                 .promptDecision(view.promptDecision())
                 .modelName(view.modelName())
@@ -675,39 +707,52 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
 
     @Override
     public ConsoleAiApplicationService.SharedConversationDetail sharedConversation(String tenantId, String shareToken) {
-        assertTenantIdentity(tenantId);
+        ConsoleRequestMetadata metadata = assertTenantIdentity(tenantId);
         ConsoleAiConversationService.SharedConversationView view;
         try {
             view = conversationService.getSharedConversation(tenantId, shareToken);
         } catch (BizException ex) {
-            recordShareAudit(ShareAuditEvent.builder()
+            ShareAuditEvent rejectedEvent = ShareAuditEvent.builder()
                     .tenantId(tenantId)
+                    .operatorId(metadata.operatorId())
                     .shareToken(shareToken)
                     .category("SHARE_READ")
                     .decision("REJECTED_ACCESS")
                     .refusalReason(ex.getMessageKey())
-                    .build());
+                    .build();
+            recordShareAudit(rejectedEvent);
             throw ex;
         }
+        if (view == null || !Objects.equals(tenantId, view.tenantId())) {
+            throw BizException.of(ResultCode.FORBIDDEN, ResultCode.FORBIDDEN.detailKey());
+        }
+        String safeTitle = ConsoleAiSensitiveDataRedactor.redact(view.title());
         List<ConsoleAiApplicationService.SharedTurnSummary> turns = view.turns().stream()
-                .map(turn -> new ConsoleAiApplicationService.SharedTurnSummary(
-                        turn.turnNo(),
-                        turn.prompt(),
-                        turn.response(),
-                        turn.status(),
-                        turn.promptDecision(),
-                        turn.modelName(),
-                        turn.createdAt(),
-                        turn.completedAt()))
+                .map(DefaultConsoleAiApplicationService::toSharedTurnSummary)
                 .toList();
         return new ConsoleAiApplicationService.SharedConversationDetail(
                 view.shareToken(),
                 view.tenantId(),
-                view.title(),
+                safeTitle,
                 view.sharedBy(),
                 view.createdAt(),
                 view.expiresAt(),
                 turns);
+    }
+
+    private static ConsoleAiApplicationService.SharedTurnSummary toSharedTurnSummary(
+            ConsoleAiConversationService.TurnView turn) {
+        String safePrompt = ConsoleAiSensitiveDataRedactor.redact(turn.prompt());
+        String safeResponse = ConsoleAiSensitiveDataRedactor.redact(turn.response());
+        return new ConsoleAiApplicationService.SharedTurnSummary(
+                turn.turnNo(),
+                safePrompt,
+                safeResponse,
+                turn.status(),
+                turn.promptDecision(),
+                turn.modelName(),
+                turn.createdAt(),
+                turn.completedAt());
     }
 
     private void recordShareAudit(ShareAuditEvent event) {
@@ -742,10 +787,11 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
 
     private static ConsoleAiApplicationService.ConversationShareSummary toShareSummary(
             ConsoleAiConversationService.ShareView view) {
+        String safeTitle = ConsoleAiSensitiveDataRedactor.redact(view.title());
         return new ConsoleAiApplicationService.ConversationShareSummary(
                 view.shareToken(),
                 view.conversationId(),
-                view.title(),
+                safeTitle,
                 view.sharedBy(),
                 view.maxTurnNo(),
                 view.createdAt(),
@@ -798,7 +844,8 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         aiMetrics.recordDecision(ConsoleAiMetrics.DECISION_APPROVED);
 
         String answer = extractContent(execution.chatResponse());
-        String trimmedAnswer = trim(answer, aiProperties.getMaxResponseLength());
+        String redactedAnswer = ConsoleAiSensitiveDataRedactor.redact(answer);
+        String trimmedAnswer = trim(redactedAnswer, aiProperties.getMaxResponseLength());
         String grounded = appendCitations(trimmedAnswer, execution.snippets());
         answer = ConsoleTextSanitizer.safeDisplay(grounded, grounded.length());
 
@@ -996,6 +1043,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
 
     private ChatResponse streamResponse(ChatClient.ChatClientRequestSpec requestSpec, StreamObserver observer) {
         StringBuilder answer = new StringBuilder();
+        ConsoleAiStreamRedactionBuffer redactionBuffer = new ConsoleAiStreamRedactionBuffer();
         AtomicReference<ChatResponseMetadata> metadata = new AtomicReference<>();
         Flux<ChatResponse> chunks = requestSpec.stream().chatResponse().takeUntilOther(observer.cancellationSignal());
         chunks.doOnNext(chunk -> {
@@ -1007,13 +1055,16 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                     }
                     String delta = extractContent(chunk);
                     if (EmptyValues.isNotEmpty(delta) && answer.length() < aiProperties.getMaxResponseLength()) {
-                        int remaining = aiProperties.getMaxResponseLength() - answer.length();
-                        String boundedDelta = delta.substring(0, Math.min(delta.length(), remaining));
-                        answer.append(boundedDelta);
-                        observer.onDelta(boundedDelta);
+                        String safeDelta = redactionBuffer.append(delta);
+                        emitBoundedDelta(answer, safeDelta, observer);
                     }
                 })
                 .blockLast();
+        if (observer.isCancelled()) {
+            throw new CancellationException("AI stream cancelled");
+        }
+        String remainingTail = redactionBuffer.flush();
+        emitBoundedDelta(answer, remainingTail, observer);
         if (observer.isCancelled()) {
             throw new CancellationException("AI stream cancelled");
         }
@@ -1022,6 +1073,16 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         Generation generation = new Generation(assistantMessage);
         List<Generation> generations = List.of(generation);
         return new ChatResponse(generations, metadata.get());
+    }
+
+    private void emitBoundedDelta(StringBuilder answer, String delta, StreamObserver observer) {
+        if (EmptyValues.isEmpty(delta) || answer.length() >= aiProperties.getMaxResponseLength()) {
+            return;
+        }
+        int remaining = aiProperties.getMaxResponseLength() - answer.length();
+        String boundedDelta = delta.substring(0, Math.min(delta.length(), remaining));
+        answer.append(boundedDelta);
+        observer.onDelta(boundedDelta);
     }
 
     private boolean isFallbackEligible(Throwable failure) {
@@ -1317,20 +1378,22 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                     .append('\n');
         }
         for (ConsoleAiTurnEntity turn : history) {
+            String redactedPrompt = ConsoleAiSensitiveDataRedactor.redact(turn.getPromptText());
+            String redactedResponse = ConsoleAiSensitiveDataRedactor.redact(turn.getResponseText());
             builder.append("[previousQuestion]")
                     .append('\n')
-                    .append(turn.getPromptText())
+                    .append(redactedPrompt)
                     .append('\n');
             builder.append("[previousAnswer]")
                     .append('\n')
-                    .append(turn.getResponseText())
+                    .append(redactedResponse)
                     .append('\n');
         }
         builder.append("[question]").append('\n').append(prompt);
         return builder.toString();
     }
 
-    private ConsoleAiTools resolveTools(String tenantId) {
+    private ConsoleAiTools resolveTools(String tenantId, boolean adminAuthorized) {
         if (!aiProperties.getTools().isEnabled()) {
             return null;
         }
@@ -1342,9 +1405,9 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         ConsoleAiObjectContextResolver resolver = objectContextResolverProvider.getIfAvailable();
         int maxRows = aiProperties.getTools().getMaxRows();
         if (resolver != null) {
-            return resolver.createTools(tenantId, queryService, diagnosticService, maxRows);
+            return resolver.createTools(tenantId, queryService, diagnosticService, maxRows, adminAuthorized);
         }
-        return new ConsoleAiTools(tenantId, queryService, diagnosticService, maxRows);
+        return new ConsoleAiTools(tenantId, queryService, diagnosticService, maxRows, adminAuthorized);
     }
 
     private String buildSystemPrompt(

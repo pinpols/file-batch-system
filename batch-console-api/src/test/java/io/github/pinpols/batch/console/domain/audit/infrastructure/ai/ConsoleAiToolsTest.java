@@ -3,6 +3,7 @@ package io.github.pinpols.batch.console.domain.audit.infrastructure.ai;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -427,5 +428,63 @@ class ConsoleAiToolsTest {
         verify(queryService).batchDays(captor.capture());
         assertThat(captor.getValue().getTenantId()).isEqualTo(TENANT);
         assertThat(captor.getValue().getCalendarCode()).isEqualTo("DEFAULT");
+    }
+
+    @Test
+    @DisplayName("非管理员角色调用集群与实例诊断工具时被拒绝且零调用诊断服务")
+    void shouldDenyDiagnosticToolsWithoutCallingService_whenNonAdmin() {
+        ConsoleAiTools auditorTools = new ConsoleAiTools(TENANT, queryService, diagnosticService, 10, false);
+
+        String clusterOut = auditorTools.getClusterDiagnostics();
+        String instanceOut = auditorTools.diagnoseJobInstance(42L);
+
+        assertThat(clusterOut).contains("无权").contains("ROLE_ADMIN");
+        assertThat(instanceOut).contains("无权").contains("ROLE_ADMIN");
+        verifyNoInteractions(diagnosticService);
+    }
+
+    @Test
+    @DisplayName("管理员角色调用集群与实例诊断工具时正常放行")
+    void shouldAllowDiagnosticTools_whenAdminAuthorized() {
+        ConsoleAiTools adminTools = new ConsoleAiTools(TENANT, queryService, diagnosticService, 10, true);
+        when(diagnosticService.diagnose(TENANT)).thenReturn(null);
+        when(diagnosticService.instanceDiagnosis(TENANT, 42L)).thenReturn(null);
+
+        assertThat(adminTools.getClusterDiagnostics()).contains("集群诊断");
+        assertThat(adminTools.diagnoseJobInstance(42L)).contains("42");
+        verify(diagnosticService).diagnose(TENANT);
+        verify(diagnosticService).instanceDiagnosis(TENANT, 42L);
+    }
+
+    @Test
+    @DisplayName("执行日志渲染在截断前执行脱敏，阻断凭据与个人敏感信息入模")
+    void shouldRedactSensitiveSecretsAndPii_whenRenderingExecutionLogs() {
+        PageResponse<ConsoleJobExecutionLogResponse> page = new PageResponse<>(
+                1,
+                1,
+                10,
+                List.of(ConsoleJobExecutionLogResponse.builder()
+                        .id(2L)
+                        .tenantId(TENANT)
+                        .jobInstanceId(42L)
+                        .jobPartitionId(9L)
+                        .logLevel("ERROR")
+                        .logType("EXEC")
+                        .traceId("trace-sec-1")
+                        .message("Failed auth Bearer secret_token_123456 password=TopSecret!99 "
+                                + "jdbc:postgresql://svc:DbPass!88@db.internal:5432/batch phone=13812345678")
+                        .createdAt(Instant.now())
+                        .build()));
+        when(queryService.jobExecutionLogs(any())).thenReturn(page);
+
+        String out = tools().getJobExecutionLogs(42L);
+
+        assertThat(out)
+                .doesNotContain("secret_token_123456")
+                .doesNotContain("TopSecret!99")
+                .doesNotContain("DbPass!88")
+                .doesNotContain("13812345678")
+                .contains("[REDACTED_SECRET]")
+                .contains("[REDACTED_PII]");
     }
 }

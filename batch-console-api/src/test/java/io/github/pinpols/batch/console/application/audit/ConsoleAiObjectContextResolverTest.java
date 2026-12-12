@@ -368,4 +368,45 @@ class ConsoleAiObjectContextResolverTest {
 
         assertThat(resolver.createTools("tenant-a", queryService, null, 5)).isNotNull();
     }
+
+    @Test
+    @DisplayName("作业日志摘录含口令与 Bearer Token 时，外发上下文快照零明文泄露")
+    void shouldRedactSensitiveCredentials_whenFetchingRecentJobLogExcerpts() {
+        when(queryServiceProvider.getIfAvailable()).thenReturn(queryService);
+        ConsoleJobInstanceResponse instance = ConsoleJobInstanceResponse.builder()
+                .id(505L)
+                .tenantId("tenant-a")
+                .jobCode("JOB_AUTH_SYNC")
+                .instanceStatus("FAILED")
+                .failureClass("DOWNSTREAM_ERROR")
+                .bizDate(LocalDate.of(2026, 12, 13))
+                .queueCode("Q_CORE")
+                .traceId("trace-505")
+                .build();
+        when(queryService.jobInstance("tenant-a", 505L)).thenReturn(instance);
+        when(queryService.jobExecutionLogs(any()))
+                .thenReturn(new PageResponse<>(
+                        1L,
+                        1,
+                        3,
+                        List.of(ConsoleJobExecutionLogResponse.builder()
+                                .id(11L)
+                                .logLevel("ERROR")
+                                .message("HTTP 401 Bearer secret_token_123456 password=TopSecret!99 "
+                                        + "sk-live1234567890 jdbc:postgresql://u:MyDbPass!@db:5432/app")
+                                .build())));
+
+        Optional<ConsoleAiObjectContextResolver.ResolvedObjectContext> resolved =
+                resolver.resolve("tenant-a", null, Map.of("objectType", "JOB_INSTANCE", "objectId", "505"));
+
+        assertThat(resolved).isPresent();
+        String snapshot = resolved.get().promptSnapshot();
+        assertThat(snapshot)
+                .doesNotContain("secret_token_123456")
+                .doesNotContain("TopSecret!99")
+                .doesNotContain("sk-live1234567890")
+                .doesNotContain("MyDbPass!")
+                .contains("[REDACTED_SECRET]")
+                .contains("JOB_AUTH_SYNC");
+    }
 }

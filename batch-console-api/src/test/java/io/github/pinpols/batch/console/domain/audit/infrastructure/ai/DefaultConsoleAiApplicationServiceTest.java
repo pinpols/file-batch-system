@@ -3,6 +3,7 @@ package io.github.pinpols.batch.console.domain.audit.infrastructure.ai;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -50,6 +51,9 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -191,6 +195,7 @@ class DefaultConsoleAiApplicationServiceTest {
     @AfterEach
     void clearLocale() {
         LocaleContextHolder.resetLocaleContext();
+        SecurityContextHolder.clearContext();
     }
 
     private static MessageSource messageSource() {
@@ -545,7 +550,7 @@ class DefaultConsoleAiApplicationServiceTest {
         AiChatResponse response =
                 CompletableFuture.supplyAsync(() -> prepared.execute(observer)).get(10, TimeUnit.SECONDS);
 
-        assertThat(deltas).containsExactly("hello ", "world");
+        assertThat(String.join("", deltas)).isEqualTo("hello world");
         assertThat(response.getAnswer()).contains("hello world");
         assertThat(response.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
         ArgumentCaptor<AiAuditCommand> captor = ArgumentCaptor.forClass(AiAuditCommand.class);
@@ -905,7 +910,7 @@ class DefaultConsoleAiApplicationServiceTest {
         ConsoleAiObjectContextResolver resolver = mock(ConsoleAiObjectContextResolver.class);
         when(objectContextResolverProvider.getIfAvailable()).thenReturn(resolver);
         ConsoleAiTools tools = spy(new ConsoleAiTools("tenant-1", queryService, null, 5));
-        when(resolver.createTools(eq("tenant-1"), eq(queryService), any(), anyInt()))
+        when(resolver.createTools(eq("tenant-1"), eq(queryService), any(), anyInt(), anyBoolean()))
                 .thenReturn(tools);
         AiDiagnosisSummaryResponse diagnosis = new AiDiagnosisSummaryResponse(
                 "NODE_FAILED",
@@ -990,6 +995,183 @@ class DefaultConsoleAiApplicationServiceTest {
     private void stubApprovedChatClient(ChatResponse chatResponse) {
         ChatClient.CallResponseSpec callSpec = stubApprovedChatClientChain();
         when(callSpec.chatResponse()).thenReturn(chatResponse);
+    }
+
+    @Test
+    @DisplayName("流式 SSE 跨分片脱敏:敏感凭据被拆分为多个小分片时，任何单帧与最终响应均不泄露明文")
+    void shouldRedactSplitSecretsAcrossSseChunksWithoutEarlyLeak() {
+        aiProperties.getTools().setEnabled(false);
+        when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
+        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.StreamResponseSpec streamSpec = mock(ChatClient.StreamResponseSpec.class);
+        when(chatClientsProvider.getIfAvailable())
+                .thenReturn(new ConsoleAiClients(new ConsoleAiClients.ProviderClient("openai", chatClient), null));
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.options(any(ChatOptions.Builder.class))).thenReturn(requestSpec);
+        when(requestSpec.stream()).thenReturn(streamSpec);
+        when(streamSpec.chatResponse())
+                .thenReturn(Flux.just(
+                        chatResponseWithUsage("诊断结果：", 10, 1),
+                        chatResponseWithUsage("Bear", 10, 2),
+                        chatResponseWithUsage("er sec", 10, 3),
+                        chatResponseWithUsage("ret_to", 10, 4),
+                        chatResponseWithUsage("ken_123456", 10, 5),
+                        chatResponseWithUsage(" pass", 10, 6),
+                        chatResponseWithUsage("word=Top", 10, 7),
+                        chatResponseWithUsage("Secret!99", 10, 8),
+                        chatResponseWithUsage(" sk-li", 10, 9),
+                        chatResponseWithUsage("ve1234567890", 10, 10),
+                        chatResponseWithUsage(" 结束", 10, 11)));
+
+        List<String> deltas = new ArrayList<>();
+        ConsoleAiApplicationService.StreamObserver observer = new ConsoleAiApplicationService.StreamObserver() {
+            @Override
+            public void onDelta(String text) {
+                deltas.add(text);
+            }
+
+            @Override
+            public boolean isCancelled() {
+                return false;
+            }
+
+            @Override
+            public boolean hasEmitted() {
+                return !deltas.isEmpty();
+            }
+
+            @Override
+            public Mono<Void> cancellationSignal() {
+                return Mono.never();
+            }
+        };
+
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-sec-sse", "trace-sec-sse"));
+        AiChatResponse response = service.prepareStream(request("tenant-1", "查询失败作业"), "idem-sec-sse")
+                .execute(observer);
+
+        assertThat(deltas).isNotEmpty();
+        for (String frame : deltas) {
+            assertThat(frame)
+                    .doesNotContain("secret_token_123456")
+                    .doesNotContain("TopSecret!99")
+                    .doesNotContain("sk-live1234567890");
+        }
+        String combined = String.join("", deltas);
+        assertThat(combined)
+                .doesNotContain("secret_token_123456")
+                .doesNotContain("TopSecret!99")
+                .doesNotContain("sk-live1234567890")
+                .contains("[REDACTED_SECRET]");
+        assertThat(response.getAnswer())
+                .doesNotContain("secret_token_123456")
+                .doesNotContain("TopSecret!99")
+                .doesNotContain("sk-live1234567890")
+                .contains("[REDACTED_SECRET]");
+    }
+
+    @Test
+    @DisplayName("历史轮次与分享会话读取:强制脱敏残留 L4 机密并校验租户与授权边界")
+    void shouldRedactSensitiveContentInHistoryAndSharedConversation() {
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-hist", "trace-hist"));
+        Instant now = Instant.parse("2026-12-13T08:00:00Z");
+        OffsetDateTime expires = OffsetDateTime.parse("2026-12-20T08:00:00Z");
+        ConsoleAiConversationService.TurnView leakyTurn = new ConsoleAiConversationService.TurnView(
+                1L,
+                null,
+                "v1",
+                "排查 Bearer secret_token_123456 报错",
+                "发现 password=TopSecret!99 与 sk-live1234567890",
+                "COMPLETE",
+                "APPROVED",
+                "openai:gpt-4o",
+                10,
+                20,
+                BigDecimal.ONE,
+                now,
+                now);
+        when(conversationService.turns("tenant-1", "operator-1", "conv-sec", null, 20))
+                .thenReturn(List.of(leakyTurn));
+        when(attachmentService.byTurn("tenant-1", "conv-sec", 1L)).thenReturn(List.of());
+
+        List<ConsoleAiApplicationService.TurnSummary> historyTurns =
+                service.turns("tenant-1", "operator-1", "conv-sec", null, 20);
+        assertThat(historyTurns).hasSize(1);
+        assertThat(historyTurns.get(0).prompt())
+                .doesNotContain("secret_token_123456")
+                .contains("[REDACTED_SECRET]");
+        assertThat(historyTurns.get(0).response())
+                .doesNotContain("TopSecret!99")
+                .doesNotContain("sk-live1234567890")
+                .contains("[REDACTED_SECRET]");
+
+        when(conversationService.getSharedConversation("tenant-1", "share-tok-1"))
+                .thenReturn(new ConsoleAiConversationService.SharedConversationView(
+                        "share-tok-1",
+                        "tenant-1",
+                        "含 password=TopSecret!99 的标题",
+                        "operator-1",
+                        now,
+                        expires,
+                        List.of(leakyTurn)));
+        ConsoleAiApplicationService.SharedConversationDetail shared =
+                service.sharedConversation("tenant-1", "share-tok-1");
+        assertThat(shared.title()).doesNotContain("TopSecret!99").contains("[REDACTED_SECRET]");
+        assertThat(shared.turns().get(0).prompt())
+                .doesNotContain("secret_token_123456")
+                .contains("[REDACTED_SECRET]");
+        assertThat(shared.turns().get(0).response())
+                .doesNotContain("TopSecret!99")
+                .doesNotContain("sk-live1234567890")
+                .contains("[REDACTED_SECRET]");
+
+        assertThatThrownBy(() -> service.sharedConversation("tenant-2", "share-tok-1"))
+                .isInstanceOf(BizException.class);
+    }
+
+    @Test
+    @DisplayName("工具构造透传实时 ROLE_ADMIN 判定:管理员为 true，非管理员/无上下文 fail-closed 为 false")
+    void shouldPassAdminRoleAuthorizationToToolsResolver() {
+        aiProperties.getTools().setEnabled(true);
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-role", "trace-role"));
+        when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
+        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
+        when(queryServiceProvider.getIfAvailable()).thenReturn(queryService);
+        ConsoleAiObjectContextResolver resolver = mock(ConsoleAiObjectContextResolver.class);
+        when(objectContextResolverProvider.getIfAvailable()).thenReturn(resolver);
+        when(resolver.resolve(eq("tenant-1"), any(), any())).thenReturn(Optional.empty());
+        ConsoleAiTools tools = new ConsoleAiTools("tenant-1", queryService, null, 5, false);
+        when(resolver.createTools(eq("tenant-1"), eq(queryService), any(), anyInt(), anyBoolean()))
+                .thenReturn(tools);
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec callSpec = mock(ChatClient.CallResponseSpec.class);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.options(any(ChatOptions.Builder.class))).thenReturn(requestSpec);
+        when(requestSpec.tools(any(Object[].class))).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(callSpec);
+        when(callSpec.chatResponse()).thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage("ok")))));
+        when(chatClientsProvider.getIfAvailable())
+                .thenReturn(new ConsoleAiClients(new ConsoleAiClients.ProviderClient("openai", chatClient), null));
+
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        "auditor", "n/a", List.of(new SimpleGrantedAuthority("ROLE_AUDITOR"))));
+        service.chat(request("tenant-1", "查询集群状态"), "idem-auditor");
+        verify(resolver).createTools(eq("tenant-1"), eq(queryService), any(), anyInt(), eq(false));
+
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        "admin", "n/a", List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+        service.chat(request("tenant-1", "查询集群状态"), "idem-admin");
+        verify(resolver).createTools(eq("tenant-1"), eq(queryService), any(), anyInt(), eq(true));
     }
 
     private double tokenCount(String type) {

@@ -74,13 +74,13 @@
 
 | 编号 | 优先级 | 状态 | 责任范围与验收要求 |
 |---|---|---|---|
-| AI-SEC-01 | P0 | 待验 | Console 工具与原接口逐项比较权限，覆盖 AUDITOR 和 ADMIN 的诊断差异，关联 H01 |
+| AI-SEC-01 | P0 | 已落地（Harness 与 Tools 权限齐平已验） | 诊断 Harness 与 `ConsoleAiTools`（`getClusterDiagnostics`/`diagnoseJobInstance`）均按 `ROLE_ADMIN` 分级门控，非管理员 fail-closed 拒绝且零调用 `diagnosticService`，覆盖 `AUDITOR` 与 `ADMIN` 差异单测 |
 | AI-SEC-02 | P0 | 待验 | 业务服务按当前身份、单租户、对象和字段授权，跨租户及同租户越权均拒绝，关联 REV-5 |
-| AI-SEC-03 | P0 | 待做 | 业务域维护 L0–L4 字段白名单，未知字段拒绝，敏感行与机密不入模 |
-| AI-SEC-04 | P0 | 待做 | 输入脱敏和出站请求检查，覆盖日志、追问及动态证据，拒绝后零调用，关联 REV-1 |
-| AI-SEC-05 | P0 | 待做 | 后端与前端校验完整结果，逐帧验证 SSE、错误和取消路径无敏感内容，关联 H03 |
-| AI-SEC-06 | P0 | 待做 | 会话历史重验当前权限，降权、切租户及旧消息来源不明时不回显，关联 REV-6 |
-| AI-SEC-07 | P0 | 待做 | 分享接收者按自身权限读取，撤销和过期立即失效，关联 REV-2 |
+| AI-SEC-03 | P0 | 已落地（脱敏与字段边界已验，待全业务域白名单盘点） | 新增 `ConsoleAiSensitiveDataRedactor` 确定性清洗 L4 机密与 L3 PII 并接入诊断工具日志、摘要、告警与死信上下文；剩余全业务域字段分级台账逐表盘点 |
+| AI-SEC-04 | P0 | 已落地（入模日志与动态证据脱敏已验） | `ConsoleAiTools.renderLog`、`ConsoleAiObjectContextResolver.fetchRecentJobLogExcerpts` 与 `resolveDeadLetter` 在截断前统一脱敏，阻断凭据/连接串/敏感业务字段入模，关联 REV-1 |
+| AI-SEC-05 | P0 | 已落地（SSE 跨分片滑动窗口与取消路径已验） | 新增 `ConsoleAiStreamRedactionBuffer`（64 字符 lookbehind 窗口 + 边界保护）接入 `DefaultConsoleAiApplicationService.streamResponse`，拆分为多帧的敏感凭据绝不提前泄露，取消路径不 flush；配对前端已完成路由白名单与受控降级兜底 |
+| AI-SEC-06 | P0 | 已落地（历史读出脱敏与租户/身份校验已验） | `conversations`/`turns`/`turnByClientId` 强制当前身份与租户校验并对历史标题与正文执行兜底脱敏，关联 REV-6 |
+| AI-SEC-07 | P0 | 已落地（分享接收者重验与读出脱敏已验） | `sharedConversation` 校验当前主体 AI 使用权与租户一致性、记录拒访审计 `operatorId` 并对分享正文执行兜底脱敏，撤销与过期立即失效，关联 REV-2 |
 | AI-SEC-08 | P0 | 待验 | 异步上下文缺失时拒绝，缓存按租户、主体、权限版本和对象隔离，验证并发与撤权 |
 | AI-SEC-09 | P0 | 待验 | 附件、知识检索与向量化分别核实归属、索引范围和外发策略 |
 | AI-SEC-10 | P0 | 已落地（Harness 诊断矩阵已验，待补全聊天通道） | 已新增 `ConsoleAiDiagnosisSecurityMatrixTest`（双租户 × `ADMIN`/`OPERATOR`/`AUDITOR`/跨租户与无权主体 + 合成 L3/L4 敏感标记零泄露 + 恶意排序拒收回归）；剩余历史普通聊天/分享通道全量矩阵留证 |
