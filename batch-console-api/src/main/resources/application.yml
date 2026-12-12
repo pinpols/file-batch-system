@@ -110,6 +110,9 @@ batch:
         password: ${BATCH_CONSOLE_REPLICA_PASSWORD:}
         maximum-pool-size: ${BATCH_CONSOLE_REPLICA_POOL:16}
         leak-detection-threshold-millis: ${BATCH_CONSOLE_REPLICA_LEAK_DETECTION_MS:0}
+    # 只读副本延迟监控：主库看不到 streaming replica 时是否隔离副本。
+    replica:
+      quarantine-on-no-streaming-replicas: ${BATCH_CONSOLE_REPLICA_QUARANTINE_ON_NO_STREAMING_REPLICAS:true}
     # Redis Pub/Sub、SSE：实例标识。未设置环境变量时使用固定默认值，避免随机 UUID 与启动 WARN。
     instance-id: ${BATCH_CONSOLE_INSTANCE_ID:batch-console-api}
     security:

@@ -49,6 +49,8 @@ kafka:
 redis:
   host: "redis"
   port: "6379"
+  # 启动时检查 maxmemory-policy；非 noeviction 只 WARN，不阻断。
+  evictionCheckEnabled: true
 
 shedlock:
   # 调度锁后端：redis(默认) / jdbc。切换必须全停后统一调整，禁止双 provider 并行。
@@ -58,10 +60,16 @@ shedlock:
 objectStorage:
   # S3 兼容对象存储端点。本地 chart 默认指向 compose 中的 MinIO;生产 overlay 必须显式改成实际服务。
   endpoint: "http://minio:9000"
+  # 预签名 URL 对外地址；留空回退 endpoint。容器内地址宿主不可达时用它覆盖。
+  publicEndpoint: ""
   accessKey: ""
   secretKey: ""
   bucket: "batch-prod"
   region: ""
+  # 凭据模式：static（默认）| default-chain（IRSA / STS / 实例角色）
+  credentialsMode: "static"
+  # 启动自检对预签名 URL 发一次服务端 GET；不证明浏览器可达。
+  verifyPresignReachable: false
   autoCreateBucket: true
   pathStyleEnabled: true
   requestChecksumCalculation: "WHEN_REQUIRED"
@@ -170,6 +178,8 @@ consoleApi:
   replicaPool: 16
   readReplica:
     enabled: true
+    # 主库看不到 streaming replica 时是否隔离副本；托管 PG 副本不可见时设 false。
+    quarantineOnNoStreamingReplicas: true
     primaryUrl: ""
     primaryUsername: ""
     primaryPassword: ""

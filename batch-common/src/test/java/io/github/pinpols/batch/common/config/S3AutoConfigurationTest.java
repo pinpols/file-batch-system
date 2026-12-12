@@ -1,11 +1,18 @@
 package io.github.pinpols.batch.common.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.mock.env.MockEnvironment;
+
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 @DisplayName("对象存储自动配置的生产凭据校验:凭据缺失与默认弱凭据拒绝,以及本地开发凭据放行")
 class S3AutoConfigurationTest {
@@ -44,6 +51,89 @@ class S3AutoConfigurationTest {
 
         assertThatCode(() -> S3AutoConfiguration.validateCredentialsInProduction(properties, environment))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("默认凭据链模式下生产环境不强制静态密钥")
+    void shouldAllowDefaultChainWithoutStaticCredentials_whenProductionProfile() {
+        S3StorageProperties properties = new S3StorageProperties();
+        properties.setCredentialsMode(S3StorageProperties.CredentialsMode.DEFAULT_CHAIN);
+        MockEnvironment environment = environmentWithProfile("prod");
+
+        assertThatCode(() -> S3AutoConfiguration.validateCredentialsInProduction(properties, environment))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("未配置对外 endpoint 时预签名回退内部 endpoint")
+    void shouldFallBackToInternalEndpoint_whenPublicEndpointMissing() {
+        S3StorageProperties properties = new S3StorageProperties();
+        properties.setEndpoint("http://minio:9000");
+
+        assertThat(S3AutoConfiguration.resolvePresignEndpoint(properties)).isEqualTo("http://minio:9000");
+    }
+
+    @Test
+    @DisplayName("配置对外 endpoint 时预签名使用对外地址")
+    void shouldUsePublicEndpoint_whenConfigured() {
+        S3StorageProperties properties = new S3StorageProperties();
+        properties.setEndpoint("http://minio:9000");
+        properties.setPublicEndpoint("https://objects.example.com");
+
+        assertThat(S3AutoConfiguration.resolvePresignEndpoint(properties)).isEqualTo("https://objects.example.com");
+    }
+
+    @Test
+    @DisplayName("按配置构造 S3Client 与 S3Presigner,不发起网络请求")
+    void shouldBuildClientAndPresigner() {
+        S3StorageProperties properties = new S3StorageProperties();
+        properties.setEndpoint("http://localhost:19000");
+        properties.setBucket("bucket");
+        properties.setAccessKey("test-access-key");
+        properties.setSecretKey("test-secret-key");
+        MockEnvironment environment = new MockEnvironment();
+
+        S3AutoConfiguration configuration = new S3AutoConfiguration();
+        try (S3Client client = configuration.s3Client(properties, environment);
+                S3Presigner presigner = configuration.s3Presigner(properties)) {
+            assertThat(client).isNotNull();
+            assertThat(presigner).isNotNull();
+        }
+    }
+
+    @Test
+    @DisplayName("生产环境自动建桶开启时只记录告警,不抛异常")
+    void shouldWarnWhenAutoCreateBucketInProduction() {
+        S3StorageProperties properties = new S3StorageProperties();
+        properties.setAutoCreateBucket(true);
+        MockEnvironment environment = environmentWithProfile("prod");
+
+        assertThatCode(() -> S3AutoConfiguration.warnAutoCreateBucketInProduction(properties, environment))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("default-chain 凭据模式返回默认凭据链")
+    void shouldUseDefaultCredentialsProviderForDefaultChain() {
+        S3StorageProperties properties = new S3StorageProperties();
+        properties.setCredentialsMode(S3StorageProperties.CredentialsMode.DEFAULT_CHAIN);
+
+        assertThat(S3AutoConfiguration.credentialsProvider(properties)).isInstanceOf(DefaultCredentialsProvider.class);
+    }
+
+    @Test
+    @DisplayName("default-chain 配置值按宽松绑定解析为 DEFAULT_CHAIN 枚举")
+    void shouldBindDefaultChainCredentialsMode() {
+        MockEnvironment environment = new MockEnvironment()
+                .withProperty("batch.storage.s3.endpoint", "http://localhost:19000")
+                .withProperty("batch.storage.s3.bucket", "batch-dev")
+                .withProperty("batch.storage.s3.credentials-mode", "default-chain");
+
+        S3StorageProperties properties = Binder.get(environment)
+                .bind("batch.storage.s3", Bindable.of(S3StorageProperties.class))
+                .get();
+
+        assertThat(properties.getCredentialsMode()).isEqualTo(S3StorageProperties.CredentialsMode.DEFAULT_CHAIN);
     }
 
     private static MockEnvironment environmentWithProfile(String profile) {

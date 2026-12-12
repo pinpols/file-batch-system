@@ -2,6 +2,9 @@ package io.github.pinpols.batch.common.health;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
@@ -18,7 +21,8 @@ import io.github.pinpols.batch.common.storage.ObjectListing;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 
 /**
- * 对象存储启动冒烟自检:启动期对配置 bucket 真做一遍 put → exists → statSize → get → list → deleteMany 探针,
+ * 对象存储启动冒烟自检:启动期对配置 bucket 真做一遍 put → exists → statSize → get → copy →
+ * getFrom(后端支持 range 时) → list → presign → deleteMany 探针,
  * <b>fail-fast</b>(任一步不符即抛 {@link IllegalStateException},boot 失败)。
  *
  * <p>价值:把「换了对象存储后端(MinIO→SeaweedFS/RustFS 等)跑起来才发现不兼容/endpoint 错/bucket 无权限/path-style 或 checksum
@@ -36,12 +40,20 @@ public class ObjectStoreStartupCheck implements ApplicationRunner {
 
     private static final String PROBE_PREFIX = "__batch-startup-probe__/";
 
+    private static final int PRESIGN_REACHABILITY_TIMEOUT_MILLIS = 3000;
+
     private final BatchObjectStore objectStore;
     private final String bucket;
+    private final boolean verifyPresignReachable;
 
     public ObjectStoreStartupCheck(BatchObjectStore objectStore, String bucket) {
+        this(objectStore, bucket, false);
+    }
+
+    public ObjectStoreStartupCheck(BatchObjectStore objectStore, String bucket, boolean verifyPresignReachable) {
         this.objectStore = objectStore;
         this.bucket = bucket;
+        this.verifyPresignReachable = verifyPresignReachable;
     }
 
     @Override
@@ -72,6 +84,10 @@ public class ObjectStoreStartupCheck implements ApplicationRunner {
                     throw fail("get 取回内容与写入不一致", key, null);
                 }
             }
+            verifyCopy(key, payload);
+            if (objectStore.supportsRangeRead()) {
+                verifyRangeRead(key, payload);
+            }
             ObjectListing listing = objectStore.list(bucket, PROBE_PREFIX, null, PROBE_LIST_MAX_KEYS);
             boolean listed = listing.objects().stream().anyMatch(o -> key.equals(o.key()));
             if (!listed) {
@@ -81,9 +97,12 @@ public class ObjectStoreStartupCheck implements ApplicationRunner {
             if (EmptyValues.isBlank(presignedUrl)) {
                 throw fail("presign 返回空 URL", key, null);
             }
+            if (verifyPresignReachable) {
+                checkPresignedUrlReachable(presignedUrl, key);
+            }
             log.info(
                     "object store startup check passed: bucket={}, backend reachable +"
-                            + " put/get/list/presign/delete OK",
+                            + " put/get/copy/getFrom/list/presign/delete OK",
                     bucket);
         } catch (IllegalStateException ex) {
             throw ex;
@@ -95,6 +114,75 @@ public class ObjectStoreStartupCheck implements ApplicationRunner {
                 objectStore.deleteMany(bucket, List.of(key));
             } catch (RuntimeException cleanupEx) {
                 log.warn("object store startup probe cleanup failed: bucket={}, key={}", bucket, key, cleanupEx);
+            }
+        }
+    }
+
+    private void verifyCopy(String key, byte[] payload) {
+        String copyKey = key + "-copy";
+        try {
+            objectStore.copy(bucket, key, copyKey);
+            try (InputStream in = objectStore.get(bucket, copyKey)) {
+                if (!Arrays.equals(in.readAllBytes(), payload)) {
+                    throw fail("copy 后内容与源对象不一致", copyKey, null);
+                }
+            }
+        } catch (IllegalStateException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw fail("copy 校验失败:" + ex.getMessage(), copyKey, ex);
+        } finally {
+            try {
+                objectStore.delete(bucket, copyKey);
+            } catch (RuntimeException cleanupEx) {
+                log.warn(
+                        "object store startup probe copy cleanup failed: bucket={}, key={}",
+                        bucket,
+                        copyKey,
+                        cleanupEx);
+            }
+        }
+    }
+
+    private void verifyRangeRead(String key, byte[] payload) {
+        int offset = Math.min(5, payload.length / 2);
+        byte[] expected = Arrays.copyOfRange(payload, offset, payload.length);
+        try (InputStream in = objectStore.getFrom(bucket, key, offset)) {
+            if (!Arrays.equals(in.readAllBytes(), expected)) {
+                throw fail("getFrom 偏移读取内容不一致(offset=" + offset + ")", key, null);
+            }
+        } catch (IllegalStateException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw fail("getFrom 校验失败:" + ex.getMessage(), key, ex);
+        }
+    }
+
+    private void checkPresignedUrlReachable(String presignedUrl, String key) {
+        if (!presignedUrl.startsWith("http://") && !presignedUrl.startsWith("https://")) {
+            log.info("object store startup check: skip presign reachability for non-http URL");
+            return;
+        }
+        HttpURLConnection connection = null;
+        try {
+            URI presignUri = URI.create(presignedUrl);
+            URL presignUrl = presignUri.toURL();
+            connection = (HttpURLConnection) presignUrl.openConnection();
+            connection.setConnectTimeout(PRESIGN_REACHABILITY_TIMEOUT_MILLIS);
+            connection.setReadTimeout(PRESIGN_REACHABILITY_TIMEOUT_MILLIS);
+            connection.setRequestMethod("GET");
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) {
+                throw fail("presign URL GET 返回 HTTP " + status, key, null);
+            }
+            log.info("object store startup check: presigned URL reachable (HTTP {})", status);
+        } catch (IllegalStateException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw fail("presign URL 可达性校验失败:" + ex.getMessage(), key, ex);
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
             }
         }
     }

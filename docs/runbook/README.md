@@ -58,6 +58,7 @@
 | 16c | [config-key-access-governance.md](./config-key-access-governance.md) | 程序内直接字符串 key 读取配置的治理边界、保留例外与 CI 增量拦截策略 |
 | 17 | [mq-topic-routing-rollout.md](./mq-topic-routing-rollout.md) | MQ topic 分流（PATTERN / FIXED / TENANT_SCOPED / DIRECT_ONLY）切换 |
 | 17a | [stateful-backend-cutover.md](./stateful-backend-cutover.md) | Quota / Report Outbox / Object Storage 有状态后端切换守卫与 SOP |
+| 17b | [kafka-cluster-cutover.md](./kafka-cluster-cutover.md) | Kafka topic 预建加固、直连 worker 清单与集群排空切换/回滚 |
 
 ### 五、观测 / 安全 / 验证 / CI
 

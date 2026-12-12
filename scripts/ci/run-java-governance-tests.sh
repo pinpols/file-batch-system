@@ -8,6 +8,10 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 cd "$ROOT"
 
 MODULES="$(python3 scripts/ci/check-java-governance-test-coverage.py --print-modules)"
+if [[ "${BATCH_GOVERNANCE_LOCAL:-0}" == "1" ]]; then
+  # 本地 pre-push 排除 E2E/容器模块；PR、Full、Staging 等在线门禁仍使用完整模块清单。
+  MODULES="$(printf '%s' "$MODULES" | tr ',' '\n' | grep -v '^batch-e2e-tests$' | paste -sd, -)"
+fi
 printf 'Java 治理测试 Maven 模块：%s\n' "$MODULES"
 # 本地重推同一提交时复用编译产物，测试报告仍须由本轮生成。
 MVN_GOALS=(clean test)

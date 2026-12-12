@@ -198,6 +198,8 @@ docker compose \
 
 **外部 Kafka 和位点探测。** 八个应用的公共连接参数通过 `SPRING_KAFKA_PROPERTIES_*` 注入。私有环境文件可按需设置 `SECURITY_PROTOCOL`、`SASL_MECHANISM` 和 `SASL_JAAS_CONFIG` 等后缀。使用双向 TLS 时，`SPRING_KAFKA_PROPERTIES_SSL_KEYSTORE_PASSWORD` 用于打开密钥库，`SPRING_KAFKA_PROPERTIES_SSL_KEY_PASSWORD` 用于解密私钥。两者不同必须分别提供。不要把真实凭据写进仓库或打印完整的 Compose 渲染结果。
 
+**托管依赖切换前置。** Kafka 预建、排空切换与回滚见 [Kafka 预建与切换](kafka-cluster-cutover.md)；S3 对外预签名地址与 `default-chain` 凭据见 [S3 后端接入](object-storage-s3-backends.md)；托管 PG 副本不出现在 `pg_stat_replication` 时设 `batch.console.replica.quarantine-on-no-streaming-replicas=false`；Redis 必须保持 `maxmemory-policy=noeviction`，启动自检不一致时只 WARN，需按 [依赖运维](dependency-operations.md#3-valkey) 核对。
+
 使用 JKS 文件时，在站点 Compose 覆盖文件中为使用证书的每个服务只读挂载目录，例如 `/secure/kafka:/run/kafka:ro`。将 `SPRING_KAFKA_PROPERTIES_SSL_KEYSTORE_LOCATION` 和 `SPRING_KAFKA_PROPERTIES_SSL_TRUSTSTORE_LOCATION` 指向容器内可读文件。环境变量只传递路径。Helm 使用站点 Secret 和对应挂载，Atomic Worker 需单独注入受限 Secret。密钥轮换后重建容器或滚动重启 Pod，检查生产、消费、积压查询和位点探测。
 
 启用过 `KAFKA_OFFSET` 的环境须在升级前核对存量工作流和在途快照。按照实际租户及物理 Topic，在私有 Compose 环境文件设置 Orchestrator 专属参数，例如

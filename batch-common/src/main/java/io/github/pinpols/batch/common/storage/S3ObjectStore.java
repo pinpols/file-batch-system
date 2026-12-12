@@ -25,6 +25,7 @@ import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
 import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
@@ -33,6 +34,7 @@ import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Error;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
@@ -139,7 +141,13 @@ public class S3ObjectStore implements BatchObjectStore {
                     .toList();
             deleteBuilder.objects(objectIdentifiers).quiet(true);
             requestBuilder.delete(deleteBuilder.build());
-            s3Client.deleteObjects(requestBuilder.build());
+            DeleteObjectsResponse response = s3Client.deleteObjects(requestBuilder.build());
+            if (response.hasErrors()) {
+                S3Error firstError = response.errors().get(0);
+                throw mapDeleteError(bucket, firstError);
+            }
+        } catch (ObjectStoreException ex) {
+            throw ex;
         } catch (S3Exception ex) {
             // 部分 S3 兼容后端(个别 SeaweedFS/RustFS 版本)不实现 DeleteObjects(501/NotImplemented):
             // 退化为逐个删,保证可移植。其它错误(权限等)仍按映射抛出。
@@ -362,6 +370,17 @@ public class S3ObjectStore implements BatchObjectStore {
 
     private static int minPartSize() {
         return 5 * 1024 * 1024;
+    }
+
+    private ObjectStoreException mapDeleteError(String bucket, S3Error error) {
+        String message =
+                "%s: %s %s".formatted(message("deleteMany", bucket, error.key()), error.code(), error.message());
+        if ("AccessDenied".equals(error.code())
+                || "InvalidAccessKeyId".equals(error.code())
+                || "SignatureDoesNotMatch".equals(error.code())) {
+            return new ObjectStoreAccessException(message);
+        }
+        return new ObjectStoreException(message);
     }
 
     private ObjectStoreException mapException(String operation, String bucket, String key, Exception ex) {

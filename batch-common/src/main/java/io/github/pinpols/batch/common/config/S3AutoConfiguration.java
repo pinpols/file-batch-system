@@ -12,10 +12,14 @@ import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 
+import lombok.extern.slf4j.Slf4j;
+
 import io.github.pinpols.batch.common.health.S3HealthIndicator;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.awscore.retry.AwsRetryStrategy;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
@@ -27,6 +31,7 @@ import software.amazon.awssdk.services.s3.S3ClientBuilder;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
+@Slf4j
 @AutoConfiguration
 @ConditionalOnClass(S3Client.class)
 // 与 BatchObjectStoreAutoConfiguration 的 S3 分支同条件:backend=filesystem 时不实例化 S3Client/
@@ -40,15 +45,14 @@ public class S3AutoConfiguration {
     @ConditionalOnMissingBean
     public S3Client s3Client(S3StorageProperties p, Environment environment) {
         validateCredentialsInProduction(p, environment);
+        warnAutoCreateBucketInProduction(p, environment);
         Apache5HttpClient.Builder http = Apache5HttpClient.builder()
                 .connectionTimeout(Duration.ofMillis(p.getConnectTimeoutMs()))
                 .socketTimeout(Duration.ofMillis(p.getReadTimeoutMs()));
         S3ClientBuilder b = S3Client.builder();
         URI endpoint = URI.create(p.getEndpoint());
-        AwsBasicCredentials basicCredentials = AwsBasicCredentials.create(p.getAccessKey(), p.getSecretKey());
-        StaticCredentialsProvider credentialsProvider = StaticCredentialsProvider.create(basicCredentials);
         b.endpointOverride(endpoint)
-                .credentialsProvider(credentialsProvider)
+                .credentialsProvider(credentialsProvider(p))
                 .forcePathStyle(p.isPathStyleEnabled())
                 // 默认关掉 AWS SDK v2 >=2.30 的 WHEN_SUPPORTED 请求校验和(CRC32 + aws-chunked trailer):
                 // 多数 S3 兼容后端不识别该 trailer,会回 501/签名错误；确需 AWS 原生行为时通过配置打开。
@@ -85,11 +89,9 @@ public class S3AutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public S3Presigner s3Presigner(S3StorageProperties p) {
-        URI endpoint = URI.create(p.getEndpoint());
-        AwsBasicCredentials basicCredentials = AwsBasicCredentials.create(p.getAccessKey(), p.getSecretKey());
-        StaticCredentialsProvider credentialsProvider = StaticCredentialsProvider.create(basicCredentials);
+        URI endpoint = URI.create(resolvePresignEndpoint(p));
         S3Presigner.Builder presignerBuilder =
-                S3Presigner.builder().endpointOverride(endpoint).credentialsProvider(credentialsProvider);
+                S3Presigner.builder().endpointOverride(endpoint).credentialsProvider(credentialsProvider(p));
         S3Configuration serviceConfiguration = S3Configuration.builder()
                 .pathStyleAccessEnabled(p.isPathStyleEnabled())
                 .build();
@@ -99,7 +101,34 @@ public class S3AutoConfiguration {
                 .build();
     }
 
+    static AwsCredentialsProvider credentialsProvider(S3StorageProperties properties) {
+        if (properties.getCredentialsMode() == S3StorageProperties.CredentialsMode.DEFAULT_CHAIN) {
+            return DefaultCredentialsProvider.builder().build();
+        }
+        AwsBasicCredentials basicCredentials =
+                AwsBasicCredentials.create(properties.getAccessKey(), properties.getSecretKey());
+        return StaticCredentialsProvider.create(basicCredentials);
+    }
+
+    static String resolvePresignEndpoint(S3StorageProperties properties) {
+        return EmptyValues.hasText(properties.getPublicEndpoint())
+                ? properties.getPublicEndpoint()
+                : properties.getEndpoint();
+    }
+
+    static void warnAutoCreateBucketInProduction(S3StorageProperties properties, Environment environment) {
+        if (!properties.isAutoCreateBucket() || !BatchProfileSupport.isProductionProfile(environment)) {
+            return;
+        }
+        log.warn("batch.storage.s3.auto-create-bucket=true in production profile; managed object storage usually"
+                + " pre-creates buckets and the runtime credential has no CreateBucket permission. Set"
+                + " BATCH_S3_AUTO_CREATE_BUCKET=false when the bucket is managed externally.");
+    }
+
     static void validateCredentialsInProduction(S3StorageProperties properties, Environment environment) {
+        if (properties.getCredentialsMode() != S3StorageProperties.CredentialsMode.STATIC) {
+            return;
+        }
         if (!BatchProfileSupport.isProductionProfile(environment)) {
             return;
         }

@@ -75,6 +75,24 @@ else
 fi
 
 failures=()
+MAVEN_CACHE_LOCK_DIR=""
+
+release_maven_cache_lock() {
+  local lock_dir="${1:-${MAVEN_CACHE_LOCK_DIR:-}}"
+  [[ -n "$lock_dir" ]] || return 0
+  rm -f "$lock_dir/pid" 2>/dev/null || true
+  rmdir "$lock_dir" 2>/dev/null || true
+  if [[ "$lock_dir" == "${MAVEN_CACHE_LOCK_DIR:-}" ]]; then
+    MAVEN_CACHE_LOCK_DIR=""
+  fi
+}
+
+cleanup_maven_cache_lock() {
+  if [[ -n "${MAVEN_CACHE_LOCK_DIR:-}" ]]; then
+    release_maven_cache_lock "$MAVEN_CACHE_LOCK_DIR"
+  fi
+}
+
 fail()  {
   printf "${RED}❌ %s${RESET}\n" "$*" >&2
   errors=$((errors + 1))
@@ -199,9 +217,9 @@ cleanup_snapshot_worktree() {
   fi
   exit "$status"
 }
-trap cleanup_snapshot_worktree EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'cleanup_maven_cache_lock; cleanup_snapshot_worktree' EXIT
+trap 'cleanup_maven_cache_lock; exit 130' INT
+trap 'cleanup_maven_cache_lock; exit 143' TERM
 info "静态检查快照: $HEAD_COMMIT"
 cd "$SNAPSHOT_WORKTREE" || exit 2
 fi
@@ -588,8 +606,29 @@ compiled_inputs_unchanged() {
   [[ -z "$changed" ]]
 }
 
-release_maven_cache_lock() {
-  rmdir "$1" 2>/dev/null || true
+# 以 PID 文件区分“正在运行”和“上次推送被中断后留下的陈旧锁”。
+# 旧版本只创建空目录；空目录同样按陈旧锁处理，避免永久退化到冷构建。
+acquire_maven_cache_lock() {
+  local lock_dir="$1" owner=""
+  if mkdir "$lock_dir" 2>/dev/null; then
+    printf '%s\n' "$$" > "$lock_dir/pid"
+    MAVEN_CACHE_LOCK_DIR="$lock_dir"
+    return 0
+  fi
+  if [[ -f "$lock_dir/pid" ]]; then
+    owner="$(cat "$lock_dir/pid" 2>/dev/null || true)"
+  fi
+  if [[ -n "$owner" ]] && kill -0 "$owner" 2>/dev/null; then
+    return 1
+  fi
+  rm -f "$lock_dir/pid" 2>/dev/null || true
+  rmdir "$lock_dir" 2>/dev/null || return 1
+  if mkdir "$lock_dir" 2>/dev/null; then
+    printf '%s\n' "$$" > "$lock_dir/pid"
+    MAVEN_CACHE_LOCK_DIR="$lock_dir"
+    return 0
+  fi
+  return 1
 }
 
 run_maven_checks() {
@@ -610,7 +649,8 @@ run_maven_checks() {
   lock_dir="$common_dir/pre-push-maven-worktree.lock"
 
   # 复用已构建的缓存 worktree；仅重推相同提交或编译输入未变时走增量。
-  if ! scope_has maven && [[ "${BATCH_PRE_PUSH_CLEAN:-0}" != "1" ]] && mkdir "$lock_dir" 2>/dev/null; then
+  if ! scope_has maven && [[ "${BATCH_PRE_PUSH_CLEAN:-0}" != "1" ]] \
+    && acquire_maven_cache_lock "$lock_dir"; then
     if prepare_cached_maven_worktree "$cache_worktree" "$common_dir" "$revision"; then
       worktree="$cache_worktree"
       if [[ "${MAVEN_REUSED_BUILD:-0}" == "1" ]]; then
@@ -631,7 +671,7 @@ run_maven_checks() {
 
   if [[ -n "$CHANGED_JAVA_GOVERNANCE" ]]; then
     if (cd "$worktree" && BATCH_GOVERNANCE_BASE_SHA="$BASE_REF" BATCH_GOVERNANCE_INCREMENTAL="${governance_incremental}" \
-        bash scripts/ci/run-java-governance-tests.sh); then
+        BATCH_GOVERNANCE_LOCAL=1 bash scripts/ci/run-java-governance-tests.sh); then
       governance_passed=1
       ok "Java 架构/约定守卫通过（隔离 worktree，incremental=${governance_incremental}）"
     else

@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,8 +29,11 @@ import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Error;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 import software.amazon.awssdk.services.s3.model.UploadPartResponse;
@@ -165,6 +169,41 @@ class S3ObjectStoreExceptionMappingTest {
 
         verify(s3Client).abortMultipartUpload(any(AbortMultipartUploadRequest.class));
         verify(s3Client, never()).completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
+    }
+
+    @Test
+    @DisplayName("批量删除返回逐键 AccessDenied 时抛出访问异常,不静默忽略")
+    void shouldThrowWhenBatchDeleteReturnsAccessDenied() {
+        when(s3Client.deleteObjects(any(DeleteObjectsRequest.class)))
+                .thenReturn(DeleteObjectsResponse.builder()
+                        .errors(S3Error.builder()
+                                .key("denied-key")
+                                .code("AccessDenied")
+                                .message("denied")
+                                .build())
+                        .build());
+
+        assertThatThrownBy(() -> store.deleteMany("bucket", List.of("denied-key")))
+                .isInstanceOf(ObjectStoreAccessException.class)
+                .hasMessageContaining("AccessDenied");
+    }
+
+    @Test
+    @DisplayName("批量删除返回其他逐键错误时抛出基础对象存储异常")
+    void shouldThrowBaseExceptionWhenBatchDeleteReturnsOtherError() {
+        when(s3Client.deleteObjects(any(DeleteObjectsRequest.class)))
+                .thenReturn(DeleteObjectsResponse.builder()
+                        .errors(S3Error.builder()
+                                .key("failed-key")
+                                .code("InternalError")
+                                .message("boom")
+                                .build())
+                        .build());
+
+        assertThatThrownBy(() -> store.deleteMany("bucket", List.of("failed-key")))
+                .isInstanceOf(ObjectStoreException.class)
+                .isNotInstanceOf(ObjectStoreAccessException.class)
+                .hasMessageContaining("InternalError");
     }
 
     private void stubHeadThrows(String code) {

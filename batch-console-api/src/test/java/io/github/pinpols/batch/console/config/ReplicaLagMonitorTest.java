@@ -38,7 +38,10 @@ class ReplicaLagMonitorTest {
     private Connection conn;
     private PreparedStatement ps;
     private ResultSet rs;
+    private PreparedStatement observabilityPs;
+    private ResultSet observabilityRs;
     private SimpleMeterRegistry meterRegistry;
+    private ObjectProvider<MeterRegistry> meterRegistryProvider;
     private ReplicaLagMonitor monitor;
 
     @BeforeEach
@@ -47,14 +50,23 @@ class ReplicaLagMonitorTest {
         conn = mock(Connection.class);
         ps = mock(PreparedStatement.class);
         rs = mock(ResultSet.class);
+        observabilityPs = mock(PreparedStatement.class);
+        observabilityRs = mock(ResultSet.class);
         lenient().when(primary.getConnection()).thenReturn(conn);
         lenient().when(conn.prepareStatement(anyString())).thenReturn(ps);
         lenient().when(ps.executeQuery()).thenReturn(rs);
+        lenient()
+                .when(conn.prepareStatement(ReplicaLagMonitor.OBSERVABILITY_QUERY))
+                .thenReturn(observabilityPs);
+        lenient().when(observabilityPs.executeQuery()).thenReturn(observabilityRs);
+        lenient().when(observabilityRs.next()).thenReturn(true);
+        lenient().when(observabilityRs.getBoolean(1)).thenReturn(true);
 
         meterRegistry = new SimpleMeterRegistry();
         @SuppressWarnings("unchecked")
         ObjectProvider<MeterRegistry> provider = mock(ObjectProvider.class);
         lenient().when(provider.getIfAvailable()).thenReturn(meterRegistry);
+        meterRegistryProvider = provider;
 
         monitor = new ReplicaLagMonitor(primary, provider, new ReplicaLagMonitorProperties());
     }
@@ -145,5 +157,80 @@ class ReplicaLagMonitorTest {
 
         verify(primary, never()).getConnection();
         assertThat(monitor.currentLagSeconds()).isEqualTo(-1.0);
+    }
+
+    @Test
+    @DisplayName("账号不可观测复制状态时,指标保持 -1、不查询复制视图且不隔离副本")
+    void shouldNotQuarantineWhenReplicationIsNotObservable() throws SQLException {
+        when(observabilityRs.getBoolean(1)).thenReturn(false);
+        ReadReplicaRoutingDataSource routingDataSource = mock(ReadReplicaRoutingDataSource.class);
+        monitor.enableLagAwareQuarantine(routingDataSource, 60);
+
+        monitor.sampleReplayLag();
+
+        assertThat(monitor.currentLagSeconds()).isEqualTo(-1.0);
+        assertThat(monitor.currentReplicaCount()).isEqualTo(-1);
+        verify(ps, never()).executeQuery();
+        verify(routingDataSource, never()).markQuarantined(anyString());
+    }
+
+    @Test
+    @DisplayName("运行期补齐复制观测权限后,下一次采样恢复延迟监控")
+    void shouldResumeAfterObservabilityGranted() throws SQLException {
+        when(observabilityRs.getBoolean(1)).thenReturn(false, true);
+        when(rs.next()).thenReturn(true);
+        when(rs.getDouble(1)).thenReturn(1.2);
+
+        monitor.sampleReplayLag();
+        assertThat(monitor.currentLagSeconds()).isEqualTo(-1.0);
+
+        monitor.sampleReplayLag();
+        assertThat(monitor.currentLagSeconds()).isEqualTo(1.2);
+    }
+
+    @Test
+    @DisplayName("可观测但无 streaming replica 且开关默认为真时隔离副本")
+    void shouldQuarantineWhenNoStreamingReplicasByDefault() throws SQLException {
+        when(rs.next()).thenReturn(true);
+        when(rs.getDouble(1)).thenReturn(0.0);
+        when(rs.getInt(2)).thenReturn(0);
+        ReadReplicaRoutingDataSource routingDataSource = mock(ReadReplicaRoutingDataSource.class);
+        monitor.enableLagAwareQuarantine(routingDataSource, 60);
+
+        monitor.sampleReplayLag();
+
+        assertThat(monitor.currentReplicaCount()).isZero();
+        verify(routingDataSource).markQuarantined("no_streaming_replicas");
+    }
+
+    @Test
+    @DisplayName("quarantine-on-no-streaming-replicas=false 时无副本不隔离,保留副本路由")
+    void shouldKeepReplicaRoutingWhenNoStreamingQuarantineDisabled() throws SQLException {
+        when(rs.next()).thenReturn(true);
+        when(rs.getDouble(1)).thenReturn(0.0);
+        when(rs.getInt(2)).thenReturn(0);
+        ReplicaLagMonitorProperties properties = new ReplicaLagMonitorProperties();
+        properties.setQuarantineOnNoStreamingReplicas(false);
+        ReplicaLagMonitor localMonitor = new ReplicaLagMonitor(primary, meterRegistryProvider, properties);
+        ReadReplicaRoutingDataSource routingDataSource = mock(ReadReplicaRoutingDataSource.class);
+        localMonitor.enableLagAwareQuarantine(routingDataSource, 60);
+
+        localMonitor.sampleReplayLag();
+
+        verify(routingDataSource, never()).markQuarantined(anyString());
+    }
+
+    @Test
+    @DisplayName("可观测且延迟超过阈值时按 lag_exceeded 隔离副本")
+    void shouldQuarantineWhenLagExceedsThreshold() throws SQLException {
+        when(rs.next()).thenReturn(true);
+        when(rs.getDouble(1)).thenReturn(120.0);
+        when(rs.getInt(2)).thenReturn(1);
+        ReadReplicaRoutingDataSource routingDataSource = mock(ReadReplicaRoutingDataSource.class);
+        monitor.enableLagAwareQuarantine(routingDataSource, 60);
+
+        monitor.sampleReplayLag();
+
+        verify(routingDataSource).markQuarantined("lag_exceeded");
     }
 }

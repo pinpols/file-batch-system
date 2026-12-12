@@ -28,7 +28,20 @@ class ReplicaLagMonitorPropertiesTest {
             ReplicaLagMonitorProperties properties = context.getBean(ReplicaLagMonitorProperties.class);
             assertThat(properties.getLagMonitorIntervalMillis()).isEqualTo(30_000L);
             assertThat(properties.getLagMonitorInitialDelayMillis()).isEqualTo(10_000L);
+            assertThat(properties.isQuarantineOnNoStreamingReplicas()).isTrue();
         });
+    }
+
+    @Test
+    @DisplayName("托管 PG 可显式关闭无 streaming replica 时的副本隔离")
+    void shouldBindQuarantineToggle() {
+        runner.withPropertyValues("batch.console.replica.quarantine-on-no-streaming-replicas=false")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(ReplicaLagMonitorProperties.class)
+                                    .isQuarantineOnNoStreamingReplicas())
+                            .isFalse();
+                });
     }
 
     @Test

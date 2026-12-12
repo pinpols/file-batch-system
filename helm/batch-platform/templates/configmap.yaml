@@ -174,6 +174,7 @@ data:
   # ── Redis（用于 ShedLock / 配置缓存 / 实时 SSE Pub-Sub）─────────────────
   BATCH_REDIS_HOST: {{ .Values.redis.host | quote }}
   BATCH_REDIS_PORT: {{ .Values.redis.port | quote }}
+  BATCH_REDIS_EVICTION_CHECK_ENABLED: {{ .Values.redis.evictionCheckEnabled | default true | quote }}
   BATCH_SHEDLOCK_PROVIDER: {{ (.Values.shedlock).provider | default "redis" | quote }}
 
   # ── 各模块 server.port 显式注入（Spring Boot 4 对 ${VAR:default} fallback
@@ -207,6 +208,9 @@ data:
   BATCH_S3_READ_TIMEOUT_MS: {{ .Values.objectStorage.readTimeoutMs | default 30000 | quote }}
   BATCH_S3_MAX_ATTEMPTS: {{ .Values.objectStorage.maxAttempts | default 0 | quote }}
   BATCH_S3_ADAPTIVE_RETRY: {{ .Values.objectStorage.adaptiveRetry | default false | quote }}
+  BATCH_S3_PUBLIC_ENDPOINT: {{ .Values.objectStorage.publicEndpoint | default "" | quote }}
+  BATCH_S3_CREDENTIALS_MODE: {{ .Values.objectStorage.credentialsMode | default "static" | quote }}
+  BATCH_S3_VERIFY_PRESIGN_REACHABLE: {{ .Values.objectStorage.verifyPresignReachable | default false | quote }}
   BATCH_ALERT_AM_EMIT_ENABLED: {{ (.Values.alertmanager).enabled | default false | quote }}
   BATCH_ALERT_AM_EMIT_ENDPOINT: {{ (.Values.alertmanager).endpoint | default "" | quote }}
   BATCH_CONSOLE_ALERTMANAGER_ENABLED: {{ ((.Values.alertmanager).console).enabled | default true | quote }}
@@ -232,6 +236,7 @@ data:
   # P1-8 (pre-launch audit 2026-05-18)：console 主/从库池暴露,默认 16+16 应对 2 replicas * 64 共 128 上限。
   {{- $consoleReadReplica := .Values.consoleApi.readReplica | default dict }}
   BATCH_CONSOLE_READ_REPLICA_ENABLED: {{ $consoleReadReplica.enabled | default true | quote }}
+  BATCH_CONSOLE_REPLICA_QUARANTINE_ON_NO_STREAMING_REPLICAS: {{ $consoleReadReplica.quarantineOnNoStreamingReplicas | default true | quote }}
   BATCH_CONSOLE_PRIMARY_URL: {{ $consoleReadReplica.primaryUrl | default .Values.postgresql.platform.url | quote }}
   BATCH_CONSOLE_PRIMARY_USER: {{ $consoleReadReplica.primaryUsername | default .Values.postgresql.platform.username | quote }}
   BATCH_CONSOLE_REPLICA_URL: {{ $consoleReadReplica.replicaUrl | default .Values.postgresql.platform.url | quote }}
