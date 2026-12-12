@@ -19,6 +19,7 @@ export BATCH_GATE_GROUP="${BATCH_GATE_GROUP:-local-pre-commit}"
 
 # 门禁自测会创建临时 Git 仓库，不能继承提交 hook 的仓库与索引变量。
 run_python_unit_tests() (
+  unset BATCH_GATE_STATS_FILE BATCH_GATE_FAILURE_FILE BATCH_GATE_SUMMARY_TITLE
   while IFS= read -r variable; do
     unset "$variable"
   done < <(git rev-parse --local-env-vars)
@@ -53,9 +54,14 @@ scope_has() {
 
 BATCH_GATE_COLLECT=1
 BATCH_GATE_FAILURE_FILE="$(mktemp "${TMPDIR:-/tmp}/pre-commit-gates.XXXXXX")"
-export BATCH_GATE_COLLECT BATCH_GATE_FAILURE_FILE
-trap 'rm -f "$BATCH_GATE_FAILURE_FILE"' EXIT
+BATCH_GATE_STATS_FILE="$(mktemp "${TMPDIR:-/tmp}/pre-commit-stats.XXXXXX")"
+BATCH_GATE_SUMMARY_TITLE="本地 pre-commit 门禁汇总"
+export BATCH_GATE_COLLECT BATCH_GATE_FAILURE_FILE BATCH_GATE_STATS_FILE BATCH_GATE_SUMMARY_TITLE
+trap 'rm -f "$BATCH_GATE_FAILURE_FILE" "$BATCH_GATE_STATS_FILE"' EXIT
 gate_reset_collected
+if [[ "${PRE_COMMIT_DECISION_ONLY:-0}" != "1" ]] && declare -f gate_section >/dev/null; then
+  gate_section 01 "本地 pre-commit 提交前门禁"
+fi
 
 gate_run PRE_COMMIT_COMMENT_LANGUAGE "注释语言增量预检" \
   "$PYTHON_BIN" scripts/ci/check-comment-language.py --staged

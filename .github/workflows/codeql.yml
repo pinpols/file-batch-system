@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   scope:
-    name: codeql-scope
+    name: CodeQL / change scope
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:

@@ -205,10 +205,14 @@ class PreCommitSnapshotTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("java=1", result.stdout)
 
-    def allow_only_gate(self, code: str) -> None:
+    def allow_only_gate(self, *codes: str) -> None:
+        pattern = "|".join(codes)
         (self.repo / "scripts/lib/gate-result.sh").write_text(
-            f'gate_run() {{ local code="$1"; shift 2; [[ "$code" != {code} ]] || "$@"; }}\n'
+            f'gate_run() {{ local code="$1"; shift 2; [[ "${{1:-}}" != --group ]] || shift 2; case "$code" in {pattern}) "$@" ;; esac; }}\n'
             'gate_skip() { :; }\n'
+            'gate_section() { :; }\n'
+            'gate_record_stat() { :; }\n'
+            'gate_print_summary() { :; }\n'
             'gate_reset_collected() { :; }\n'
             'gate_assert_collected() { :; }\n'
             'gate_result() { :; }\n',
@@ -286,7 +290,7 @@ class PreCommitSnapshotTest(unittest.TestCase):
         )
 
     def test_concurrent_push_checks_use_their_own_config_snapshots(self) -> None:
-        self.allow_only_gate("PRE_PUSH_RUNTIME_CONFIG_BOUNDARIES")
+        self.allow_only_gate("PRE_PUSH_RUNTIME_CONFIG_BOUNDARIES", "PRE_PUSH_EMPTY_CHECKS")
         runner = self.repo / "scripts/local/pre-push-sdk-checks.sh"
         runner.write_bytes((ROOT / "scripts/local/pre-push-sdk-checks.sh").read_bytes())
         for name in (

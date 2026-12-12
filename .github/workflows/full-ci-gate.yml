@@ -1248,7 +1248,7 @@ jobs:
           retention-days: 14
 
   scheduled-test-quality:
-    name: scheduled flaky quarantine and critical mutation
+    name: Full checks / flaky quarantine and mutation
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -1281,7 +1281,7 @@ jobs:
           if-no-files-found: warn
 
   quality-trend:
-    name: CI and test quality trend
+    name: Full checks / quality trend
     if: always()
     needs: [unit-it-a, unit-it-a-main, unit-it-a-heavy, unit-it-b1, unit-it-b2-workers, unit-it-b2, java-governance, e2e-maven-prepare, e2e-shard]
     runs-on: ubuntu-latest
@@ -1338,7 +1338,7 @@ jobs:
           retention-days: 90
 
   main-failure-triage:
-    name: main full-gate failure triage
+    name: Full checks / main failure triage
     if: >-
       always() &&
       github.ref == 'refs/heads/main' &&

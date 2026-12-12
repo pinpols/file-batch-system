@@ -199,62 +199,77 @@ fi
 
 # 所有读取源码/工作树的静态检查在待推提交的隔离快照中执行，避免“当前工作树通过、待推提交失败”
 # 或反之。Maven 构建随后复用独立的构建工作树。
-if [[ "${PRE_PUSH_DECISION_ONLY:-0}" == "1" ]]; then
-  SNAPSHOT_WORKTREE=""
-else
-SNAPSHOT_WORKTREE="$(mktemp -d "${TMPDIR:-/tmp}/fbs-pre-push.XXXXXX")" || exit 2
-if ! git worktree add --detach -q "$SNAPSHOT_WORKTREE" "$HEAD_COMMIT"; then
-  rmdir "$SNAPSHOT_WORKTREE" 2>/dev/null || true
-  printf '无法创建待推提交快照工作树：%s\n' "$HEAD_COMMIT" >&2
-  exit 2
-fi
 cleanup_snapshot_worktree() {
   local status=$?
   cd "$ROOT" || exit 2
-  if ! git worktree remove --force "$SNAPSHOT_WORKTREE"; then
+  if [[ -n "${SNAPSHOT_WORKTREE:-}" ]] && ! git worktree remove --force "$SNAPSHOT_WORKTREE"; then
     printf '无法移除本次待推快照：%s\n' "$SNAPSHOT_WORKTREE" >&2
     if ((status == 0)); then status=2; fi
   fi
   exit "$status"
 }
-trap 'cleanup_maven_cache_lock; cleanup_snapshot_worktree' EXIT
-trap 'cleanup_maven_cache_lock; exit 130' INT
-trap 'cleanup_maven_cache_lock; exit 143' TERM
-info "静态检查快照: $HEAD_COMMIT"
-cd "$SNAPSHOT_WORKTREE" || exit 2
+
+if [[ "${PRE_PUSH_DECISION_ONLY:-0}" == "1" ]]; then
+  SNAPSHOT_WORKTREE=""
+else
+  SNAPSHOT_WORKTREE="$(mktemp -d "${TMPDIR:-/tmp}/fbs-pre-push.XXXXXX")" || exit 2
+  if ! git worktree add --detach -q "$SNAPSHOT_WORKTREE" "$HEAD_COMMIT"; then
+    rmdir "$SNAPSHOT_WORKTREE" 2>/dev/null || true
+    printf '无法创建待推提交快照工作树：%s\n' "$HEAD_COMMIT" >&2
+    exit 2
+  fi
+  BATCH_GATE_STATS_FILE="$SNAPSHOT_WORKTREE/.pre-push-stats.tsv"
+  export BATCH_GATE_STATS_FILE
+  trap 'cleanup_maven_cache_lock; cleanup_snapshot_worktree' EXIT
+  trap 'cleanup_maven_cache_lock; exit 130' INT
+  trap 'cleanup_maven_cache_lock; exit 143' TERM
+  info "静态检查快照: $HEAD_COMMIT"
+  cd "$SNAPSHOT_WORKTREE" || exit 2
 fi
 
 # ═════════════════════════════════════════════════════════
-# 检查 0:轻量契约门禁(与 CI static-checks 对齐)
+# 检查 01:轻量契约门禁(与 CI static-checks 对齐)
 # ═════════════════════════════════════════════════════════
-info "──────────────────────────────────────"
-info "检查 0:轻量契约门禁"
-info "──────────────────────────────────────"
+if [[ "${PRE_PUSH_DECISION_ONLY:-0}" != "1" ]] && declare -f gate_section >/dev/null; then
+  gate_section 01 "轻量契约门禁"
+fi
 
 CHANGED_JAVA_STATIC_GUARDS=$(echo "$CHANGED_FILES" | grep -E "^scripts/ci/check-(empty-checks|java-control-flow|infrastructure-abstraction-boundaries|direct-client-boundaries)\.py$" || true)
 if [[ -n "$CHANGED_JAVA" || -n "$CHANGED_JAVA_STATIC_GUARDS" ]]; then
-  if decision PRE_PUSH_EMPTY_CHECKS "空值判断写法（diff）" && ! "$PYTHON_BIN" scripts/ci/check-empty-checks.py --base "$BASE_REF"; then
-    fail "EmptyChecks diff 门禁失败"
+  if decision PRE_PUSH_EMPTY_CHECKS "空值判断写法（diff）"; then
+    if ! gate_run PRE_PUSH_EMPTY_CHECKS "空值判断写法（diff）" --group quality "$PYTHON_BIN" scripts/ci/check-empty-checks.py --base "$BASE_REF"; then
+      fail "EmptyChecks diff 门禁失败"
+    fi
   fi
-  if decision PRE_PUSH_JAVA_CONTROL_FLOW "Java 控制流可读性（diff）" && ! "$PYTHON_BIN" scripts/ci/check-java-control-flow.py --base "$BASE_REF"; then
-    fail "控制流可读性门禁失败"
+  if decision PRE_PUSH_JAVA_CONTROL_FLOW "Java 控制流可读性（diff）"; then
+    if ! gate_run PRE_PUSH_JAVA_CONTROL_FLOW "Java 控制流可读性（diff）" --group quality "$PYTHON_BIN" scripts/ci/check-java-control-flow.py --base "$BASE_REF"; then
+      fail "控制流可读性门禁失败"
+    fi
   fi
-  if decision PRE_PUSH_INFRASTRUCTURE_BOUNDARIES "基础设施抽象边界（diff）" && ! "$PYTHON_BIN" scripts/ci/check-infrastructure-abstraction-boundaries.py --base "$BASE_REF"; then
-    fail "Infrastructure abstraction boundary 门禁失败"
+  if decision PRE_PUSH_INFRASTRUCTURE_BOUNDARIES "基础设施抽象边界（diff）"; then
+    if ! gate_run PRE_PUSH_INFRASTRUCTURE_BOUNDARIES "基础设施抽象边界（diff）" --group governance "$PYTHON_BIN" scripts/ci/check-infrastructure-abstraction-boundaries.py --base "$BASE_REF"; then
+      fail "Infrastructure abstraction boundary 门禁失败"
+    fi
   fi
-  if decision PRE_PUSH_DIRECT_CLIENT_BOUNDARIES "直接客户端依赖边界" && ! "$PYTHON_BIN" scripts/ci/check-direct-client-boundaries.py; then
-    fail "Direct client boundary 门禁失败"
+  if decision PRE_PUSH_DIRECT_CLIENT_BOUNDARIES "直接客户端依赖边界"; then
+    if ! gate_run PRE_PUSH_DIRECT_CLIENT_BOUNDARIES "直接客户端依赖边界" --group governance "$PYTHON_BIN" scripts/ci/check-direct-client-boundaries.py; then
+      fail "Direct client boundary 门禁失败"
+    fi
   fi
 fi
-if decision PRE_PUSH_READINESS_DOC_SYNC "readiness 文档/API/测试同步（diff）" && ! "$PYTHON_BIN" scripts/ci/check-readiness-doc-sync.py --base "$BASE_REF"; then
-  fail "Readiness 文档同步门禁失败"
+if decision PRE_PUSH_READINESS_DOC_SYNC "readiness 文档/API/测试同步（diff）"; then
+  if ! gate_run PRE_PUSH_READINESS_DOC_SYNC "readiness 文档/API/测试同步（diff）" --group docs "$PYTHON_BIN" scripts/ci/check-readiness-doc-sync.py --base "$BASE_REF"; then
+    fail "Readiness 文档同步门禁失败"
+  fi
 fi
-if [[ -f scripts/ci/check-guard-boundaries.py ]] && decision PRE_PUSH_GUARD_BOUNDARIES "Controller/Worker/Mapper/SDK 守卫登记" && ! "$PYTHON_BIN" scripts/ci/check-guard-boundaries.py; then
-  fail "四边界治理守卫登记检查失败"
+if [[ -f scripts/ci/check-guard-boundaries.py ]] && decision PRE_PUSH_GUARD_BOUNDARIES "Controller/Worker/Mapper/SDK 守卫登记"; then
+  if ! gate_run PRE_PUSH_GUARD_BOUNDARIES "Controller/Worker/Mapper/SDK 守卫登记" --group governance "$PYTHON_BIN" scripts/ci/check-guard-boundaries.py; then
+    fail "四边界治理守卫登记检查失败"
+  fi
 fi
 
 if [[ -f ".trivyignore" ]] && decision PRE_PUSH_TRIVY_IGNORE_EXPIRY "Trivy ignore 到期"; then
-  if ! "$PYTHON_BIN" scripts/ci/check-trivy-ignore-expiry.py; then
+  if ! gate_run PRE_PUSH_TRIVY_IGNORE_EXPIRY "Trivy ignore 到期" --group supply-chain "$PYTHON_BIN" scripts/ci/check-trivy-ignore-expiry.py; then
     fail "Trivy ignore 到期检查失败"
   fi
 fi
@@ -262,19 +277,19 @@ fi
 # 注：env/配置默认值/Helm/功能开关/配置登记表/SDK 配置一致性/ShellCheck/Java FQN 均已在
 # pre-commit-checks.sh 按域前移并在 pr-gate.yml 强制阻断，此处不再重复执行，保持两层钩子零重叠。
 if [[ -n "$CHANGED_RUNTIME_CONFIG" ]] && decision PRE_PUSH_RUNTIME_CONFIG_BOUNDARIES "运行时配置集中管理"; then
-  if ! gate_run PRE_PUSH_RUNTIME_CONFIG_BOUNDARIES "运行时配置集中管理" bash scripts/ci/check-hardcoded-runtime-config.sh; then
+  if ! gate_run PRE_PUSH_RUNTIME_CONFIG_BOUNDARIES "运行时配置集中管理" --group config bash scripts/ci/check-hardcoded-runtime-config.sh; then
     fail "硬编码运行时配置检查失败"
   fi
 fi
 
 if [[ -n "$CHANGED_TEST_CONFIG_SOURCE" ]] && decision PRE_PUSH_TEST_CONFIG_SOURCES "测试配置事实来源"; then
-  if ! gate_run PRE_PUSH_TEST_CONFIG_SOURCES "测试配置事实来源" "$PYTHON_BIN" scripts/ci/check-test-config-sources.py; then
+  if ! gate_run PRE_PUSH_TEST_CONFIG_SOURCES "测试配置事实来源" --group config "$PYTHON_BIN" scripts/ci/check-test-config-sources.py; then
     fail "测试配置事实来源检查失败"
   fi
 fi
 
 if [[ -n "$CHANGED_RELEASE_SENSITIVE" ]] && decision PRE_PUSH_CHANGELOG_SYNC "Changelog 同步"; then
-  if ! gate_run PRE_PUSH_CHANGELOG_SYNC "Changelog 同步" "$PYTHON_BIN" scripts/ci/check-changelog-sync.py --base "$BASE_REF"; then
+  if ! gate_run PRE_PUSH_CHANGELOG_SYNC "Changelog 同步" --group docs "$PYTHON_BIN" scripts/ci/check-changelog-sync.py --base "$BASE_REF"; then
     fail "Changelog 同步检查失败"
   fi
 fi
@@ -282,12 +297,15 @@ fi
 READABILITY_INVENTORY="docs/stats/java-readability-inventory.md"
 if [[ -n "$CHANGED_JAVA" || "$CHANGED_FILES" == *"$READABILITY_INVENTORY"* ]] && decision PRE_PUSH_READABILITY_INVENTORY "Java 可读性清单同步"; then
   if [[ -f "scripts/ci/report-java-readability-inventory.py" && -f "$READABILITY_INVENTORY" ]]; then
+    readability_start=$SECONDS
     # 仅在当前工作树检出待推提交且清单无本地修改时回写。
     if ( cd "$SNAPSHOT_WORKTREE" && "$PYTHON_BIN" scripts/ci/report-java-readability-inventory.py \
         --output "$READABILITY_INVENTORY" ); then
       if git -C "$SNAPSHOT_WORKTREE" diff --quiet -- "$READABILITY_INVENTORY"; then
-        ok "Java readability inventory 已同步"
+        gate_record_stat PASS PRE_PUSH_READABILITY_INVENTORY "Java 可读性清单同步" quality enforce 0 "$((SECONDS - readability_start))"
+        gate_result PASS PRE_PUSH_READABILITY_INVENTORY "Java 可读性清单同步" 0 quality enforce
       else
+        gate_record_stat FAIL PRE_PUSH_READABILITY_INVENTORY "Java 可读性清单同步" quality enforce 1 "$((SECONDS - readability_start))"
         if [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$HEAD_COMMIT" ]] &&
            git -C "$ROOT" diff --quiet -- "$READABILITY_INVENTORY" &&
            git -C "$ROOT" diff --cached --quiet -- "$READABILITY_INVENTORY" &&
@@ -298,6 +316,7 @@ if [[ -n "$CHANGED_JAVA" || "$CHANGED_FILES" == *"$READABILITY_INVENTORY"* ]] &&
         fi
       fi
     else
+      gate_record_stat FAIL PRE_PUSH_READABILITY_INVENTORY "Java 可读性清单同步" quality enforce 1 "$((SECONDS - readability_start))"
       fail "Java readability inventory 生成失败"
     fi
   fi
@@ -305,25 +324,20 @@ fi
 
 if [[ -n "$CHANGED_DOCKER_BUILD" ]] && decision PRE_PUSH_DOCKER_BAKE "Docker bake 配置解析"; then
   if command -v docker >/dev/null 2>&1 && docker buildx version >/dev/null 2>&1; then
-    if ! docker buildx bake -f docker-bake.hcl -f docker-bake.ci.hcl --print >/tmp/pre-push-docker-bake.json 2>/tmp/pre-push-docker-bake.log; then
-      fail "Docker bake 配置解析失败:"
-      sed 's/^/    /' /tmp/pre-push-docker-bake.log
-    else
-      ok "Docker bake 配置解析通过"
+    if ! gate_run PRE_PUSH_DOCKER_BAKE "Docker bake 配置解析" --group config docker buildx bake -f docker-bake.hcl -f docker-bake.ci.hcl --print >/tmp/pre-push-docker-bake.json; then
+      fail "Docker bake 配置解析失败"
     fi
   else
-    warn "检测到 Docker/Helm 构建配置变更,但本机 docker buildx 不可用;CI 会继续校验"
+    gate_skip PRE_PUSH_DOCKER_BAKE "Docker bake 配置解析" "本机 docker buildx 不可用，由 CI 校验"
   fi
 fi
 
 # ═════════════════════════════════════════════════════════
-# 检查 1:Java 编码反例(docs/agent-baseline.md 「Java 编码细则」10 条节选)
+# 检查 02:Java 编码反例(docs/agent-baseline.md 「Java 编码细则」10 条节选)
 #   关键:只扫"本 PR 真新增的行"(+ 开头的 diff 行),不扫全文件历史代码
 # ═════════════════════════════════════════════════════════
 if [[ -n "$CHANGED_JAVA" ]] && decision PRE_PUSH_JAVA_SELF_CHECK "Java 编码反例（新增行）"; then
-  info "──────────────────────────────────────"
-  info "检查 1:Java 编码反例自查(仅扫本 PR 新增行)"
-  info "──────────────────────────────────────"
+  gate_section 02 "Java 编码反例自查（仅新增行）"
 
   # 临时 diff 随本次快照清理，保留工作树的 EXIT trap。
   TMP_DIFF=$(mktemp "$SNAPSHOT_WORKTREE/.pre-push-java-diff.XXXXXX") || exit 2
@@ -447,9 +461,7 @@ fi
 # 检查 2:API 文档对齐(docs/agent-baseline.md 「API 文档同步」)
 # ═════════════════════════════════════════════════════════
 if [[ -n "$CHANGED_CTL" ]] && decision PRE_PUSH_API_CONTRACT_ALIGNMENT "Console API 契约文档对齐"; then
-  info "──────────────────────────────────────"
-  info "检查 2:API 文档对齐"
-  info "──────────────────────────────────────"
+  gate_section 03 "API 契约文档对齐"
 
   # 只对 batch-console-api 的 controller 强制要求(/internal/* 不入主 OpenAPI)
   CONSOLE_CTL=$(echo "$CHANGED_CTL" | grep "batch-console-api/" || true)
@@ -518,9 +530,7 @@ fi
 # 检查 3:Flyway 版本号唯一(防止双人同 V160 冲突)
 # ═════════════════════════════════════════════════════════
 if [[ -n "$CHANGED_FLYWAY" ]] && decision PRE_PUSH_FLYWAY_MIGRATION "Flyway 版本与 archive 镜像"; then
-  info "──────────────────────────────────────"
-  info "检查 3:Flyway 版本号"
-  info "──────────────────────────────────────"
+  gate_section 04 "Flyway 版本与冷表镜像"
 
   for f in $CHANGED_FLYWAY; do
     [[ -f "$f" ]] || continue
@@ -670,11 +680,14 @@ run_maven_checks() {
   fi
 
   if [[ -n "$CHANGED_JAVA_GOVERNANCE" ]]; then
+    local gov_start=$SECONDS
     if (cd "$worktree" && BATCH_GOVERNANCE_BASE_SHA="$BASE_REF" BATCH_GOVERNANCE_INCREMENTAL="${governance_incremental}" \
         BATCH_GOVERNANCE_LOCAL=1 bash scripts/ci/run-java-governance-tests.sh); then
       governance_passed=1
-      ok "Java 架构/约定守卫通过（隔离 worktree，incremental=${governance_incremental}）"
+      gate_record_stat PASS PRE_PUSH_JAVA_GOVERNANCE "Java 架构与约定守卫" governance enforce 0 "$((SECONDS - gov_start))"
+      gate_result PASS PRE_PUSH_JAVA_GOVERNANCE "Java 架构与约定守卫" 0 governance enforce
     else
+      gate_record_stat FAIL PRE_PUSH_JAVA_GOVERNANCE "Java 架构与约定守卫" governance enforce 1 "$((SECONDS - gov_start))"
       fail "Java 架构/约定守卫失败"
     fi
   fi
@@ -717,7 +730,10 @@ if [[ $SKIP_BUILD -eq 0 ]] && { [[ -n "$CHANGED_JAVA" || -n "$CHANGED_JAVA_GOVER
   if [[ -n "$CHANGED_JAVA_GOVERNANCE" ]]; then
     decision PRE_PUSH_JAVA_GOVERNANCE "Java 架构与约定守卫"
   fi
-  decision PRE_PUSH_MAVEN_COMPILE "增量编译" && run_maven_checks
+  if decision PRE_PUSH_MAVEN_COMPILE "增量编译"; then
+    gate_section 05 "架构守卫与增量编译"
+    run_maven_checks
+  fi
 fi
 
 # ═════════════════════════════════════════════════════════
@@ -729,6 +745,7 @@ if [[ "${PRE_PUSH_DECISION_ONLY:-0}" == "1" ]]; then
   fi
   exit 0
 fi
+gate_print_summary "本地 pre-push 门禁汇总"
 if [[ $errors -eq 0 ]]; then
   ok "全部自查通过,可以 push"
   exit 0
