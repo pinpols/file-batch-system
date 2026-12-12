@@ -24,6 +24,7 @@ import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiApplicationService;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiRetrievalPolicy;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.BatchDayQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
@@ -486,5 +487,43 @@ class ConsoleAiToolsTest {
                 .doesNotContain("13812345678")
                 .contains("[REDACTED_SECRET]")
                 .contains("[REDACTED_PII]");
+    }
+
+    @Test
+    @DisplayName("工具返回摘要超长时按 maxOutputChars 确定性裁剪并追加标记")
+    void shouldBoundOversizedToolOutputToConfiguredMaxChars() {
+        ConsoleAiTools boundedTools = new ConsoleAiTools(
+                TENANT, queryService, diagnosticService, workflowExecutionQueryService, 10, true, 420);
+        List<ConsoleJobExecutionLogResponse> longLogs = new ArrayList<>();
+        for (int i = 1; i <= 10; i++) {
+            longLogs.add(ConsoleJobExecutionLogResponse.builder()
+                    .id((long) i)
+                    .tenantId(TENANT)
+                    .jobInstanceId(42L)
+                    .jobPartitionId((long) i)
+                    .logLevel("ERROR")
+                    .logType("EXEC")
+                    .traceId("trace-budget-" + i)
+                    .message("batch step failure detail #" + i + " " + "x".repeat(200))
+                    .createdAt(Instant.parse("2026-12-13T08:00:00Z"))
+                    .build());
+        }
+        when(queryService.jobExecutionLogs(any())).thenReturn(new PageResponse<>(10, 1, 10, longLogs));
+
+        String boundedLogOut = boundedTools.getJobExecutionLogs(42L);
+
+        assertThat(boundedLogOut.length()).isLessThanOrEqualTo(420);
+        assertThat(boundedLogOut).endsWith(ConsoleAiRetrievalPolicy.TOOL_OUTPUT_TRUNCATED_MARKER);
+
+        List<ConsoleJobInstanceResponse> failedList = new ArrayList<>();
+        for (int i = 1; i <= 10; i++) {
+            failedList.add(instance((long) i, "FAILED", "DOWNSTREAM_ERROR_" + i));
+        }
+        when(queryService.jobInstances(any())).thenReturn(new PageResponse<>(10, 1, 10, failedList));
+
+        String boundedListOut = boundedTools.listRecentFailedJobInstances();
+
+        assertThat(boundedListOut.length()).isLessThanOrEqualTo(420);
+        assertThat(boundedListOut).endsWith(ConsoleAiRetrievalPolicy.TOOL_OUTPUT_TRUNCATED_MARKER);
     }
 }

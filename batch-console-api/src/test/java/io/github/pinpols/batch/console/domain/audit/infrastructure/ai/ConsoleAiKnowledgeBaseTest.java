@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -22,6 +23,7 @@ import io.github.pinpols.batch.common.enums.PartitionStatus;
 import io.github.pinpols.batch.common.enums.TaskStatus;
 import io.github.pinpols.batch.common.enums.WorkflowRunStatus;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiRetrievalPolicy;
 
 @DisplayName("AI 知识库检索:排序结果、降级开关与语料一致性")
 class ConsoleAiKnowledgeBaseTest {
@@ -121,11 +123,21 @@ class ConsoleAiKnowledgeBaseTest {
     }
 
     @Test
-    @DisplayName("检索开关关闭:返回空结果")
-    void shouldReturnEmpty_whenRetrievalDisabled() {
-        ConsoleAiKnowledgeBase base =
-                new ConsoleAiKnowledgeBase(providerOf(fakeEmbeddingModel()), propertiesWithRag(false));
-        assertThat(base.retrieve("orchestrator outbox")).isEmpty();
+    @DisplayName("检索开关关闭或路由决策跳过时返回空结果且零向量出站调用")
+    void shouldReturnEmptyWithZeroEmbeddingCalls_whenDisabledOrSkippedByPolicy() {
+        EmbeddingModel disabledEmbeddingModel = mock(EmbeddingModel.class);
+        ConsoleAiKnowledgeBase disabledBase =
+                new ConsoleAiKnowledgeBase(providerOf(disabledEmbeddingModel), propertiesWithRag(false));
+        assertThat(disabledBase.retrieve("orchestrator outbox")).isEmpty();
+        verifyNoInteractions(disabledEmbeddingModel);
+
+        EmbeddingModel skippedEmbeddingModel = mock(EmbeddingModel.class);
+        ConsoleAiKnowledgeBase enabledBase =
+                new ConsoleAiKnowledgeBase(providerOf(skippedEmbeddingModel), propertiesWithRag(true));
+        ConsoleAiRetrievalPolicy.RetrievalDecision skipDecision =
+                ConsoleAiRetrievalPolicy.RetrievalDecision.skip(ConsoleAiRetrievalPolicy.SKIP_SHORT_SMALL_TALK);
+        assertThat(enabledBase.retrieve("你好", null, skipDecision)).isEmpty();
+        verifyNoInteractions(skippedEmbeddingModel);
     }
 
     @Test

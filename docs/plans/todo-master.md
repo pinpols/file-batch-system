@@ -51,7 +51,7 @@
 
 | 编号 | 优先级 | 状态 | 退出条件 |
 |---|---|---|---|
-| AI-RAG-01 | P0 | 待做 | 按场景跳过无关检索，限制工具摘要和整轮输入输出；对照实际出站次数、超限降级与零向量请求 |
+| AI-RAG-01 | P0 | 已落地（单测与预算对照已验） | 新增 `ConsoleAiRetrievalPolicy` 按场景跳过寒暄/纯实时对象态/纯列表查询（零 `EmbeddingModel` 向量请求），收紧单次工具输出上限（`tools.max-output-chars=2400`）与整轮输入总字符预算（`max-turn-input-chars=16000`）确定性裁剪降级，92 条单测覆盖零向量请求、单次出站与超限降级 |
 | AI-RAG-02 | P1 | 待做 | 校准片段与字符预算，分项估算并核对实际 usage，配对比较召回、误判、延迟及有效诊断成本 |
 
 来源（前端仓）：[AI 助手前后端设计与实现审查](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-12-12-ai-design-review.md) 与 [AI 助手前端设计（2026-12-12 基线）](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ai-frontend-design-2026-12-12.md)。本节只登记后端交付物；前端对应项见[前端 AI 台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md)。
