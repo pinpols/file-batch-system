@@ -11,7 +11,7 @@
 | 类别 | 可替换性 | 现有端口 | 主代码直连文件 | 结论 |
 |---|---|---|---|---|
 | 对象存储 | 高（S3 协议 + 文件系统） | `BatchObjectStore` | 8 | 端口已成熟，只剩 2 处业务直连 + 1 处运维探针需要收口 |
-| Redis | 中（能力级双实现） | 8 个业务 Store 接口 + 锁/配额/分片 | 28 | 已有端口都在 console；实时推送、限流实现、配置广播订阅端仍直连 |
+| Redis（当前部署为 Valkey） | 中（能力级双实现） | 8 个业务 Store 接口 + 锁/配额/分片 | 28 | 已有端口都在 console；实时推送、限流实现、配置广播订阅端仍直连 |
 | Kafka | 低（生产端单实现，消费端无端口） | `MqMessagePublisher`、`DomainEventPublisher`、`OutboxPublisher` | 17 | 生产端可合并重复适配；消费端端口化成本高，需第二 MQ 需求才立项 |
 | PostgreSQL | 无（引擎不可替换） | `BusinessPlacementResolver` 等放置层 | 12（JdbcTemplate）+ 193 mapper XML | 只做“不扩散”约束，不做方言层或多数据库 |
 
@@ -42,7 +42,9 @@ AWS SDK 直连的主代码文件（8）：
 | batch-orchestrator | `infrastructure/storage/S3DryRunObjectStorageProbe.java` | 越界：运维探针直接建 client |
 | batch-console-api | `domain/file/infrastructure/DefaultConsoleFileDownloadApplicationService.java` | 越界：下载链路直接使用 S3 客户端 |
 
-### 2.2 Redis
+### 2.2 缓存与协调（Valkey，Redis 协议兼容）
+
+当前部署引擎为 **Valkey 8.1.10**（`docker-compose.yml` / `docker-compose.redis-sentinel-ha.yml`，Redis 协议兼容）。下文端口、客户端与 Spring Data Redis 配置仍按 Redis 协议描述；本文出现的“Redis”指协议、客户端与数据结构，不特指引擎实现。
 
 已有端口（全部为 Redis 单实现）：
 
