@@ -236,6 +236,8 @@ Workflow 关系和 DAG 配置示例见 [Workflow 依赖指南](../architecture/w
 
 ### 3.6 AI、维护与使用率表的边界
 
+[Console AI 设计导航](../plans/ai-integration-plan-2026-07-10.md#console-ai-设计导航) · [只读权限与实施范围](../architecture/adr/ADR-045-console-ai-ops-assistant.md#诊断实施边界)
+
 - AI 表结构定义在 [V218](../../db/migration/V218__console_ai_conversations_and_cost_usage.sql)：`console_ai_conversation` 与 `console_ai_turn` 通过 `(tenant_id, id)` 复合主外键关联；`console_ai_monthly_usage` 以 `(tenant_id, billing_month)` 为主键。只读分享快照 `console_ai_conversation_share` 由 [V399](../../db/migration/V399__console_ai_conversation_share.sql) 创建，以 `(tenant_id, share_token)` 为主键并复合外键关联会话，`max_turn_no` 固定分享时可见轮次。会话、轮次、分享和月度用量表启用并强制 RLS。AI 审计表 `console_ai_audit_log` 独立保留审计元数据，不等同于可恢复的会话记录。
 - 维护单例定义在 [V215](../../db/migration/V215__create_console_maintenance_state.sql)，固定只有 `id=1`；`affected_services` 当前仅用于公告展示，不据此动态路由。
 - 使用率表定义在 [V216](../../db/migration/V216__create_console_usage_daily.sql)，主键包含统计日和租户/指标维度，按 `stat_date` 月分区并启用强制 RLS。该表是 best-effort 派生统计，不做 archive 镜像，也不能用作审计、计费或审批证据。

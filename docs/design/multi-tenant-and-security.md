@@ -223,6 +223,8 @@
 
 ## 11. AI 输入脱敏与权限边界
 
+[Console AI 设计导航](../plans/ai-integration-plan-2026-07-10.md#console-ai-设计导航) · [只读权限与实施范围](../architecture/adr/ADR-045-console-ai-ops-assistant.md#诊断实施边界)
+
 AI 仅作为 Console 控制面辅助能力，遵循「**先鉴权 → 再裁剪 → 后脱敏 → 最后出域**」顺序。
 
 ### 11.1 输入边界
@@ -240,12 +242,41 @@ AI 仅作为 Console 控制面辅助能力，遵循「**先鉴权 → 再裁剪 
 - AI 输出包含可能暴露敏感信息字段时，**经过二次脱敏与审计落盘**
 - 人工确认动作**与 AI 输出绑定审计**，记录"谁采纳、采纳了什么、何时生效"
 
+### 诊断数据流向
+
+[单实例诊断](../plans/console-ai-diagnostic-harness-2026-12-12.md#诊断调用时序)的目标边界。当前[诊断编排器与组件](../plans/console-ai-diagnostic-harness-2026-12-12.md#诊断内部组件依赖图)已有开发骨架，默认排序适配器不外发。既有聊天可配置会话、工具和向量检索，新增诊断不复用这些数据通道。实线表示本地处理，虚线箭头表示受控试点才可发生的外部调用。
+
+```mermaid
+%%{init: {"flowchart":{"curve":"linear","nodeSpacing":32,"rankSpacing":48},"sequence":{"mirrorActors":false}}}%%
+flowchart TB
+  U(实例详情):::entry -->|对象与场景| A[业务授权与事实查询]:::control
+  A --> F[诊断核心<br/>规则、知识匹配与检查项]:::lib
+  K[内置知识]:::lib -->|本地匹配| F
+  F -->|直接展示| T(授权事实卡):::entry
+  F -->|显式请求且可选项至少两项| G[外发门控与预算]:::control
+  G -->|获准后生成脱敏投影| P[排序适配器]:::ext
+  P -.最多一次.-> M[外部模型]:::ext
+  M -.快照、检查项与证据引用.-> V[复核权限、时效与排序证据]:::control
+  V -->|校验通过| O(必看项与可选检查顺序):::entry
+  G -->|预留与结算| D[(审计与费用)]:::store
+  V -->|校验结果元数据| D
+  classDef entry fill:#6366f11f,stroke:#6366f1,stroke-width:1.5px
+  classDef control fill:#0284c71f,stroke:#0284c7,stroke-width:1.5px
+  classDef store fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+  classDef ext fill:#64748b14,stroke:#64748b,stroke-width:1.2px,stroke-dasharray:4 3
+  classDef lib fill:#64748b14,stroke:#64748b,stroke-width:1.2px
+```
+
+外部响应经排序适配器返回，图中省略回程适配步骤。编排器重新核实权限和时效，诊断核心校验快照引用 `snapshotRef`、检查项引用 `checkRef` 和支撑引用 `supportRefs`。拒绝外发、无结果或校验失败时保留有效的授权事实卡。撤权或快照失效时丢弃旧结果。
+
+真实对象标识与跳转映射留在服务端。诊断不向向量端点发送问题或知识，不保存或分享诊断正文。普通聊天的语料向量化、问题向量化与聊天分别核准端点和留存策略，不能以聊天授权推定向量化授权。验收按[分级与负例矩阵](../plans/console-ai-diagnostic-harness-2026-12-12.md#外发数据分级)逐项核对。
+
 ### 访问与可用性约束（设计要求，待逐项验证）
 
 - AI 使用权只控制入口。可访问范围取当前身份、单一目标租户、业务读权限、对象授权、场景与字段白名单的交集。客户端上下文、模型参数、历史消息和分享令牌均不能扩大范围。管理员也须显式选定获准访问的租户。
 - 分别判定用户可读、模型可接收、结果可展示和分享接收者可读的范围。按身份认证、业务授权、租户过滤、字段裁剪、模型能力限制、输出复核六步执行。权限缺失时拒绝，撤权后历史、缓存和分享均需重新授权。
 - AI 只消费授权结果。业务运行、规则诊断、统计分析、报表出数和文件交付必须在 AI 关闭或故障时独立完成。附加解释不得成为前置依赖。涉及启动策略变化先按 ADR-045 决策流程处理。
-- 分级、风险证据、角色测试与断开模型后的验收见[诊断方案 §4.5–4.6](../plans/console-ai-diagnostic-harness-2026-12-12.md#45-安全复核与数据分级)。以下组件清单不代表上述控制已全部落实。
+- 分级、风险证据、角色测试与断开模型后的验收见[诊断方案 §4.5–4.6](../plans/console-ai-diagnostic-harness-2026-12-12.md#外发数据分级)。以下组件清单不代表上述控制已全部落实。
 
 ### 11.3 当前实现
 

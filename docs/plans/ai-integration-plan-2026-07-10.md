@@ -1,6 +1,24 @@
 # 引入 AI 的计划（2026-07）
 
-> 2026-12-12 补充：对象诊断、独立模块评估与试点退出条件见[Console AI 诊断 Harness 方案](console-ai-diagnostic-harness-2026-12-12.md)。下文保留原阶段基线，新方案尚未实施。
+> 2026-12-12 补充：对象诊断、独立模块评估与试点退出条件见[Console AI 诊断 Harness 方案](console-ai-diagnostic-harness-2026-12-12.md)。下文保留原阶段基线。新增诊断骨架开发中，业务链路未验收，真实排序默认关闭。
+
+## Console AI 设计导航
+
+2026-12-12 决策基线。普通聊天沿用现有契约。新增诊断先交付只读事实，模型排序须通过独立试点。下方 2026-07 的前端缺位、Spring AI 里程碑版本、夜间真实调用和工期估算均为历史判断，不作为当前实施指令。
+
+| 要决定的问题 | 权威入口 |
+|---|---|
+| AI 代码、知识和测试放在哪里 | [Console AI 工程结构骨架图](console-ai-diagnostic-harness-2026-12-12.md#console-ai-工程结构骨架图) |
+| 各组件如何依赖，哪些调用受限 | [内部组件依赖图](console-ai-diagnostic-harness-2026-12-12.md#诊断内部组件依赖图) · [诊断调用时序](console-ai-diagnostic-harness-2026-12-12.md#诊断调用时序) · [数据流向](../design/multi-tenant-and-security.md#诊断数据流向) |
+| AI 部署在哪里，何时需要拆分 | [Console AI 部署架构图](console-ai-diagnostic-harness-2026-12-12.md#console-ai-部署架构) · [规模与拆分条件](console-ai-diagnostic-harness-2026-12-12.md#完整交付规模与部署复评) |
+| 助手服务谁，怎样回答 | [产品定位与交互边界](../architecture/adr/ADR-045-console-ai-ops-assistant.md#产品定位) · [运维回答规范与示例](ai-assistant-contextual-experience-and-cost-governance-2026-09-29.md#运维回答规范) |
+| 允许做什么，何时停止 | [ADR-045 定位与变更边界](../architecture/adr/ADR-045-console-ai-ops-assistant.md#诊断实施边界) · [租户权限与脱敏](../design/multi-tenant-and-security.md#诊断数据流向) |
+| 如何取数、用知识和验证结果 | [诊断 Harness](console-ai-diagnostic-harness-2026-12-12.md) · [预算与检索](ai-assistant-contextual-experience-and-cost-governance-2026-09-29.md#按需检索与-token-预算) |
+| 如何对接已有聊天 | [Console API](../api/console-api-protocol.md#ai) · [前端综合设计及流式、图片、会话子文档](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ai-frontend-design-2026-12-12.md) |
+| 如何配置与追溯 | [开关](../runbook/feature-switches.md) · [会话与使用率表 §3.6](../design/database-schema-guide.md) · [成本与审计实施记录 §2.3](control-plane-governance-implementation-2026-09-30.md) · [Spring AI 升级评估](../audit/spring-ai-2-1-boot-4-2-upgrade-assessment-2026-11-23.md) |
+| 是否允许试点 | [交付决策与证据](console-ai-diagnostic-harness-2026-12-12.md#试点决策与交付证据) · [统一待办](todo-master.md#诊断-harness-交付顺序) · [前端验收](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md) |
+
+## 原接入计划（2026-07 历史基线）
 
 > 文件日期沿革：原文件为 `ai-integration-plan-2026-07.md`；完整日期依据Git 首次提交日期；H2/月份为原规划周期，保留在主题或正文。本次仅统一命名，不表示重新评估或验收。
 

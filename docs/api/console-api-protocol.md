@@ -1043,6 +1043,8 @@ Deployment note:
 
 ### AI
 
+[Console AI 设计导航](../plans/ai-integration-plan-2026-07-10.md#console-ai-设计导航) · [只读权限与实施范围](../architecture/adr/ADR-045-console-ai-ops-assistant.md#诊断实施边界)
+
 - `POST /api/console/ai/chat/stream` — SSE 对话；完成事件携带最终 `AiChatResponse`。
 - `POST /api/console/ai/chat/stream/{requestId}/cancel` — 取消当前操作者的活动流。
 - `GET /api/console/ai/conversations?limit=` — current user's conversations; session persistence must be enabled.

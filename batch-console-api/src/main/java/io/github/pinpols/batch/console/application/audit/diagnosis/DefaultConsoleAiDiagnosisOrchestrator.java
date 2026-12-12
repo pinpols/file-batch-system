@@ -1,0 +1,158 @@
+package io.github.pinpols.batch.console.application.audit.diagnosis;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.AllowedCheck;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisOutcome;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisValidationResult;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceSnapshot;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.ModelRankingResult;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RedactedDiagnosisProjection;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.DiagnosisKnowledgeMatcher;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.KnowledgeApplicabilityEntry;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.port.DiagnosisRankingPort;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisProjectionBuilder;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
+
+/**
+ * 诊断 Harness 标准六步编排骨架实现。
+ *
+ * <p>严格遵循以下执行顺序：
+ *
+ * <ol>
+ *   <li>入口与对象级授权（拒绝时统一不可用反馈，零模型调用）。
+ *   <li>固定场景只读取数与尝试一致性校验（冲突时直接展示模板，零模型调用）。
+ *   <li>纯 Java 确定性规则评估与本地知识匹配。
+ *   <li>单候选/未请求排序/门控拒绝时跳过模型，直接返回服务端模板。
+ *   <li>构造最小脱敏投影并最多调用一次 {@link DiagnosisRankingPort}。
+ *   <li>先校验后展示：复核引用、前提、快照时效与主体权限，任何失败均安全回退模板或丢弃过期结果。
+ * </ol>
+ */
+public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDiagnosisOrchestrator {
+
+    public static final String REASON_ATTEMPT_CONFLICT = "ATTEMPT_CONFLICT_REFRESH_REQUIRED";
+    public static final String REASON_SNAPSHOT_EXPIRED = "SNAPSHOT_EXPIRED";
+    public static final String REASON_MODEL_EMPTY_OR_UNAVAILABLE = "MODEL_RANKING_UNAVAILABLE";
+
+    private final DiagnosisAuthorizationPort authorizationPort;
+    private final DiagnosisFactCollector factCollector;
+    private final DiagnosisRuleEvaluator ruleEvaluator;
+    private final DiagnosisKnowledgeMatcher knowledgeMatcher;
+    private final DiagnosisProjectionBuilder projectionBuilder;
+    private final DiagnosisOutboundGate outboundGate;
+    private final DiagnosisRankingPort rankingPort;
+    private final DiagnosisRankingValidator rankingValidator;
+    private final Clock clock;
+
+    public DefaultConsoleAiDiagnosisOrchestrator(
+            DiagnosisAuthorizationPort authorizationPort,
+            DiagnosisFactCollector factCollector,
+            DiagnosisRuleEvaluator ruleEvaluator,
+            DiagnosisKnowledgeMatcher knowledgeMatcher,
+            DiagnosisProjectionBuilder projectionBuilder,
+            DiagnosisOutboundGate outboundGate,
+            DiagnosisRankingPort rankingPort,
+            DiagnosisRankingValidator rankingValidator,
+            Clock clock) {
+        this.authorizationPort = Objects.requireNonNull(authorizationPort, "authorizationPort must not be null");
+        this.factCollector = Objects.requireNonNull(factCollector, "factCollector must not be null");
+        this.ruleEvaluator = Objects.requireNonNull(ruleEvaluator, "ruleEvaluator must not be null");
+        this.knowledgeMatcher = Objects.requireNonNull(knowledgeMatcher, "knowledgeMatcher must not be null");
+        this.projectionBuilder = Objects.requireNonNull(projectionBuilder, "projectionBuilder must not be null");
+        this.outboundGate = Objects.requireNonNull(outboundGate, "outboundGate must not be null");
+        this.rankingPort = Objects.requireNonNull(rankingPort, "rankingPort must not be null");
+        this.rankingValidator = Objects.requireNonNull(rankingValidator, "rankingValidator must not be null");
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+    }
+
+    @Override
+    public DiagnosisOutcome diagnoseFacts(DiagnosisRequest request) {
+        return diagnoseWithOptionalRanking(request, false);
+    }
+
+    @Override
+    public DiagnosisOutcome diagnoseWithOptionalRanking(DiagnosisRequest request, boolean rankingRequested) {
+        Objects.requireNonNull(request, "request must not be null");
+
+        DiagnosisAuthorizationDecision auth = authorizationPort.authorize(request);
+        if (!auth.allowed()) {
+            return DiagnosisOutcome.unavailable(auth.denialCode());
+        }
+
+        DiagnosisFactCollectionResult collected = factCollector.collect(request, auth.allowedFieldScopes());
+        Instant evaluationTime = Instant.now(clock);
+        DiagnosisRuleEvaluator.RuleEvaluationOutcome evaluated =
+                ruleEvaluator.evaluate(request.scenario(), collected.facts(), evaluationTime);
+        EvidenceSnapshot snapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                request.scenario(),
+                collected.snapshotRef(),
+                collected.collectedAt(),
+                collected.validUntil(),
+                collected.facts(),
+                evaluated.findings(),
+                evaluated.allowedChecks());
+
+        List<String> matchedKnowledgeRefs = knowledgeMatcher.match(request.scenario(), snapshot.findings()).stream()
+                .map(KnowledgeApplicabilityEntry::entryId)
+                .toList();
+
+        if (collected.attemptConflict()) {
+            return new DiagnosisOutcome(
+                    snapshot, matchedKnowledgeRefs, snapshot.allowedChecks(), true, REASON_ATTEMPT_CONFLICT, false);
+        }
+
+        if (!rankingRequested || countOptionalChecks(snapshot.allowedChecks()) <= 1) {
+            return new DiagnosisOutcome(snapshot, matchedKnowledgeRefs, snapshot.allowedChecks(), false, null, false);
+        }
+
+        DiagnosisOutboundGate.OutboundGateDecision gate = outboundGate.acquire(request);
+        if (!gate.permitted()) {
+            return new DiagnosisOutcome(
+                    snapshot, matchedKnowledgeRefs, snapshot.allowedChecks(), true, gate.reasonCode(), false);
+        }
+
+        Optional<ModelRankingResult> rawRanking;
+        try (DiagnosisOutboundGate.OutboundPermit ignored = gate.permit()) {
+            RedactedDiagnosisProjection projection = projectionBuilder.build(snapshot, matchedKnowledgeRefs);
+            rawRanking = rankingPort.rank(projection);
+        }
+
+        DiagnosisAuthorizationDecision recheckAuth = authorizationPort.authorize(request);
+        if (!recheckAuth.allowed()) {
+            return DiagnosisOutcome.unavailable(recheckAuth.denialCode());
+        }
+
+        Instant completionTime = Instant.now(clock);
+        if (snapshot.isExpiredAt(completionTime)) {
+            return DiagnosisOutcome.unavailable(REASON_SNAPSHOT_EXPIRED);
+        }
+
+        if (rawRanking.isEmpty()) {
+            return new DiagnosisOutcome(
+                    snapshot,
+                    matchedKnowledgeRefs,
+                    snapshot.allowedChecks(),
+                    true,
+                    REASON_MODEL_EMPTY_OR_UNAVAILABLE,
+                    true);
+        }
+
+        DiagnosisValidationResult validation = rankingValidator.validate(snapshot, rawRanking.get());
+        if (!validation.valid()) {
+            return new DiagnosisOutcome(
+                    snapshot, matchedKnowledgeRefs, snapshot.allowedChecks(), true, validation.rejectionCode(), true);
+        }
+
+        return new DiagnosisOutcome(snapshot, matchedKnowledgeRefs, validation.acceptedChecks(), false, null, true);
+    }
+
+    private static long countOptionalChecks(List<AllowedCheck> checks) {
+        return checks.stream().filter(check -> !check.mandatory()).count();
+    }
+}

@@ -33,6 +33,8 @@
 
 ### 2.3 AI 成本和审计
 
+[Console AI 设计导航](../plans/ai-integration-plan-2026-07-10.md#console-ai-设计导航) · [只读权限与实施范围](../architecture/adr/ADR-045-console-ai-ops-assistant.md#诊断实施边界)
+
 - 现有 RPM、并发舱壁、请求超时和 provider 降级保持不变。
 - `max-completion-tokens` 是 provider 请求级硬上限；`daily-request-limit` 是按租户自然日的可选请求预算。
 - 日预算启用后 Redis 不可用默认拒绝，避免成本护栏静默失效；分钟限流仍遵循现有 fail-open 兼容策略。

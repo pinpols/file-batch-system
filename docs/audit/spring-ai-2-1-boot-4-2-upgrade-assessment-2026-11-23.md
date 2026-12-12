@@ -1,5 +1,7 @@
 # Spring AI 2.1.0 与 Spring Boot 4.2.0 升级评估
 
+[Console AI 设计导航](../plans/ai-integration-plan-2026-07-10.md#console-ai-设计导航) · [只读权限与实施范围](../architecture/adr/ADR-045-console-ai-ops-assistant.md#诊断实施边界)
+
 日期为 2026-11-23，基线为 `main` 的 `df5a87567`。范围是后端 Maven reactor、Console AI 模型调用与部署回归。当前版本为 Boot 4.1.2、Spring AI 2.0.2、Java 21，见[根 POM](../../pom.xml)。
 
 ## 决策建议
