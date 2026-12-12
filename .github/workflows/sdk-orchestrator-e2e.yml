@@ -58,7 +58,7 @@ concurrency:
 
 jobs:
   warm-sdk-runtime-image-cache:
-    name: Build shared SDK E2E runtime images
+    name: SDK E2E / 00 runtime images
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -83,7 +83,7 @@ jobs:
           push: false
 
   sdk-orchestrator-e2e:
-    name: sdk e2e (${{ matrix.lang }})
+    name: SDK E2E / ${{ matrix.lang }}
     needs: warm-sdk-runtime-image-cache
     runs-on: ubuntu-latest
     timeout-minutes: 45

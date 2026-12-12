@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   sonar:
-    name: Sonar analysis and quality gate
+    name: Quality / SonarQube gate
     if: vars.CI_ENABLE_SONAR != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 60

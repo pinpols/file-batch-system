@@ -39,7 +39,7 @@ controls:
     priority: P1
     status: implemented
     evidence:
-      - .github/workflows/license-review.yml
+      - .github/workflows/pr-gate.yml
       - .github/workflows/codeql.yml
       - .github/workflows/sdk-release-validation.yml
       - docs/runbook/security-scan.md

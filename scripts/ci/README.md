@@ -373,7 +373,7 @@ python3 scripts/ci/check-trivy-ignore-expiry.py --today 2026-09-13
 
 已接入 `pr-gate.yml`、`full-ci-gate.yml` 和本地 `scripts/local/pre-push-sdk-checks.sh`。
 
-`check-dependency-licenses.sh` 会先运行 `tests/test-dependency-license-allowlist.sh`，验证双许可豁免仅匹配报告中精确的 `RocksDB JNI` 组件行。`license-review.yml` 的路径触发器同时覆盖检查脚本、匹配 helper 与该测试，避免只改豁免逻辑时跳过门禁。
+`check-dependency-licenses.sh` 会先运行 `tests/test-dependency-license-allowlist.sh`，验证双许可豁免仅匹配报告中精确的 `RocksDB JNI` 组件行。`pr-gate.yml`（`Checks / 02 Supply Chain` 的 `PR_DEPENDENCY_LICENSE_REVIEW`）会在 Maven 与 CI 脚本变更时触发，避免只改豁免逻辑时跳过门禁。
 
 ## `run-full-regression.sh`
 

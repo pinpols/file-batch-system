@@ -1,7 +1,7 @@
 # GitHub Actions 工作流索引
 
 
-Actions 展示名按 `Backend /`、`SDK /`、`Platform /` 区分职责；工作流文件路径、job ID 与 Ruleset 必需检查名保持稳定。
+Actions 展示名按 `Backend /`、`SDK /`、`Platform /` 区分工作流职责；作业按 `Gate / <门禁>`（Ruleset 必需检查）、`Checks / 01..04`、`Unit & IT / 01..08`、`E2E / 00..20`、`SDK checks|tests / ...`、`Full checks / ...`、`Report / Test Summary` 统一分层编号；工作流文件路径与 YAML job ID 保持稳定。
 本页登记本仓库全部工作流的用途、触发条件与执行边界；具体路径过滤、输入、权限和 job 以链接的 YAML 为准。排障和本地复现见 [CI 运行手册](../../docs/runbook/ci.md)，检查器用法见 [CI 脚本索引](../../scripts/ci/README.md)，复用步骤见 [共享 Actions](../actions/README.md)。新增、改名或删除工作流必须同步本索引，由脚本治理守卫检查实际跳转和用途。
 
 ## 合入与主干检查
@@ -12,8 +12,6 @@ Actions 展示名按 `Backend /`、`SDK /`、`Platform /` 区分职责；工作�
 | [full-ci-gate.yml](full-ci-gate.yml) | main push（有路径排除）、周日 02:00 UTC、手动 | 主干静态检查、单元/集成测试、并行 E2E、安全扫描；定时/手动补充测试质量分析。main-failure-triage 是本工作流内的失败归责 job，可写 PR 标签/评论或 Issue |
 | [codeql.yml](codeql.yml) | PR → main、main push（有路径排除）、周一 03:00 UTC | Java CodeQL；PR 跳过文档/测试/CI/脚本/部署/SQL/非 Java SDK 等无关路径并使用无构建模式，main/定时使用编译和扩展查询；成功结果裁剪相关位置后上传一次 |
 | [workflow-lint.yml](workflow-lint.yml) | workflow/action、Zizmor 配置或其 Python 工具依赖变更的 PR 和 main push | actionlint 与 zizmor 检查 Actions 语法和安全配置 |
-| [license-review.yml](license-review.yml) | main PR 中的 POM、许可脚本及本工作流变更 | 依赖许可证审查；覆盖范围按路径过滤，不能替代漏洞扫描 |
-| [orchestrator-internal-openapi-drift.yml](orchestrator-internal-openapi-drift.yml) | 内部 OpenAPI、Controller 或本工作流变更的 PR；手动 | 检查文档声明的路径是否存在于 Controller；当前是登记的报告型软门禁，不核对反向全集及字段 schema |
 | [sonar-gate.yml](sonar-gate.yml) | main 的 Java/构建/扫描工具变更、每天 18:23 UTC、手动 | 独立执行 Sonar 分析与 Quality Gate 校验；结果与 Full Gate 分开判断 |
 
 PR 的 import/export/atomic Worker 分片试用 [Google Cloud Central 镜像](../ci-maven-settings.xml)，并为安装步骤设置累计重试预算。回退开关和观察指标见 [CI 运行手册](../../docs/runbook/ci.md#pr-worker-maven-镜像试点)。
@@ -22,11 +20,9 @@ PR 的 import/export/atomic Worker 分片试用 [Google Cloud Central 镜像](..
 
 | 工作流 | 触发条件 | 用途与结果边界 |
 |---|---|---|
-| [sdk-contract-parity.yml](sdk-contract-parity.yml) | PR → main、merge_group、手动 | 五语言共享 fixture 与契约测试；sdk-contract-required 汇总稳定门禁，独立汇总各语言和 live transport 测试日志。live transport 不纳入该 required 门禁 |
-| [sdk-python.yml](sdk-python.yml) | Python SDK/共享 fixture 相关 PR、main push；手动 | Python lint、格式和版本矩阵测试 |
+| [sdk-contract-parity.yml](sdk-contract-parity.yml) | PR → main、merge_group、手动 | 五语言共享 fixture、Python lint/pytest 与契约测试；`Gate / SDK Contract` 汇总稳定门禁，独立汇总各语言和 live transport 测试日志。live transport 不纳入该 required 门禁 |
 | [sdk-orchestrator-e2e.yml](sdk-orchestrator-e2e.yml) | main 的 SDK、服务、迁移、容器等相关变更；手动 | 预热镜像后，在五语言各自隔离服务栈运行真实 Orchestrator/Trigger E2E；Java、TypeScript、Rust 对应语言追加真实 Kafka 心跳或分区恢复回归；不自动替代 PR 合入检查 |
-| [sdk-release-validation.yml](sdk-release-validation.yml) | GitHub Release published、手动 | 契约/破坏性变更、打包和供应链验证；发布 job 依据事件、dry-run、版本及 Environment 条件执行，涉及包仓库写入。手动 dry-run 默认为 true |
-| [sdk-python-publish.yml](sdk-python-publish.yml) | sdk-python-v*.*.* tag push、手动 | 构建并发布 Python 包；手动 dry-run=true 指上传 TestPyPI，仍是外部写入，不表示只读演练 |
+| [sdk-release-validation.yml](sdk-release-validation.yml) | GitHub Release published、`sdk-python-v*.*.*` tag push、手动 | 契约/破坏性变更、打包和供应链验证；发布 job 依据事件、dry-run、版本及 Environment 条件执行，涉及包仓库写入（含 PyPI Trusted Publishing）。手动 dry-run 默认为 true |
 
 ## 定时与手动验证
 

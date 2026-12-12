@@ -39,7 +39,7 @@ Full CI 和手动 Staging Gate 通过 [Maven 准备工作流](../../.github/work
 
 Actions 页面以 `Backend / ...`、`SDK / ...` 和 `Platform / ...` 标识工作流用途；本文 `pr-gate` 等名称指对应的 workflow 文件标识。Ruleset 必需检查名称保持不变，E2E 分片显示测试业务范围而非历史耗时。
 
-其他独立工作流：`codeql.yml` 在 PR、main push 和每周定时运行（当前未配置手动触发）；`sdk-orchestrator-e2e.yml` 在相关 main 变更后/手动执行五语言真实 Orchestrator E2E（非 required），先构建一次 Orchestrator/Trigger 镜像并预热 BuildKit GHA 缓存，五个语言 job 仍各自启动隔离服务栈；Java、TypeScript、Rust 语言腿复用各自 Kafka，分别补测慢认领心跳、分区暂扣恢复和双成员转交，Go/Python 真实 Kafka 回归仍走现有 SDK live transport。该追加回归不进入 PR 的 live transport 步骤，实际耗时以线上结果为准；`workflow-lint.yml` 检查 workflow/action、Zizmor 配置及其 Python 工具依赖变更；`license-review.yml` 检查依赖许可变更；`strict-verify.yml` 提供手动严格校验及 PR dry-run；`sonar-gate.yml` 独立于 Full Gate，在 main Java/构建相关变更、夜间和手动场景运行，不延迟 Full Gate；`fuzzing.yml` 按其 workflow 配置单独运行。以上工作流是否 required 以仓库 Ruleset 当前配置为准，不由 workflow 文件名推断。
+其他独立工作流：`codeql.yml` 在 PR、main push 和每周定时运行（当前未配置手动触发）；`sdk-orchestrator-e2e.yml` 在相关 main 变更后/手动执行五语言真实 Orchestrator E2E（非 required），先构建一次 Orchestrator/Trigger 镜像并预热 BuildKit GHA 缓存，五个语言 job 仍各自启动隔离服务栈；Java、TypeScript、Rust 语言腿复用各自 Kafka，分别补测慢认领心跳、分区暂扣恢复和双成员转交，Go/Python 真实 Kafka 回归仍走现有 SDK live transport。该追加回归不进入 PR 的 live transport 步骤，实际耗时以线上结果为准；`workflow-lint.yml` 检查 workflow/action、Zizmor 配置及其 Python 工具依赖变更；依赖许可证检查已并入 `pr-gate.yml`（`Checks / 02 Supply Chain`）；`strict-verify.yml` 提供手动严格校验及 PR dry-run；`sonar-gate.yml` 独立于 Full Gate，在 main Java/构建相关变更、夜间和手动场景运行，不延迟 Full Gate；`fuzzing.yml` 按其 workflow 配置单独运行。以上工作流是否 required 以仓库 Ruleset 当前配置为准，不由 workflow 文件名推断。
 
 ## CI 依赖与安全扫描版本基线
 
@@ -99,10 +99,10 @@ CodeQL 的 `CodeQL Java security analysis` 只有在 `codeql.yml` 已于 main �
 - **边界守卫登记**。本地推送和 PR / Full CI 的静态策略门禁运行 `check-guard-boundaries.py`，要求 Controller、Worker、Mapper、SDK 四个边界齐全，并按实际治理测试清单核对全限定类名。
 - **工程结构与生成物检查**。PR 和 Full 检查模块及目录登记、配置目录、LOC、可读性和 schema 资产。涉及 API 的 PR 以解析出的配对前端提交校验生成类型，Full 对照前端主干。共享 Action 可配置缓存，门禁名称、分片和执行条件由受版本控制的工作流及变更分类器维护。[工程流程 Harness](engineering-flow-harness.md)
 - **可选 CI 开关**。用仓库 Actions Variables 启停 OpenSSF Scorecard、Jazzer、季度依赖盘点和 Sonar，运行记录显示条件跳过。变量名、默认值和适用事件见 [CI 定时策略](ci-schedule-governance.md#后端可选-ci-开关)。
-- **`concurrency.group + cancel-in-progress`** 全配 — 同分支并发 push / 同 PR 多次推时,旧 run 自动取消省 runner
+- **`concurrency.group + cancel-in-progress`** 全配 — 同分支并发 push / 同 PR 多次推时,旧 run 自动取消省 runner；CodeQL 的 main push / schedule 例外，见 [CodeQL 构建模式](#codeql-构建模式)
 - **pr-gate 与 full-ci-gate 检查项不完全相同**:见下表(pr-gate 重快速反馈,full-ci-gate 重深度回归 + 安全扫描)
 - **main 红线独立于 PR 绿灯**:PR gate 通过只代表候选变更可合入；合入后的 main 只有最新 `full-ci-gate` 通过才可作为发布基线。
-- **CodeQL 分层执行**。PR 使用 Java `build-mode: none` 和默认高精度查询。只有范围确认全部属于文档或测试目录时才跳过重分析。生产源码、Maven、运行配置、工作流与未知路径都保留分析。获取差异失败由 `codeql-scope` 报错。主干和每周定时运行保留手工全量编译与 `security-extended`。
+- **CodeQL 分层执行**。PR 使用 Java `build-mode: none` 和默认高精度查询。只有范围确认全部属于文档或测试目录时才跳过重分析。生产源码、Maven、运行配置、工作流与未知路径都保留分析。获取差异失败由 `CodeQL / change scope` 报错。主干和每周定时运行保留手工全量编译与 `security-extended`。
 - **非测试 job 不准备 Testcontainers**：静态检查、安全扫描和 CodeQL 通过 `cache-testcontainers: false` 跳过容器镜像恢复；单元/集成/E2E 仍保留镜像缓存。
 - **门禁结果行统一**:本地 hook 与 CI 统一输出 `状态 | code | gate | group | mode | exit_code | action`；跳过时再输出 `reason`。单步中串行运行多个阻断检查时，每项都必须通过共享 `gate_run` 输出独立结果；具体诊断信息可保留各检查器原有内容。
 - **SDK 运行时对齐**：Full Gate 校验 SDK 与配对前端 Node 版本及镜像 digest；支持 Docker `FROM --platform=...`，其正反例在现有 CI 质量守卫测试组执行。
@@ -238,7 +238,7 @@ SDK 五语言契约矩阵。
 | 模块依赖边界 | `check-dependency-boundaries.py` | 全部（run-full-regression） |
 | 编译 + 单元测试 | Maven `test` | 全部 |
 
-`orchestrator-internal-openapi-drift.yml` 另对精选的 Orchestrator 内部 API 做 spec → Controller 路径存在性检查，2026-12-04 已转硬失败（仍不是 required check）；解析支持方法级 mapping 显式路径及无参根路径。字段级 request/response schema 仍由 OpenAPI、序列化契约测试和人工复核共同维护。
+`pr-gate.yml`（`Checks / 01 Policy & Config` 的 `PR_INTERNAL_OPENAPI_DRIFT`）另对精选的 Orchestrator 内部 API 做 spec → Controller 路径存在性检查，2026-12-04 已转硬失败；解析支持方法级 mapping 显式路径及无参根路径。字段级 request/response schema 仍由 OpenAPI、序列化契约测试和人工复核共同维护。
 
 Console 认证契约勘误把 OpenAPI 中的旧 Bearer／Basic 声明改为现有运行时使用的 HttpOnly Cookie 和 SSE 票据。`check-openapi-breaking.sh` 仅在勘误前后的 OpenAPI 文件内容都精确匹配时，放行旧认证方案名称对应的 `api-security-removed` 结果。其他差异继续按默认规则检查。
 
@@ -508,9 +508,9 @@ make ops-compensate     # 触发补偿
 
 **前置条件**（一次性，repo Settings）：
 - General → "Allow auto-merge" 必须勾上
-- Branch protection / Ruleset 必须要求 `pr-gate-scope`、`sdk-contract-scope`、
-  `static-checks`、`unit-it-a`、`unit-it-b1`、`unit-it-b2`、`security-scan`、
-  `sdk-contract-required`。后者聚合 `validate fixtures` 和五语言契约矩阵，避免矩阵
+- Branch protection / Ruleset 必须要求 `Gate / PR Scope`、`Gate / SDK Scope`、
+  `Gate / Static Checks`、`Gate / Orchestration & Core`、`Gate / Trigger & Workers`、`Gate / Console & Workers`、`Gate / Security Scan`、
+  `Gate / SDK Contract`（对应 YAML job ID 仍为 `changes`、`static-checks`、`unit-it-a`、`unit-it-b1`、`unit-it-b2`、`security-scan`、`sdk-contract-required`）。后者聚合 `SDK checks / fixtures schema` 和五语言契约矩阵，避免矩阵
   版本名漂移导致 Ruleset required context 失效。否则 `--auto` 可能在部分契约检查完成前合并。
 - required contexts 必须与当前 Ruleset 完全一致；merge queue 目前是可选协作策略，只有 Ruleset 实际启用后，才要求相关 workflow 的 `merge_group` 触发覆盖完整。
 
@@ -612,6 +612,7 @@ bash scripts/ci/run-flaky-quarantine.sh
 - 分析结果保持 CodeQL 默认聚合。`--no-group-results` 曾消除状态页 “relatedLocations were ignored” 警告，但把已判误报的 CSRF 端点按位置展开为 1144 条新指纹，2026-11-04 已撤回。裁剪只保留 GitHub 原本会展示的前 100 个相关位置，不改变规则、主位置和指纹。详见[安全告警处置第十节](../verifications/security-alert-remediation-2026-10-31.md#十关闭状态复核2026-11-04)。
 - 无构建模式只适用于当前纯 Java 仓库；引入 Kotlin 或发现生成源码漏析时必须恢复 PR 手工构建。
 - PR 与 main 告警差异需要人工解释，不能仅因 PR 更快就认定覆盖等价。
+- 并发取消策略按事件区分：只有 `pull_request` 取消被新推送取代的旧 run。`push`/`schedule` 使用排队，因为已启动的 CodeQL run 被取消时会上传失败分析，Code Scanning 的 CodeQL 配置页会记录 `unsuccessful execution, exit code: 0`，直到同一 ref 出现新的成功分析才恢复。连续合入 main 时不要用取消换取少量 runner 时间；失败 run 被删除也不会消除已写入的分析错误记录。
 
 ### SonarQube CI
 

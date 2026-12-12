@@ -4,7 +4,7 @@
 
 ## 现状：静态路径存在性守护（已落地，2026-12-04 转硬门禁）
 
-工作流 `.github/workflows/orchestrator-internal-openapi-drift.yml` 在改动 spec 或 internal controller 的 PR 上触发,**不启动应用**,纯静态解析:
+工作流 `.github/workflows/pr-gate.yml`（`Checks / 01 Policy & Config` 内的 `PR_INTERNAL_OPENAPI_DRIFT` 步骤）在改动 spec 或 internal controller 的 PR 上触发,**不启动应用**,纯静态解析:
 
 - 抽取 spec `paths:` 下的每条 `/internal/...` 路径;
 - 抽取每个 `controller/*Controller.java` 的类级 `@RequestMapping` 基路径 + 方法 `@*Mapping` 组装全路径；支持 `@GetMapping` / `@PostMapping` 无参注解，它们映射到类级基路径;
@@ -39,6 +39,6 @@ Orchestrator/Console Controller 的公开 HTTP 方法签名现在由 `EntityApiB
 ## 关联
 
 - 契约:`docs/api/orchestrator-internal.openapi.yaml`
-- 守护:`.github/workflows/orchestrator-internal-openapi-drift.yml`
+- 守护:`.github/workflows/pr-gate.yml`（`PR_INTERNAL_OPENAPI_DRIFT`）
 - SDK 侧字段契约:`sdk/java/core/src/test/.../SdkPlatformContractTest.java`
 - CI required 收口:`docs/runbook/ci/sdk-e2e-required-path.md`

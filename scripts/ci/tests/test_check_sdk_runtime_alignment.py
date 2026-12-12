@@ -22,7 +22,6 @@ BACKEND_FILES = (
     "sdk/python/pyproject.toml",
     "sdk/python/uv.lock",
     ".github/workflows/sdk-contract-parity.yml",
-    ".github/workflows/sdk-python.yml",
     ".github/workflows/sdk-orchestrator-e2e.yml",
     "sdk/rust/Cargo.toml",
     "docs/architecture/runtime-compatibility-contract.md",

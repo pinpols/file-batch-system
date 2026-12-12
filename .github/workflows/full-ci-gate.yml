@@ -25,7 +25,7 @@ on:
       - '.editorconfig'
       - '.agents/**'
       # BYO 多语言 SDK(sdk/{python,go,rust,typescript})不进 Java reactor,由
-      # sdk-contract-parity.yml + sdk-python.yml 自验；纯 SDK 改动不触发 Java reactor + E2E。
+      # sdk-contract-parity.yml 自验；纯 SDK 改动不触发 Java reactor + E2E。
       # 注意:Java SDK 模块 batch-worker-sdk* 是 reactor 模块,不在此列(照常跑)。
       - 'sdk/**'
 
@@ -50,6 +50,7 @@ jobs:
   # 独立小 job(~3-5 min),跟 unit-it 测试并发跑。
   # ===========================================================================
   static-checks:
+    name: 'Checks / 01 Static & Policy'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -540,7 +541,7 @@ jobs:
   # 总耗时以运行时长与 runner 排队为准。
   # ===========================================================================
   unit-it-a-main:
-    name: 'Full tests / orchestration and SDK'
+    name: 'Unit & IT / 01 Orchestration & Core'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -608,7 +609,7 @@ jobs:
           retention-days: 14
 
   unit-it-a-heavy:
-    name: 'Full tests / orchestration recovery and database'
+    name: 'Unit & IT / 02 Orchestration Recovery & DB'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -647,7 +648,7 @@ jobs:
           retention-days: 14
 
   unit-it-a:
-    name: unit-it-a
+    name: 'Unit & IT / Summary A (Orchestration)'
     if: always()
     needs: [unit-it-a-main, unit-it-a-heavy]
     runs-on: ubuntu-latest
@@ -694,6 +695,7 @@ jobs:
   # Job 3: unit-it-b1 — common + trigger + worker-process + worker-dispatch
   # ===========================================================================
   unit-it-b1:
+    name: 'Unit & IT / 03 Trigger & Workers'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -754,7 +756,7 @@ jobs:
   # Job 4a: unit-it-b2-workers — worker-import + worker-export + worker-atomic
   # ===========================================================================
   unit-it-b2-workers:
-    name: Full tests / import, export and atomic workers
+    name: 'Unit & IT / 05 Workers (Import / Export / Atomic)'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -814,6 +816,7 @@ jobs:
   # Job 4b: unit-it-b2 — Console API 独立分片，保留历史 job 名称用于趋势连续性。
   # ===========================================================================
   unit-it-b2:
+    name: 'Unit & IT / 06 Console API'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -870,7 +873,7 @@ jobs:
   # Java 架构/约定守卫独立执行，与 unit/IT 并发；业务分片不重复运行。
   # ===========================================================================
   java-governance:
-    name: Full tests / Java architecture and conventions
+    name: 'Unit & IT / 08 Java Arch & Conventions'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -912,6 +915,7 @@ jobs:
   # 不依赖 unit-it 跑结果,失败独立报错不阻塞测试 job 上传 surefire。
   # ===========================================================================
   security-scan:
+    name: 'Checks / 04 Security Scan'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1000,11 +1004,12 @@ jobs:
   # 历史基线见 docs/verifications/ci-gate-runtime-optimization-2026-10-07.md；近期分片证据见 docs/plans/todo-master.md。
   # ===========================================================================
   e2e-maven-prepare:
+    name: 'E2E / 00 Prepare Maven Cache'
     uses: ./.github/workflows/e2e-maven-prepare.yml
 
   e2e-shard:
     needs: e2e-maven-prepare
-    name: 'E2E ${{ matrix.shard.id }} / ${{ matrix.shard.label }}'
+    name: 'E2E / ${{ matrix.shard.id < 10 && format(''0{0}'', matrix.shard.id) || matrix.shard.id }} ${{ matrix.shard.label }}'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ (contains(matrix.shard.tests, 'shouldStopAtomicSparkReplay') || matrix.shard.tests == 'WorkerReportLostAfterBusinessCommitE2eIT') && 30 || 25 }}
     env:
@@ -1248,7 +1253,7 @@ jobs:
           retention-days: 14
 
   scheduled-test-quality:
-    name: scheduled flaky quarantine and critical mutation
+    name: Full checks / flaky quarantine and mutation
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -1281,7 +1286,7 @@ jobs:
           if-no-files-found: warn
 
   quality-trend:
-    name: CI and test quality trend
+    name: Full checks / quality trend
     if: always()
     needs: [unit-it-a, unit-it-a-main, unit-it-a-heavy, unit-it-b1, unit-it-b2-workers, unit-it-b2, java-governance, e2e-maven-prepare, e2e-shard]
     runs-on: ubuntu-latest
@@ -1338,7 +1343,7 @@ jobs:
           retention-days: 90
 
   main-failure-triage:
-    name: main full-gate failure triage
+    name: Full checks / main failure triage
     if: >-
       always() &&
       github.ref == 'refs/heads/main' &&

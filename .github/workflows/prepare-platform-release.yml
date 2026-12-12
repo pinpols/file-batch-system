@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   prepare-release:
-    name: Prepare platform release manifest
+    name: Release / prepare platform manifest
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
