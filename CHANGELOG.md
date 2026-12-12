@@ -8,6 +8,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- PG-R5 分区维护避免锁住热分区：owner 侧脚本 `add-future-process-staging-partitions.sql` 与应用侧 `createDailyPartition` 对已合规（ENABLE + FORCE RLS、strict policy、无 transition policy）的日分区只读校验后跳过，不再每次 `ALTER TABLE` / `DROP|CREATE POLICY` 申请 `ACCESS EXCLUSIVE` 锁；两处均设 `lock_timeout`（脚本默认 `5s` 可调），锁冲突时快速失败并由下一轮重试。本地业务库 bootstrap（`scripts/lib/business-db-bootstrap.sh`）在 RLS 之后以 owner 预建 30 天日分区（`BIZ_PROCESS_STAGING_DAYS_AHEAD` 可调），本地 worker-process 以受限 `batch_business_writer` 运行时不再每轮 WARN、数据不再全部落入 DEFAULT。真实 PostgreSQL 回归覆盖合规跳过、并发写锁不阻塞、transition 修复与锁超时快速失败。
+
 ### Added
 - PG-R5 `batch.process_staging` 分区维护：新增 owner 侧幂等脚本 `scripts/db/business/add-future-process-staging-partitions.sql`（按日预建、启用 strict RLS、失败非零退出、DEFAULT 冲突不自动迁移）与受限角色只读复核脚本 `check-process-staging-partition-privileges.sql`；新增 `batch.worker.process.staging-cleanup.partition-maintenance-enabled`（默认 `true`，受限业务角色部署设 `false`），同步 Compose/Helm 透传、启动审计与分区运维手册。本地一次性 PostgreSQL 17 容器验证幂等、DEFAULT 冲突回滚与 writer 复核，目标托管 PG 调度与账号复核待执行；见[演练记录](docs/verifications/process-staging-partition-owner-drill-2026-12-12.md)。
 - 控制台 AI 新增会话分享与技能路由：本人有效会话可生成默认 7 天、最长 30 天的只读分享链接（不超过会话过期时间），按租户隔离读取分享快照并支持撤销；新增内置技能文档路由与 `GET /api/console/ai/knowledge/{source}` 知识库文档读取，同步更新 OpenAPI 与协议文档。

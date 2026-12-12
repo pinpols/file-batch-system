@@ -2,7 +2,7 @@
 
 > 评估日期：2026-12-12
 > 代码基线：`main` @ `29f9e064a`（2026-12-11）
-> 状态：评估完成，Kafka C1 与 MQ-R9 已实施，复核见 §15。其余批次和目标环境验证待完成。
+> 状态：评估完成；C1（Kafka 客户端统一、MQ-R9）已经 #1565 合入 `main`，C0 PG-R5 及其复核整改在 `codex/pg-r5-owner-partitions` 待合入（见 §15、§16）。C2–C6 与目标环境验证待完成。
 > 范围：对象存储（S3 兼容 / MinIO）、消息队列（Kafka）、缓存与协调（Redis）、关系库（PostgreSQL）四类基础设施——①客户端调用口径盘点与端口化守卫；②换同协议产品的风险台账与整改方案
 > 排除项：支持第二种数据库引擎、跨 MQ 协议迁移、为每张 Redis 结构单独造接口；具体产品选型由目标环境决定，本文只给判定与整改
 
@@ -320,7 +320,7 @@ AWS SDK 直连的主代码文件（8）：
 | 批次 | 内容 | 覆盖风险 | 触发条件 | 预估 | 依赖 |
 |---|---|---|---|---|---|
 | C0 | 存量确认：MQ-R9 启动验证、PG-R5 分区授权核对（均已完成） | MQ-R9、PG-R5 | 无条件 | 0.5 天 | — |
-| C1 | Kafka 客户端统一安全配置 | MQ-R1、MQ-R2、MQ-R9 | Kafka 需认证/TLS，或 MQ-R9 确认 | 1.5–2 天 | C0 |
+| C1 | Kafka 客户端统一安全配置（已合入 #1565，真实 SASL/TLS broker 待联验） | MQ-R1、MQ-R2、MQ-R9 | Kafka 需认证/TLS，或 MQ-R9 确认 | 1.5–2 天 | C0 |
 | C2 | Kafka topic 预建加固与排空切换手册 | MQ-R3、MQ-R4、MQ-R5 | 任何 Kafka 切换 | 1 天 | — |
 | C3 | S3 对外 endpoint、凭据模式、探针与 TTL | S3-R1/R2/R3/R4/R5/R7 | 托管对象存储 | 2 天 | — |
 | C4 | Redis 驱逐策略自检；cluster 兼容 | RD-R2、RD-R1、RD-R4 | 自检无条件；cluster 部分仅目标为 cluster | 0.5 天 + 1.5 天 | — |
@@ -585,3 +585,22 @@ PostgreSQL：
 
 - 目标托管 PG 上以实际业务账号运行复核脚本、安装 cron/告警并完成一次切换演练。
 - 未在应用进程内验证关闭开关后的日志频率，仅验证逻辑跳过；未验证过期分区删除与 DEFAULT 行迁移（当前仍只预建，不 `DROP`）。
+
+### 16.4 C0 交付复核与整改（2026-12-12）
+
+复核范围：`27787a09b`（PG-R5 实施）。MQ-R9 与 PG-R5 的判断、决策和缺省行为（开关默认 `true`、Helm `dig` 保留显式 `false`）成立，C0 可关闭。复核发现的三项已在同分支整改：
+
+| 级别 | 发现 | 整改 |
+|---|---|---|
+| P2 | owner 脚本在一个 `DO` 事务内对**已存在**分区也执行 `ENABLE/FORCE RLS` 与 `DROP/CREATE POLICY`，逐一申请 `ACCESS EXCLUSIVE` 并持有到事务结束，每日执行会锁住当天的热分区；未设 `lock_timeout`，遇长事务时排队的排他锁会阻塞后续读写 | 已存在分区先只读判定是否合规（挂在父表下、ENABLE + FORCE RLS、PUBLIC PERMISSIVE ALL 的 strict policy 同时约束租户与 generation、无 transition policy），合规则不执行任何 ALTER/POLICY；同名非分区表直接报错不自动 ATTACH；新增 `lock_timeout`（默认 `5s`）及 `55P03` 专门提示；结束输出 `created/repaired/unchanged` |
+| P3 | 应用侧 `createDailyPartition` 每轮重建已存在分区的策略 | 同样“合规即 `RETURN`”，并在 DO 内 `set_config('lock_timeout','5s', true)` |
+| P3 | 本地 Compose 的 worker-process 以 `batch_business_writer` 连接，分区维护默认 `true`。本地库实查：属主 `batch_user`、writer 为 `NOSUPERUSER NOBYPASSRLS`、只有 DEFAULT 分区，即每轮 WARN 且数据全落 DEFAULT（改动前已存在） | `business-db-bootstrap.sh` 在 RLS 之后以 owner 运行维护脚本预建 30 天日分区（`BIZ_PROCESS_STAGING_DAYS_AHEAD` 可调）。应用侧遇到已合规分区直接跳过，因此**不改 Compose 默认值**（改为 `false` 会与 `application.yml` 不一致，被 `check-config-defaults-sync.py` 拦截）。本地栈连续运行超过 30 天时重新执行启动脚本即可续建 |
+
+验证：
+
+- 先写回归、后改实现：`ProcessStagingMapperIntegrationTest` 新增“合规分区不重建策略且并发写锁不阻塞”“transition 分区修复为 strict、修复遇锁按 `55P03` 快速失败”两个用例。对旧 Mapper 运行时两者均因无限等待锁而超时失败，改后 12/12 通过；`ProcessStagingPartitionMaintenanceTest` 6/6 通过。
+- 一次性 `postgres:17.11`（`create_biz_tables.sql` + `rls-phase-a.sql`）验证 owner 脚本：首次 `created=4`；重跑 `unchanged=4` 且策略 OID 不变；人为改成 transition 后 `repaired=1` 并恢复为 strict；另一会话对当天分区持 `ROW EXCLUSIVE` 时重跑 0s 完成；对父表持锁且需新建分区时，`lock_timeout=2s` 下 2s 非零退出并提示锁等待超时。
+- 同库以 `batch_business_writer` 执行 Mapper 的 DO 块：已合规分区退出 0（不再 WARN），未预建日期仍按预期报权限不足；受限角色复核脚本退出 0。
+- `python3 -m unittest scripts.ci.tests.test_sdk_orchestrator_e2e_scripts` 8 项通过，新增断言：分区预建在 RLS 之后执行。
+
+未做：未在本地全栈重新执行启动脚本（本地现有库仍只有 DEFAULT 分区，下次 `up-apps.sh` / `start-all.sh` 时生效）；目标托管 PG 未验证。

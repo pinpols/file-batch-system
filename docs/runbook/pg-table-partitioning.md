@@ -85,7 +85,8 @@ psql -X -v ON_ERROR_STOP=1 -d batch_business \
 ```
 
 - `days_ahead` 默认 7，必须覆盖最长停机窗口；脚本创建 `[今天, 今天+days_ahead]` 的日分区，并逐分区启用/强制 strict RLS。
-- 幂等：已存在分区只补齐 RLS 与 strict policy。
+- 幂等：已存在且 RLS/FORCE/strict policy 均合规的分区只做只读校验，不执行 ALTER/POLICY，避免对正在写入的热分区申请 `ACCESS EXCLUSIVE` 锁；只修正新建或不合规的分区，结束时输出 `created / repaired / unchanged` 计数。
+- 锁等待：脚本设 `lock_timeout`（默认 `5s`，`-v lock_timeout=…` 可调）。建新分区需要父表与 DEFAULT 分区的排他锁，遇长事务时快速非零退出并提示“锁等待超时”，由调度重试，不会排队阻塞后续读写。应用侧 `createDailyPartition` 采用同样的“合规即跳过 + 5s lock_timeout”。
 - 失败非零退出：任一目标日 DDL 或 writer DML 校验失败，本轮已建分区整体回滚；cron/告警必须检查退出码。
 - `process_staging_default` 已包含目标日数据时，attach 报 `default partition ... would be violated by some row`。脚本不自动 `DETACH`/迁移数据，按本文 DEFAULT 处置边界另走受控变更。
 

@@ -2,7 +2,10 @@
 -- 用法：psql -X -v ON_ERROR_STOP=1 -d batch_business -v days_ahead=7 \
 --         -v writer_role=batch_business_writer -f scripts/db/business/add-future-process-staging-partitions.sql
 -- 必须由执行过 rls-phase-a.sql 中 ALTER DEFAULT PRIVILEGES 的同一 owner 角色运行；否则新分区不会自动获得 writer DML。
--- 幂等：已存在的日分区只补齐 RLS 与 strict policy；重复执行不会重复建表。
+-- 幂等：已存在且 RLS/FORCE/strict policy 均合规的日分区只做只读校验，不再执行 ALTER/POLICY；
+--       仅新建或不合规的分区才修正，避免每日对正在写入的热分区申请 ACCESS EXCLUSIVE 锁。
+-- 锁等待：建分区需要父表与 DEFAULT 分区的排他锁，脚本设 lock_timeout（默认 5s，-v lock_timeout=… 可调），
+--         遇长事务时快速失败并非零退出，由调度重试，而不是排队阻塞后续读写。
 -- 失败：任一目标日创建或授权校验失败时汇总并以非零状态退出，本轮 DO 内已建分区整体回滚；已提交分区不受影响。
 -- DEFAULT 冲突：目标日数据已落入 process_staging_default 时 attach 会失败。脚本不自动 DETACH/迁移数据，
 --             须按 docs/runbook/pg-table-partitioning.md 保存边界与行数证据后走受控数据库变更。
@@ -19,6 +22,13 @@
   \set writer_role batch_business_writer
 \endif
 
+\if :{?lock_timeout}
+\else
+  \set lock_timeout 5s
+\endif
+
+SELECT set_config('lock_timeout', :'lock_timeout'::text, false);
+
 SELECT set_config('batch.process_staging_days_ahead', :'days_ahead'::text, false);
 SELECT set_config('batch.process_staging_writer_role', :'writer_role'::text, false);
 
@@ -33,12 +43,18 @@ DECLARE
     from_ts TEXT;
     to_ts TEXT;
     child_oid OID;
+    expected_bound TEXT;
+    is_compliant BOOLEAN;
+    created_count INT := 0;
+    repaired_count INT := 0;
+    unchanged_count INT := 0;
     failed INT := 0;
     failed_list TEXT := '';
     state TEXT;
     message TEXT;
     d INT;
 BEGIN
+    PERFORM set_config('TimeZone', 'UTC', true);
     IF days_ahead < 0 OR days_ahead > 90 THEN
         RAISE EXCEPTION 'days_ahead 必须在 0..90 之间，实际为 %', days_ahead;
     END IF;
@@ -61,27 +77,83 @@ BEGIN
         partition_name := 'process_staging_p' || to_char(day, 'YYYYMMDD');
         from_ts := day::text || ' 00:00:00+00';
         to_ts := (day + 1)::text || ' 00:00:00+00';
+        expected_bound := format('FOR VALUES FROM (%L) TO (%L)', from_ts, to_ts);
 
         BEGIN
-            EXECUTE format(
-                'CREATE TABLE IF NOT EXISTS batch.%I PARTITION OF batch.process_staging '
-                    || 'FOR VALUES FROM (%L) TO (%L)',
-                partition_name, from_ts, to_ts);
-            EXECUTE format('ALTER TABLE batch.%I ENABLE ROW LEVEL SECURITY', partition_name);
-            EXECUTE format('ALTER TABLE batch.%I FORCE ROW LEVEL SECURITY', partition_name);
-            EXECUTE format(
-                'DROP POLICY IF EXISTS tenant_isolation_transition ON batch.%I', partition_name);
-            EXECUTE format(
-                'DROP POLICY IF EXISTS tenant_isolation_strict ON batch.%I', partition_name);
-            EXECUTE format(
-                'CREATE POLICY tenant_isolation_strict ON batch.%I AS PERMISSIVE FOR ALL TO PUBLIC '
-                    || 'USING (tenant_id = current_setting(''app.tenant_id'', true) '
-                    || 'AND staging_generation_id::text = current_setting(''app.process_staging_generation_id'', true)) '
-                    || 'WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true) '
-                    || 'AND staging_generation_id::text = current_setting(''app.process_staging_generation_id'', true))',
-                partition_name);
+            child_oid := to_regclass(format('batch.%I', partition_name));
+            IF child_oid IS NULL THEN
+                EXECUTE format(
+                    'CREATE TABLE batch.%I PARTITION OF batch.process_staging '
+                        || 'FOR VALUES FROM (%L) TO (%L)',
+                    partition_name, from_ts, to_ts);
+                child_oid := format('batch.%I', partition_name)::regclass;
+                is_compliant := false;
+                created_count := created_count + 1;
+            ELSE
+                IF NOT EXISTS (
+                        SELECT 1 FROM pg_inherits i
+                         WHERE i.inhrelid = child_oid AND i.inhparent = parent_oid) THEN
+                    RAISE EXCEPTION
+                        '同名表 batch.% 已存在但不是 batch.process_staging 的分区；需人工处置，脚本不自动 ATTACH',
+                        partition_name;
+                END IF;
+                IF NOT EXISTS (
+                        SELECT 1 FROM pg_class c
+                         WHERE c.oid = child_oid
+                           AND (pg_get_expr(c.relpartbound, c.oid) = expected_bound
+                            OR pg_get_expr(c.relpartbound, c.oid) LIKE '%MINVALUE%'
+                            OR pg_get_expr(c.relpartbound, c.oid) LIKE '%MAXVALUE%')) THEN
+                    RAISE EXCEPTION
+                        '分区边界不匹配：batch.% 期望 %，实际对象被其他日期范围占用',
+                        partition_name, expected_bound;
+                END IF;
+                -- 已存在分区只读判定是否合规：ENABLE + FORCE RLS、存在面向 PUBLIC 的 PERMISSIVE ALL strict policy
+                -- 且同时约束租户与 generation、不存在 transition policy。合规时不执行任何 ALTER/POLICY。
+                SELECT c.relrowsecurity
+                       AND c.relforcerowsecurity
+                       AND EXISTS (
+                           SELECT 1 FROM pg_policy p
+                            WHERE p.polrelid = child_oid
+                              AND p.polname = 'tenant_isolation_strict'
+                              AND p.polcmd = '*'
+                              AND p.polpermissive
+                              AND p.polroles = ARRAY[0::oid]
+                              AND position('app.tenant_id' IN pg_get_expr(p.polqual, p.polrelid)) > 0
+                              AND position('app.process_staging_generation_id' IN pg_get_expr(p.polqual, p.polrelid)) > 0
+                              AND position('app.tenant_id' IN pg_get_expr(p.polwithcheck, p.polrelid)) > 0
+                              AND position('app.process_staging_generation_id' IN pg_get_expr(p.polwithcheck, p.polrelid)) > 0
+                              AND position(' or ' IN lower(pg_get_expr(p.polqual, p.polrelid))) = 0
+                              AND position(' or ' IN lower(pg_get_expr(p.polwithcheck, p.polrelid))) = 0
+                              AND pg_get_expr(p.polqual, p.polrelid) = pg_get_expr(p.polwithcheck, p.polrelid))
+                       AND NOT EXISTS (
+                           SELECT 1 FROM pg_policy p
+                            WHERE p.polrelid = child_oid AND p.polname = 'tenant_isolation_transition')
+                  INTO is_compliant
+                  FROM pg_class c
+                 WHERE c.oid = child_oid;
+                IF is_compliant THEN
+                    unchanged_count := unchanged_count + 1;
+                ELSE
+                    repaired_count := repaired_count + 1;
+                END IF;
+            END IF;
 
-            child_oid := format('batch.%I', partition_name)::regclass;
+            IF NOT is_compliant THEN
+                EXECUTE format('ALTER TABLE batch.%I ENABLE ROW LEVEL SECURITY', partition_name);
+                EXECUTE format('ALTER TABLE batch.%I FORCE ROW LEVEL SECURITY', partition_name);
+                EXECUTE format(
+                    'DROP POLICY IF EXISTS tenant_isolation_transition ON batch.%I', partition_name);
+                EXECUTE format(
+                    'DROP POLICY IF EXISTS tenant_isolation_strict ON batch.%I', partition_name);
+                EXECUTE format(
+                    'CREATE POLICY tenant_isolation_strict ON batch.%I AS PERMISSIVE FOR ALL TO PUBLIC '
+                        || 'USING (tenant_id = current_setting(''app.tenant_id'', true) '
+                        || 'AND staging_generation_id::text = current_setting(''app.process_staging_generation_id'', true)) '
+                        || 'WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true) '
+                        || 'AND staging_generation_id::text = current_setting(''app.process_staging_generation_id'', true))',
+                    partition_name);
+            END IF;
+
             IF NOT has_table_privilege(writer_role_name, child_oid, 'INSERT')
                     OR NOT has_table_privilege(writer_role_name, child_oid, 'SELECT')
                     OR NOT has_table_privilege(writer_role_name, child_oid, 'UPDATE')
@@ -93,7 +165,11 @@ BEGIN
         EXCEPTION WHEN OTHERS THEN
             GET STACKED DIAGNOSTICS state = RETURNED_SQLSTATE, message = MESSAGE_TEXT;
             failed := failed + 1;
-            IF state = '23514' OR position('default partition' IN message) > 0 THEN
+            IF state = '55P03' THEN
+                failed_list := failed_list || format(
+                    E'\n  - %s [%s~%s): 锁等待超时（lock_timeout），存在长事务持有 process_staging 或 DEFAULT 分区锁；稍后重试，必要时排查 pg_locks',
+                    partition_name, from_ts, to_ts);
+            ELSIF state = '23514' OR position('default partition' IN message) > 0 THEN
                 failed_list := failed_list || format(
                     E'\n  - %s [%s~%s): DEFAULT 分区冲突（%s）；先按 docs/runbook/pg-table-partitioning.md 处置 DEFAULT 中该范围的行，脚本不自动迁移',
                     partition_name, from_ts, to_ts, message);
@@ -108,6 +184,9 @@ BEGIN
     IF failed > 0 THEN
         RAISE EXCEPTION 'process_staging 分区维护失败 % 个：%', failed, failed_list;
     END IF;
+
+    RAISE NOTICE 'process_staging 分区维护完成：created=%, repaired=%, unchanged=%',
+        created_count, repaired_count, unchanged_count;
 END $$;
 
 \echo '=== batch.process_staging 最近分区 ==='

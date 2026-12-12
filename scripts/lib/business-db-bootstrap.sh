@@ -64,4 +64,18 @@ batch_bootstrap_business_database() {
     echo "ERROR: 业务库 RLS apply 失败" >&2
     return 1
   fi
+
+  # 本地 worker-process 以仅 DML 的 batch_business_writer 连接，无权执行分区 DDL（PG-R5）。
+  # 由 owner 侧预建一段日分区：应用侧维护遇到已合规分区直接跳过，不再每轮 WARN，数据也不再全部落 DEFAULT。
+  # 本地栈连续运行超过该窗口时，重新执行启动脚本即可续建。
+  local days_ahead="${BIZ_PROCESS_STAGING_DAYS_AHEAD:-30}"
+  echo "==> 预建 process_staging 日分区（owner 侧，days_ahead=${days_ahead}）..."
+  if ! docker exec -i "$pg_container" psql -X -U "$PGUSER" -d "$BUSINESS_DB" \
+      -v ON_ERROR_STOP=1 \
+      -v days_ahead="$days_ahead" \
+      -v writer_role=batch_business_writer \
+      -f /dev/stdin < "$root/scripts/db/business/add-future-process-staging-partitions.sql" >/dev/null; then
+    echo "ERROR: process_staging 日分区预建失败" >&2
+    return 1
+  fi
 }
