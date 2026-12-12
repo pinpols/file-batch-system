@@ -160,6 +160,8 @@
 
 #### 20.5.8 AI 赋能边界与安全隔离评估
 
+[Console AI 设计导航](../plans/ai-integration-plan-2026-07-10.md#console-ai-设计导航) · [只读权限与实施范围](../architecture/adr/ADR-045-console-ai-ops-assistant.md#诊断实施边界)
+
 本版文档已将 AI 明确限定为 **Console 控制面增强能力**，而不是批量调度内核能力：
 
 - AI 依赖仅落在 `batch-console-api`，不进入 `batch-orchestrator`、`batch-worker-*` 与 `batch-common`；

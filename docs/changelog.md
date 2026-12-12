@@ -1,9 +1,16 @@
 # 工程基线规范条款变化日志
 
-## 2026-12-12 Console AI 诊断方案草案
+## 2026-12-12 Console AI 诊断设计与实施边界
 
+- 补充[诊断内部组件依赖图](plans/console-ai-diagnostic-harness-2026-12-12.md#诊断内部组件依赖图)，对齐目录、部署、时序和数据流向对默认禁用适配器、排序条件、证据引用与授权失效的说明。
+- 用文本目录树展示 [Console AI 工程结构骨架图](plans/console-ai-diagnostic-harness-2026-12-12.md#console-ai-工程结构骨架图)，标明开发中的诊断编排、核心和排序适配器。
+- 补充[Console AI 部署架构图](plans/console-ai-diagnostic-harness-2026-12-12.md#console-ai-部署架构)，标明同进程职责、可选模型调用与后续拆分位置。
+- 记录[完整交付规模与部署复评](plans/console-ai-diagnostic-harness-2026-12-12.md#完整交付规模与部署复评)，分别估算已定范围和候选场景，明确独立构建与独立部署的触发条件。
+- 明确[Console AI 产品定位与交互边界](architecture/adr/ADR-045-console-ai-ops-assistant.md#产品定位)，补充证据不足、重试、补跑请求与对象不可见时的[回答示例](plans/ai-assistant-contextual-experience-and-cost-governance-2026-09-29.md#运维回答规范)。
+- 更新[Console AI 设计导航](plans/ai-integration-plan-2026-07-10.md#console-ai-设计导航)与 ADR-045，明确首期范围、按需检索、整轮预算、诊断调用时序和试点停止条件及数据流向图。
+- 补充[诊断数据、知识库与评测分工](plans/console-ai-diagnostic-harness-2026-12-12.md#诊断数据与知识评测)，用共享 Worker 回退的配对案例说明误判边界，同步 AI-H01、H02、H04 验收条件。
 - 新增[诊断 Harness 与模块边界评估](plans/console-ai-diagnostic-harness-2026-12-12.md)，关联原接入、成本治理方案和 AI-H01 至 H05 待办。未变更运行时、授权与部署。
-- 补充[多租户与安全设计 §11](design/multi-tenant-and-security.md#11-ai-输入脱敏与权限边界)及 AI-SEC-01 至 12、AI-REL-01 至 03 待验清单，明确业务运行、诊断、分析和出数独立于模型。
+- 补充[多租户与安全设计 §11](design/multi-tenant-and-security.md#诊断数据流向)及 AI-SEC-01 至 12、AI-REL-01 至 03 待验清单，明确业务运行、诊断、分析和出数独立于模型。
 
 ## 2026-12-12 本地运行时 WARN 噪声收敛
 

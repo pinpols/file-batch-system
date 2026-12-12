@@ -47,6 +47,13 @@
 
 ## 2026-12-12：AI 设计审查待办
 
+增量成本工作按[按需检索与 Token 预算](ai-assistant-contextual-experience-and-cost-governance-2026-09-29.md#按需检索与-token-预算)验收，复用 AI-COST-1 的预留、结算与账单核对，现有功能的安全整改继续独立推进。
+
+| 编号 | 优先级 | 状态 | 退出条件 |
+|---|---|---|---|
+| AI-RAG-01 | P0 | 待做 | 按场景跳过无关检索，限制工具摘要和整轮输入输出；对照实际出站次数、超限降级与零向量请求 |
+| AI-RAG-02 | P1 | 待做 | 校准片段与字符预算，分项估算并核对实际 usage，配对比较召回、误判、延迟及有效诊断成本 |
+
 来源（前端仓）：[AI 助手前后端设计与实现审查](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-12-12-ai-design-review.md) 与 [AI 助手前端设计（2026-12-12 基线）](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ai-frontend-design-2026-12-12.md)。本节只登记后端交付物；前端对应项见[前端 AI 台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md)。
 
 | ID | 优先级 | 工作项 | 状态 | 依赖 / 验收 |
@@ -63,7 +70,7 @@
 
 ### AI 安全与故障隔离前置项
 
-详见[安全复核与数据分级](console-ai-diagnostic-harness-2026-12-12.md#45-安全复核与数据分级)和[故障隔离与独立出数](console-ai-diagnostic-harness-2026-12-12.md#46-故障隔离与独立出数p0)。下列编号是交付验收清单，关联项共用实现和证据，不重复立项。先完成 P0 边界验证，P1 出域与审计要求须在真实模型试点前完成。
+详见[安全复核与数据分级](console-ai-diagnostic-harness-2026-12-12.md#外发数据分级)和[故障隔离与独立出数](console-ai-diagnostic-harness-2026-12-12.md#业务独立运行)。下列编号是交付验收清单，关联项共用实现和证据，不重复立项。先完成 P0 边界验证，P1 出域与审计要求须在真实模型试点前完成。
 
 | 编号 | 优先级 | 状态 | 责任范围与验收要求 |
 |---|---|---|---|
@@ -85,15 +92,17 @@
 
 ### 诊断 Harness 交付顺序
 
-[诊断方案与模块选型](console-ai-diagnostic-harness-2026-12-12.md) 为待评审草案。先验证不依赖模型的诊断，再决定是否启用解释。H 编号沿用方案批次，既有 BE-AI-REV 项不重复计数。
+[Console AI 设计导航](../plans/ai-integration-plan-2026-07-10.md#console-ai-设计导航) · [试点决策与交付证据](console-ai-diagnostic-harness-2026-12-12.md#试点决策与交付证据)。H01–H03 先交付无模型事实卡。H03 排序仅限受控验证，H04 决定是否开放，H05 仅为候选。
+
+[诊断方案与模块选型](console-ai-diagnostic-harness-2026-12-12.md) 首期已有[内部组件骨架](console-ai-diagnostic-harness-2026-12-12.md#诊断内部组件依赖图)，业务授权与取证尚未验收，真实排序默认关闭。H 编号沿用方案批次，既有 BE-AI-REV 项不重复计数。
 
 | 批次 | 优先级 | 当前状态 | 下一步及退出条件 |
 |---|---|---|---|
-| AI-H01 | P0 | 待做 | 对齐深度诊断与工具的角色、租户及对象权限，完成失败/卡住事实投影与反例测试 |
-| AI-H02 | P0 | 待做 | 固定证据契约和依赖边界，建成 46 例首批回归与模板基准 |
-| AI-H03 | P1 | 待做 | 配对前端先展示事实，模型解释默认关，校验后展示并验证降级 |
-| AI-H04 | P1 | 待授权样本与预算 | 盲评、并发对照、成本核对和回退演练后决定是否启用 |
-| AI-H05 | P2 | 待前序评审 | 工作流、文件与 DQ 补足 60 例，后续场景按收益分别决策 |
+| AI-H01 | P0 | 骨架开发中，业务接入待验 | 对齐深度诊断与工具的角色、租户及对象权限，完成失败/卡住事实投影，验证证据来源、时效、当前尝试和缺测反例 |
+| AI-H02 | P0 | 待做 | 固定证据契约和依赖边界，按[诊断数据与知识评测](console-ai-diagnostic-harness-2026-12-12.md#诊断数据与知识评测)复核根因与阻塞知识，在首批 46 例中覆盖适用与误判反例，建立模板基准 |
+| AI-H03 | P1 | 待做 | 配对前端先展示事实，可选检查项排序默认关，校验后展示并验证降级 |
+| AI-H04 | P1 | 待授权样本与预算 | 固定事实和知识版本盲评模板与模型排序，按取数、规则、知识匹配、模型排序追踪误判并补回归。结合并发对照、成本核对和回退演练决定是否启用 |
+| AI-H05 | P2 | 未立项 | 获批后按工作流、文件与 DQ 场景补足 60 例，后续场景按收益分别决策 |
 
 配对前端以[前端诊断验收矩阵](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md#ai-诊断-harness-验收矩阵)为唯一逐项进度来源。FE-AI-H01–H06（P0）与后端 H01–H03、SEC、REL 共同验证独立诊断、安全展示及故障隔离。FE-AI-H07–H09（P1）对应业务场景，FE-AI-H10–H11（P2）按试点决定反馈及授权聚合展示。11 项均属规划，未验收，不重复统计为后端任务。
 
