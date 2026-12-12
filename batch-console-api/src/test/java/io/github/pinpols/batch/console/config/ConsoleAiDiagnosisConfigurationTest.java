@@ -18,6 +18,7 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisMetrics;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ControlledDiagnosisOutboundGate;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultDiagnosisAuthorizationPort;
@@ -39,6 +40,8 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRule
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @DisplayName("Console AI 诊断默认装配测试: 纯 Java 组件与只读编排器默认就绪且外发 fail-closed")
 class ConsoleAiDiagnosisConfigurationTest {
@@ -155,8 +158,13 @@ class ConsoleAiDiagnosisConfigurationTest {
                 configuration.diagnosisProjectionBuilder(),
                 rankingPort,
                 configuration.diagnosisRankingValidator());
-        ConsoleAiDiagnosisOrchestrator orchestrator =
-                configuration.consoleAiDiagnosisOrchestrator(authPort, collector, outboundGate, kernel, clockProvider);
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        ObjectProvider<MeterRegistry> meterRegistryProvider = providerOf(meterRegistry);
+        ConsoleAiDiagnosisMetrics diagnosisMetrics = configuration.consoleAiDiagnosisMetrics(meterRegistryProvider);
+        ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider = providerOf(diagnosisMetrics);
+
+        ConsoleAiDiagnosisOrchestrator orchestrator = configuration.consoleAiDiagnosisOrchestrator(
+                authPort, collector, outboundGate, kernel, clockProvider, metricsProvider);
 
         assertThat(authPort).isInstanceOf(DefaultDiagnosisAuthorizationPort.class);
         assertThat(collector).isInstanceOf(DefaultDiagnosisFactCollector.class);
@@ -176,6 +184,24 @@ class ConsoleAiDiagnosisConfigurationTest {
         assertThat(outcome.snapshot().findings()).extracting("code").contains("FAILURE_CLASS_UNAVAILABLE");
         assertThat(outcome.matchedKnowledgeRefs()).isEmpty();
         assertThat(outcome.modelInvoked()).isFalse();
+        assertThat(meterRegistry
+                        .counter(
+                                ConsoleAiDiagnosisMetrics.REQUESTS_METRIC,
+                                ConsoleAiDiagnosisMetrics.TAG_SCENARIO,
+                                DiagnosisScenario.JOB_FAILED.name(),
+                                ConsoleAiDiagnosisMetrics.TAG_OUTCOME,
+                                ConsoleAiDiagnosisMetrics.Outcome.TEMPLATE_ONLY.name())
+                        .count())
+                .isEqualTo(1.0);
+        assertThat(meterRegistry
+                        .timer(
+                                ConsoleAiDiagnosisMetrics.DURATION_METRIC,
+                                ConsoleAiDiagnosisMetrics.TAG_SCENARIO,
+                                DiagnosisScenario.JOB_FAILED.name(),
+                                ConsoleAiDiagnosisMetrics.TAG_RANKING_REQUESTED,
+                                "false")
+                        .count())
+                .isEqualTo(1L);
     }
 
     @SuppressWarnings("unchecked")

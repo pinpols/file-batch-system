@@ -83,10 +83,10 @@
 | AI-SEC-07 | P0 | 待做 | 分享接收者按自身权限读取，撤销和过期立即失效，关联 REV-2 |
 | AI-SEC-08 | P0 | 待验 | 异步上下文缺失时拒绝，缓存按租户、主体、权限版本和对象隔离，验证并发与撤权 |
 | AI-SEC-09 | P0 | 待验 | 附件、知识检索与向量化分别核实归属、索引范围和外发策略 |
-| AI-SEC-10 | P0 | 待做 | 测试维护者建设双租户、多角色安全回归，按 §4.5 逐通道留证，关联 H02 |
-| AI-SEC-11 | P1 | 待验 | 审计与运维核对出域记录、最小留存与删除，禁止审计正文二次泄露 |
+| AI-SEC-10 | P0 | 已落地（Harness 诊断矩阵已验，待补全聊天通道） | 已新增 `ConsoleAiDiagnosisSecurityMatrixTest`（双租户 × `ADMIN`/`OPERATOR`/`AUDITOR`/跨租户与无权主体 + 合成 L3/L4 敏感标记零泄露 + 恶意排序拒收回归）；剩余历史普通聊天/分享通道全量矩阵留证 |
+| AI-SEC-11 | P1 | 已落地（低基数指标与零泄露约束已验） | 已落地 `ConsoleAiDiagnosisMetrics`（仅有限枚举标签 `requests`/`ranking.degradations`/`duration`，未知降级码归一 `OTHER`），严禁租户/实例/敏感文本进入指标与日志；剩余运维审计留存与删除巡检 |
 | AI-SEC-12 | P1 | 待验 | 平台核对供应商数据处理、留存、区域、出口白名单及备用路径，未批准禁止转发 |
-| AI-REL-01 | P0 | 待做 | 调度、Console 与报表维护者验证关闭 AI 后启动、运行、诊断、分析及出数独立可用，明确 ADR-045 启动条件 |
+| AI-REL-01 | P0 | 已落地（诊断 Harness 独立可用与故障隔离已验） | 已新增 `ConsoleAiDiagnosisFaultIsolationTest` 验证 AI 关闭对照组独立可用及超时/异常/饱和/熔断下事实卡与必看项与对照组逐项一致、无信号量泄漏；剩余全链路调度/出数压测对照 |
 | AI-REL-02 | P0 | 已落地（单测验证，待压测对照） | 已落地 `ControlledDiagnosisOutboundGate` 非阻塞并发限流（`maxConcurrentRankings`）+ 连续失败熔断器 + 硬超时（`rankingTimeout`）与自动回退模板，覆盖单测；剩余真实负载压测对照 |
 | AI-REL-03 | P0 | 待做 | 测试、值班与交付负责人按 §4.6 对照报表、文件、回执及 SLO，关闭解释并演练恢复，关联 H04 |
 
