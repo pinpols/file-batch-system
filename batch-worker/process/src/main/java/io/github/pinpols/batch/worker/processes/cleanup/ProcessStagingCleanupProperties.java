@@ -40,4 +40,13 @@ public class ProcessStagingCleanupProperties {
      * worker 短暂离线。
      */
     private int preCreateDays = 2;
+
+    /**
+     * 是否允许应用进程执行 {@code CREATE TABLE ... PARTITION OF}。
+     *
+     * <p>分区 DDL 要求执行账号是父表属主。使用仅 DML 的受限业务角色部署时设为 {@code false}，改由 owner 侧脚本
+     * {@code scripts/db/business/add-future-process-staging-partitions.sql} 预建分区；否则每次 tick 都会因权限不足失败。
+     * 默认 {@code true}，保持现有 owner 账号部署行为不变。
+     */
+    private boolean partitionMaintenanceEnabled = true;
 }

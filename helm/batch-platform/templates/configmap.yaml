@@ -190,6 +190,8 @@ data:
   BATCH_WORKER_IMPORT_PORT: {{ .Values.workerImport.port | quote }}
   BATCH_WORKER_EXPORT_PORT: {{ .Values.workerExport.port | quote }}
   BATCH_WORKER_PROCESS_PORT: {{ .Values.workerProcess.port | quote }}
+  # PG-R5：使用 false 时须另装 owner 侧 process_staging 日分区维护；dig 保留显式 false。
+  BATCH_WORKER_PROCESS_STAGING_CLEANUP_PARTITION_MAINTENANCE_ENABLED: {{ dig "partitionMaintenanceEnabled" true (.Values.workerProcess.stagingCleanup | default dict) | quote }}
   BATCH_WORKER_DISPATCH_PORT: {{ .Values.workerDispatch.port | quote }}
   BATCH_WORKER_ATOMIC_PORT: {{ .Values.workerAtomic.port | quote }}
 

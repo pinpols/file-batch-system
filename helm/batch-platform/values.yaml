@@ -690,6 +690,11 @@ workerProcess:
   # scripts/db/platform-worker-roles.sql 授予的最小权限角色；留空时沿用共享平台库账号。
   platformDb:
     credentialsSecretName: ""
+  # PG-R5：受限业务角色只持有 DML 时置 false，关闭应用内 process_staging 分区 DDL，
+  # 改由 scripts/db/business/add-future-process-staging-partitions.sql 以 owner 账号按日维护。
+  # 默认 true，保持 owner 账号部署时的现有行为。
+  stagingCleanup:
+    partitionMaintenanceEnabled: true
   # PROCESS 任务可能很长(SQL 加工 / staging publish);需要充分的优雅停机时间。
   # R3-P0-8：同 workerExport，285s 覆盖 preStop + spring drain + awaitDrain 全程。
   gracefulShutdown:

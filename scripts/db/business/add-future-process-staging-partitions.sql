@@ -1,0 +1,123 @@
+-- 用途：由业务库 owner 侧按日预建 batch.process_staging 分区，并启用/强制 strict RLS（PG-R5）。
+-- 用法：psql -X -v ON_ERROR_STOP=1 -d batch_business -v days_ahead=7 \
+--         -v writer_role=batch_business_writer -f scripts/db/business/add-future-process-staging-partitions.sql
+-- 必须由执行过 rls-phase-a.sql 中 ALTER DEFAULT PRIVILEGES 的同一 owner 角色运行；否则新分区不会自动获得 writer DML。
+-- 幂等：已存在的日分区只补齐 RLS 与 strict policy；重复执行不会重复建表。
+-- 失败：任一目标日创建或授权校验失败时汇总并以非零状态退出，本轮 DO 内已建分区整体回滚；已提交分区不受影响。
+-- DEFAULT 冲突：目标日数据已落入 process_staging_default 时 attach 会失败。脚本不自动 DETACH/迁移数据，
+--             须按 docs/runbook/pg-table-partitioning.md 保存边界与行数证据后走受控数据库变更。
+-- 调度：建议每日执行一次，days_ahead 覆盖最长停机窗口；cron/告警必须检查退出码，失败不得静默。
+\set ON_ERROR_STOP on
+
+\if :{?days_ahead}
+\else
+  \set days_ahead 7
+\endif
+
+\if :{?writer_role}
+\else
+  \set writer_role batch_business_writer
+\endif
+
+SELECT set_config('batch.process_staging_days_ahead', :'days_ahead'::text, false);
+SELECT set_config('batch.process_staging_writer_role', :'writer_role'::text, false);
+
+DO $$
+DECLARE
+    days_ahead INT := current_setting('batch.process_staging_days_ahead')::int;
+    writer_role_name TEXT := current_setting('batch.process_staging_writer_role');
+    parent_oid OID := 'batch.process_staging'::regclass;
+    parent_owner NAME;
+    day DATE;
+    partition_name TEXT;
+    from_ts TEXT;
+    to_ts TEXT;
+    child_oid OID;
+    failed INT := 0;
+    failed_list TEXT := '';
+    state TEXT;
+    message TEXT;
+    d INT;
+BEGIN
+    IF days_ahead < 0 OR days_ahead > 90 THEN
+        RAISE EXCEPTION 'days_ahead 必须在 0..90 之间，实际为 %', days_ahead;
+    END IF;
+
+    SELECT pg_get_userbyid(relowner) INTO parent_owner FROM pg_class WHERE oid = parent_oid;
+    IF parent_owner <> current_user THEN
+        RAISE EXCEPTION
+            '必须由 batch.process_staging 的 owner 执行分区维护：current_user=%, owner=%',
+            current_user, parent_owner;
+    END IF;
+
+    IF to_regrole(writer_role_name) IS NULL THEN
+        RAISE EXCEPTION
+            'writer 角色 % 不存在；先执行 rls-phase-a.sql，或用 -v writer_role=<实际业务角色> 指定',
+            writer_role_name;
+    END IF;
+
+    FOR d IN 0..days_ahead LOOP
+        day := (now() AT TIME ZONE 'UTC')::date + d;
+        partition_name := 'process_staging_p' || to_char(day, 'YYYYMMDD');
+        from_ts := day::text || ' 00:00:00+00';
+        to_ts := (day + 1)::text || ' 00:00:00+00';
+
+        BEGIN
+            EXECUTE format(
+                'CREATE TABLE IF NOT EXISTS batch.%I PARTITION OF batch.process_staging '
+                    || 'FOR VALUES FROM (%L) TO (%L)',
+                partition_name, from_ts, to_ts);
+            EXECUTE format('ALTER TABLE batch.%I ENABLE ROW LEVEL SECURITY', partition_name);
+            EXECUTE format('ALTER TABLE batch.%I FORCE ROW LEVEL SECURITY', partition_name);
+            EXECUTE format(
+                'DROP POLICY IF EXISTS tenant_isolation_transition ON batch.%I', partition_name);
+            EXECUTE format(
+                'DROP POLICY IF EXISTS tenant_isolation_strict ON batch.%I', partition_name);
+            EXECUTE format(
+                'CREATE POLICY tenant_isolation_strict ON batch.%I AS PERMISSIVE FOR ALL TO PUBLIC '
+                    || 'USING (tenant_id = current_setting(''app.tenant_id'', true) '
+                    || 'AND staging_generation_id::text = current_setting(''app.process_staging_generation_id'', true)) '
+                    || 'WITH CHECK (tenant_id = current_setting(''app.tenant_id'', true) '
+                    || 'AND staging_generation_id::text = current_setting(''app.process_staging_generation_id'', true))',
+                partition_name);
+
+            child_oid := format('batch.%I', partition_name)::regclass;
+            IF NOT has_table_privilege(writer_role_name, child_oid, 'INSERT')
+                    OR NOT has_table_privilege(writer_role_name, child_oid, 'SELECT')
+                    OR NOT has_table_privilege(writer_role_name, child_oid, 'UPDATE')
+                    OR NOT has_table_privilege(writer_role_name, child_oid, 'DELETE') THEN
+                RAISE EXCEPTION
+                    '新分区 batch.% 未自动获得角色 % 的 DML；确认脚本由执行过 ALTER DEFAULT PRIVILEGES 的同一 owner 运行',
+                    partition_name, writer_role_name;
+            END IF;
+        EXCEPTION WHEN OTHERS THEN
+            GET STACKED DIAGNOSTICS state = RETURNED_SQLSTATE, message = MESSAGE_TEXT;
+            failed := failed + 1;
+            IF state = '23514' OR position('default partition' IN message) > 0 THEN
+                failed_list := failed_list || format(
+                    E'\n  - %s [%s~%s): DEFAULT 分区冲突（%s）；先按 docs/runbook/pg-table-partitioning.md 处置 DEFAULT 中该范围的行，脚本不自动迁移',
+                    partition_name, from_ts, to_ts, message);
+            ELSE
+                failed_list := failed_list || format(
+                    E'\n  - %s [%s~%s): [%s] %s',
+                    partition_name, from_ts, to_ts, state, message);
+            END IF;
+        END;
+    END LOOP;
+
+    IF failed > 0 THEN
+        RAISE EXCEPTION 'process_staging 分区维护失败 % 个：%', failed, failed_list;
+    END IF;
+END $$;
+
+\echo '=== batch.process_staging 最近分区 ==='
+SELECT child.relname AS partition,
+       pg_get_expr(child.relpartbound, child.oid) AS bound,
+       child.relrowsecurity AS rls,
+       child.relforcerowsecurity AS force_rls
+  FROM pg_inherits inheritance
+  JOIN pg_class parent ON parent.oid = inheritance.inhparent
+  JOIN pg_class child ON child.oid = inheritance.inhrelid
+ WHERE parent.oid = 'batch.process_staging'::regclass
+ ORDER BY child.relname DESC
+ LIMIT 15;

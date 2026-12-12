@@ -332,7 +332,7 @@ AWS SDK 直连的主代码文件（8）：
 ### 10.3 C0 存量确认
 
 - **MQ-R9**（已确认并修复）：静态核对依赖树与 bean 声明即可确认——orchestrator 只有 `spring-kafka`、无 `spring-boot-kafka`，全仓 `KafkaAdmin` 仅 trigger / console 声明；`KafkaOffsetSensorPolicy` 的 `@ConditionalOnBean(KafkaAdmin.class)` 挂在组件扫描的 `@Component` 上，实际不成立。修复见 §10.4 与 §15，不再需要启动确认。
-- **PG-R5**（已确认并决策）：在一次性 `postgres:17.11` 容器按 `create_biz_tables.sql` + `rls-phase-a.sql` 建库建角色后，`batch_business_writer` 不具备父表属主，也没有 schema `CREATE`；直接执行生产 DDL 报 `permission denied for schema batch`，仅补 schema `CREATE` 后仍报 `42501 must be owner of table process_staging`。写入未预建分区的日期会静默落入 `process_staging_default`。实测授予属主后该角色可 `DISABLE ROW LEVEL SECURITY`，且属主转回会丢失显式 ACL，故决定**由 owner 预建分区**，运行角色只保留 DML；owner 创建的分区经 `ALTER DEFAULT PRIVILEGES` 自动对 writer 生效。证据见[演练记录](../verifications/process-staging-partition-owner-drill-2026-12-12.md)。owner 侧维护 SQL 与调度、受限角色下关闭应用侧分区 DDL 尚未实施。
+- **PG-R5**（已确认并决策）：在一次性 `postgres:17.11` 容器按 `create_biz_tables.sql` + `rls-phase-a.sql` 建库建角色后，`batch_business_writer` 不具备父表属主，也没有 schema `CREATE`；直接执行生产 DDL 报 `permission denied for schema batch`，仅补 schema `CREATE` 后仍报 `42501 must be owner of table process_staging`。写入未预建分区的日期会静默落入 `process_staging_default`。实测授予属主后该角色可 `DISABLE ROW LEVEL SECURITY`，且属主转回会丢失显式 ACL，故决定**由 owner 预建分区**，运行角色只保留 DML；owner 创建的分区经 `ALTER DEFAULT PRIVILEGES` 自动对 writer 生效。证据见[演练记录](../verifications/process-staging-partition-owner-drill-2026-12-12.md)。后续已落地 owner 侧维护 SQL、应用侧关闭开关与只读复核脚本，见 §16；目标环境的实际调度与账号复核仍未执行。
 
 ### 10.4 C1 Kafka 客户端统一安全配置
 
@@ -409,7 +409,7 @@ AWS SDK 直连的主代码文件（8）：
 3. **迁移权限（运维）**：确认扩展白名单含 `pg_trgm`；owner 账号能建 `SECURITY DEFINER` 函数与策略。
 4. **备份（运维）**：用平台 PITR 替代 `pg-backup.sh`，在 staging 完成一次恢复演练，并更新 `backup-and-pitr.md`。
 5. **TLS（配置）**：JDBC URL 加 `sslmode=verify-full`，证书经 Secret 挂载。
-6. **process_staging 分区预建（运维，PG-R5）**：受限业务角色只保留 schema `USAGE` 与父表 DML；由业务库 owner 侧按日预建 `batch.process_staging` 日分区并启用/强制 RLS，提前量覆盖最长停机窗口。授予属主已被否决（可关闭 RLS、属主回转让 writer 丢失显式 ACL），见[演练记录](../verifications/process-staging-partition-owner-drill-2026-12-12.md)。
+6. **process_staging 分区预建（运维，PG-R5）**：受限业务角色只保留 schema `USAGE` 与父表 DML；由业务库 owner 侧按日运行 [`add-future-process-staging-partitions.sql`](../../scripts/db/business/add-future-process-staging-partitions.sql) 预建日分区并启用/强制 RLS，提前量覆盖最长停机窗口；应用侧设 `partition-maintenance-enabled=false`。切换前以实际业务账号运行 [`check-process-staging-partition-privileges.sql`](../../scripts/db/business/check-process-staging-partition-privileges.sql)，操作步骤见[分区运维手册](../runbook/pg-table-partitioning.md#processstaging-日分区业务库)。授予属主已被否决（可关闭 RLS、属主回转让 writer 丢失显式 ACL），见[演练记录](../verifications/process-staging-partition-owner-drill-2026-12-12.md)。
 
 验收：副本监控单测覆盖“有副本 / 无副本 / 无权限”三种分支；演练记录写入 `docs/verifications/`。
 
@@ -481,6 +481,7 @@ PostgreSQL：
 - [ ] 副本监控在目标环境指标正确，未误隔离副本（PG-R3）。
 - [ ] 平台 PITR 恢复演练完成（PG-R4）。
 - [ ] 业务库 `batch.process_staging` 日分区由 owner 侧预建并调度，运行角色无 schema `CREATE`、非父表属主（PG-R5）。
+- [ ] PROCESS 已设 `partition-maintenance-enabled=false`，并以实际业务账号通过 `check-process-staging-partition-privileges.sql`。
 - [ ] `sslmode` 已启用（PG-R6）。
 
 ## 13. 未验证项
@@ -488,7 +489,7 @@ PostgreSQL：
 - 所有候选产品均未实际启动，结论基于代码静态核对与产品公开能力；标记“需实测”的项必须在目标环境复现。
 - MQ-R9 已由依赖树与 bean 声明确认并修复；SASL/TLS 目标环境实测仍未执行，共享 Admin/消费者/生产者只完成配置层单测。
 - bucket4j cluster API、Spring Data Redis cluster 下 SCAN/pipeline 行为未做 spike。
-- PG-R5 仅完成一次性容器演练：目标托管 PG、实际业务账号、owner 侧分区维护 SQL/调度、受限角色下应用侧 DDL 关闭均未验证或实施。
+- PG-R5 的 owner 侧维护 SQL、应用侧关闭开关与只读复核脚本已完成本地一次性容器验证；目标托管 PG、实际业务账号、cron/告警接入与切换演练仍未执行。
 - 未量化成本，未测算切换停机与回滚窗口。
 
 ## 14. 修订记录
@@ -500,6 +501,7 @@ PostgreSQL：
 | 2026-12-12 | 按代码逐条复核并重组 §8–§14：Kafka 生产端已有配置通道，需改代码收窄为 5 处；S3-R4 降为 P3；`presignPut` 无生产调用方；Redis 可只改配置，cluster 唯一硬阻断为 Bucket4j；MQ-R4 仅在镜像历史消息时重放；补 PG 逐能力排查（PG-R1..R6）与存量疑似缺陷 MQ-R9；新增整改方案（C0–C6）与切换前检查清单。此前“全仓无 Redis `KEYS`”“`setIfAbsent` 为原子 `SET NX PX`”“checksum 有 `WHEN_REQUIRED` 兜底”三项澄清保留在台账非风险项中 |
 | 2026-12-12 | C1 工作区复核与整改：确认并修复 MQ-R9（共享 `KafkaAdmin` + `KafkaOffsetSensorConfiguration`），统一 orchestrator / trigger / console / worker 的 Admin、Producer、Consumer 连接配置；修复 Worker `enable.auto.commit` 冲突导致的监听容器启动回归，补齐 Compose SASL/TLS 参数透传。真实 SASL/TLS broker 联验仍待执行，见 §15 |
 | 2026-12-12 | C0 PG-R5 演练与决策：受限业务角色无 schema `CREATE`、非父表属主，分区 DDL 报 42501；未预建日期静默落 DEFAULT。授予属主可关闭 RLS、属主回转让 writer 丢失显式 ACL，故选择由 owner 预建分区，见[演练记录](../verifications/process-staging-partition-owner-drill-2026-12-12.md) |
+| 2026-12-12 | PG-R5 后续实施：新增 owner 侧幂等分区维护脚本、受限角色只读复核脚本、`partition-maintenance-enabled` 开关（默认 true）、Compose/Helm 透传与运维切换清单；一次性容器验证幂等、DEFAULT 冲突非零退出和 writer 复核，见 §16 |
 
 ## 15. C1 工作区代码复核与整改（2026-12-12）
 
@@ -546,3 +548,40 @@ PostgreSQL：
 ```
 
 另执行 `./mvnw -o -B -ntp -pl batch-console-api -am -Dtest=PositionalArgsConventionTest -Dsurefire.failIfNoSpecifiedTests=false test`，调用参数与嵌套表达式规约 6 项通过，无跳过。
+
+## 16. PG-R5 后续实施（2026-12-12）
+
+按 §10.3 决策落地 owner 侧维护、应用侧降级与目标环境复核入口；不改变缺省行为，不提交或改动目标环境。
+
+### 16.1 变更
+
+| 变更 | 位置 | 作用 |
+|---|---|---|
+| owner 侧日分区维护 | `scripts/db/business/add-future-process-staging-partitions.sql` | 按 `[今天, 今天+days_ahead]` 幂等创建分区、启用/强制 strict RLS、重建 policy；要求同一 owner 执行，逐分区校验 writer DML；失败非零退出，DEFAULT 冲突给出受控处置提示 |
+| 受限角色只读复核 | `scripts/db/business/check-process-staging-partition-privileges.sql` | 以实际业务账号检查非超级用户/非 BYPASSRLS、非属主及非属主成员、无 schema `CREATE`、DML、RLS/FORCE/policy 与覆盖窗口内日分区 |
+| 应用侧关闭开关 | `ProcessStagingCleanupProperties.partition-maintenance-enabled` | 默认 `true` 保持现状；`false` 时跳过 `maintainPartitions()`，不再每轮尝试无权限 DDL |
+| 部署透传 | `application.yml`、Compose `worker-process`、Helm `workerProcess.stagingCleanup.partitionMaintenanceEnabled`、`.env.example` | 受限角色部署可显式关闭；Helm 用 `dig` 保留显式 `false` |
+| 启动审计 | `ProcessStagingStartupAuditContributor` | `details` 增加 `partitionMaintenanceEnabled`，运维可见当前模式 |
+| 运维手册 | `docs/runbook/pg-table-partitioning.md`、`multi-tenant-rls.md` | 两种维护方式、cron 示例、DEFAULT 处置、切换前四步与巡检 SQL |
+
+### 16.2 本地验证
+
+一次性 `postgres:17.11` 容器，按 `create_biz_tables.sql` + `rls-phase-a.sql` 建库建角色后执行：
+
+| 场景 | 结果 |
+|---|---|
+| owner 运行维护脚本 `days_ahead=7` | 创建 8 个日分区（含今天），全部 `RLS=true`、`FORCE RLS=true` |
+| 重复执行 | 退出 0，未重复创建 |
+| writer 运行复核脚本 | 退出 0；`role=batch_business_writer, owner=batch_user` |
+| owner 运行复核脚本 | 非零退出；命中超级用户、属主、schema `CREATE` 等 4 项 |
+| writer 运行维护脚本 | 非零退出；`必须由 ... owner 执行` |
+| `days_ahead` 超过已建窗口 | 非零退出；列出缺失日分区 |
+| DEFAULT 已含未来日行后 attach | 非零退出；报 `DEFAULT 分区冲突` 并提示受控处置；同轮之前新建的分区整体回滚，既有分区保留 |
+| owner 建分区后 writer 写入 | 落对应日分区；无租户上下文读取为 0 行 |
+
+应用侧新增单测：关闭开关时 `maintainPartitions()` 不触达 Mapper；默认值为 `true`；启动审计输出新增字段。
+
+### 16.3 未完成
+
+- 目标托管 PG 上以实际业务账号运行复核脚本、安装 cron/告警并完成一次切换演练。
+- 未在应用进程内验证关闭开关后的日志频率，仅验证逻辑跳过；未验证过期分区删除与 DEFAULT 行迁移（当前仍只预建，不 `DROP`）。

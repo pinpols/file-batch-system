@@ -50,6 +50,9 @@ batch:
       staging-cleanup:
         # 跨已启用日历汇总的原始业务日期补扫积压低基数视图。
         deletion-enabled: false
+        # 受限业务角色只持有 DML 时不执行分区 DDL，改由 owner 侧
+        # scripts/db/business/add-future-process-staging-partitions.sql 按日维护。
+        partition-maintenance-enabled: ${BATCH_WORKER_PROCESS_STAGING_CLEANUP_PARTITION_MAINTENANCE_ENABLED:true}
       worker-code: ${BATCH_WORKER_PROCESS_CODE:process-node-1}
       worker-type: PROCESS
       tenant-id: ${BATCH_WORKER_PROCESS_TENANT_ID:default-tenant}

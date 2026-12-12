@@ -1084,7 +1084,7 @@ PROCESS 与 ExecutionMode 正交:既可以做 FULL 全量(每次重新聚合),�
 | 防护 | 配置 | 默认 | 触发后果 |
 |---|---|---|---|
 | **maxStagedRows**(P1-6) | `step_params.sqlTransformCompute.maxStagedRows` | `1_000_000` | COMPUTE 写完 staging 后 row count > limit 立即失败(`PROCESS_STAGED_OVERFLOW`)+ 同步删本批 staging,target 完全不写,task FAILED |
-| **orphan staging cleanup**(P1-7/PART-02) | `batch.worker.process.staging-cleanup.{enabled,deletion-enabled,interval,retention-hours,batch-size,pre-create-days}` | enabled=true / deletion-enabled=false / 15 分钟 / 24 小时 / 5000 行 / 未来 2 天 | ShedLock 调度预建分区；安全回收只处理超期且已被新 generation 取代的旧代，在平台实例锁下确认后，于业务事务封存并分块删除。默认仍关闭；当前代和整分区保留。启动审计使用租户/generation RLS 上下文；暂停/重试/归档、多库、崩溃与容量验证完成前不得启用。 |
+| **orphan staging cleanup**(P1-7/PART-02) | `batch.worker.process.staging-cleanup.{enabled,deletion-enabled,interval,retention-hours,batch-size,pre-create-days,partition-maintenance-enabled}` | enabled=true / deletion-enabled=false / 15 分钟 / 24 小时 / 5000 行 / 未来 2 天 / 分区维护=true | ShedLock 调度预建分区；受限业务角色部署将 `partition-maintenance-enabled` 设为 false，由 owner 侧脚本按日预建并启用 strict RLS。安全回收只处理超期且已被新 generation 取代的旧代，在平台实例锁下确认后，于业务事务封存并分块删除。默认仍关闭；当前代和整分区保留。启动审计使用租户/generation RLS 上下文；暂停/重试/归档、多库、崩溃与容量验证完成前不得启用。 |
 
 > 调优建议:
 >

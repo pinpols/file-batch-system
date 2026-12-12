@@ -98,6 +98,8 @@ docker exec -i batch-postgres \
 
 | 文件 | 用途 / 调用归属 |
 |---|---|
+| [add-future-process-staging-partitions.sql](add-future-process-staging-partitions.sql) | owner 侧按日预建 `batch.process_staging` 分区并启用/强制 strict RLS（PG-R5）；必须由执行过 `ALTER DEFAULT PRIVILEGES` 的同一 owner 运行，失败非零退出，DEFAULT 冲突不自动迁移。 |
+| [check-process-staging-partition-privileges.sql](check-process-staging-partition-privileges.sql) | 以实际业务账号只读复核 PG-R5 前提：非属主、无 schema `CREATE`、DML、RLS 与日分区覆盖；任一不满足非零退出。 |
 | [create_biz_tables.sql](create_biz_tables.sql) | batch_business.biz 业务表（导入/导出演示模型） |
 | [diagnostic-readonly-role.sql](diagnostic-readonly-role.sql) | biz.* 只读排故角色(least privilege)。补 rls-phase-a 缺的「排查故障用哪个账户」。 |
 | [migrate-process-staging-to-partitioned.sql](migrate-process-staging-to-partitioned.sql) | 一次性迁移:batch.process_staging 非分区旧表 → 天级 RANGE 分区 |

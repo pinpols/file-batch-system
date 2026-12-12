@@ -55,6 +55,16 @@ SELECT n.nspname || '.' || c.relname AS tbl, c.relrowsecurity, c.relforcerowsecu
 
 期望:每张表都有 1 行 policy,`relrowsecurity=t` + `relforcerowsecurity=t`。
 
+### 后续日分区（PG-R5）
+
+`rls-phase-a.sql` 只覆盖执行时已存在的对象。`batch.process_staging` 的未来日分区必须由 owner 侧
+[add-future-process-staging-partitions.sql](../../scripts/db/business/add-future-process-staging-partitions.sql)
+按日预建，并在同一脚本内启用/强制 RLS、重建 `tenant_isolation_strict`；应用侧受限业务角色不持有父表属主，
+不能执行该 DDL。受限角色部署须同时关闭
+`batch.worker.process.staging-cleanup.partition-maintenance-enabled`。切换前用
+[check-process-staging-partition-privileges.sql](../../scripts/db/business/check-process-staging-partition-privileges.sql)
+以实际业务账号只读复核，操作步骤见 [PostgreSQL 分区表运维 · process_staging 日分区](pg-table-partitioning.md#processstaging-日分区业务库)。
+
 ### 启动期自动 healthcheck
 
 `RlsPolicyHealthIndicator`(`batch-common`)注册到 `/actuator/health`,缺 ENABLE / FORCE / policy 任一即报 DOWN,details 列出缺哪张表。
