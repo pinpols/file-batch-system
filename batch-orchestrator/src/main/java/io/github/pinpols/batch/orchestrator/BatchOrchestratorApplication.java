@@ -55,8 +55,8 @@ public class BatchOrchestratorApplication {
     @Bean
     public ProducerFactory<String, String> producerFactory(
             BatchKafkaProducerProperties kafkaProducerProperties, KafkaConnectionProperties kafkaConnectionProperties) {
-        Map<String, Object> producerConfig = BatchKafkaProducerSupport.stringProducerConfig(
-                kafkaConnectionProperties.getBootstrapServers(), kafkaProducerProperties);
+        Map<String, Object> producerConfig =
+                BatchKafkaProducerSupport.stringProducerConfig(kafkaConnectionProperties, kafkaProducerProperties);
         return new DefaultKafkaProducerFactory<>(producerConfig);
     }
 

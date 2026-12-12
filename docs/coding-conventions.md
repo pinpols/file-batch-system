@@ -277,17 +277,32 @@ public class DefaultTriggerService implements TriggerService {
 
 ### 3.3 @Configuration 类
 
-配置类统一使用 `proxyBeanMethods = false` 以提升启动性能：
+配置类统一使用 `proxyBeanMethods = false` 以提升启动性能。Kafka 客户端连接参数统一从
+`KafkaConnectionProperties`（`spring.kafka.bootstrap-servers` + `spring.kafka.properties.*`）和
+`BatchKafkaClientSupport` 获取；`KafkaAdmin` 由 `batch-common` 的 `BatchKafkaAdminAutoConfiguration`
+统一提供，不要在模块内用 `new KafkaAdmin(Map.of(BOOTSTRAP_SERVERS_CONFIG, ...))` 只带 bootstrap：
 
 ```java
 @Configuration(proxyBeanMethods = false)
 class ConsoleKafkaConfiguration {
     @Bean
-    KafkaAdmin kafkaAdmin(@Value("${spring.kafka.bootstrap-servers}") String bootstrapServers) {
-        return new KafkaAdmin(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers));
+    ConcurrentKafkaListenerContainerFactory<String, String> terminalNotificationKafkaFactory(
+            KafkaConnectionProperties connectionProperties) {
+        Map<String, Object> consumerConfig =
+                BatchKafkaClientSupport.stringConsumerConfig(connectionProperties);
+        // 共享基础配置之上覆盖本模块专属键
+        consumerConfig.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        ConcurrentKafkaListenerContainerFactory<String, String> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(new DefaultKafkaConsumerFactory<>(consumerConfig));
+        return factory;
     }
 }
 ```
+
+生产端统一经 `BatchKafkaProducerSupport.stringProducerConfig(...)` 合并公共连接属性与
+`spring.kafka.producer.properties.*`，再由调用方覆盖模块专属项。需要 Admin 专属参数时使用
+`spring.kafka.admin.properties.*`。
 
 ---
 

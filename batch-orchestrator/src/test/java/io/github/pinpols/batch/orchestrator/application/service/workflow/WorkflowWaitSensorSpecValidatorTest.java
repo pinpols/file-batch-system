@@ -3,16 +3,44 @@ package io.github.pinpols.batch.orchestrator.application.service.workflow;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Set;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.pinpols.batch.orchestrator.config.SensorProperties;
+import io.github.pinpols.batch.orchestrator.config.SensorProperties.KafkaTopicGrant;
 import io.github.pinpols.batch.orchestrator.domain.entity.WorkflowNodeEntity;
 
 @DisplayName("WAIT 传感器配置校验器:格式、传感类型与超时策略边界")
 class WorkflowWaitSensorSpecValidatorTest {
 
-    private final WorkflowWaitSensorSpecValidator validator = new WorkflowWaitSensorSpecValidator();
+    private WorkflowWaitSensorSpecValidator validator;
+
+    @BeforeEach
+    void setUp() {
+        SensorProperties properties = new SensorProperties();
+        properties.setKafkaTopicGrants(List.of(new KafkaTopicGrant("events", Set.of("ta", "tb"))));
+        validator = new WorkflowWaitSensorSpecValidator(properties);
+    }
+
+    @Test
+    @DisplayName("共享主题只接受明确列出的租户，拒绝未授权租户、空身份和相似主题")
+    void shouldRequireExactGrant_whenValidatingKafkaOffset() {
+        String spec = """
+                {"topic":"events","partition":0,"minOffset":1}
+                """;
+        WorkflowNodeEntity node = wait("KAFKA_OFFSET", spec);
+        node.setTenantId("tb");
+        assertThat(codes(node)).isEmpty();
+        node.setTenantId("tc");
+        assertThat(codes(node)).contains("V16-c");
+        node.setTenantId(null);
+        assertThat(codes(node)).contains("V16-c");
+        assertThat(codes(wait("KAFKA_OFFSET", spec.replace("events", "events.private"))))
+                .contains("V16-c");
+    }
 
     @Test
     @DisplayName("非 WAIT 节点不执行传感器专属校验")
@@ -160,6 +188,7 @@ class WorkflowWaitSensorSpecValidatorTest {
 
     private static WorkflowNodeEntity node(String type, String params) {
         WorkflowNodeEntity node = new WorkflowNodeEntity();
+        node.setTenantId("ta");
         node.setNodeType(type);
         node.setNodeCode("WAIT_TEST");
         node.setNodeParams(params);

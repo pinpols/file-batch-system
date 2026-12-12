@@ -3,6 +3,8 @@ package io.github.pinpols.batch.common.config;
 import java.util.HashMap;
 import java.util.Map;
 
+import io.github.pinpols.batch.common.utils.EmptyValues;
+
 /**
  * 统一构建 String⇄String Kafka producer 配置,消除 orchestrator / worker-core / trigger 各自 hand-build 的 acks
  * / 幂等 / 超时 / 背压参数漂移。
@@ -11,8 +13,7 @@ import java.util.Map;
  * bootstrap-servers}(仍走 {@code spring.kafka.bootstrap-servers},不入 properties 避免重复)。 返回可变
  * Map,调用方可在其上再 {@code put} 覆盖个别键(如 trigger 按 sendTimeout 推导的 {@code max.block.ms})。
  *
- * <p><b>故意不依赖 kafka-clients 类型</b>:batch-common 主 classpath 不引 kafka-clients(仅 test scope),故此处用
- * Kafka 原生配置键字符串 + serializer 全限定类名字符串(Kafka client 会自行解析 类名),避免给 batch-common 增加运行时 kafka 依赖。
+ * <p>Spring Kafka 是可选依赖。保留原生配置键与类名字符串，使不含 Kafka 客户端的模块仍可使用公共配置模型。
  */
 public final class BatchKafkaProducerSupport {
 
@@ -34,8 +35,38 @@ public final class BatchKafkaProducerSupport {
      */
     public static Map<String, Object> stringProducerConfig(
             String bootstrapServers, BatchKafkaProducerProperties props) {
+        return stringProducerConfig(bootstrapServers, Map.of(), props);
+    }
+
+    /**
+     * 构建统一的 producer 配置 Map，并合并 {@code spring.kafka.properties.*} 中的公共连接参数（安全协议 / SASL /
+     * SSL）。
+     *
+     * @param connection {@code spring.kafka.*} 公共连接配置
+     * @param props 绑定 {@code spring.kafka.producer.*} 的统一配置
+     * @return 可变配置 Map(可被调用方覆盖个别键)
+     */
+    public static Map<String, Object> stringProducerConfig(
+            KafkaConnectionProperties connection, BatchKafkaProducerProperties props) {
+        return stringProducerConfig(connection.getBootstrapServers(), connection.getProperties(), props);
+    }
+
+    /**
+     * 构建统一的生产者配置 Map，适用于 bootstrap 与公共属性来自不同配置源的模块。
+     *
+     * @param bootstrapServers 集群地址
+     * @param commonProperties {@code spring.kafka.properties.*} 公共连接参数
+     * @param props 绑定 {@code spring.kafka.producer.*} 的统一配置
+     * @return 可变配置 Map(可被调用方覆盖个别键)
+     */
+    public static Map<String, Object> stringProducerConfig(
+            String bootstrapServers, Map<String, ?> commonProperties, BatchKafkaProducerProperties props) {
         Map<String, Object> cfg = new HashMap<>();
         cfg.put(BOOTSTRAP_SERVERS, bootstrapServers);
+        // 公共连接参数先落,下面的专用键与 producer properties.* 可覆盖同名项
+        if (EmptyValues.isNotEmpty(commonProperties)) {
+            cfg.putAll(commonProperties);
+        }
         cfg.put(KEY_SERIALIZER, STRING_SERIALIZER);
         cfg.put(VALUE_SERIALIZER, STRING_SERIALIZER);
         if (props.getAcks() != null && !props.getAcks().isBlank()) {

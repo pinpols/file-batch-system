@@ -10,7 +10,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
+import org.springframework.stereotype.Component;
+
 import com.fasterxml.jackson.core.type.TypeReference;
+
+import lombok.RequiredArgsConstructor;
 
 import io.github.pinpols.batch.common.enums.DictEnum;
 import io.github.pinpols.batch.common.enums.SensorTimeoutAction;
@@ -21,10 +25,15 @@ import io.github.pinpols.batch.common.utils.JsonUtils;
 import io.github.pinpols.batch.common.validation.FileArrivalChannelCode;
 import io.github.pinpols.batch.orchestrator.application.service.sensor.SensorSpecs;
 import io.github.pinpols.batch.orchestrator.application.service.workflow.WorkflowValidationResult.ValidationIssue;
+import io.github.pinpols.batch.orchestrator.config.SensorProperties;
 import io.github.pinpols.batch.orchestrator.domain.entity.WorkflowNodeEntity;
 
 /** 校验工作流 WAIT 节点携带的传感器专属配置。 */
+@Component
+@RequiredArgsConstructor
 final class WorkflowWaitSensorSpecValidator {
+
+    private final SensorProperties sensorProperties;
 
     private static final String V16C = "V16-c";
     private static final String V16D = "V16-d";
@@ -71,7 +80,7 @@ final class WorkflowWaitSensorSpecValidator {
         if (!spec.isPresent()) {
             errors.add(issue(V16C, "WAIT sensor_spec missing or not an object", node.getNodeCode()));
         } else {
-            validateSensorSpecByType(sensorType, spec.orElseThrow(), node.getNodeCode(), errors);
+            validateSensorSpecByType(sensorType, spec.orElseThrow(), node, errors);
         }
 
         Long parsedTimeoutSeconds = SensorSpecs.longValue(params, "timeout_seconds");
@@ -101,18 +110,19 @@ final class WorkflowWaitSensorSpecValidator {
     }
 
     private void validateSensorSpecByType(
-            String sensorType, Map<String, Object> spec, String nodeCode, List<ValidationIssue> errors) {
-        SensorSpecValidator validator = sensorSpecValidators().get(sensorType);
+            String sensorType, Map<String, Object> spec, WorkflowNodeEntity node, List<ValidationIssue> errors) {
+        SensorSpecValidator validator = sensorSpecValidators(node.getTenantId()).get(sensorType);
         if (validator != null) {
-            validator.validate(spec, nodeCode, errors);
+            validator.validate(spec, node.getNodeCode(), errors);
         }
     }
 
-    private Map<String, SensorSpecValidator> sensorSpecValidators() {
+    private Map<String, SensorSpecValidator> sensorSpecValidators(String tenantId) {
         return Map.of(
                 SensorType.FILE_ARRIVAL.code(), this::validateFileArrivalSensorSpec,
                 SensorType.HTTP_POLL.code(), this::validateHttpPollSensorSpec,
-                SensorType.KAFKA_OFFSET.code(), this::validateKafkaOffsetSensorSpec,
+                SensorType.KAFKA_OFFSET.code(),
+                        (spec, nodeCode, errors) -> validateKafkaOffsetSensorSpec(spec, nodeCode, tenantId, errors),
                 SensorType.DB_ROW_EXISTS.code(), this::validateDbRowExistsSensorSpec);
     }
 
@@ -180,11 +190,11 @@ final class WorkflowWaitSensorSpecValidator {
     }
 
     private void validateKafkaOffsetSensorSpec(
-            Map<String, Object> spec, String nodeCode, List<ValidationIssue> errors) {
-        Object topicValue = spec.get("topic");
-        String topic = asString(topicValue);
-        if (!EmptyValues.hasText(topic)) {
+            Map<String, Object> spec, String nodeCode, String tenantId, List<ValidationIssue> errors) {
+        if (!(spec.get("topic") instanceof String topic) || !EmptyValues.hasText(topic)) {
             errors.add(issue(V16C, "KAFKA_OFFSET sensor_spec.topic required", nodeCode));
+        } else if (!sensorProperties.allowsKafkaTopic(tenantId, topic)) {
+            errors.add(issue(V16C, "KAFKA_OFFSET topic not allowed for tenant", nodeCode));
         }
         Integer partition = SensorSpecs.intValue(spec, "partition");
         if (partition == null || partition < 0) {

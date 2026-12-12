@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.pinpols.batch.orchestrator.config.SensorProperties;
 import io.github.pinpols.batch.orchestrator.domain.entity.WorkflowEdgeEntity;
 import io.github.pinpols.batch.orchestrator.domain.entity.WorkflowNodeEntity;
 import io.github.pinpols.batch.orchestrator.domain.view.JobDefinitionView;
@@ -33,7 +34,8 @@ class WorkflowGraphValidatorTest {
         nodeMapper = mock(WorkflowNodeMapper.class);
         edgeMapper = mock(WorkflowEdgeMapper.class);
         jobDefMapper = mock(JobDefinitionMapper.class);
-        validator = new WorkflowGraphValidator(nodeMapper, edgeMapper, jobDefMapper);
+        WorkflowWaitSensorSpecValidator sensors = new WorkflowWaitSensorSpecValidator(new SensorProperties());
+        validator = new WorkflowGraphValidator(nodeMapper, edgeMapper, jobDefMapper, sensors);
     }
 
     @Test

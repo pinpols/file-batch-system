@@ -27,6 +27,7 @@
 - 配置的可执行边界用 `@Validated` 和字段约束在绑定期校验。副本采样周期、Worker 并发与续租
   阈值必须为正数；首次采样延迟、Kafka 最小拉取字节数和等待时间允许零。已有跨字段背压检查
   保留在容器工厂；批量领取大小的退化规则和已有零值禁用语义不因本次治理改变。
+- Kafka 公共连接和生产者覆盖项可携带 JAAS、私钥密码，`KafkaConnectionProperties` 和 `BatchKafkaProducerProperties` 按 `SECRET` 管理，禁止输出原生属性 Map。Orchestrator 的 `batch.sensor.kafka-topic-grants` 由部署侧维护，精确到物理主题和租户，默认拒绝。均为静态配置，变更后重启对应实例。详见[部署手册](docker-deployment.md)。
 - Worker Kafka consumer 使用 `WorkerKafkaProperties` 绑定原有 `spring.kafka` 配置键，保留
   `max-poll-interval-ms`、`metadata-max-age-ms` 等现有键和毫秒单位；不新增 Spring Boot Kafka
   自动配置依赖。producer 继续复用现有集中配置，手动 ACK、观测与批量背压行为保持不变。

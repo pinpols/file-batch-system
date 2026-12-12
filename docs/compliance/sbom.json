@@ -4051,6 +4051,129 @@
     },
     {
       "type" : "library",
+      "bom-ref" : "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
+      "publisher" : "Spring IO",
+      "group" : "org.springframework.kafka",
+      "name" : "spring-kafka",
+      "version" : "4.2.0",
+      "description" : "Spring Kafka Support",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "1247344d7dfc5b8a61cd72836d3b7045"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "15ccb0c7c952b7205fcb9df614c6acfdfebefead"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "34a14192b08184e3e4012445b3ab748dd44a358e6d95a4177e3b885d970fcea8"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "d5696eccb33e2bff1ce8b409f74f6b84a1c92aa92e71a55552c9ce467486be0fa22d28f66943e131fed31cbb899c2bc1ccd2300ff67d82d02fb8cadaa2467bef"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "af3ce6dec66d3fbf9d5be48c7c40e7e23d8b661c234ef20a8b268e47bc5f2722f80577126b7ddd6965824d5ca432b1bf"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "a89e9911ae8e6b7afc4bc59fd64d810f29656170c64d37bf4e9ec554b0155f637afa596e1239ec050f876c7822040163"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "10115901f6edac440b66428a988903ff57f048a0a079f907bd2821c8e36b28c7"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "77f2cd275290d5bf1cc78d501af1a9a32d7f550f93c0b855b29cbe00d20f3f23fd2840a0295f84cb21788b2e9bf2f8d002028a9dd61fa39b64d44e252c4423c2"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/spring-projects/spring-kafka"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/spring-projects/spring-kafka/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/spring-projects/spring-kafka"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.micrometer/micrometer-observation@1.18.0?type=jar",
+      "group" : "io.micrometer",
+      "name" : "micrometer-observation",
+      "version" : "1.18.0",
+      "description" : "Module containing Observation related code",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "5a4750472a11b6c315e91096ec1d1be7"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "4931c0535b7c5b4da3f6f07ffb8bae52b2146cf6"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "b79fc1c35c67623ec4c40c5a6b50409c2c8085bc8d3b82267be09b96b9ccec77"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "73d6ce0000945972bd0dc452b3d4a2c38908b1de5e0c204ca514fe0b31dd21ea35e481c4fd18a62bd5b2b6fc61e4305efa139c4b30a1d95b7b7c7e480a341373"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "79007cf77478a316cdcc3bfff9777e8d770e68ae76b75c591fa0612345fd2fd962c5b4be0609bb99cc4aa39582b6d74d"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "4ca15acf6b093bf04a422e296d2b6a2f5ae14d50aabc551655883ce96b1e63cb688756e9a0c2dc0ef866d49f29bfbf2d"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "ed6eb283520f87efe65a5a4c947bb5cb935b66def7c796c273fd53eb01c23cef"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "ad4dea1f721ab9b43534159b266e4fd40ae5fca374d702d07da4f2f9b7da2c49970d3d2c54d0e94cdf1138b4f6ab23ad6b0fe908e942069b74e8d044fefbf5b3"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.micrometer/micrometer-observation@1.18.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/micrometer-metrics/micrometer"
+        }
+      ]
+    },
+    {
+      "type" : "library",
       "bom-ref" : "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
       "publisher" : "FasterXML",
       "group" : "com.fasterxml.jackson.core",
@@ -4524,63 +4647,6 @@
         {
           "type" : "vcs",
           "url" : "https://github.com/spring-projects/spring-framework"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.micrometer/micrometer-observation@1.18.0?type=jar",
-      "group" : "io.micrometer",
-      "name" : "micrometer-observation",
-      "version" : "1.18.0",
-      "description" : "Module containing Observation related code",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "5a4750472a11b6c315e91096ec1d1be7"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "4931c0535b7c5b4da3f6f07ffb8bae52b2146cf6"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "b79fc1c35c67623ec4c40c5a6b50409c2c8085bc8d3b82267be09b96b9ccec77"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "73d6ce0000945972bd0dc452b3d4a2c38908b1de5e0c204ca514fe0b31dd21ea35e481c4fd18a62bd5b2b6fc61e4305efa139c4b30a1d95b7b7c7e480a341373"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "79007cf77478a316cdcc3bfff9777e8d770e68ae76b75c591fa0612345fd2fd962c5b4be0609bb99cc4aa39582b6d74d"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "4ca15acf6b093bf04a422e296d2b6a2f5ae14d50aabc551655883ce96b1e63cb688756e9a0c2dc0ef866d49f29bfbf2d"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "ed6eb283520f87efe65a5a4c947bb5cb935b66def7c796c273fd53eb01c23cef"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "ad4dea1f721ab9b43534159b266e4fd40ae5fca374d702d07da4f2f9b7da2c49970d3d2c54d0e94cdf1138b4f6ab23ad6b0fe908e942069b74e8d044fefbf5b3"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.micrometer/micrometer-observation@1.18.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://github.com/micrometer-metrics/micrometer"
         }
       ]
     },
@@ -16645,72 +16711,6 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
-      "publisher" : "Spring IO",
-      "group" : "org.springframework.kafka",
-      "name" : "spring-kafka",
-      "version" : "4.2.0",
-      "description" : "Spring Kafka Support",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "1247344d7dfc5b8a61cd72836d3b7045"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "15ccb0c7c952b7205fcb9df614c6acfdfebefead"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "34a14192b08184e3e4012445b3ab748dd44a358e6d95a4177e3b885d970fcea8"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "d5696eccb33e2bff1ce8b409f74f6b84a1c92aa92e71a55552c9ce467486be0fa22d28f66943e131fed31cbb899c2bc1ccd2300ff67d82d02fb8cadaa2467bef"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "af3ce6dec66d3fbf9d5be48c7c40e7e23d8b661c234ef20a8b268e47bc5f2722f80577126b7ddd6965824d5ca432b1bf"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "a89e9911ae8e6b7afc4bc59fd64d810f29656170c64d37bf4e9ec554b0155f637afa596e1239ec050f876c7822040163"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "10115901f6edac440b66428a988903ff57f048a0a079f907bd2821c8e36b28c7"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "77f2cd275290d5bf1cc78d501af1a9a32d7f550f93c0b855b29cbe00d20f3f23fd2840a0295f84cb21788b2e9bf2f8d002028a9dd61fa39b64d44e252c4423c2"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://github.com/spring-projects/spring-kafka"
-        },
-        {
-          "type" : "issue-tracker",
-          "url" : "https://github.com/spring-projects/spring-kafka/issues"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/spring-projects/spring-kafka"
-        }
-      ]
-    },
-    {
-      "type" : "library",
       "bom-ref" : "pkg:maven/org.springframework.boot/spring-boot-starter-flyway@4.2.0?type=jar",
       "publisher" : "VMware, Inc.",
       "group" : "org.springframework.boot",
@@ -26145,6 +26145,7 @@
         "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-jdbc-template@6.3.0?type=jar",
         "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-redis-spring@6.3.0?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-data-redis@4.2.0?type=jar",
+        "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
         "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
         "pkg:maven/com.fasterxml.jackson.datatype/jackson-datatype-jsr310@2.21.8?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-jackson@4.2.0?type=jar",
@@ -26661,6 +26662,37 @@
         "pkg:maven/org.springframework/spring-beans@7.1.0?type=jar",
         "pkg:maven/org.springframework/spring-core@7.1.0?type=jar"
       ]
+    },
+    {
+      "ref" : "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.springframework/spring-context@7.1.0?type=jar",
+        "pkg:maven/org.springframework/spring-messaging@7.1.0?type=jar",
+        "pkg:maven/org.springframework/spring-tx@7.1.0?type=jar",
+        "pkg:maven/org.apache.kafka/kafka-clients@4.4.0?type=jar",
+        "pkg:maven/io.micrometer/micrometer-observation@1.18.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.kafka/kafka-clients@4.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/com.github.luben/zstd-jni@1.5.7-17?type=jar",
+        "pkg:maven/at.yawk.lz4/lz4-java@1.11.4?type=jar",
+        "pkg:maven/org.xerial.snappy/snappy-java@1.1.10.9?type=jar",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/com.github.luben/zstd-jni@1.5.7-17?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/at.yawk.lz4/lz4-java@1.11.4?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/org.xerial.snappy/snappy-java@1.1.10.9?type=jar",
+      "dependsOn" : [ ]
     },
     {
       "ref" : "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
@@ -27993,37 +28025,6 @@
     },
     {
       "ref" : "pkg:maven/com.google.errorprone/error_prone_annotations@2.50.0?type=jar",
-      "dependsOn" : [ ]
-    },
-    {
-      "ref" : "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/org.springframework/spring-context@7.1.0?type=jar",
-        "pkg:maven/org.springframework/spring-messaging@7.1.0?type=jar",
-        "pkg:maven/org.springframework/spring-tx@7.1.0?type=jar",
-        "pkg:maven/org.apache.kafka/kafka-clients@4.4.0?type=jar",
-        "pkg:maven/io.micrometer/micrometer-observation@1.18.0?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/org.apache.kafka/kafka-clients@4.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/com.github.luben/zstd-jni@1.5.7-17?type=jar",
-        "pkg:maven/at.yawk.lz4/lz4-java@1.11.4?type=jar",
-        "pkg:maven/org.xerial.snappy/snappy-java@1.1.10.9?type=jar",
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/com.github.luben/zstd-jni@1.5.7-17?type=jar",
-      "dependsOn" : [ ]
-    },
-    {
-      "ref" : "pkg:maven/at.yawk.lz4/lz4-java@1.11.4?type=jar",
-      "dependsOn" : [ ]
-    },
-    {
-      "ref" : "pkg:maven/org.xerial.snappy/snappy-java@1.1.10.9?type=jar",
       "dependsOn" : [ ]
     },
     {

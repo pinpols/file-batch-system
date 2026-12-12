@@ -40,6 +40,25 @@ class BatchKafkaProducerSupportTest {
     }
 
     @Test
+    @DisplayName("合并 spring.kafka.properties.* 公共连接参数, 生产者专属属性可覆盖同名键")
+    void shouldMergeCommonConnectionPropertiesWithProducerOverride() {
+        KafkaConnectionProperties connection = new KafkaConnectionProperties();
+        connection.setBootstrapServers("broker:9092");
+        connection.getProperties().put("security.protocol", "SASL_SSL");
+        connection.getProperties().put("sasl.mechanism", "PLAIN");
+
+        BatchKafkaProducerProperties props = new BatchKafkaProducerProperties();
+        props.getProperties().put("security.protocol", "SSL");
+
+        Map<String, Object> cfg = BatchKafkaProducerSupport.stringProducerConfig(connection, props);
+
+        assertThat(cfg)
+                .containsEntry("bootstrap.servers", "broker:9092")
+                .containsEntry("sasl.mechanism", "PLAIN")
+                .containsEntry("security.protocol", "SSL");
+    }
+
+    @Test
     @DisplayName("确认配置为空白时不写入该项,且返回的配置集合可继续修改以覆盖超时设置")
     void shouldOmitAcksWhenBlankAndReturnMutableMapForOverride() {
         BatchKafkaProducerProperties props = new BatchKafkaProducerProperties();

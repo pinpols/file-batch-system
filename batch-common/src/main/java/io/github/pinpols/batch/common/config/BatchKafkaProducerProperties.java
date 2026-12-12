@@ -6,6 +6,7 @@ import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import lombok.Data;
+import lombok.ToString;
 
 /**
  * 统一的 Kafka producer 调优配置(绑定 {@code spring.kafka.producer.*})。
@@ -31,5 +32,7 @@ public class BatchKafkaProducerProperties {
     private int retries = 5;
 
     /** 透传到 Kafka client 的额外 producer 配置(键即原生配置名)。 */
+    /** 生产者覆盖项也可能携带 sasl.jaas.config 或 ssl.key.password。 */
+    @ToString.Exclude
     private Map<String, String> properties = new LinkedHashMap<>();
 }

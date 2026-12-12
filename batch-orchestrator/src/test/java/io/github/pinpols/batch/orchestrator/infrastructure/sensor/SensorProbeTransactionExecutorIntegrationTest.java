@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -52,6 +53,7 @@ import io.github.pinpols.batch.common.enums.TriggerType;
 import io.github.pinpols.batch.common.http.OutboundHttpResponse;
 import io.github.pinpols.batch.common.rls.RlsTenantContextHolder;
 import io.github.pinpols.batch.common.service.SecretPayloadProtector;
+import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.orchestrator.BatchOrchestratorApplication;
 import io.github.pinpols.batch.orchestrator.application.service.sensor.HttpPollSensorPolicy;
 import io.github.pinpols.batch.orchestrator.application.service.sensor.SensorContext;
@@ -66,6 +68,7 @@ import io.github.pinpols.batch.orchestrator.application.service.workflow.Workflo
 import io.github.pinpols.batch.orchestrator.application.service.workflow.WorkflowNodeTerminalFinalizer;
 import io.github.pinpols.batch.orchestrator.application.service.workflow.WorkflowRunLaunchService;
 import io.github.pinpols.batch.orchestrator.config.SensorProperties;
+import io.github.pinpols.batch.orchestrator.config.SensorProperties.KafkaTopicGrant;
 import io.github.pinpols.batch.orchestrator.domain.entity.WorkflowNodeRunEntity;
 import io.github.pinpols.batch.orchestrator.infrastructure.OrchestratorGracefulShutdown;
 import io.github.pinpols.batch.orchestrator.infrastructure.scheduler.BatchDaySettleScheduler;
@@ -77,7 +80,13 @@ import io.github.pinpols.batch.testing.AbstractIntegrationTest;
 /** 验证事务边界，确保失败的 WAIT 转换可由下一轮轮询继续处理。 */
 @SpringBootTest(
         classes = BatchOrchestratorApplication.class,
-        properties = "batch.sensor.enabled=false",
+        properties = {
+            "batch.sensor.enabled=false",
+            "batch.sensor.kafka-topic-grants[0].topic=sensor-r11-settlement",
+            "batch.sensor.kafka-topic-grants[0].tenant-ids[0]=t1",
+            "batch.sensor.kafka-topic-grants[1].topic=sensor-r11-release",
+            "batch.sensor.kafka-topic-grants[1].tenant-ids[0]=t1"
+        },
         webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @DisplayName("Sensor WAIT 探测事务:下游派发失败回滚并保留下一轮扫描资格")
 class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationTest {
@@ -93,6 +102,7 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
     private final PlatformTransactionManager transactionManager;
 
     private final SensorProperties sensorProperties;
+    private final BatchDateTimeSupport time;
 
     private final OrchestratorGracefulShutdown gracefulShutdown;
 
@@ -130,6 +140,7 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
             JdbcTemplate jdbcTemplate,
             PlatformTransactionManager transactionManager,
             SensorProperties sensorProperties,
+            BatchDateTimeSupport time,
             OrchestratorGracefulShutdown gracefulShutdown,
             WorkflowRunMapper workflowRunMapper,
             WorkflowNodeTerminalFinalizer workflowNodeTerminalFinalizer,
@@ -148,6 +159,7 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
         this.jdbcTemplate = jdbcTemplate;
         this.transactionManager = transactionManager;
         this.sensorProperties = sensorProperties;
+        this.time = time;
         this.gracefulShutdown = gracefulShutdown;
         this.workflowRunMapper = workflowRunMapper;
         this.workflowNodeTerminalFinalizer = workflowNodeTerminalFinalizer;
@@ -227,7 +239,7 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
                     return null;
                 })
                 .when(stateMachine)
-                .probeAndAdvance(any(WorkflowNodeRunEntity.class), any(Instant.class));
+                .probeAndAdvance(any(WorkflowNodeRunEntity.class));
 
         newSensorPollScheduler().scan();
 
@@ -264,7 +276,7 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
                     return null;
                 })
                 .when(stateMachine)
-                .probeAndAdvance(any(WorkflowNodeRunEntity.class), any(Instant.class));
+                .probeAndAdvance(any(WorkflowNodeRunEntity.class));
 
         newSensorPollScheduler().scan();
 
@@ -429,7 +441,8 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
                 workflowDagService,
                 dispatchServiceProvider,
                 workflowNodeTerminalFinalizer,
-                Mockito.mock(SecretPayloadProtector.class));
+                Mockito.mock(SecretPayloadProtector.class),
+                time);
         SensorProbeTransactionExecutor realExecutor =
                 new SensorProbeTransactionExecutor(nodeRunMapper, realStateMachine);
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
@@ -623,7 +636,8 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
                 workflowDagService,
                 dispatchServiceProvider,
                 workflowNodeTerminalFinalizer,
-                Mockito.mock(SecretPayloadProtector.class));
+                Mockito.mock(SecretPayloadProtector.class),
+                time);
         SensorProbeTransactionExecutor realExecutor =
                 new SensorProbeTransactionExecutor(nodeRunMapper, realStateMachine);
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
@@ -833,7 +847,9 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
            "timeout_seconds":3600,"poll_interval_seconds":30,"on_timeout":"FAIL"}
           """;
                     case "KAFKA_OFFSET" -> {
-                        String topic = "sensor-r11-" + suffix;
+                        String topic = "SETTLEMENT_FIRST".equals(firstLockWaiter)
+                                ? "sensor-r11-settlement"
+                                : "sensor-r11-release";
                         KafkaAdmin testKafkaAdmin = new KafkaAdmin(
                                 Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers()));
                         publishKafkaOffset(testKafkaAdmin, topic);
@@ -910,7 +926,8 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
                 workflowDagService,
                 dispatchServiceProvider,
                 workflowNodeTerminalFinalizer,
-                Mockito.mock(SecretPayloadProtector.class));
+                Mockito.mock(SecretPayloadProtector.class),
+                time);
         SensorProbeTransactionExecutor realExecutor =
                 new SensorProbeTransactionExecutor(nodeRunMapper, realStateMachine);
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
@@ -981,7 +998,9 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
         KafkaAdmin admin =
                 new KafkaAdmin(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers()));
         publishKafkaOffset(admin, topic);
-        KafkaOffsetSensorPolicy policy = new KafkaOffsetSensorPolicy(admin, new SensorProperties());
+        SensorProperties properties = new SensorProperties();
+        properties.setKafkaTopicGrants(List.of(new KafkaTopicGrant(topic, Set.of(TENANT))));
+        KafkaOffsetSensorPolicy policy = new KafkaOffsetSensorPolicy(admin, properties);
         try {
             SensorContext invalid = new SensorContext(
                     TENANT,
@@ -1001,6 +1020,9 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
                     Duration.ofSeconds(30),
                     null);
             assertThat(policy.probe(valid).status()).isEqualTo(SensorProbeStatus.MATCHED);
+            SensorContext otherTenant =
+                    new SensorContext("other", 2L, valid.sensorSpec(), Map.of(), Duration.ofSeconds(30), null);
+            assertThat(policy.probe(otherTenant).errorKey()).isEqualTo("error.workflow.sensor_spec_invalid");
         } finally {
             policy.closeAdminClient();
         }
@@ -1082,7 +1104,7 @@ class SensorProbeTransactionExecutorIntegrationTest extends AbstractIntegrationT
                     return null;
                 })
                 .when(stateMachine)
-                .probeAndAdvance(any(WorkflowNodeRunEntity.class), any(Instant.class));
+                .probeAndAdvance(any(WorkflowNodeRunEntity.class));
 
         CompletableFuture<Void> first = CompletableFuture.runAsync(() -> transactionExecutor.probeOne(nodeRun, now));
         boolean firstEntered = firstProbeEntered.await(5, TimeUnit.SECONDS);

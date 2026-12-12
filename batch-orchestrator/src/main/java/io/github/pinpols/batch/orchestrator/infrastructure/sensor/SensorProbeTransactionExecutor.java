@@ -31,10 +31,10 @@ class SensorProbeTransactionExecutor {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    void probeOne(WorkflowNodeRunEntity nodeRun, Instant now) {
-        if (nodeRunMapper.claimDueWaitNode(nodeRun.getId(), now) == 0) {
+    void probeOne(WorkflowNodeRunEntity nodeRun, Instant scannedAt) {
+        if (nodeRunMapper.claimDueWaitNode(nodeRun.getId(), scannedAt) == 0) {
             return;
         }
-        stateMachine.probeAndAdvance(nodeRun, now);
+        stateMachine.probeAndAdvance(nodeRun);
     }
 }

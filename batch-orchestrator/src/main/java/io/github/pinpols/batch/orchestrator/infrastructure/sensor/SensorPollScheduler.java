@@ -60,8 +60,8 @@ public class SensorPollScheduler {
         if (gracefulShutdown.isDraining()) {
             return;
         }
-        Instant now = BatchDateTimeSupport.utcNow();
-        List<WorkflowNodeRunEntity> due = transactionExecutor.fetchDue(now, MAX_PER_TICK);
+        Instant scannedAt = BatchDateTimeSupport.utcNow();
+        List<WorkflowNodeRunEntity> due = transactionExecutor.fetchDue(scannedAt, MAX_PER_TICK);
         if (due.isEmpty()) {
             return;
         }
@@ -79,7 +79,7 @@ public class SensorPollScheduler {
                             nodeRun.getWorkflowRunId());
                     continue;
                 }
-                RlsTenantContextHolder.runWithTenant(tenantId, () -> transactionExecutor.probeOne(nodeRun, now));
+                RlsTenantContextHolder.runWithTenant(tenantId, () -> transactionExecutor.probeOne(nodeRun, scannedAt));
             } catch (Exception e) {
                 // R2-P2-6：e.toString() 只给类名 + message 不带 stack；sensor policy 内部 NPE 等代码缺陷
                 // 会留下数千行无 actionable 信息的 warn。带 stack 让运维能直接定位根因。

@@ -1,5 +1,10 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-12 Kafka 客户端配置与 WAIT 探测
+
+- [ADR-028](architecture/adr/ADR-028-sensor-wait-node.md) 补充逐节点截止时间校验与 Kafka 物理主题授权。图校验和运行时按租户检查授权，迟到命中执行既定超时动作。
+- [编码规约 §3.3](coding-conventions.md) 统一 Kafka 客户端公共属性与管理端装配。含凭据的配置按 SECRET 登记，部署和升级步骤见[部署手册](runbook/docker-deployment.md)。
+
 ## 2026-12-11 后端全量门禁
 
 - 全量门禁和手动 Staging Gate 的 Maven 缓存键纳入镜像配置与预热步骤。冷缓存准备阶段打包五类 Worker，分片只接受精确缓存键，避免恢复测试在启动 Worker 前因离线依赖缺失失败。见 [CI 手册](runbook/ci.md)。

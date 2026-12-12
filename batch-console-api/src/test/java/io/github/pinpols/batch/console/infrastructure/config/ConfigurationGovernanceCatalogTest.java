@@ -9,6 +9,18 @@ import org.junit.jupiter.api.Test;
 class ConfigurationGovernanceCatalogTest {
 
     @Test
+    @DisplayName("可传递 Kafka 凭据的配置在运行时目录中按密钥管理")
+    void shouldClassifyKafkaPropertiesAsSecret_whenLoadingCatalog() {
+        ConfigurationGovernanceCatalog catalog = new ConfigurationGovernanceCatalog();
+
+        assertThat(catalog.items())
+                .filteredOn(item -> item.className().equals("KafkaConnectionProperties")
+                        || item.className().equals("BatchKafkaProducerProperties"))
+                .hasSize(2)
+                .allSatisfy(item -> assertThat(item.sensitivity()).isEqualTo("SECRET"));
+    }
+
+    @Test
     @DisplayName("加载生成的运行时配置目录后,条目字段齐备且存在敏感项")
     void shouldLoadGeneratedRuntimeCatalog() {
         ConfigurationGovernanceCatalog catalog = new ConfigurationGovernanceCatalog();

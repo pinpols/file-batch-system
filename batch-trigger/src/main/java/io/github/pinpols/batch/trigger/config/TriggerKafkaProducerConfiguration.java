@@ -2,14 +2,11 @@ package io.github.pinpols.batch.trigger.config;
 
 import java.util.Map;
 
-import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
-import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
 
@@ -17,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 
 import io.github.pinpols.batch.common.config.BatchKafkaProducerProperties;
 import io.github.pinpols.batch.common.config.BatchKafkaProducerSupport;
+import io.github.pinpols.batch.common.config.KafkaConnectionProperties;
 import io.micrometer.observation.ObservationRegistry;
 
 /**
@@ -30,7 +28,11 @@ import io.micrometer.observation.ObservationRegistry;
  * 自带 {@code spring.kafka.bootstrap-servers} 不入 Properties(避免与 Spring KafkaProperties 重复)。
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({TriggerKafkaProperties.class, BatchKafkaProducerProperties.class})
+@EnableConfigurationProperties({
+    TriggerKafkaProperties.class,
+    BatchKafkaProducerProperties.class,
+    KafkaConnectionProperties.class
+})
 @RequiredArgsConstructor
 public class TriggerKafkaProducerConfiguration {
 
@@ -50,17 +52,11 @@ public class TriggerKafkaProducerConfiguration {
     private final BatchKafkaProducerProperties commonProducerProperties;
 
     @Bean
-    public KafkaAdmin triggerKafkaAdmin(@Value("${" + BOOTSTRAP_SERVERS_KEY + "}") String bootstrapServers) {
-        return new KafkaAdmin(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers));
-    }
-
-    @Bean
-    public ProducerFactory<String, String> triggerKafkaProducerFactory(
-            @Value("${" + BOOTSTRAP_SERVERS_KEY + "}") String bootstrapServers) {
-        // base 统一走全局 spring.kafka.producer.*(acks/retries/幂等/delivery & request 超时/buffer.memory),
-        // 与 orchestrator / worker-core 同源,消除三处漂移。
+    public ProducerFactory<String, String> triggerKafkaProducerFactory(KafkaConnectionProperties connectionProperties) {
+        // base 统一走全局 spring.kafka.producer.*(acks/retries/幂等/delivery & request 超时/buffer.memory)
+        // 与 spring.kafka.properties.*(安全协议 / SASL / SSL),与 orchestrator / worker-core 同源。
         Map<String, Object> properties =
-                BatchKafkaProducerSupport.stringProducerConfig(bootstrapServers, commonProducerProperties);
+                BatchKafkaProducerSupport.stringProducerConfig(connectionProperties, commonProducerProperties);
         // trigger 专属覆盖:max.block.ms 不取全局(默认 5s),而按本模块 sendTimeoutSeconds 推导更紧的
         // 内部阻塞上限——取 sendTimeout 的 80%(最少 1s),超出由 KafkaTriggerEventPublisher 外层
         // sendTimeout 回退取消 future,避免双层超时叠加。

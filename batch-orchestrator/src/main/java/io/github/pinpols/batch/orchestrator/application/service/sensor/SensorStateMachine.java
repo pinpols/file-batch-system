@@ -26,6 +26,7 @@ import io.github.pinpols.batch.common.enums.WorkflowRunStatus;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.persistence.entity.WorkflowRunEntity;
 import io.github.pinpols.batch.common.service.SecretPayloadProtector;
+import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.orchestrator.application.service.task.OrchestratorJobMappers;
 import io.github.pinpols.batch.orchestrator.application.service.task.TaskOutcomeService;
@@ -82,16 +83,17 @@ public class SensorStateMachine {
     private final ObjectProvider<WorkflowNodeDispatchService> dispatchServiceProvider;
     private final WorkflowNodeTerminalFinalizer workflowNodeTerminalFinalizer;
     private final SecretPayloadProtector secretPayloadProtector;
+    private final BatchDateTimeSupport time;
 
     /** scheduler 入口：对单个到期 WAIT 节点跑一次探测并推进状态。 */
-    public void probeAndAdvance(WorkflowNodeRunEntity nodeRun, Instant now) {
+    public void probeAndAdvance(WorkflowNodeRunEntity nodeRun) {
         WorkflowRunEntity wfRun = workflowRunMapper.selectByIdAnyTenant(nodeRun.getWorkflowRunId());
         if (wfRun == null) {
             log.warn("WAIT probe skipped: workflow_run id={} not found", nodeRun.getWorkflowRunId());
             return;
         }
         if (WorkflowRunStatus.terminalCodes().contains(wfRun.getRunStatus())) {
-            finishSkippedForTerminalWorkflow(nodeRun, now);
+            finishSkippedForTerminalWorkflow(nodeRun, time.nowInstant());
             return;
         }
         WorkflowRunExecutionSnapshot snapshot = WorkflowRunExecutionSnapshot.from(wfRun);
@@ -109,6 +111,8 @@ public class SensorStateMachine {
 
         Map<String, Object> params = parseJson(node.getNodeParams());
         SensorConfig cfg = SensorConfig.from(params);
+        // 扫描时间只用于领取候选，排队、等锁和读取快照的耗时也计入当前节点的等待期限。
+        Instant now = time.nowInstant();
         if (cfg == null) {
             Object configuredSensorType = params.get("sensor_type");
             String sensorType = String.valueOf(configuredSensorType);
@@ -137,7 +141,14 @@ public class SensorStateMachine {
 
         SensorProbeResult result = probeSensor(wfRun, nodeRun, cfg, policy, elapsed);
 
-        apply(wfRun, nodeRun, cfg, result, now, startedAt);
+        // 外部条件可能在探测期间才满足，到期时优先执行工作流约定的超时动作。
+        Instant completedAt = time.nowInstant();
+        Duration elapsedAtCompletion = Duration.between(startedAt, completedAt);
+        if (elapsedAtCompletion.getSeconds() >= cfg.timeoutSeconds) {
+            applyProbeTimeout(wfRun, nodeRun, cfg, completedAt, elapsedAtCompletion);
+            return;
+        }
+        apply(wfRun, nodeRun, cfg, result, completedAt, startedAt);
     }
 
     private SensorProbeResult probeSensor(
