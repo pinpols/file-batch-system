@@ -259,12 +259,9 @@ gate_print_summary() {
     color_reset='\033[0m'
   fi
 
-  printf '\n%b┌──────────────────────────────────────────────────────────────────────────────┐%b\n' "$color_head" "$color_reset"
-  printf '%b│ %s · 共 %d 项 · 通过 %d · 失败 %d · 报告 %d · 跳过 %d · 忽略 %d · 耗时 %ds%b\n' \
-    "$color_head" "$title" "$total" "$pass_count" "$fail_count" "$report_count" "$skip_count" "$ignore_count" "$total_sec" "$color_reset"
-  printf '%b├────┬──────────┬───────────────────────────────────────────┬────────────┬──────┤%b\n' "$color_head" "$color_reset"
-  printf '│ ## │ 状态     │ 检查项 (CODE)                             │ 分组       │ 耗时 │\n'
-  printf '├────┼──────────┼───────────────────────────────────────────┼────────────┼──────┤\n'
+  printf '\n%b━━ %s ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%b\n' "$color_head" "$title" "$color_reset"
+  printf '%b共 %d 项 │ ✅ 通过 %d │ 🔴 不通过 %d │ ⚠️ 报告 %d │ ⏭️ 跳过 %d │ ⏭️ 忽略 %d │ 耗时 %ds%b\n\n' \
+    "$color_head" "$total" "$pass_count" "$fail_count" "$report_count" "$skip_count" "$ignore_count" "$total_sec" "$color_reset"
 
   local idx=0
   while IFS=$'\t' read -r status code name group mode exit_code duration; do
@@ -273,16 +270,16 @@ gate_print_summary() {
     gate_decode_field name "$name"
     gate_decode_field group "$group"
     case "$status" in
-      PASS) badge='✅ 通过' ;;
-      FAIL) badge='❌ 不通过' ;;
-      REPORT) badge='⚠️ 报告' ;;
-      SKIP) badge='⏭️ 跳过' ;;
-      IGNORE) badge='⏭️ 忽略' ;;
+      PASS) badge='✅ 通过  ' ;;
+      FAIL) badge='🔴 不通过' ;;
+      REPORT) badge='⚠️ 报告  ' ;;
+      SKIP) badge='⏭️ 跳过  ' ;;
+      IGNORE) badge='⏭️ 忽略  ' ;;
       *) badge="$status" ;;
     esac
-    printf '│ %02d │ %-8s │ %s (%s) │ %-10s │ %3ds │\n' "$idx" "$badge" "$name" "$code" "$group" "${duration:-0}"
+    printf '  %02d  %s  %-14s  %3ds  %s (%s)\n' "$idx" "$badge" "[${group}]" "${duration:-0}" "$name" "$code"
   done <"$stats_file"
-  printf '%b└────┴──────────┴───────────────────────────────────────────┴────────────┴──────┘%b\n' "$color_head" "$color_reset"
+  printf '%b━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%b\n' "$color_head" "$color_reset"
 }
 
 gate_run() {
