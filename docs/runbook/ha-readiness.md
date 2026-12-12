@@ -57,9 +57,9 @@
 
 ## P1(推荐)
 
-### P1-1 Redis Sentinel / Cluster
-- **现状**:Redis 单点。ShedLock 选主 + quota + cache 依赖它。
-- **① 运维件**:Sentinel(3 哨兵 + 1 主 N 从)或 Cluster;或 ElastiCache。
+### P1-1 Valkey Sentinel / Cluster
+- **现状**:Valkey（Redis 协议兼容，`valkey/valkey:8.1.10`）。本地默认单节点，HA 叠层使用 Valkey Sentinel（1 主 2 从 3 Sentinel）；ShedLock 选主 + quota + cache 依赖它。
+- **① 运维件**:Valkey Sentinel(3 哨兵 + 1 主 N 从)或 Valkey Cluster;或托管 Redis 兼容服务(ElastiCache/Memorystore/Azure Cache)。
 - **② 应用侧**:✅ cache fail-open(Redis 挂→直通 DB,`worker-cache.enabled` fail-open);⚠️ ShedLock 依赖 Redis,Redis 全挂期间调度互斥退化——可配 ShedLock 走 PG 回退(`docs/runbook/redis-shedlock-down.md`)。**`maxmemory-policy` 必须为 `noeviction`**：应用启动会查询该值，非 `noeviction` WARN；`volatile-*` 会在内存压力下优先驱逐锁、限流和幂等键，见 [依赖运维](dependency-operations.md#3-valkey)。
 - **验证**:Sentinel 主从切换,缓存/选主短暂抖动后恢复,业务不崩。
 
