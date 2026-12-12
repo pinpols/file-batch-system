@@ -44,6 +44,10 @@ DECLARE
     to_ts TEXT;
     child_oid OID;
     expected_bound TEXT;
+    -- 归一化后的 strict 谓词：忽略空白、括号与 text 转换，只接受租户 + generation 同时收窄
+    expected_predicate CONSTANT TEXT :=
+        'tenant_id=current_setting''app.tenant_id'',trueand'
+        || 'staging_generation_id=current_setting''app.process_staging_generation_id'',true';
     is_compliant BOOLEAN;
     created_count INT := 0;
     repaired_count INT := 0;
@@ -101,14 +105,14 @@ BEGIN
                         SELECT 1 FROM pg_class c
                          WHERE c.oid = child_oid
                            AND (pg_get_expr(c.relpartbound, c.oid) = expected_bound
-                            OR pg_get_expr(c.relpartbound, c.oid) LIKE '%MINVALUE%'
-                            OR pg_get_expr(c.relpartbound, c.oid) LIKE '%MAXVALUE%')) THEN
+                                OR pg_get_expr(c.relpartbound, c.oid) LIKE '%MINVALUE%'
+                                OR pg_get_expr(c.relpartbound, c.oid) LIKE '%MAXVALUE%')) THEN
                     RAISE EXCEPTION
                         '分区边界不匹配：batch.% 期望 %，实际对象被其他日期范围占用',
                         partition_name, expected_bound;
                 END IF;
-                -- 已存在分区只读判定是否合规：ENABLE + FORCE RLS、存在面向 PUBLIC 的 PERMISSIVE ALL strict policy
-                -- 且同时约束租户与 generation、不存在 transition policy。合规时不执行任何 ALTER/POLICY。
+                -- 已存在分区只读判定是否合规：ENABLE + FORCE RLS、面向 PUBLIC 的 PERMISSIVE ALL strict policy
+                -- 归一化后必须只约束租户与 generation，且不存在额外 PERMISSIVE 策略（会与 strict 做 OR 放行）。
                 SELECT c.relrowsecurity
                        AND c.relforcerowsecurity
                        AND EXISTS (
@@ -118,16 +122,16 @@ BEGIN
                               AND p.polcmd = '*'
                               AND p.polpermissive
                               AND p.polroles = ARRAY[0::oid]
-                              AND position('app.tenant_id' IN pg_get_expr(p.polqual, p.polrelid)) > 0
-                              AND position('app.process_staging_generation_id' IN pg_get_expr(p.polqual, p.polrelid)) > 0
-                              AND position('app.tenant_id' IN pg_get_expr(p.polwithcheck, p.polrelid)) > 0
-                              AND position('app.process_staging_generation_id' IN pg_get_expr(p.polwithcheck, p.polrelid)) > 0
-                              AND position(' or ' IN lower(pg_get_expr(p.polqual, p.polrelid))) = 0
-                              AND position(' or ' IN lower(pg_get_expr(p.polwithcheck, p.polrelid))) = 0
-                              AND pg_get_expr(p.polqual, p.polrelid) = pg_get_expr(p.polwithcheck, p.polrelid))
+                              AND lower(regexp_replace(
+                                      pg_get_expr(p.polqual, p.polrelid),
+                                      '[[:space:]()]|::text', '', 'g')) = expected_predicate
+                              AND lower(regexp_replace(
+                                      pg_get_expr(p.polwithcheck, p.polrelid),
+                                      '[[:space:]()]|::text', '', 'g')) = expected_predicate)
                        AND NOT EXISTS (
                            SELECT 1 FROM pg_policy p
-                            WHERE p.polrelid = child_oid AND p.polname = 'tenant_isolation_transition')
+                            WHERE p.polrelid = child_oid AND p.polpermissive
+                              AND p.polname <> 'tenant_isolation_strict')
                   INTO is_compliant
                   FROM pg_class c
                  WHERE c.oid = child_oid;
@@ -139,6 +143,16 @@ BEGIN
             END IF;
 
             IF NOT is_compliant THEN
+                -- 额外 PERMISSIVE 策略无法安全自动处置（删错会改变其他访问路径），必须人工确认。
+                IF EXISTS (
+                        SELECT 1 FROM pg_policy p
+                         WHERE p.polrelid = child_oid
+                           AND p.polpermissive
+                           AND p.polname NOT IN ('tenant_isolation_strict', 'tenant_isolation_transition')) THEN
+                    RAISE EXCEPTION
+                        '日分区 batch.% 存在额外 PERMISSIVE 策略；需人工确认后删除，脚本不自动放行',
+                        partition_name;
+                END IF;
                 EXECUTE format('ALTER TABLE batch.%I ENABLE ROW LEVEL SECURITY', partition_name);
                 EXECUTE format('ALTER TABLE batch.%I FORCE ROW LEVEL SECURITY', partition_name);
                 EXECUTE format(

@@ -201,19 +201,31 @@
                        AND p.polcmd = '*'
                        AND p.polpermissive
                        AND p.polroles = ARRAY[0::oid]
-                       AND position('app.tenant_id' IN pg_get_expr(p.polqual, p.polrelid)) > 0
-                       AND position('app.process_staging_generation_id' IN pg_get_expr(p.polqual, p.polrelid)) > 0
-                       AND position('app.tenant_id' IN pg_get_expr(p.polwithcheck, p.polrelid)) > 0
-                       AND position('app.process_staging_generation_id' IN pg_get_expr(p.polwithcheck, p.polrelid)) > 0
-                       AND position(' or ' IN lower(pg_get_expr(p.polqual, p.polrelid))) = 0
-                       AND position(' or ' IN lower(pg_get_expr(p.polwithcheck, p.polrelid))) = 0
-                       AND pg_get_expr(p.polqual, p.polrelid) = pg_get_expr(p.polwithcheck, p.polrelid))
+                       AND lower(regexp_replace(pg_get_expr(p.polqual, p.polrelid),
+                               '[[:space:]()]|::text', '', 'g')) =
+                           'tenant_id=current_setting''app.tenant_id'',trueand'
+                           || 'staging_generation_id=current_setting''app.process_staging_generation_id'',true'
+                       AND lower(regexp_replace(pg_get_expr(p.polwithcheck, p.polrelid),
+                               '[[:space:]()]|::text', '', 'g')) =
+                           'tenant_id=current_setting''app.tenant_id'',trueand'
+                           || 'staging_generation_id=current_setting''app.process_staging_generation_id'',true')
                   AND NOT EXISTS (
                     SELECT 1
                       FROM pg_policy p
                      WHERE p.polrelid = child_oid
-                       AND p.polname = 'tenant_isolation_transition') THEN
+                       AND p.polpermissive
+                       AND p.polname != 'tenant_isolation_strict') THEN
               RETURN;
+            END IF;
+            IF EXISTS (
+                    SELECT 1
+                      FROM pg_policy p
+                     WHERE p.polrelid = child_oid
+                       AND p.polpermissive
+                       AND p.polname NOT IN ('tenant_isolation_strict', 'tenant_isolation_transition')) THEN
+              RAISE EXCEPTION
+                '日分区 batch.% 存在额外 PERMISSIVE 策略；需人工确认后删除，不自动放行',
+                '${partitionName}';
             END IF;
           END IF;
           EXECUTE format('ALTER TABLE batch.%I ENABLE ROW LEVEL SECURITY', '${partitionName}');

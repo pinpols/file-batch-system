@@ -29,9 +29,15 @@ DECLARE
     day DATE;
     partition_name TEXT;
     child_oid OID;
+    expected_bound TEXT;
+    -- 归一化后的 strict 谓词：忽略空白、括号与 text 转换，只接受租户 + generation 同时收窄
+    expected_predicate CONSTANT TEXT :=
+        'tenant_id=current_setting''app.tenant_id'',trueand'
+        || 'staging_generation_id=current_setting''app.process_staging_generation_id'',true';
     failures TEXT[] := ARRAY[]::TEXT[];
     d INT;
 BEGIN
+    PERFORM set_config('TimeZone', 'UTC', true);
     IF days_ahead < 0 OR days_ahead > 90 THEN
         RAISE EXCEPTION 'days_ahead 必须在 0..90 之间，实际为 %', days_ahead;
     END IF;
@@ -82,9 +88,24 @@ BEGIN
         failures := array_append(failures, '父表未同时 ENABLE/FORCE ROW LEVEL SECURITY');
     END IF;
     IF NOT EXISTS (
-        SELECT 1 FROM pg_policy
-         WHERE polrelid = parent_oid AND polname = 'tenant_isolation_strict') THEN
-        failures := array_append(failures, '父表缺少 tenant_isolation_strict 策略');
+        SELECT 1 FROM pg_policy p
+         WHERE p.polrelid = parent_oid
+           AND p.polname = 'tenant_isolation_strict'
+           AND p.polcmd = '*'
+           AND p.polpermissive
+           AND p.polroles = ARRAY[0::oid]
+           AND lower(regexp_replace(pg_get_expr(p.polqual, p.polrelid),
+                   '[[:space:]()]|::text', '', 'g')) = expected_predicate
+           AND lower(regexp_replace(pg_get_expr(p.polwithcheck, p.polrelid),
+                   '[[:space:]()]|::text', '', 'g')) = expected_predicate) THEN
+        failures := array_append(failures, '父表 tenant_isolation_strict 缺失或未按租户与 generation 收窄');
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_policy p
+         WHERE p.polrelid = parent_oid
+           AND p.polpermissive
+           AND p.polname <> 'tenant_isolation_strict') THEN
+        failures := array_append(failures, '父表存在额外 PERMISSIVE 策略，会与 strict 做 OR 放行');
     END IF;
 
     IF default_oid IS NULL THEN
@@ -96,9 +117,24 @@ BEGIN
             failures := array_append(failures, 'DEFAULT 分区未同时 ENABLE/FORCE ROW LEVEL SECURITY');
         END IF;
         IF NOT EXISTS (
-            SELECT 1 FROM pg_policy
-             WHERE polrelid = default_oid AND polname = 'tenant_isolation_strict') THEN
-            failures := array_append(failures, 'DEFAULT 分区缺少 tenant_isolation_strict 策略');
+            SELECT 1 FROM pg_policy p
+             WHERE p.polrelid = default_oid
+               AND p.polname = 'tenant_isolation_strict'
+               AND p.polcmd = '*'
+               AND p.polpermissive
+               AND p.polroles = ARRAY[0::oid]
+               AND lower(regexp_replace(pg_get_expr(p.polqual, p.polrelid),
+                       '[[:space:]()]|::text', '', 'g')) = expected_predicate
+               AND lower(regexp_replace(pg_get_expr(p.polwithcheck, p.polrelid),
+                       '[[:space:]()]|::text', '', 'g')) = expected_predicate) THEN
+            failures := array_append(failures, 'DEFAULT 分区 tenant_isolation_strict 缺失或未按租户与 generation 收窄');
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM pg_policy p
+             WHERE p.polrelid = default_oid
+               AND p.polpermissive
+               AND p.polname <> 'tenant_isolation_strict') THEN
+            failures := array_append(failures, 'DEFAULT 分区存在额外 PERMISSIVE 策略，会与 strict 做 OR 放行');
         END IF;
         IF NOT has_table_privilege(current_user, default_oid, 'INSERT')
                 OR NOT has_table_privilege(current_user, default_oid, 'SELECT')
@@ -111,6 +147,7 @@ BEGIN
     FOR d IN 0..days_ahead LOOP
         day := (now() AT TIME ZONE 'UTC')::date + d;
         partition_name := 'process_staging_p' || to_char(day, 'YYYYMMDD');
+        expected_bound := format('FOR VALUES FROM (%L) TO (%L)', day::timestamptz, (day + 1)::timestamptz);
         child_oid := to_regclass(format('batch.%I', partition_name));
 
         IF child_oid IS NULL THEN
@@ -128,9 +165,33 @@ BEGIN
             failures := array_append(failures, format('日分区 batch.%s 未同时 ENABLE/FORCE RLS', partition_name));
         END IF;
         IF NOT EXISTS (
-            SELECT 1 FROM pg_policy
-             WHERE polrelid = child_oid AND polname = 'tenant_isolation_strict') THEN
-            failures := array_append(failures, format('日分区 batch.%s 缺少 tenant_isolation_strict 策略', partition_name));
+            SELECT 1 FROM pg_class c
+             WHERE c.oid = child_oid
+               AND pg_get_expr(c.relpartbound, c.oid) = expected_bound) THEN
+            failures := array_append(failures, format(
+                '日分区 batch.%s 边界与日期不一致：期望 %s', partition_name, expected_bound));
+        END IF;
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_policy p
+             WHERE p.polrelid = child_oid
+               AND p.polname = 'tenant_isolation_strict'
+               AND p.polcmd = '*'
+               AND p.polpermissive
+               AND p.polroles = ARRAY[0::oid]
+               AND lower(regexp_replace(pg_get_expr(p.polqual, p.polrelid),
+                       '[[:space:]()]|::text', '', 'g')) = expected_predicate
+               AND lower(regexp_replace(pg_get_expr(p.polwithcheck, p.polrelid),
+                       '[[:space:]()]|::text', '', 'g')) = expected_predicate) THEN
+            failures := array_append(failures, format(
+                '日分区 batch.%s 的 strict 策略缺失或未按租户与 generation 收窄', partition_name));
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM pg_policy p
+             WHERE p.polrelid = child_oid
+               AND p.polpermissive
+               AND p.polname <> 'tenant_isolation_strict') THEN
+            failures := array_append(failures, format(
+                '日分区 batch.%s 存在额外 PERMISSIVE 策略，会与 strict 做 OR 放行', partition_name));
         END IF;
         IF NOT has_table_privilege(current_user, child_oid, 'INSERT')
                 OR NOT has_table_privilege(current_user, child_oid, 'SELECT')
