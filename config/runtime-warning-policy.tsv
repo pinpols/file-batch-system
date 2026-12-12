@@ -16,3 +16,9 @@ LOCAL_ATOMIC_GUARD	ACTION_REQUIRED	worker-atomic	2027-03-31	Atomic dual-use exec
 STARTUP_RESIDUAL_STATE	ACTION_REQUIRED	orchestrator	2027-03-31	Startup runtime audit found residual state
 WORKER_STARTUP_UNHEALTHY	ACTION_REQUIRED	worker-runtime	2027-03-31	worker startup runtime audit WARN
 LOCAL_ATOMIC_SPI_REMINDER	EXPECTED	worker-atomic	2027-03-31	AtomicIsolationStartupCheck - ===== ADR-029 dual-use SPI executor\(s\) ENABLED: \[shell, sql, stored-proc\] ===== This worker can run arbitrary commands/SQL/stored-procs\.	The following 1 profile is active: "local"
+LOCAL_DISPATCH_SSRF_BLOCKED	EXPECTED	worker-dispatch	2027-03-31	i\.g\.p\.b\.w\.d\.i\.c\.(RemoteFilesystemDispatchSupport|DispatchChannelHealthService) - .*BlockedAddressException: Resolved address .* restricted network range	The following 1 profile is active: "local"
+LOCAL_NOTIFICATION_SSRF_BLOCKED	EXPECTED	console-notification	2027-03-31	(DingTalkNotificationSender - dingtalk delivery failed|SubscriptionRuleWebhookDispatcher - subscription_rule DINGTALK delivery exhausted).*BlockedAddressException	The following 1 profile is active: "local"
+LOCAL_ASSET_FRESHNESS_SCAN_ALERTS	EXPECTED	orchestrator-asset-freshness	2027-03-31	AssetFreshnessPolicyScheduler - Asset freshness scan emitted [0-9]+ alert\(s\)	The following 1 profile is active: "local"
+LOCAL_CONSOLE_WEAK_JWT_SECRET	EXPECTED	console-security	2027-03-31	ConsoleJwtService - Non-production profile: batch\.console\.security\.jwt-secret still uses a default or weak secret	The following 1 profile is active: "local"
+LOCAL_WORKFLOW_VALIDATOR_INVALID_FIXTURES	EXPECTED	workflow-runtime	2027-03-31	WorkflowValidatorReconciler - workflow_validator reconcile finished: total=[0-9]+, invalid=[0-9]+	The following 1 profile is active: "local"
+LOCAL_IMPORT_SCOPE_UNASSIGNED	EXPECTED	worker-import	2027-03-31	ImportIngressScanner - 入站扫描范围尚无 ACTIVE 归属声明	The following 1 profile is active: "local"

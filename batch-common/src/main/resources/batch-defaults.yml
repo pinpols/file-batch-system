@@ -104,6 +104,9 @@ spring:
         session.timeout.ms: ${BATCH_KAFKA_CONSUMER_SESSION_TIMEOUT_MS:45000}
         heartbeat.interval.ms: ${BATCH_KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS:15000}
         max.poll.interval.ms: ${BATCH_KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS:300000}
+        # Kafka 要求 connections.max.idle.ms > max.poll.interval.ms，否则 rebalance 期间 coordinator 连接可能被关闭。
+        # worker 可将 max.poll 覆盖到 1200000，这里统一留出 30 分钟余量。
+        connections.max.idle.ms: 1800000
         partition.assignment.strategy: ${BATCH_KAFKA_CONSUMER_PARTITION_ASSIGNMENT_STRATEGY:org.apache.kafka.clients.consumer.CooperativeStickyAssignor}
   data:
     redis:
