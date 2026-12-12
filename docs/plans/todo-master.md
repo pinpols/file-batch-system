@@ -51,15 +51,15 @@
 
 | ID | 优先级 | 工作项 | 状态 | 依赖 / 验收 |
 |---|---|---|---|---|
-| **BE-AI-REV-1** | P1 | 修复提示词拦截对附件和普通 `token/password` 问题的误杀：安全词只扫用户正文，附件走敏感字段检测；对“如何重置密码”等意图放行；拒绝返回稳定原因/规则标识 | ⏳ 待做 | 为误杀与放行分别补表驱动测试；保持密钥/提示词/跨租户/越权对象硬拒绝；同步 `ConsoleAiPromptGuard` 文档与 OpenAPI 错误字段（如新增） |
-| **BE-AI-REV-2** | P1 | 分享安全与配置：TTL、最大分享数、token 长度进入 `ConsoleAiProperties` 并支持租户覆盖；分享创建/撤销/读取失败写 AI 审计 | ⏳ 待做 | 所有者与租户隔离回归；审计查询可回读；配置默认值与越界校验；前端分享 UI 不感知内部审计 |
-| **BE-AI-REV-3** | P2 | AI 服务端配置层：页面 starter、技能关键词/文档/优先级、可运营拦截词与分享 TTL 的版本化配置（租户/环境覆盖、审批/审计、缓存失效） | ⏳ 待做 | 先定最小表模型（`console_ai_page_starter`/`console_ai_skill`/`console_ai_guard_rule`）或版本化 YAML；OpenAPI 暴露只读/管理接口；硬底线规则仍由代码执行，配置只能加严 |
-| **BE-AI-REV-4** | P2 | 拆分后端 AI 大文件：`DefaultConsoleAiApplicationService`、`ConsoleAiTools`、`ConsoleAiPromptGuard`、`ConsoleAiKnowledgeBase`；分享拆独立 `ConsoleAiShareService`，工具拆领域注册表 | ⏳ 待做 | 单文件规模与职责收敛；现有流式/门禁/工具/分享测试不回归；分享映射保持既有字段 |
-| **BE-AI-REV-5** | P2 | 对象上下文能力契约：扩展 `ConsoleAiObjectContextResolver` 支持更多对象，或明确 OpenAPI 仅支持 3 类并让前端选择器标注“仅文本引用” | ⏳ 待做 | 与前端 FE-AI-REV-2 同步；越权/跨租户拒绝不泄露存在性；契约测试覆盖支持与不支持类型 |
-| **BE-AI-REV-6** | P2 | 结构化诊断持久化：`ConsoleAiTurnView`/存储增加 `diagnosis/timeline/evidenceLinks/suggestedActions`（或明确只在运行时返回）；历史刷新后可回放 | ⏳ 待做 | 依赖前端 FE-AI-REV-6；历史/分享/删除不泄露敏感字段；旧数据兼容为空 |
-| **BE-AI-REV-7** | P3 | 后端 AI 兜底文案 i18n：分享标题兜底、过期/撤销错误、技能/知识库文档按 locale 选择 | ⏳ 待做 | 不改变 API 字段；zh-CN/en-US 配对；分享页与错误响应均验证 |
-| **BE-AI-REV-8** | P3 | AI 配置属性完整暴露与文档化：`domainKeywords`、`blockedKeywords`、分享 TTL 等进入 `application.yml`/配置治理登记，列出默认值、范围与变更影响 | ⏳ 待做 | 配置治理门禁与部署手册同步；不包含密钥；变更可回滚 |
-| **BE-AI-REV-9** | P3 | 技能路由可观测：审计/调试响应可选返回 `skillId`、命中原因与版本，不进入普通聊天正文 | ⏳ 待做 | 依赖前端 FE-AI-REV-8；仅审计角色可读；无命中时明确空值 |
+| **BE-AI-REV-1** | P1 | 修复提示词拦截对附件和普通 `token/password` 问题的误杀：安全词只扫用户正文，附件走敏感字段检测；对“如何重置密码”等意图放行；拒绝返回稳定原因/规则标识 | ✅ 已完成（2026-12-12） | 已在 `ConsoleAiPromptGuard` 落地（正文区运维咨询放行 + 附件仅拦截明文凭据赋值/私钥块 + 硬底线保留）并补齐 `ConsoleAiPromptGuardTest`；保留既有错误结构，不额外扩 OpenAPI 字段 |
+| **BE-AI-REV-2** | P1 | 分享安全与配置：TTL、最大分享数、token 长度进入 `ConsoleAiProperties` 并支持租户覆盖；分享创建/撤销/读取失败写 AI 审计 | ✅ 已完成（2026-12-12） | 已迁入 `ConsoleAiProperties.Share` 并补齐启动校验与 `createShare`/`revokeShare`/`sharedConversation` 拒绝审计（仅存 token SHA-256 摘要）；2026-12-12 复核决定不做租户级分享配置表，应用级配置够用 |
+| **BE-AI-REV-3** | P2 | AI 服务端配置层：页面 starter、技能关键词/文档/优先级、可运营拦截词与分享 TTL 的版本化配置（租户/环境覆盖、审批/审计、缓存失效） | ❌ 不做 | 2026-12-12 复核结论：AI 助手为内部运维控制台内置副驾驶，不做 SaaS 级数据库配置中台与管理接口；保持代码内置 + `ConsoleAiProperties` 环境配置 |
+| **BE-AI-REV-4** | P2 | 拆分后端 AI 大文件：`DefaultConsoleAiApplicationService`、`ConsoleAiTools`、`ConsoleAiPromptGuard`、`ConsoleAiKnowledgeBase`；分享拆独立 `ConsoleAiShareService`，工具拆领域注册表 | 🟡 暂缓（按需顺手拆） | 2026-12-12 复核结论：不单独开纯行数重构专项，后续改动对应功能时顺手抽取子服务 |
+| **BE-AI-REV-5** | P2 | 对象上下文能力契约：扩展 `ConsoleAiObjectContextResolver` 支持更多对象，或明确 OpenAPI 仅支持 3 类并让前端选择器标注“仅文本引用” | ✅ 已收口（2026-12-12） | 2026-12-12 复核锁定后端仅支持 `WORKFLOW_RUN`/`JOB_INSTANCE`/`DEAD_LETTER` 三类运行态实体，前端 `FE-AI-REV-2` 已明确标注分级，不扩展其余 8 类解析器 |
+| **BE-AI-REV-6** | P2 | 结构化诊断持久化：`ConsoleAiTurnView`/存储增加 `diagnosis/timeline/evidenceLinks/suggestedActions`（或明确只在运行时返回）；历史刷新后可回放 | 🟡 暂缓 | 2026-12-12 复核结论：结构化诊断快照很快过期，明确契约为「仅运行时返回，历史会话以正文回答为主」，除非真实用户反馈再入库 |
+| **BE-AI-REV-7** | P3 | 后端 AI 兜底文案 i18n：分享标题兜底、过期/撤销错误、技能/知识库文档按 locale 选择 | 🟡 暂缓（语料不做双语） | 2026-12-12 复核结论：LLM 本身可跨语言回答中文语料，不做双语技能/知识库 Markdown；错误/兜底标题按需顺手收口 |
+| **BE-AI-REV-8** | P3 | AI 配置属性完整暴露与文档化：`domainKeywords`、`blockedKeywords`、分享 TTL 等进入 `application.yml`/配置治理登记，列出默认值、范围与变更影响 | ✅ 已完成（2026-12-12） | 已在 `batch-console-api/src/main/resources/application.yml` 显式暴露 `batch.console.ai.share.*` 及 `domain-keywords`/`blocked-keywords` 覆写说明 |
+| **BE-AI-REV-9** | P3 | 技能路由可观测：审计/调试响应可选返回 `skillId`、命中原因与版本，不进入普通聊天正文 | ❌ 不做 | 2026-12-12 复核结论：仅 7 个内置静态技能，不改审计库表与 API 契约；排障需要时后端打日志即可 |
 
 原有 AI 会话、成本、真实 provider 与目标环境验收项继续按[统一索引](#2026-11-03全部开放事项统一索引)跟踪；本节为 2026-12-12 静态设计审查新增的后端整改项。
 

@@ -235,6 +235,15 @@ batch:
         max-history-turns: ${BATCH_CONSOLE_AI_PERSISTENCE_MAX_HISTORY_TURNS:12}
         max-history-chars: ${BATCH_CONSOLE_AI_PERSISTENCE_MAX_HISTORY_CHARS:12000}
         conversation-page-size: ${BATCH_CONSOLE_AI_PERSISTENCE_PAGE_SIZE:20}
+      # 同租户会话只读分享策略；启动期校验 min <= default <= max (1..365) 与 token-bytes (16..48)
+      share:
+        default-expire-days: ${BATCH_CONSOLE_AI_SHARE_DEFAULT_EXPIRE_DAYS:7}
+        min-expire-days: ${BATCH_CONSOLE_AI_SHARE_MIN_EXPIRE_DAYS:1}
+        max-expire-days: ${BATCH_CONSOLE_AI_SHARE_MAX_EXPIRE_DAYS:30}
+        max-active-shares-per-conversation: ${BATCH_CONSOLE_AI_SHARE_MAX_ACTIVE_PER_CONVERSATION:20}
+        token-bytes: ${BATCH_CONSOLE_AI_SHARE_TOKEN_BYTES:32}
+      # 领域/阻断关键词默认清单由 ConsoleAiProperties 维护，可按需通过
+      # batch.console.ai.domain-keywords / batch.console.ai.blocked-keywords 覆盖（不含密钥）
       cost:
         monthly-budget-usd: ${BATCH_CONSOLE_AI_COST_MONTHLY_BUDGET_USD:0}
         reservation-margin: ${BATCH_CONSOLE_AI_COST_RESERVATION_MARGIN:1.25}
