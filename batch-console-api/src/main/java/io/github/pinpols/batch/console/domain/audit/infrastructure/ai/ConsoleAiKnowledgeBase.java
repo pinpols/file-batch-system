@@ -102,10 +102,10 @@ public class ConsoleAiKnowledgeBase {
     }
 
     private List<Snippet> fuseHybrid(List<Snippet> vectorHits, List<Snippet> lexicalHits, int limit) {
-        if (lexicalHits.isEmpty()) {
+        if (EmptyValues.isEmpty(lexicalHits)) {
             return vectorHits.size() <= limit ? vectorHits : vectorHits.subList(0, limit);
         }
-        if (vectorHits.isEmpty()) {
+        if (EmptyValues.isEmpty(vectorHits)) {
             return lexicalHits.size() <= limit ? lexicalHits : lexicalHits.subList(0, limit);
         }
         Map<String, Double> fusedScores = new HashMap<>();
@@ -180,7 +180,7 @@ public class ConsoleAiKnowledgeBase {
         return sections.stream()
                 .map(section -> {
                     double baseScore = scoreLexical(section, queryTerms, totalQueryWeight);
-                    double boostedScore = baseScore >= LEXICAL_MIN_SCORE && !hintTerms.isEmpty()
+                    double boostedScore = baseScore >= LEXICAL_MIN_SCORE && EmptyValues.isNotEmpty(hintTerms)
                             ? baseScore + scoreContextHintBoost(section, hintTerms)
                             : baseScore;
                     return new Snippet(section.source(), section.text(), boostedScore);
