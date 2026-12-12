@@ -77,7 +77,7 @@ publish-* 各 job `environment: release-publish` → 真发布前必经人工 Ap
 | **GPG 签名**(Central 强制) | `MAVEN_GPG_PRIVATE_KEY` / `MAVEN_GPG_PASSPHRASE` | 生成 GPG key、`gpg --send-keys` 发 keyserver、`gpg --export-secret-keys --armor` 导出私钥 |
 | **npm**(`@batch/worker-sdk`) | `NPM_TOKEN` | npm 建 **Automation token**(publish 权限)。注:workflow 用 `npm publish --provenance`,provenance 走 OIDC sigstore,但**鉴权仍需 `NPM_TOKEN`** |
 | **crates.io**(Rust) | `CARGO_REGISTRY_TOKEN` | crates.io 建 API token |
-| **PyPI**(Python) | 无 secret(OIDC) | 在 pypi.org 配 **[Trusted Publisher](https://docs.pypi.org/trusted-publishers/)**:repo `pinpols/file-batch-system`、workflow `sdk-python-publish.yml`、environment(可选) |
+| **PyPI**(Python) | 无 secret(OIDC) | 在 pypi.org 配 **[Trusted Publisher](https://docs.pypi.org/trusted-publishers/)**:repo `pinpols/file-batch-system`、workflow `sdk-release-validation.yml`、environment `release-publish` |
 | **Go** | 无 | tag-based,go proxy 自动,无 registry 推送 |
 
 配置命令(值自填):

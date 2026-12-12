@@ -144,6 +144,14 @@ jobs:
         uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - name: Install
         run: uv sync --locked --extra dev
+      - name: Ruff lint and format check
+        run: |
+          uv run --locked ruff check src tests
+          uv run --locked ruff format --check src tests
+      - name: Mypy type check
+        run: uv run --locked mypy src
+      - name: Run unit tests (excluding contract/)
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/capture-sdk-test.sh" python-unit -- uv run --locked pytest -v --ignore=tests/contract
       - name: Run contract runner
         run: bash "$GITHUB_WORKSPACE/scripts/ci/capture-sdk-test.sh" python-contract -- uv run --locked pytest tests/contract -v
       - name: Run shared-constants parity

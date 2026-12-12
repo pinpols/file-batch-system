@@ -7,7 +7,7 @@
 
 ## 1. 一次性:配 OIDC trusted publishing
 
-工作流 `.github/workflows/sdk-python-publish.yml` 用 [PyPI trusted publishing](https://docs.pypi.org/trusted-publishers/),**不维护 `PYPI_TOKEN` secret**,GitHub OIDC 直接换 token。
+工作流 `.github/workflows/sdk-release-validation.yml`（`publish-pypi` job）用 [PyPI trusted publishing](https://docs.pypi.org/trusted-publishers/),**不维护 `PYPI_TOKEN` secret**,GitHub OIDC 直接换 token。
 
 ### PyPI 项目页配置
 
@@ -15,7 +15,7 @@
 2. **Add a new pending publisher**:
    - Owner:`pinpols`
    - Repository name:`file-batch-system`
-   - Workflow filename:`sdk-python-publish.yml`
+   - Workflow filename:`sdk-release-validation.yml`
    - Environment name:(留空)
 3. TestPyPI 同样配一遍:`https://test.pypi.org/manage/project/batch-worker-sdk/settings/publishing/`
 
@@ -55,7 +55,7 @@ git tag sdk-python-v0.5.0a0
 git push origin sdk-python-v0.5.0a0
 ```
 
-GitHub Actions 自动跑 `sdk-python-publish.yml`:
+GitHub Actions 自动跑 `sdk-release-validation.yml`:
 1. `hatch build --clean` 出 wheel + sdist
 2. OIDC 换 PyPI token
 3. `pypa/gh-action-pypi-publish` 推 PyPI

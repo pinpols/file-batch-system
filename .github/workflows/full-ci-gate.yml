@@ -25,7 +25,7 @@ on:
       - '.editorconfig'
       - '.agents/**'
       # BYO 多语言 SDK(sdk/{python,go,rust,typescript})不进 Java reactor,由
-      # sdk-contract-parity.yml + sdk-python.yml 自验；纯 SDK 改动不触发 Java reactor + E2E。
+      # sdk-contract-parity.yml 自验；纯 SDK 改动不触发 Java reactor + E2E。
       # 注意:Java SDK 模块 batch-worker-sdk* 是 reactor 模块,不在此列(照常跑)。
       - 'sdk/**'
 

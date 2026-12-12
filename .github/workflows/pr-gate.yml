@@ -782,6 +782,55 @@ jobs:
         # 比 base 的 openapi,删端点/删必填/改类型等 ERR 级破坏即 fail。
         run: bash scripts/ci/run-gate.sh PR_OPENAPI_BREAKING "OpenAPI 破坏性变更" -- bash scripts/ci/check-openapi-breaking.sh "$GUARD_BASE"
 
+      - name: Orchestrator internal OpenAPI path drift
+        if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
+        shell: bash
+        run: |
+          check_internal_openapi_drift() {
+            python3 - <<'PY'
+          import glob, pathlib, re, sys
+          SPEC = "docs/api/orchestrator-internal.openapi.yaml"
+          CTRL_GLOB = "batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/controller/*.java"
+          def norm(p: str) -> str:
+              p = re.sub(r"\{[^}]+\}", "{}", p)
+              return p[:-1] if len(p) > 1 and p.endswith("/") else p
+          spec_paths = set()
+          in_paths = False
+          for line in pathlib.Path(SPEC).read_text().splitlines():
+              if re.match(r"^paths:\s*$", line):
+                  in_paths = True; continue
+              if in_paths and re.match(r"^\S", line):
+                  in_paths = False
+              if in_paths:
+                  m = re.match(r"^  (/\S+):\s*$", line)
+                  if m:
+                      spec_paths.add(norm(m.group(1)))
+          MAP_ANN = re.compile(r'@(?:Get|Post|Put|Delete|Patch|Request)Mapping(?:\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"\s*\))?')
+          REQ_BASE = re.compile(r'@RequestMapping\(\s*(?:value\s*=\s*)?"([^"]*)"')
+          ctrl_paths = set()
+          for f in glob.glob(CTRL_GLOB):
+              text = pathlib.Path(f).read_text()
+              cls_idx = text.find("class ")
+              head = text[:cls_idx] if cls_idx > 0 else text
+              bm = REQ_BASE.search(head)
+              base = bm.group(1) if bm else ""
+              body = text[cls_idx:] if cls_idx > 0 else text
+              for m in MAP_ANN.finditer(body):
+                  sub = m.group(1) or ""
+                  full = base.rstrip("/") + ("/" + sub.lstrip("/") if sub else "")
+                  if not full.startswith("/"):
+                      full = "/" + full
+                  ctrl_paths.add(norm(full))
+          orphans = sorted(p for p in spec_paths if p not in ctrl_paths)
+          if orphans:
+              print("DRIFT: spec paths without controller mapping:", *orphans, sep="\n  ")
+              sys.exit(1)
+          print(f"OK: all {len(spec_paths)} spec /internal paths map to a controller.")
+          PY
+          }
+          source scripts/lib/gate-result.sh
+          gate_run PR_INTERNAL_OPENAPI_DRIFT "Orchestrator 内部 OpenAPI 路径漂移" check_internal_openapi_drift
+
       - name: Biz table multi-tenant + RLS guard
         if: needs.changes.outputs.database == 'true' || needs.changes.outputs.ci == 'true'
         shell: bash
@@ -869,6 +918,16 @@ jobs:
         if: needs.changes.outputs.maven == 'true' || needs.changes.outputs.ci == 'true'
         shell: bash
         run: bash scripts/ci/run-gate.sh PR_SBOM_SYNC "SBOM 依赖快照同步" -- bash scripts/ci/check-sbom-sync.sh
+
+      - name: Dependency license review
+        if: needs.changes.outputs.maven == 'true' || needs.changes.outputs.ci == 'true'
+        shell: bash
+        env:
+          MAVEN_RESOLUTION_RETRY_ATTEMPTS: '5'
+          MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS: '20'
+          MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS: '300'
+          MAVEN_RESOLUTION_RETRY_JITTER_SECONDS: '15'
+        run: bash scripts/ci/run-gate.sh PR_DEPENDENCY_LICENSE_REVIEW "第三方依赖许可证审查" -- bash scripts/ci/check-dependency-licenses.sh
 
       - name: Trivy fs scan on supply-chain inputs
         if: steps.supply.outputs.trivy-required == 'true'

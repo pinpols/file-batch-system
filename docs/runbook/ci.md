@@ -39,7 +39,7 @@ Full CI 和手动 Staging Gate 通过 [Maven 准备工作流](../../.github/work
 
 Actions 页面以 `Backend / ...`、`SDK / ...` 和 `Platform / ...` 标识工作流用途；本文 `pr-gate` 等名称指对应的 workflow 文件标识。Ruleset 必需检查名称保持不变，E2E 分片显示测试业务范围而非历史耗时。
 
-其他独立工作流：`codeql.yml` 在 PR、main push 和每周定时运行（当前未配置手动触发）；`sdk-orchestrator-e2e.yml` 在相关 main 变更后/手动执行五语言真实 Orchestrator E2E（非 required），先构建一次 Orchestrator/Trigger 镜像并预热 BuildKit GHA 缓存，五个语言 job 仍各自启动隔离服务栈；Java、TypeScript、Rust 语言腿复用各自 Kafka，分别补测慢认领心跳、分区暂扣恢复和双成员转交，Go/Python 真实 Kafka 回归仍走现有 SDK live transport。该追加回归不进入 PR 的 live transport 步骤，实际耗时以线上结果为准；`workflow-lint.yml` 检查 workflow/action、Zizmor 配置及其 Python 工具依赖变更；`license-review.yml` 检查依赖许可变更；`strict-verify.yml` 提供手动严格校验及 PR dry-run；`sonar-gate.yml` 独立于 Full Gate，在 main Java/构建相关变更、夜间和手动场景运行，不延迟 Full Gate；`fuzzing.yml` 按其 workflow 配置单独运行。以上工作流是否 required 以仓库 Ruleset 当前配置为准，不由 workflow 文件名推断。
+其他独立工作流：`codeql.yml` 在 PR、main push 和每周定时运行（当前未配置手动触发）；`sdk-orchestrator-e2e.yml` 在相关 main 变更后/手动执行五语言真实 Orchestrator E2E（非 required），先构建一次 Orchestrator/Trigger 镜像并预热 BuildKit GHA 缓存，五个语言 job 仍各自启动隔离服务栈；Java、TypeScript、Rust 语言腿复用各自 Kafka，分别补测慢认领心跳、分区暂扣恢复和双成员转交，Go/Python 真实 Kafka 回归仍走现有 SDK live transport。该追加回归不进入 PR 的 live transport 步骤，实际耗时以线上结果为准；`workflow-lint.yml` 检查 workflow/action、Zizmor 配置及其 Python 工具依赖变更；依赖许可证检查已并入 `pr-gate.yml`（`Checks / 02 Supply Chain`）；`strict-verify.yml` 提供手动严格校验及 PR dry-run；`sonar-gate.yml` 独立于 Full Gate，在 main Java/构建相关变更、夜间和手动场景运行，不延迟 Full Gate；`fuzzing.yml` 按其 workflow 配置单独运行。以上工作流是否 required 以仓库 Ruleset 当前配置为准，不由 workflow 文件名推断。
 
 ## CI 依赖与安全扫描版本基线
 
@@ -238,7 +238,7 @@ SDK 五语言契约矩阵。
 | 模块依赖边界 | `check-dependency-boundaries.py` | 全部（run-full-regression） |
 | 编译 + 单元测试 | Maven `test` | 全部 |
 
-`orchestrator-internal-openapi-drift.yml` 另对精选的 Orchestrator 内部 API 做 spec → Controller 路径存在性检查，2026-12-04 已转硬失败（仍不是 required check）；解析支持方法级 mapping 显式路径及无参根路径。字段级 request/response schema 仍由 OpenAPI、序列化契约测试和人工复核共同维护。
+`pr-gate.yml`（`Checks / 01 Policy & Config` 的 `PR_INTERNAL_OPENAPI_DRIFT`）另对精选的 Orchestrator 内部 API 做 spec → Controller 路径存在性检查，2026-12-04 已转硬失败；解析支持方法级 mapping 显式路径及无参根路径。字段级 request/response schema 仍由 OpenAPI、序列化契约测试和人工复核共同维护。
 
 Console 认证契约勘误把 OpenAPI 中的旧 Bearer／Basic 声明改为现有运行时使用的 HttpOnly Cookie 和 SSE 票据。`check-openapi-breaking.sh` 仅在勘误前后的 OpenAPI 文件内容都精确匹配时，放行旧认证方案名称对应的 `api-security-removed` 结果。其他差异继续按默认规则检查。
 

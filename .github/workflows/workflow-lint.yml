@@ -33,7 +33,7 @@ concurrency:
 
 jobs:
   actionlint:
-    name: Validate GitHub Actions syntax
+    name: Workflow lint / actionlint
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -53,7 +53,7 @@ jobs:
           "$RUNNER_TEMP/bin/actionlint" -color -shellcheck="shellcheck -S warning"
 
   zizmor:
-    name: Audit GitHub Actions security
+    name: Workflow lint / zizmor
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # zizmor 默认行为是发现问题非零退出。Pin minor version 防上游规则突变误伤。
