@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -308,8 +309,14 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         PreparedChatClients preparedClients = prepareChatClients(request);
         ConsoleAiClients chatClients = preparedClients.clients();
         boolean hasImages = preparedClients.hasImages();
+        // 技能路由前置：将命中的专项技能与页面上下文作为检索提示，提升 RAG 相关性与 System Prompt 聚焦度。
+        ConsoleAiSkillRouter.SkillSelection skills = skillRouter.select(prompt, gateResult.category(), contextJson);
+        String pageType = request.getPageContext() == null
+                ? null
+                : request.getPageContext().getPageType();
+        String retrievalHint = buildRetrievalHint(pageType, skills);
         // RAG:检索系统自身语料,让模型基于事实作答(检索为空时退化为「仅 primer」)。
-        List<ConsoleAiKnowledgeBase.Snippet> snippets = knowledgeBase.retrieve(prompt);
+        List<ConsoleAiKnowledgeBase.Snippet> snippets = knowledgeBase.retrieve(prompt, retrievalHint);
         // L3:按租户绑定只读诊断工具(模型按需拉取实时工作流/job 状态与日志);未启用或不可用则为 null。
         ConsoleAiTools tools = resolveTools(tenantId);
         // 对象级页面上下文二次授权读取：仅对白名单对象在当前认证租户下读取实态快照，不泄露跨租户存在性。
@@ -336,7 +343,6 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                 .build();
         String promptPayload = buildPrompt(promptAssemblyContext);
         boolean toolsEnabled = tools != null;
-        ConsoleAiSkillRouter.SkillSelection skills = skillRouter.select(prompt, gateResult.category(), contextJson);
         String systemPrompt = buildSystemPrompt(snippets, toolsEnabled, skills);
         ChatRequestIdentity effectiveIdentity =
                 new ChatRequestIdentity(tenantId, identity.requestId(), identity.traceId(), sessionId);
@@ -1349,13 +1355,25 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             }
         }
         if (toolsEnabled) {
+            boolean hasAlertSkill = hasSkill(skills, ConsoleAiSkillRouter.SkillId.ALERT_CAPACITY);
+            boolean hasDqSkill = hasSkill(skills, ConsoleAiSkillRouter.SkillId.DQ_CONFIG_DRAFT);
+            boolean noSpecializedSkill = skills == null || EmptyValues.isEmpty(skills.specializedSkills());
             builder.append("""
 
           你可以调用只读工具拉取实时系统状态:getWorkflowRunProgress(查工作流运行节点状态/阻塞与关联作业)、getJobInstance(查实例状态/失败分类)、getJobExecutionLogs(查执行日志)、listRecentFailedJobInstances(列近期失败实例)、diagnoseJobInstance(查指定实例的分区/任务/Outbox/Worker 诊断)、getClusterDiagnostics(查集群健康:ShedLock 租约/worker 一致性/outbox 健康/终态遗留子项)、getOpenAlerts(列当前未决 OPEN 告警)、getRecentAlerts(列近期告警,不限状态)、searchByTraceId(按 traceId 聚合查询全链路快照)、getBatchDayAndQueueSnapshot(查近期批次日窗口状态与各队列 WAITING/READY/RUNNING 分布)。
           当用户问某个具体 job 实例为什么失败、或提到实例 id、或问「最近有哪些失败」时，先调用查询工具拿到真实数据再据此回答;当用户给出具体 traceId 时，先调用 searchByTraceId 拉取全链路快照;当用户问「日批没跑完/排队等待/批次日窗口/队列并发/任务卡住」时，先调用 getBatchDayAndQueueSnapshot 与 getClusterDiagnostics 获取真实窗口、队列与集群证据再作答。都不要凭空臆测;工具只在当前租户内只读查询,实例不存在就如实说明。你只给受控处置建议,绝不代执行、不写库。
+          排障类回答请保持简洁结构:先给「一句话结论」，再列「实时证据（带真实 ID/状态）」，最后给「受控处置步骤（指明对应控制台页面）」，避免泛泛铺垫。
+          """);
+            if (hasAlertSkill || noSpecializedSkill) {
+                builder.append("""
           告警分诊:用户问「现在有哪些告警/该先处理哪个/告警态势/要不要升级」时,先调用 getOpenAlerts(必要时 getRecentAlerts)拿真实告警,再按 severity(CRITICAL>ERROR>WARN>INFO)与影响排序分诊、对同类反复告警按 occurrenceCount 去重归并、一句话概括态势并给处置/是否升级的建议。你只给建议,ack/silence/close 由人在控制台操作,不代执行。
+          """);
+            }
+            if (hasDqSkill) {
+                builder.append("""
           DQ 规则草稿:用户要为某表/某业务生成数据质量(对账)规则时,依据知识库里的 ruleType/expression/threshold 规范,输出**草稿建议**(JSON/文本),明确标注为草稿、需人工复核后在控制台保存;你没有也不会调用任何创建/写入规则的能力。
           """);
+            }
         }
         if (snippets.isEmpty()) {
             builder.append("\n本次未检索到额外知识库片段。请依据上述领域技能规范、实时工具数据与上下文作答;若需具体事实而无法确认，明确说明并指向对应控制台页面或运维文档，不要编造。\n");
@@ -1372,6 +1390,27 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             budget -= block.length();
         }
         return builder.toString();
+    }
+
+    private static boolean hasSkill(ConsoleAiSkillRouter.SkillSelection skills, ConsoleAiSkillRouter.SkillId target) {
+        if (skills == null || EmptyValues.isEmpty(skills.specializedSkills())) {
+            return false;
+        }
+        return skills.specializedSkills().stream().anyMatch(loaded -> loaded.id() == target);
+    }
+
+    private static String buildRetrievalHint(String pageType, ConsoleAiSkillRouter.SkillSelection skills) {
+        StringBuilder hint = new StringBuilder();
+        if (EmptyValues.hasText(pageType)) {
+            hint.append(pageType).append(' ');
+        }
+        if (skills != null && !EmptyValues.isEmpty(skills.specializedSkills())) {
+            for (ConsoleAiSkillRouter.LoadedSkill skill : skills.specializedSkills()) {
+                hint.append(skill.id().name().toLowerCase(Locale.ROOT).replace('_', ' '))
+                        .append(' ');
+            }
+        }
+        return hint.toString().trim();
     }
 
     private String appendCitations(String answer, List<ConsoleAiKnowledgeBase.Snippet> snippets) {
