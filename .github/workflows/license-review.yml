@@ -40,4 +40,10 @@ jobs:
         with:
           persist-credentials: false
       - name: License compliance
+        env:
+          # Maven Central 限流/网络抖动时按依赖解析失败重试，避免把基础设施问题误报成许可证违规。
+          MAVEN_RESOLUTION_RETRY_ATTEMPTS: '5'
+          MAVEN_RESOLUTION_RETRY_BACKOFF_SECONDS: '20'
+          MAVEN_RESOLUTION_RETRY_BUDGET_SECONDS: '300'
+          MAVEN_RESOLUTION_RETRY_JITTER_SECONDS: '15'
         run: bash scripts/ci/run-gate.sh DEPENDENCY_LICENSE_REVIEW "第三方依赖许可证审查" -- bash scripts/ci/check-dependency-licenses.sh

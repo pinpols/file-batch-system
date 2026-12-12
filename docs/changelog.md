@@ -1,5 +1,10 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-12 许可证门禁区分瞬态依赖解析失败
+
+- `check-dependency-licenses.sh` 改走 `run-maven-with-resolution-retry.sh`，Maven Central 429/网络抖动按依赖解析失败重试；重试耗尽时明确提示“未进入许可证扫描、不视为许可证违规”，真实构建失败与红线许可证命中仍按原逻辑阻断。
+- Maven 重试包装同时覆盖 `[FATAL]` 父 POM 解析失败，并新增 429 回归；许可证检查在 PR Gate 中使用 5 次重试、20s 起步退避和 300s 预算。
+
 ## 2026-12-12 Kafka 客户端配置与 WAIT 探测
 
 - [ADR-028](architecture/adr/ADR-028-sensor-wait-node.md) 补充逐节点截止时间校验与 Kafka 物理主题授权。图校验和运行时按租户检查授权，迟到命中执行既定超时动作。
