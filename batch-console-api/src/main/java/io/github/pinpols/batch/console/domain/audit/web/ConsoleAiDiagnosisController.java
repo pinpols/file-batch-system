@@ -61,8 +61,11 @@ public class ConsoleAiDiagnosisController {
             @RequestParam(value = "rankingRequested", defaultValue = "false") boolean rankingRequested) {
         ActorContext actor = resolveActorContext();
         if (actor == null) {
-            return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(
-                    DiagnosisOutcome.unavailable(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE)));
+            DiagnosisOutcome unavailableOutcome =
+                    DiagnosisOutcome.unavailable(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE);
+            ConsoleAiDiagnosisHarnessResponse unavailableResponse =
+                    ConsoleAiDiagnosisHarnessResponse.fromOutcome(unavailableOutcome);
+            return responseFactory.success(unavailableResponse);
         }
         String resolvedTenantId = tenantIdResolver.resolveTenant(tenantId);
         DiagnosisScenario resolvedScenario = scenario == null ? DiagnosisScenario.JOB_FAILED : scenario;

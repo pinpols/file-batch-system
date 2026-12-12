@@ -294,18 +294,14 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
             facts.addUnavailable(
                     DiagnosisFactCodes.FAILED_TASK_COUNT, FactAvailability.NOT_COLLECTED, SOURCE_CLUSTER_DIAGNOSTIC);
         } else {
+            long readyCount = sumStatusCounts(taskCounts, Set.of("READY"));
+            long runningCount = sumStatusCounts(taskCounts, Set.of("RUNNING"));
+            long failedCount = sumStatusCounts(taskCounts, FAILED_TASK_STATUSES);
+            facts.addKnown(DiagnosisFactCodes.READY_TASK_COUNT, String.valueOf(readyCount), SOURCE_CLUSTER_DIAGNOSTIC);
             facts.addKnown(
-                    DiagnosisFactCodes.READY_TASK_COUNT,
-                    String.valueOf(sumStatusCounts(taskCounts, Set.of("READY"))),
-                    SOURCE_CLUSTER_DIAGNOSTIC);
+                    DiagnosisFactCodes.RUNNING_TASK_COUNT, String.valueOf(runningCount), SOURCE_CLUSTER_DIAGNOSTIC);
             facts.addKnown(
-                    DiagnosisFactCodes.RUNNING_TASK_COUNT,
-                    String.valueOf(sumStatusCounts(taskCounts, Set.of("RUNNING"))),
-                    SOURCE_CLUSTER_DIAGNOSTIC);
-            facts.addKnown(
-                    DiagnosisFactCodes.FAILED_TASK_COUNT,
-                    String.valueOf(sumStatusCounts(taskCounts, FAILED_TASK_STATUSES)),
-                    SOURCE_CLUSTER_DIAGNOSTIC);
+                    DiagnosisFactCodes.FAILED_TASK_COUNT, String.valueOf(failedCount), SOURCE_CLUSTER_DIAGNOSTIC);
         }
 
         if (clusterDiag.findings() == null) {
