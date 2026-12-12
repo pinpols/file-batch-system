@@ -34,6 +34,7 @@ public class ProcessStagingStartupAuditContributor implements WorkerStartupAudit
         int retentionHours = Math.max(1, properties.getRetentionHours());
         int reportedBatchSize = Math.max(ProcessStagingOrphanCleaner.MIN_BATCH_SIZE, properties.getBatchSize());
         details.put("cleanupEnabled", properties.isEnabled());
+        details.put("partitionMaintenanceEnabled", properties.isPartitionMaintenanceEnabled());
         details.put("deletionEnabled", properties.isDeletionEnabled());
         details.put("retentionHours", retentionHours);
         details.put("batchSize", reportedBatchSize);

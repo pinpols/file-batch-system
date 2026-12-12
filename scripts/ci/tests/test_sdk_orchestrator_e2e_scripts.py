@@ -140,6 +140,7 @@ class SdkOrchestratorE2eScriptsTest(unittest.TestCase):
             local_sql_dir.mkdir(parents=True)
             (sql_dir / "create_biz_tables.sql").write_text("SELECT 1;\n", encoding="utf-8")
             (sql_dir / "rls-phase-a.sql").write_text("SELECT 1;\n", encoding="utf-8")
+            (sql_dir / "add-future-process-staging-partitions.sql").write_text("SELECT 1;\n", encoding="utf-8")
             (local_sql_dir / "ensure-business-database.sql").write_text("SELECT 1;\n", encoding="utf-8")
             (fixture_root / ".env").write_text("", encoding="utf-8")
 
@@ -188,6 +189,13 @@ class SdkOrchestratorE2eScriptsTest(unittest.TestCase):
                 if "psql" in command and "-d batch_business" in command
             )
             self.assertLess(create_business_db_index, apply_business_ddl_index)
+            # PG-R5：RLS 之后由 owner 侧预建 process_staging 日分区。
+            partition_index = next(
+                index
+                for index, command in enumerate(commands)
+                if "psql" in command and "days_ahead=30" in command and "writer_role=batch_business_writer" in command
+            )
+            self.assertLess(apply_business_ddl_index, partition_index)
 
     def test_typescript_dependency_failure_is_logged_and_propagated(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

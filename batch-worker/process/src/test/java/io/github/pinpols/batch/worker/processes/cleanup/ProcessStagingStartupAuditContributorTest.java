@@ -40,6 +40,7 @@ class ProcessStagingStartupAuditContributorTest {
 
         assertThat(result.healthy()).isFalse();
         assertThat(result.details()).containsEntry("orphanRowsPastRetention", 3L);
+        assertThat(result.details()).containsEntry("partitionMaintenanceEnabled", true);
         assertThat(result.details()).containsEntry("deletionEnabled", false);
     }
 }

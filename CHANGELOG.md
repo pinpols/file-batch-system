@@ -8,7 +8,11 @@
 
 ## [Unreleased]
 
+### Fixed
+- PG-R5 分区维护避免锁住热分区：owner 侧脚本 `add-future-process-staging-partitions.sql` 与应用侧 `createDailyPartition` 对已合规（ENABLE + FORCE RLS、strict policy、无 transition policy）的日分区只读校验后跳过，不再每次 `ALTER TABLE` / `DROP|CREATE POLICY` 申请 `ACCESS EXCLUSIVE` 锁；两处均设 `lock_timeout`（脚本默认 `5s` 可调），锁冲突时快速失败并由下一轮重试。本地业务库 bootstrap（`scripts/lib/business-db-bootstrap.sh`）在 RLS 之后以 owner 预建 30 天日分区（`BIZ_PROCESS_STAGING_DAYS_AHEAD` 可调），本地 worker-process 以受限 `batch_business_writer` 运行时不再每轮 WARN、数据不再全部落入 DEFAULT。真实 PostgreSQL 回归覆盖合规跳过、并发写锁不阻塞、transition 修复与锁超时快速失败。
+
 ### Added
+- PG-R5 `batch.process_staging` 分区维护：新增 owner 侧幂等脚本 `scripts/db/business/add-future-process-staging-partitions.sql`（按日预建、启用 strict RLS、失败非零退出、DEFAULT 冲突不自动迁移）与受限角色只读复核脚本 `check-process-staging-partition-privileges.sql`；新增 `batch.worker.process.staging-cleanup.partition-maintenance-enabled`（默认 `true`，受限业务角色部署设 `false`），同步 Compose/Helm 透传、启动审计与分区运维手册。本地一次性 PostgreSQL 17 容器验证幂等、DEFAULT 冲突回滚与 writer 复核，目标托管 PG 调度与账号复核待执行；见[演练记录](docs/verifications/process-staging-partition-owner-drill-2026-12-12.md)。
 - 控制台 AI 新增会话分享与技能路由：本人有效会话可生成默认 7 天、最长 30 天的只读分享链接（不超过会话过期时间），按租户隔离读取分享快照并支持撤销；新增内置技能文档路由与 `GET /api/console/ai/knowledge/{source}` 知识库文档读取，同步更新 OpenAPI 与协议文档。
 - 后端「编码指南 `AGENTS.md` ↔ 审查 Skill ↔ 本地钩子 `.githooks/` ↔ CI 门禁」三层防线对齐：将此前仅挂本地或未接入 CI 的 4 项静态门禁（`check-comment-language.py`、`check-java-fqn-diff.py`、`check-sdk-config-env-parity.py`、`check-slo-sli-catalog.py`）双向接入 `pr-gate.yml` 与 `full-ci-gate.yml`（同时为 `check-java-fqn-diff.py` 补齐 `--staged` / `--base-ref` 模式与单测）；在 `scripts/local/pre-commit-checks.sh` 按变更域前移 13 项秒级静态门禁；清理 `scripts/local/pre-push-sdk-checks.sh` 与 `pre-commit` 的全部 9 项重叠检查（配置/Helm/功能开关/配置登记表/`.env`/环境变量/SDK 配置一致性/ShellCheck/Java FQN）并为 4 项 Java 扫描补齐 `CHANGED_JAVA` 门控，实现 `pre-commit` 与 `pre-push` 零重叠；同步更新 `AGENTS.md`、`.githooks/README.md`、`ci-governance`/`code-review-and-gates` Skill、`docs/runbook/ci.md` 与 `scripts/ci/README.md`。
 - 控制台 AI 对已存在的本人会话支持常用追问短句，沿用现有内容安全与租户隔离规则。

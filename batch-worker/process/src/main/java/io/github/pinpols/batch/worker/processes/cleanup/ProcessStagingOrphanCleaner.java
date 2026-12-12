@@ -131,6 +131,10 @@ public class ProcessStagingOrphanCleaner {
      * <p>包级可见,供单测直接调用。
      */
     void maintainPartitions() {
+        if (!properties.isPartitionMaintenanceEnabled()) {
+            log.debug("process staging partition maintenance disabled; expecting owner-side scheduled DDL");
+            return;
+        }
         int preCreateDays = Math.max(0, properties.getPreCreateDays());
         LocalDate today = LocalDate.ofInstant(BatchDateTimeSupport.utcNow(), ZoneOffset.UTC);
 

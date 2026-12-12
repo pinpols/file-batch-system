@@ -145,18 +145,77 @@
 
     <!--
       天级 RANGE 子分区创建与严格租户策略在同一个 DO 事务内完成。父表访问策略不会保护直接命名访问的叶子,
-      因此新建/已存在的叶子都要 ENABLE + FORCE RLS 并应用 strict policy。
+      因此新建叶子、以及 RLS/strict policy 不合规的已存在叶子要 ENABLE + FORCE RLS 并应用 strict policy。
+      已合规的叶子直接返回：ALTER TABLE / DROP|CREATE POLICY 都需要 ACCESS EXCLUSIVE 锁，
+      每轮对正在写入的当天分区重建策略会阻塞写入（PG-R5 复核）。lock_timeout 让锁冲突快速失败，由下一轮重试。
       分区名和 UTC 日期由调度器从 LocalDate 派生;边界通过 format(%L) 作为 DDL 字面量,父表索引由 PG 自动附加。
     -->
     <update id="createDailyPartition">
         DO $partition$
+        DECLARE
+          child_oid OID := to_regclass(format('batch.%I', '${partitionName}'));
+          expected_bound TEXT := format(
+            'FOR VALUES FROM (%L) TO (%L)', '${fromTs}', '${toTs}');
         BEGIN
-          EXECUTE format(
-            'CREATE TABLE IF NOT EXISTS batch.%I PARTITION OF batch.process_staging '
-                || 'FOR VALUES FROM (%L) TO (%L)',
-            '${partitionName}',
-            '${fromTs}',
-            '${toTs}');
+          PERFORM set_config('TimeZone', 'UTC', true);
+          PERFORM set_config('lock_timeout', '5s', true);
+          IF child_oid IS NULL THEN
+            EXECUTE format(
+              'CREATE TABLE IF NOT EXISTS batch.%I PARTITION OF batch.process_staging '
+                  || 'FOR VALUES FROM (%L) TO (%L)',
+              '${partitionName}',
+              '${fromTs}',
+              '${toTs}');
+          ELSE
+            IF NOT EXISTS (
+                    SELECT 1
+                      FROM pg_inherits i
+                     WHERE i.inhrelid = child_oid
+                       AND i.inhparent = 'batch.process_staging'::regclass) THEN
+              RAISE EXCEPTION
+                '同名表 batch.% 已存在但不是 batch.process_staging 的分区；需人工处置，脚本不自动 ATTACH',
+                '${partitionName}';
+            END IF;
+            IF NOT EXISTS (
+                    SELECT 1
+                      FROM pg_class c
+                     WHERE c.oid = child_oid
+                       AND (pg_get_expr(c.relpartbound, c.oid) = expected_bound
+                            OR pg_get_expr(c.relpartbound, c.oid) LIKE '%MINVALUE%'
+                            OR pg_get_expr(c.relpartbound, c.oid) LIKE '%MAXVALUE%')) THEN
+              RAISE EXCEPTION
+                '分区边界不匹配：batch.% 期望 %，实际对象被其他日期范围占用',
+                '${partitionName}', expected_bound;
+            END IF;
+            IF EXISTS (
+                    SELECT 1
+                      FROM pg_class c
+                     WHERE c.oid = child_oid
+                       AND c.relrowsecurity
+                       AND c.relforcerowsecurity)
+                  AND EXISTS (
+                    SELECT 1
+                      FROM pg_policy p
+                     WHERE p.polrelid = child_oid
+                       AND p.polname = 'tenant_isolation_strict'
+                       AND p.polcmd = '*'
+                       AND p.polpermissive
+                       AND p.polroles = ARRAY[0::oid]
+                       AND position('app.tenant_id' IN pg_get_expr(p.polqual, p.polrelid)) > 0
+                       AND position('app.process_staging_generation_id' IN pg_get_expr(p.polqual, p.polrelid)) > 0
+                       AND position('app.tenant_id' IN pg_get_expr(p.polwithcheck, p.polrelid)) > 0
+                       AND position('app.process_staging_generation_id' IN pg_get_expr(p.polwithcheck, p.polrelid)) > 0
+                       AND position(' or ' IN lower(pg_get_expr(p.polqual, p.polrelid))) = 0
+                       AND position(' or ' IN lower(pg_get_expr(p.polwithcheck, p.polrelid))) = 0
+                       AND pg_get_expr(p.polqual, p.polrelid) = pg_get_expr(p.polwithcheck, p.polrelid))
+                  AND NOT EXISTS (
+                    SELECT 1
+                      FROM pg_policy p
+                     WHERE p.polrelid = child_oid
+                       AND p.polname = 'tenant_isolation_transition') THEN
+              RETURN;
+            END IF;
+          END IF;
           EXECUTE format('ALTER TABLE batch.%I ENABLE ROW LEVEL SECURITY', '${partitionName}');
           EXECUTE format('ALTER TABLE batch.%I FORCE ROW LEVEL SECURITY', '${partitionName}');
           EXECUTE format(

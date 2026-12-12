@@ -2,8 +2,12 @@ package io.github.pinpols.batch.worker.processes.cleanup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -640,6 +644,113 @@ class ProcessStagingMapperIntegrationTest {
         List<String> selectedTargetTableValues =
                 jdbcTemplate.queryForList(selectBatchProcessStagingP20261016SqlValue27, String.class);
         assertThat(selectedTargetTableValues).containsExactly("own-update", "target", "target");
+    }
+
+    @Test
+    @DisplayName("同名分区实际覆盖其他日期时拒绝维护且不修改策略")
+    void shouldRejectWrongDailyBoundsBeforeChangingPolicy() {
+        createDetachedDailyPartition();
+        Long before = strictPolicyOid();
+        assertThatThrownBy(() -> mapper.createDailyPartition(
+                        "process_staging_p20261016", "2026-10-17 00:00:00+00", "2026-10-18 00:00:00+00"))
+                .rootCause()
+                .hasMessageContaining("分区边界");
+        Long after = strictPolicyOid();
+        assertThat(after).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("含租户和代际字段但额外放行的策略必须修复")
+    void shouldRepairPermissiveStrictPredicate() {
+        createDetachedDailyPartition();
+        final String weakenPolicy = """
+        ALTER POLICY tenant_isolation_strict ON batch.process_staging_p20261016
+        USING ((tenant_id = current_setting('app.tenant_id', true)
+          AND staging_generation_id::text = current_setting('app.process_staging_generation_id', true)) OR true)
+        """;
+        jdbcTemplate.execute(weakenPolicy);
+        maintainDetachedDailyPartition();
+        final String predicateSql = """
+        select qual = with_check from pg_policies
+        where schemaname = 'batch' and tablename = 'process_staging_p20261016'
+          and policyname = 'tenant_isolation_strict'
+        """;
+        Boolean restored = jdbcTemplate.queryForObject(predicateSql, Boolean.class);
+        assertThat(restored).isTrue();
+    }
+
+    @Test
+    @DisplayName("已合规叶子再次维护时不重建策略，并发写事务持锁也不被阻塞")
+    void shouldSkipPolicyRebuildForCompliantPartitionWithoutWaitingForWriterLocks() throws Exception {
+        createDetachedDailyPartition();
+        Long policyOidBefore = strictPolicyOid();
+
+        try (Connection writer = dataSource.getConnection()) {
+            writer.setAutoCommit(false);
+            try (Statement statement = writer.createStatement()) {
+                statement.execute("LOCK TABLE batch.process_staging_p20261016 IN ROW EXCLUSIVE MODE");
+            }
+            assertTimeoutPreemptively(Duration.ofSeconds(3), this::maintainDetachedDailyPartition);
+            writer.rollback();
+        }
+
+        assertThat(strictPolicyOid()).isEqualTo(policyOidBefore);
+    }
+
+    @Test
+    @DisplayName("transition 策略叶子被修复为 strict；修复时遇写锁按 lock_timeout 快速失败")
+    void shouldRepairNonCompliantPartitionAndFailFastWhenLocked() throws Exception {
+        createDetachedDailyPartition();
+        final String downgradeSql = """
+        DROP POLICY tenant_isolation_strict ON batch.process_staging_p20261016;
+        CREATE POLICY tenant_isolation_transition ON batch.process_staging_p20261016
+          AS PERMISSIVE FOR ALL TO PUBLIC USING (true) WITH CHECK (true)
+        """;
+        jdbcTemplate.execute(downgradeSql);
+
+        try (Connection writer = dataSource.getConnection()) {
+            writer.setAutoCommit(false);
+            try (Statement statement = writer.createStatement()) {
+                statement.execute("LOCK TABLE batch.process_staging_p20261016 IN ROW EXCLUSIVE MODE");
+            }
+            assertTimeoutPreemptively(
+                    Duration.ofSeconds(10),
+                    () -> assertThatThrownBy(this::maintainDetachedDailyPartition)
+                            .rootCause()
+                            .isInstanceOfSatisfying(
+                                    SQLException.class,
+                                    error -> assertThat(error.getSQLState()).isEqualTo("55P03")));
+            writer.rollback();
+        }
+
+        maintainDetachedDailyPartition();
+        final String policyNamesSql = """
+        select string_agg(polname, ',' order by polname) from pg_policy
+        where polrelid = 'batch.process_staging_p20261016'::regclass
+        """;
+        String policyNames = jdbcTemplate.queryForObject(policyNamesSql, String.class);
+        assertThat(policyNames).isEqualTo("tenant_isolation_strict");
+    }
+
+    private void createDetachedDailyPartition() {
+        final String detachSql = """
+        ALTER TABLE batch.process_staging DETACH PARTITION batch.process_staging_current
+        """;
+        jdbcTemplate.execute(detachSql);
+        maintainDetachedDailyPartition();
+    }
+
+    private void maintainDetachedDailyPartition() {
+        mapper.createDailyPartition("process_staging_p20261016", "2026-10-16 00:00:00+00", "2026-10-17 00:00:00+00");
+    }
+
+    private Long strictPolicyOid() {
+        final String policyOidSql = """
+        select oid::bigint from pg_policy
+        where polrelid = 'batch.process_staging_p20261016'::regclass
+          and polname = 'tenant_isolation_strict'
+        """;
+        return jdbcTemplate.queryForObject(policyOidSql, Long.class);
     }
 
     @AfterEach

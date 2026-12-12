@@ -61,10 +61,79 @@ V172/V173 建立的初始分区窗口并不证明未来分区会自动创建。�
 
 具体生产自动化方案应作为独立变更评估，优先复用 Flyway/受控 DBA 变更机制，并补充权限最小化、幂等执行、审计、告警和故障恢复测试。本手册不提供未经验证的定时 SQL。
 
+## process_staging 日分区（业务库）
+
+`batch.process_staging` 按 `staged_at` 的 UTC 天分区，并保留 `batch.process_staging_default` 兜底。该表在业务库，与平台库 Flyway 分区完全独立。
+
+### 两种维护方式
+
+| 部署方式 | 应用侧 | owner 侧 | 适用 |
+|---|---|---|---|
+| 业务账号即父表 owner | `partition-maintenance-enabled=true`（默认），每 15 分钟预建 `[今天, 今天+pre-create-days]` | 可选兜底 | 本地/单库联调；角色未拆分 |
+| 仅 DML 受限业务角色 | `partition-maintenance-enabled=false` | 必须按日运行 owner 脚本 | 生产最小权限 |
+
+分区 DDL 要求执行账号是父表属主；仅授予 schema `CREATE` 仍会报 `42501 must be owner of table process_staging`。受限角色下应用侧若继续尝试 DDL，只会每轮记录失败 `WARN`，写入则静默落 DEFAULT，必须关闭并改由 owner 侧维护。证据见[PG-R5 演练记录](../verifications/process-staging-partition-owner-drill-2026-12-12.md)。
+
+### owner 侧按日维护
+
+脚本必须由执行过 `rls-phase-a.sql` 中 `ALTER DEFAULT PRIVILEGES` 的同一 owner 角色运行；换角色执行会导致新分区不自动获得 writer DML。
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -d batch_business \
+  -v days_ahead=7 -v writer_role=batch_business_writer \
+  -f scripts/db/business/add-future-process-staging-partitions.sql
+```
+
+- `days_ahead` 默认 7，必须覆盖最长停机窗口；脚本创建 `[今天, 今天+days_ahead]` 的日分区，并逐分区启用/强制 strict RLS。
+- 幂等：已存在且 RLS/FORCE/strict policy 均合规的分区只做只读校验，不执行 ALTER/POLICY，避免对正在写入的热分区申请 `ACCESS EXCLUSIVE` 锁；只修正新建或不合规的分区，结束时输出 `created / repaired / unchanged` 计数。
+- 锁等待：脚本设 `lock_timeout`（默认 `5s`，`-v lock_timeout=…` 可调）。建新分区需要父表与 DEFAULT 分区的排他锁，遇长事务时快速非零退出并提示“锁等待超时”，由调度重试，不会排队阻塞后续读写。应用侧 `createDailyPartition` 采用同样的“合规即跳过 + 5s lock_timeout”。
+- 失败非零退出：任一目标日 DDL 或 writer DML 校验失败，本轮已建分区整体回滚；cron/告警必须检查退出码。
+- `process_staging_default` 已包含目标日数据时，attach 报 `default partition ... would be violated by some row`。脚本不自动 `DETACH`/迁移数据，按本文 DEFAULT 处置边界另走受控变更。
+
+cron 示例（执行主体和凭据由部署方注入；不得把密码写入仓库或 `/etc/crontab`）：
+
+```cron
+15 0 * * * /usr/bin/flock -n /var/lock/process-staging-partition.lock \
+  /usr/bin/psql "$BATCH_BUSINESS_DB_URL" -X -v ON_ERROR_STOP=1 \
+  -v days_ahead=7 -v writer_role=batch_business_writer \
+  -f /opt/batch/scripts/db/business/add-future-process-staging-partitions.sql
+```
+
+### 切换为受限业务角色前
+
+1. 安装并至少成功执行一次 owner 侧日分区维护，确认覆盖窗口大于最长停机时间。
+2. 将 PROCESS 的 `BATCH_WORKER_PROCESS_STAGING_CLEANUP_PARTITION_MAINTENANCE_ENABLED` 设为 `false`（Helm 对应 `workerProcess.stagingCleanup.partitionMaintenanceEnabled=false`）。
+3. 以切换后的实际业务账号执行只读复核，任何一项不满足都不得切流量：
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -U "$BATCH_BUSINESS_DB_USERNAME" -d batch_business \
+  -v days_ahead=7 \
+  -f scripts/db/business/check-process-staging-partition-privileges.sql
+```
+
+复核项包括：非超级用户/非 BYPASSRLS、非父表属主且不是属主成员、无 schema `CREATE`、父表/DEFAULT/日分区 DML、父表与日分区 RLS + FORCE + strict policy、覆盖窗口内日分区齐全。
+
+### 巡检
+
+以 owner 只读检查 DEFAULT 是否持续增长；DEFAULT 有行不必然故障，先核对目标日分区是否存在及行的时间范围：
+
+```sql
+SELECT tableoid::regclass AS landed_partition, count(*), min(staged_at), max(staged_at)
+  FROM batch.process_staging
+ WHERE staged_at >= date_trunc('day', now() AT TIME ZONE 'UTC')
+ GROUP BY 1
+ ORDER BY 1;
+```
+
+覆盖窗口内出现 `process_staging_default` 行，或日分区缺失，按本文 DEFAULT 处置边界保存证据并升级；不要直接 `DETACH` 或手工搬行。
+
 ## 相关文件
 
 - [数据库迁移安全技能](../../.agents/skills/database-migration-safety/SKILL.md)
 - [分区迁移演练脚本说明](../../scripts/db/partition-migration/README.md)
+- [process_staging owner 侧分区维护](../../scripts/db/business/add-future-process-staging-partitions.sql)
+- [process_staging 受限角色只读复核](../../scripts/db/business/check-process-staging-partition-privileges.sql)
+- [PG-R5 分区创建受限角色演练](../verifications/process-staging-partition-owner-drill-2026-12-12.md)
 - [`V172` outbox 分区迁移](../../db/migration/V172__outbox_event_monthly_partition.sql)
 - [`V173` job instance 分区迁移](../../db/migration/V173__job_instance_monthly_partition.sql)
 - [数据库备份与恢复手册](./backup-and-pitr.md)

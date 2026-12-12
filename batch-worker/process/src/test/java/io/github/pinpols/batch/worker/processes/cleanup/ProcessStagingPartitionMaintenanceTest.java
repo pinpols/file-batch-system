@@ -58,6 +58,22 @@ class ProcessStagingPartitionMaintenanceTest {
     }
 
     @Test
+    @DisplayName("受限业务角色部署关闭分区维护后不再尝试应用侧 DDL")
+    void shouldSkipPartitionDdlWhenMaintenanceDisabled() {
+        properties.setPartitionMaintenanceEnabled(false);
+
+        cleaner.maintainPartitions();
+
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
+    @DisplayName("分区维护默认开启，保持 owner 账号部署行为不变")
+    void shouldEnablePartitionMaintenanceByDefault() {
+        assertThat(properties.isPartitionMaintenanceEnabled()).isTrue();
+    }
+
+    @Test
     @DisplayName("过期分区不因 deletion-enabled 被直接 DROP")
     void shouldNeverDropPartitionsFromCalendarAgeAlone() {
         properties.setPreCreateDays(0);
