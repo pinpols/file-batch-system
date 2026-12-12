@@ -61,6 +61,42 @@
 | **BE-AI-REV-8** | P3 | AI 配置属性完整暴露与文档化：`domainKeywords`、`blockedKeywords`、分享 TTL 等进入 `application.yml`/配置治理登记，列出默认值、范围与变更影响 | ✅ 已完成（2026-12-12） | 已在 `batch-console-api/src/main/resources/application.yml` 显式暴露 `batch.console.ai.share.*` 及 `domain-keywords`/`blocked-keywords` 覆写说明 |
 | **BE-AI-REV-9** | P3 | 技能路由可观测：审计/调试响应可选返回 `skillId`、命中原因与版本，不进入普通聊天正文 | ❌ 不做 | 2026-12-12 复核结论：仅 7 个内置静态技能，不改审计库表与 API 契约；排障需要时后端打日志即可 |
 
+### AI 安全与故障隔离前置项
+
+详见[安全复核与数据分级](console-ai-diagnostic-harness-2026-12-12.md#45-安全复核与数据分级)和[故障隔离与独立出数](console-ai-diagnostic-harness-2026-12-12.md#46-故障隔离与独立出数p0)。下列编号是交付验收清单，关联项共用实现和证据，不重复立项。先完成 P0 边界验证，P1 出域与审计要求须在真实模型试点前完成。
+
+| 编号 | 优先级 | 状态 | 责任范围与验收要求 |
+|---|---|---|---|
+| AI-SEC-01 | P0 | 待验 | Console 工具与原接口逐项比较权限，覆盖 AUDITOR 和 ADMIN 的诊断差异，关联 H01 |
+| AI-SEC-02 | P0 | 待验 | 业务服务按当前身份、单租户、对象和字段授权，跨租户及同租户越权均拒绝，关联 REV-5 |
+| AI-SEC-03 | P0 | 待做 | 业务域维护 L0–L4 字段白名单，未知字段拒绝，敏感行与机密不入模 |
+| AI-SEC-04 | P0 | 待做 | 输入脱敏和出站请求检查，覆盖日志、追问及动态证据，拒绝后零调用，关联 REV-1 |
+| AI-SEC-05 | P0 | 待做 | 后端与前端校验完整结果，逐帧验证 SSE、错误和取消路径无敏感内容，关联 H03 |
+| AI-SEC-06 | P0 | 待做 | 会话历史重验当前权限，降权、切租户及旧消息来源不明时不回显，关联 REV-6 |
+| AI-SEC-07 | P0 | 待做 | 分享接收者按自身权限读取，撤销和过期立即失效，关联 REV-2 |
+| AI-SEC-08 | P0 | 待验 | 异步上下文缺失时拒绝，缓存按租户、主体、权限版本和对象隔离，验证并发与撤权 |
+| AI-SEC-09 | P0 | 待验 | 附件、知识检索与向量化分别核实归属、索引范围和外发策略 |
+| AI-SEC-10 | P0 | 待做 | 测试维护者建设双租户、多角色安全回归，按 §4.5 逐通道留证，关联 H02 |
+| AI-SEC-11 | P1 | 待验 | 审计与运维核对出域记录、最小留存与删除，禁止审计正文二次泄露 |
+| AI-SEC-12 | P1 | 待验 | 平台核对供应商数据处理、留存、区域、出口白名单及备用路径，未批准禁止转发 |
+| AI-REL-01 | P0 | 待做 | 调度、Console 与报表维护者验证关闭 AI 后启动、运行、诊断、分析及出数独立可用，明确 ADR-045 启动条件 |
+| AI-REL-02 | P0 | 待做 | 平台限制 AI 并发和资源占用，验证慢调用、饱和与熔断不阻塞业务，关联 H03 |
+| AI-REL-03 | P0 | 待做 | 测试、值班与交付负责人按 §4.6 对照报表、文件、回执及 SLO，关闭解释并演练恢复，关联 H04 |
+
+### 诊断 Harness 交付顺序
+
+[诊断方案与模块选型](console-ai-diagnostic-harness-2026-12-12.md) 为待评审草案。先验证不依赖模型的诊断，再决定是否启用解释。H 编号沿用方案批次，既有 BE-AI-REV 项不重复计数。
+
+| 批次 | 优先级 | 当前状态 | 下一步及退出条件 |
+|---|---|---|---|
+| AI-H01 | P0 | 待做 | 对齐深度诊断与工具的角色、租户及对象权限，完成失败/卡住事实投影与反例测试 |
+| AI-H02 | P0 | 待做 | 固定证据契约和依赖边界，建成 46 例首批回归与模板基准 |
+| AI-H03 | P1 | 待做 | 配对前端先展示事实，模型解释默认关，校验后展示并验证降级 |
+| AI-H04 | P1 | 待授权样本与预算 | 盲评、并发对照、成本核对和回退演练后决定是否启用 |
+| AI-H05 | P2 | 待前序评审 | 工作流、文件与 DQ 补足 60 例，后续场景按收益分别决策 |
+
+配对前端以[前端诊断验收矩阵](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md#ai-诊断-harness-验收矩阵)为唯一逐项进度来源。FE-AI-H01–H06（P0）与后端 H01–H03、SEC、REL 共同验证独立诊断、安全展示及故障隔离。FE-AI-H07–H09（P1）对应业务场景，FE-AI-H10–H11（P2）按试点决定反馈及授权聚合展示。11 项均属规划，未验收，不重复统计为后端任务。
+
 原有 AI 会话、成本、真实 provider 与目标环境验收项继续按[统一索引](#2026-11-03全部开放事项统一索引)跟踪；本节为 2026-12-12 静态设计审查新增的后端整改项。
 
 ## 2026-11-28：三项后端整改
@@ -102,6 +138,7 @@ Worker P1 Export 分页及续跑、P2 Process 增量水位和 Console Export 配
 | CI、发布与 GitOps | GDRIFT 的真实 PR/CI/staging、Actions 镜像证据、Compose CD 故障/回滚和 GitOps 接入，以及前端 staging release set、四角色/跨浏览器、故障阻断、回滚兼容和制品留存，见[漂移治理](#前后端约定与-ci-漂移治理2026-10-12)、[部署与持续交付](#部署与持续交付)、[Compose CD 路线](../runbook/compose-cd-roadmap.md#8-待办)、[前端 Compose CD 目标环境验收](https://github.com/pinpols/batch-console/blob/main/docs/runbook/compose-cd-roadmap.md#目标环境待验收)和[前端上线准入清单](https://github.com/pinpols/batch-console/blob/main/docs/runbook/go-live-readiness-checklist.md)；main Full CI E2E 8 的 `WorkflowOccurrenceCatchUpApprovalE2eIT.triggerApiAdmissionRacingBatchDaySettlementShouldConverge[2]` 在 968e4adfd 偶发超时（同代码 e5d2d140e 通过，本地整类 36/36 未复现），超时诊断改进见 [#1315](https://github.com/pinpols/file-batch-system/pull/1315)；截至 2026-11-06，#1315 合入后 `main` Full CI 连续 8 次成功、未再复现，根因仍待下次失败的子进程证据。 |
 | 集群、合规与 IPv6 | Worker drain/接管/force-offline 集群验证、SBOM 条件项、IPv6 staging，见[外部环境阻塞](#九-本地不能做需-ops--staging--dba--业务方-配合)和[IPv6 渐进路线](ipv6-happy-eyeballs-rollout-2026-09-24.md)。 |
 | 批量账号开户 | staging/前台的冲突、预览过期、多副本、丢包恢复与凭据交付，以及真实后端 PG/Redis 并发、审计检索和安全验收，见[批量账号开户](#批量账号开户bulk-user-provisioning)、[后端设计](../design/bulk-user-provisioning.md)和[前端环境验收](https://github.com/pinpols/batch-console/blob/main/docs/backlog/bulk-user-provisioning.md#已交付能力与剩余验收)。 |
+| 文档治理 | [双仓归档搜索降噪与仓库瘦身](#文档治理双仓归档搜索降噪与仓库瘦身)先隔离历史搜索结果，再评估大文件去重和外置。 |
 | 文档站验收 | 搜索预算波动与浏览器复核仍开放，见[文档站体积复核](#文档站体积复核docs-size-2026-10-24)。 |
 | launch 受理容量 | 2026-11-05 只读复核：本地 `ta` 压测积压已不存在（156 条请求全部 LAUNCHED、无 WAITING、运行全部终态），旧批次对账前置条件不再适用。仍开放：独立环境的小规模真实验证（成功链路与受控 429）、429 拒绝原因与排队耗时、画像业务键覆盖；按既定决定暂不在本地运行容量测试，见[本地容量压测](../verifications/load-test-local-capacity-2026-10-31.md#2026-11-05-积压只读复核)。租户准入 advisory 锁保持事务级（`#1405` 已把幂等查询与资源选择移出锁外）；压测采样新增 `advisory_lock_waiters` 与最长等待秒数，若等待抬升 launch p99 再评估原子配额预留。 |
 | 业务场景缺口（2026-11-13） | 对照[结算缺口路线图](settlement-gap-remediation-roadmap-2026-06-20.md)目前仍开放 BIZ-20261113-01：导入预处理只支持 AES，PGP 解密与出站 PGP 加密未实现；Console 已在保存、启用时拒绝无显式流水线的 PGP/CUSTOM 导入模板，避免运行时才失败。BIZ-20261113-02：2026-11-14 已关闭。复核发现命令已随 `job_task.effective_parameters` 持久化并归档，缺的是查询入口；已新增只读接口 `GET /api/console/tasks/{taskId}/execution-audit`（ADMIN、AUDITOR，脱敏），不另建审计表（路线图 3.2）。人工数据修正接口（路线图 3.4）需先按 ADR-021 由决策者定边界，不在本项内。 |
@@ -1380,6 +1417,19 @@ V324 JobPartition→file_record 热源文件引用（2026-10-19）：`job_partit
 | 到达组确定性坏数据隔离终态 | 当前保持暂缓；仅当生产重复出现坏组并确认需要自动隔离时复审 | Orchestrator / 运维；见 [ADR-046 当前处理边界](../architecture/adr/ADR-046-file-bundle-aggregation.md#到达组确定性坏数据的当前处理)；先取运行证据并确认状态机语义 |
 | 脚本运行时兼容边界 | 按当前支持平台与共享配置核对，不继承旧容器名/地址散落的延期理由 | 脚本维护者；[兼容矩阵](../runbook/script-runtime-compatibility-matrix.md)与现行脚本守卫；环境变化或复现后登记具体缺口 |
 | 容量与故障演练 | 原阶段完成不等于当前目标环境放行；既有R/容量方案继续计数 | Worker/验收维护者；[容量治理](../runbook/production-capacity-governance.md)与[容量方案](pre-production-capacity-optimization-plan-2026-06-08.md)；按现行验收范围推进 |
+
+## 文档治理：双仓归档搜索降噪与仓库瘦身
+
+2026-12-12 静态复核，以下均待办。按 `git ls-tree -rl HEAD` 文件字节数统计，后端 `d05abbaeb`、前端 `1b915c77d` 的 `docs/archive/` 分别占 2.97 MB、3.05 MB。工作区 `docs/**/*.md` 中用 `rg` 搜索 P0 或 P1，归档命中行分别占 1,452/2,652 和 95/259。该比例仅代表这组关键词。
+
+| 编号 | 优先级 | 范围与完成条件 |
+|---|---|---|
+| DOC-SEARCH-1 | P0 | 两仓日常命令行、IDE 和 AI 检索默认排除归档。用同一组关键词分别验证默认搜索能找到现行文档、显式历史搜索能找到原文，文档检查仍按原范围执行。 |
+| DOC-SEARCH-2 | P0 | 统一文档站归档搜索策略。前端已排除整个归档，后端仅排除归档统计。构建并在浏览器验证默认搜索不返回历史页，现行 ADR、运行手册和验收文档仍可跳到所引证据。 |
+| DOC-SIZE-1 | P1 | 核对前端旧原型 4 组相同内容的路径依赖，评估重设计原型及截图、后端 Sonar CSV 的去重或外置。逐项记录引用方、可节省字节、保留位置及恢复验证方式，迁移前核对链接和哈希。 |
+| DOC-SIZE-2 | P2 | 盘点归档外的大型执行日志、审计清单和扫描快照，按实际消费者、可再生成性与体积排序。分别报告检出文件大小和 Git 历史占用，克隆收益需单独实测。 |
+
+遵循[原始证据保留规则](../standards/document-governance.md)。[提炼映射](../audit/archive-experience-skill-extraction-2026-10-25.csv)中 120 篇扣除恢复说明后有 16 篇当前正文与来源哈希不同，已在 `6e3e9668e` 核对这 16 篇来源。保留来源哈希，另核对迁移版本。此次登记不包含删除、外传或重写 Git 历史。
 
 ## 文档站体积复核（DOCS-SIZE-2026-10-24）
 

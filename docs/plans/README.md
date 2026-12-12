@@ -6,6 +6,7 @@
 
 | 文档 | 用途 |
 |---|---|
+| [Console AI 诊断 Harness 与模块边界](console-ai-diagnostic-harness-2026-12-12.md) | 租户与字段授权、故障隔离和独立出数、只读诊断、模块选型与试点计划（草案） |
 | [基础设施客户端端口收敛评估](infra-client-port-consolidation-2026-12-12.md) | S3 / Kafka / Redis / PostgreSQL 四类客户端直连盘点与端口化守卫；换同协议产品的风险台账、整改批次与切换前检查清单 |
 | [本地钩子与 CI 门禁按需触发方案](ci-on-demand-gates-plan-2026-12-09.md) | 暂存和推送快照、门禁去重、跨入口路由与全量验收 |
 | [分布式批量调度整改方案](distributed-batch-remediation-2026-12-08.md) | 宽 DAG 启动、回执轮询公平性、容量统计修复，以及首派发拆分的实验条件 |
