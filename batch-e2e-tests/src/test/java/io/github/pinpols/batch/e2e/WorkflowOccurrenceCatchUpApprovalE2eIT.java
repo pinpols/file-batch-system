@@ -3807,7 +3807,9 @@ class WorkflowOccurrenceCatchUpApprovalE2eIT extends AbstractIntegrationTest {
                 .isZero();
 
         batchDaySettleScheduler.settle();
-        assertThat(batchDayStatus(calendarCode, firstBizDate)).isEqualTo("IN_FLIGHT");
+        // 快速 Worker 可能已在 settle 前完成任务；首日允许 IN_FLIGHT 或已 SETTLED，
+        // 真正必须保持未结算的是仍有 PLANNED occurrence 的第二业务日。
+        assertThat(batchDayStatus(calendarCode, firstBizDate)).isIn("IN_FLIGHT", "SETTLED");
         assertThat(batchDayStatus(calendarCode, secondBizDate))
                 .as("an empty date with unresolved planned work must not be auto-settled")
                 .isEqualTo("CUTOFF");

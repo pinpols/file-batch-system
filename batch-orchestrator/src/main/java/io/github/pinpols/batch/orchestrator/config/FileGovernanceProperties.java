@@ -1,10 +1,14 @@
 package io.github.pinpols.batch.orchestrator.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
 
 import lombok.Data;
 
 import io.github.pinpols.batch.common.constants.CommonConstants;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 
 /**
  * 文件治理配置（{@code batch.file-governance}）。
@@ -22,6 +26,7 @@ import io.github.pinpols.batch.common.constants.CommonConstants;
  * 详见 design/file-pipeline-design.md + design/sla-and-quality.md。
  */
 @Data
+@Validated
 @ConfigurationProperties(prefix = "batch.file-governance")
 public class FileGovernanceProperties {
 
@@ -29,7 +34,10 @@ public class FileGovernanceProperties {
     private final Archive archive = new Archive();
     private final Reconcile reconcile = new Reconcile();
     private final Arrival arrival = new Arrival();
+
+    @Valid
     private final Access access = new Access();
+
     private final UploadSession uploadSession = new UploadSession();
 
     /** 文件到达 / 处理延迟监控（写指标到 Prometheus，超过阈值告警）。 */
@@ -158,7 +166,8 @@ public class FileGovernanceProperties {
         /** 预签名下载总开关。关闭后所有下载走应用代理。 */
         private boolean enabled = true;
 
-        /** 预签名 URL 有效期（秒）。短 → 安全但用户体验差；建议 600 以内。 */
+        /** 预签名 URL 有效期（秒）。短 → 安全但用户体验差；建议 600 以内。SigV4 上限 7 天，超过会在运行期签名失败。 */
+        @Max(value = 604800, message = "presign-expiry-seconds must not exceed 604800 (SigV4 limit)")
         private int presignExpirySeconds = 600;
     }
 }

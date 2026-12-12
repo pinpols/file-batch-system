@@ -2,7 +2,7 @@
 
 > 评估日期：2026-12-12
 > 代码基线：`main` @ `29f9e064a`（2026-12-11）
-> 状态：评估完成；C1（Kafka 客户端统一、MQ-R9）已经 #1565 合入 `main`，C0 PG-R5 及其复核整改在 `codex/pg-r5-owner-partitions` 待合入（见 §15、§16）。C2–C6 与目标环境验证待完成。
+> 状态：评估完成；C1（Kafka 客户端统一、MQ-R9）已合入 #1565，C0/PG-R5 已包含在本地基线（#1566/#1567 及后续加固）。C2–C5 在 `feature/infra-switch-c2-c5` 完成代码与文档实施，本地定向验证见 §17；C4 cluster 分支因目标环境未确定 cluster 而未实施，C6 目标环境验证与运维演练待执行。
 > 范围：对象存储（S3 兼容 / MinIO）、消息队列（Kafka）、缓存与协调（Redis）、关系库（PostgreSQL）四类基础设施——①客户端调用口径盘点与端口化守卫；②换同协议产品的风险台账与整改方案
 > 排除项：支持第二种数据库引擎、跨 MQ 协议迁移、为每张 Redis 结构单独造接口；具体产品选型由目标环境决定，本文只给判定与整改
 
@@ -11,7 +11,7 @@
 | 类别 | 可替换性 | 现有端口 | 主代码直连文件 | 结论 |
 |---|---|---|---|---|
 | 对象存储 | 高（S3 协议 + 文件系统） | `BatchObjectStore` | 8 | 端口已成熟，只剩 2 处业务直连 + 1 处运维探针需要收口 |
-| Redis | 中（能力级双实现） | 8 个业务 Store 接口 + 锁/配额/分片 | 28 | 已有端口都在 console；实时推送、限流实现、配置广播订阅端仍直连 |
+| Redis（当前部署为 Valkey） | 中（能力级双实现） | 8 个业务 Store 接口 + 锁/配额/分片 | 28 | 已有端口都在 console；实时推送、限流实现、配置广播订阅端仍直连 |
 | Kafka | 低（生产端单实现，消费端无端口） | `MqMessagePublisher`、`DomainEventPublisher`、`OutboxPublisher` | 17 | 生产端可合并重复适配；消费端端口化成本高，需第二 MQ 需求才立项 |
 | PostgreSQL | 无（引擎不可替换） | `BusinessPlacementResolver` 等放置层 | 12（JdbcTemplate）+ 193 mapper XML | 只做“不扩散”约束，不做方言层或多数据库 |
 
@@ -42,7 +42,9 @@ AWS SDK 直连的主代码文件（8）：
 | batch-orchestrator | `infrastructure/storage/S3DryRunObjectStorageProbe.java` | 越界：运维探针直接建 client |
 | batch-console-api | `domain/file/infrastructure/DefaultConsoleFileDownloadApplicationService.java` | 越界：下载链路直接使用 S3 客户端 |
 
-### 2.2 Redis
+### 2.2 缓存与协调（Valkey，Redis 协议兼容）
+
+当前部署引擎为 **Valkey 8.1.10**（`docker-compose.yml` / `docker-compose.redis-sentinel-ha.yml`，Redis 协议兼容）。下文端口、客户端与 Spring Data Redis 配置仍按 Redis 协议描述；本文出现的“Redis”指协议、客户端与数据结构，不特指引擎实现。
 
 已有端口（全部为 Redis 单实现）：
 
@@ -321,10 +323,10 @@ AWS SDK 直连的主代码文件（8）：
 |---|---|---|---|---|---|
 | C0 | 存量确认：MQ-R9 启动验证、PG-R5 分区授权核对（均已完成） | MQ-R9、PG-R5 | 无条件 | 0.5 天 | — |
 | C1 | Kafka 客户端统一安全配置（已合入 #1565，真实 SASL/TLS broker 待联验） | MQ-R1、MQ-R2、MQ-R9 | Kafka 需认证/TLS，或 MQ-R9 确认 | 1.5–2 天 | C0 |
-| C2 | Kafka topic 预建加固与排空切换手册 | MQ-R3、MQ-R4、MQ-R5 | 任何 Kafka 切换 | 1 天 | — |
-| C3 | S3 对外 endpoint、凭据模式、探针与 TTL | S3-R1/R2/R3/R4/R5/R7 | 托管对象存储 | 2 天 | — |
-| C4 | Redis 驱逐策略自检；cluster 兼容 | RD-R2、RD-R1、RD-R4 | 自检无条件；cluster 部分仅目标为 cluster | 0.5 天 + 1.5 天 | — |
-| C5 | PG 副本监控修正、受限角色演练、PITR | PG-R1/R2/R3/R4/R6 | 托管 PG | 1 天代码 + 运维 | C0 |
+| C2 | Kafka topic 预建加固与排空切换手册（已实施，排空切换待目标环境演练） | MQ-R3、MQ-R4、MQ-R5 | 任何 Kafka 切换 | 1 天 | — |
+| C3 | S3 对外 endpoint、凭据模式、探针与 TTL（已实施） | S3-R1/R2/R3/R4/R5/R7 | 托管对象存储 | 2 天 | — |
+| C4 | Redis 驱逐策略自检；cluster 兼容（自检已实施；cluster 分支未触发） | RD-R2、RD-R1、RD-R4 | 自检无条件；cluster 部分仅目标为 cluster | 0.5 天 + 1.5 天 | — |
+| C5 | PG 副本监控修正、受限角色演练、PITR（代码已实施；运维项未执行） | PG-R1/R2/R3/R4/R6 | 托管 PG | 1 天代码 + 运维 | C0 |
 | C6 | 目标环境 smoke 与故障演练 | MQ-R6/R7/R8、RD-R3、全部“需实测” | 切换前 | 2–3 天 | 对应批次 |
 
 建议顺序：C0 → C2 / C3 / C4 自检并行 → C1 → C5 → C6。C1 改动面最大，放在 C0 确认 MQ-R9 之后统一设计。
@@ -502,6 +504,7 @@ PostgreSQL：
 | 2026-12-12 | C1 工作区复核与整改：确认并修复 MQ-R9（共享 `KafkaAdmin` + `KafkaOffsetSensorConfiguration`），统一 orchestrator / trigger / console / worker 的 Admin、Producer、Consumer 连接配置；修复 Worker `enable.auto.commit` 冲突导致的监听容器启动回归，补齐 Compose SASL/TLS 参数透传。真实 SASL/TLS broker 联验仍待执行，见 §15 |
 | 2026-12-12 | C0 PG-R5 演练与决策：受限业务角色无 schema `CREATE`、非父表属主，分区 DDL 报 42501；未预建日期静默落 DEFAULT。授予属主可关闭 RLS、属主回转让 writer 丢失显式 ACL，故选择由 owner 预建分区，见[演练记录](../verifications/process-staging-partition-owner-drill-2026-12-12.md) |
 | 2026-12-12 | PG-R5 后续实施：新增 owner 侧幂等分区维护脚本、受限角色只读复核脚本、`partition-maintenance-enabled` 开关（默认 true）、Compose/Helm 透传与运维切换清单；一次性容器验证幂等、DEFAULT 冲突非零退出和 writer 复核，见 §16 |
+| 2026-12-12 | C2–C5 实施：Kafka topic 脚本副本拓扑校验与排空切换手册；S3 对外 endpoint、default-chain 凭据、建桶生产告警、启动探针扩展、TTL 上限与批删错误检查；Redis 驱逐策略启动自检；PG 副本可观测性检测与无副本隔离开关。本地脚本与 Java 定向测试通过，目标环境验证与 C4 cluster 分支未执行，见 §17 |
 
 ## 15. C1 工作区代码复核与整改（2026-12-12）
 
@@ -605,3 +608,40 @@ PostgreSQL：
 - `python3 -m unittest scripts.ci.tests.test_sdk_orchestrator_e2e_scripts` 8 项通过，新增断言：分区预建在 RLS 之后执行。
 
 未做：未在本地全栈重新执行启动脚本（本地现有库仍只有 DEFAULT 分区，下次 `up-apps.sh` / `start-all.sh` 时生效）；目标托管 PG 未验证。
+
+## 17. C2–C5 实施与本地验证（2026-12-12）
+
+基线：本地最新 `67f2b64c8`（含 #1565、#1566/#1567 与 PG-R5 策略加固），分支 `feature/infra-switch-c2-c5`。C1 已在 #1565 合入，本轮不重复修改；真实 SASL/TLS broker 联验仍未执行。以下批次只改配置缺省、脚本与运维文档，不改变本地 PLAINTEXT / 单机 Redis / 无副本 PG 的现有行为。
+
+### 17.1 变更
+
+| 批次 | 变更 | 位置 |
+|---|---|---|
+| C2 | RF>1 或显式 `min.insync.replicas` 时探测 broker 数；RF/min.insync 非正整数、min.insync>RF、RF>broker 数退出 2，broker 数不可确认时只 WARN；broker≥3 且 RF<3 或缺 min.insync 输出 WARN；新增 broker CLI 覆盖入口与脚本单测 | `scripts/data/init-kafka-topics.sh`、`scripts/ci/tests/test_init_kafka_topics.py` |
+| C2 | 新增 topic 预建、自定义 worker 直连 topic 清单 SQL、排空切换与回滚手册 | `docs/runbook/kafka-cluster-cutover.md`、`docs/runbook/README.md` |
+| C3 | 新增 `public-endpoint`（缺省回退 `endpoint`，仅预签名使用）；`credentials-mode=static\|default-chain`；生产 profile 下 `auto-create-bucket=true` WARN；启动自检增加 copy、getFrom 与可选 `verify-presign-reachable`；`presign-expiry-seconds` 增加 `@Max(604800)`；批量删除检查逐键 `errors()` | `S3StorageProperties`、`S3AutoConfiguration`、`ObjectStoreStartupCheck`、`S3ObjectStore`、`FileGovernanceProperties`、`batch-defaults.yml` |
+| C3 | `default-chain` 需要 IRSA / Web Identity 运行时，新增 `software.amazon.awssdk:sts` 运行时依赖；Compose `x-app-runtime-env` 与 Helm `objectStorage` 透传 public-endpoint / credentials-mode / verify-presign | `batch-common/pom.xml`、`deploy/docker/compose/app.yml`、`helm/batch-platform/values.yaml`、`configmap.yaml` |
+| C4 | 启动查询 `CONFIG GET maxmemory-policy`，非 `noeviction` WARN，命令不可用 INFO，不阻断；`BATCH_REDIS_EVICTION_CHECK_ENABLED` 可关闭，并透传 Compose/Helm | `BatchRedisProperties`、`BatchRedisEvictionAutoConfiguration`、`RedisEvictionPolicyStartupCheck`、`batch-defaults.yml`、Compose/Helm；运维基线补入 `dependency-operations.md` |
+| C5 | `ReplicaLagMonitor` 先检测复制状态可观测性；不可观测时 gauge 置 -1、只 WARN 一次且不隔离，权限补齐后下一次采样自动恢复；新增 `quarantine-on-no-streaming-replicas`（默认 true），Compose console 与 Helm readReplica 透传 | `ReplicaLagMonitor`、`ReplicaLagMonitorProperties`、`batch-console-api/application.yml`、Compose/Helm；`read-replica.md` 同步 |
+
+C4 cluster 分支（Bucket4j cluster、SCAN/批删、pipeline）未实施：目标环境未确定 cluster，按 §10.7 的“仅目标为 cluster 时”条件不触发。C5 的受限角色演练、PITR 与目标托管 PG 复核属运维动作，本轮未执行。
+
+### 17.2 本地验证
+
+- 脚本单测：`python3 -m unittest scripts.ci.tests.test_init_kafka_topics`，7 项通过，覆盖 RF 超 broker 数失败、单 broker RF=1 兼容、3 broker 低 RF 告警、非数字 RF、RF=0、min.insync>RF 拒绝与 broker 数不可确认时只 WARN。
+- C1 基线回归：`./mvnw -o -B -ntp -pl batch-common,batch-trigger,batch-worker/core,batch-orchestrator -am -Dtest=BatchKafkaClientSupportTest,BatchKafkaProducerSupportTest,TriggerKafkaProducerConfigurationTest,KafkaConsumerConfigurationTest,KafkaOffsetSensorConfigurationTest -Dsurefire.failIfNoSpecifiedTests=false test`，19 项通过（共享客户端 3、生产者 3、trigger 生产者 2、worker 消费者 7、orchestrator 位点装配 4），无失败或跳过；真实 SASL/TLS broker 仍未联验。
+- Java 定向测试：`./mvnw -o -B -ntp -pl batch-common,batch-orchestrator,batch-console-api -am -Dtest=S3AutoConfigurationTest,ObjectStoreStartupCheckTest,S3ObjectStoreExceptionMappingTest,RedisEvictionPolicyStartupCheckTest,BatchRedisEvictionAutoConfigurationTest,ReplicaLagMonitorTest,ReplicaLagMonitorPropertiesTest,FileGovernancePropertiesValidationTest -Dsurefire.failIfNoSpecifiedTests=false test`，57 项通过（S3 配置 7、启动探针 11、S3 异常映射 12、Redis 自检 4、Redis 自检装配 2、副本监控 12、副本监控配置 6、预签名 TTL 校验 3），无失败、错误或跳过。覆盖 S3 public endpoint 回退/覆盖、`default-chain` 宽松绑定、copy/getFrom/presign 探针、批删逐键错误、Redis 自检装配、C5 有副本/无副本/无权限三分支与 TTL 上限。
+- 部署入口渲染：Compose 渲染确认 S3 public-endpoint / credentials-mode / verify-presign 与 Redis 自检进入 8/8 应用容器，C5 开关进入 console-api；`helm template` 渲染出对应 ConfigMap 键。
+- 可读性增量门禁：`BATCH_GOVERNANCE_BASE_SHA=67f2b64c8 ./mvnw -o -B -ntp -pl batch-console-api -Dtest=PositionalArgsConventionTest -Dsurefire.failIfNoSpecifiedTests=false test`，6 项通过；首次运行命中 `S3AutoConfiguration#credentialsProvider` 的三层嵌套返回表达式，已提取 `AwsBasicCredentials` 局部变量后复跑通过。
+- 静态门禁：`check-config-governance.py --write`（150 项配置）、`check-dependency-boundaries.py`、`check-script-governance.py`、`check-config-defaults-sync.py`、`check-helm-env-sync.py`、`check-feature-switch-registry.py`、`check-env-variable-governance.py`、`check-empty-checks.py`、`check-java-control-flow.py`、`check-java-logging-governance.py`、`check-java-lombok-injection.py`、`check-java-structured-string-concat.py`、`check-java-governance-test-coverage.py`、`check-docs-structure.py`、`check-changelog-sync.py --base 67f2b64c8` 均通过；`git diff --check` 无输出。
+- 未执行：真实 SASL/TLS broker、真实托管 S3 / IAM 凭据链、Redis cluster、托管 PG 受限角色与 PITR 演练、全量 CI / Full Gate / Sonar。
+
+### 17.3 未验证项
+
+- `default-chain` 只验证了配置选择与装配路径，未在真实 IRSA/STS 环境解析凭据。
+- `public-endpoint` 未用真实浏览器下载预签名 URL；`verify-presign-reachable` 只验证失败分支。
+- 未在真实 3 broker 集群执行 topic 脚本；排空切换手册未演练。
+- Redis 自检未在禁用 `CONFIG` 的真实托管实例上验证，只覆盖异常不阻断分支。
+- 对象存储启动探针要求 `copy` 与 `getFrom`；未在极端 S3 兼容后端或 NAS 上验证，若目标后端不支持需评估是否关闭/放宽该探针。
+- Redis 自检在 Redis 不可达时受 `spring.data.redis.timeout` 限制（默认 10s），未在真实托管 Redis 上验证。
+- PG 副本监控未在托管 PG 上验证；`pg_read_all_stats` 权限与只读副本可见性仍需目标环境确认。

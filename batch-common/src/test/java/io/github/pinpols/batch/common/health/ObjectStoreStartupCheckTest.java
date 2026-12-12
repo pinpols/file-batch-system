@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -15,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,6 +26,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.sun.net.httpserver.HttpServer;
 
 import io.github.pinpols.batch.common.storage.BatchObjectStore;
 import io.github.pinpols.batch.common.storage.FilesystemObjectStore;
@@ -175,6 +179,194 @@ class ObjectStoreStartupCheckTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("statSize");
         verify(store, never()).get(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("copy 后回读内容与源对象不一致时快速失败")
+    void shouldFailFastWhenCopyContentMismatch() {
+        BatchObjectStore store = mock(BatchObjectStore.class);
+        AtomicReference<String> key = new AtomicReference<>();
+        AtomicReference<byte[]> payload = new AtomicReference<>();
+        stubProbeUntilPresign(store, key, payload);
+        when(store.get(anyString(), endsWith("-copy")))
+                .thenAnswer(invocation -> new ByteArrayInputStream(new byte[] {9, 9}));
+
+        ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("copy 后内容与源对象不一致");
+    }
+
+    @Test
+    @DisplayName("getFrom 偏移读取内容不一致时快速失败")
+    void shouldFailFastWhenRangeReadMismatch() {
+        BatchObjectStore store = mock(BatchObjectStore.class);
+        AtomicReference<String> key = new AtomicReference<>();
+        AtomicReference<byte[]> payload = new AtomicReference<>();
+        stubProbeUntilPresign(store, key, payload);
+        when(store.supportsRangeRead()).thenReturn(true);
+        when(store.getFrom(anyString(), anyString(), anyLong()))
+                .thenAnswer(invocation -> new ByteArrayInputStream(new byte[] {1, 2, 3}));
+
+        ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("getFrom 偏移读取内容不一致");
+    }
+
+    @Test
+    @DisplayName("开启预签名可达性校验但 URL 不可达时快速失败")
+    void shouldFailFastWhenPresignedUrlIsUnreachable() {
+        BatchObjectStore store = mock(BatchObjectStore.class);
+        AtomicReference<String> key = new AtomicReference<>();
+        AtomicReference<byte[]> payload = new AtomicReference<>();
+        stubProbeUntilPresign(store, key, payload);
+        when(store.presign(anyString(), anyString(), any())).thenReturn("http://127.0.0.1:1/probe");
+
+        ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET, true);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("presign URL");
+    }
+
+    @Test
+    @DisplayName("copy 调用抛出异常时快速失败")
+    void shouldFailFastWhenCopyThrows() {
+        BatchObjectStore store = mock(BatchObjectStore.class);
+        AtomicReference<String> key = new AtomicReference<>();
+        AtomicReference<byte[]> payload = new AtomicReference<>();
+        stubProbeUntilPresign(store, key, payload);
+        doThrow(new RuntimeException("copy denied")).when(store).copy(anyString(), anyString(), anyString());
+
+        ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("copy 校验失败");
+    }
+
+    @Test
+    @DisplayName("copy 探针清理失败时只告警,不掩盖后续自检结果")
+    void shouldNotMaskResultWhenCopyCleanupFails() {
+        BatchObjectStore store = mock(BatchObjectStore.class);
+        AtomicReference<String> key = new AtomicReference<>();
+        AtomicReference<byte[]> payload = new AtomicReference<>();
+        stubProbeUntilPresign(store, key, payload);
+        doThrow(new RuntimeException("cleanup boom")).when(store).delete(anyString(), endsWith("-copy"));
+        when(store.presign(anyString(), anyString(), any())).thenReturn(" ");
+
+        ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("presign 返回空 URL");
+    }
+
+    @Test
+    @DisplayName("getFrom 调用抛出异常时快速失败")
+    void shouldFailFastWhenRangeReadThrows() {
+        BatchObjectStore store = mock(BatchObjectStore.class);
+        AtomicReference<String> key = new AtomicReference<>();
+        AtomicReference<byte[]> payload = new AtomicReference<>();
+        stubProbeUntilPresign(store, key, payload);
+        when(store.supportsRangeRead()).thenReturn(true);
+        when(store.getFrom(anyString(), anyString(), anyLong())).thenThrow(new RuntimeException("range boom"));
+
+        ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("getFrom 校验失败");
+    }
+
+    @Test
+    @DisplayName("预签名 URL 为非 HTTP 地址时跳过可达性校验")
+    void shouldSkipReachabilityForNonHttpPresignedUrl() {
+        BatchObjectStore store = mock(BatchObjectStore.class);
+        AtomicReference<String> key = new AtomicReference<>();
+        AtomicReference<byte[]> payload = new AtomicReference<>();
+        stubProbeUntilPresign(store, key, payload);
+        when(store.presign(anyString(), anyString(), any())).thenReturn("/download/token");
+
+        ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET, true);
+
+        check.run(null);
+    }
+
+    @Test
+    @DisplayName("预签名 URL 返回 2xx 时可达性校验通过")
+    void shouldPassReachabilityForHttpSuccess() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/probe", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            exchange.close();
+        });
+        server.start();
+        try {
+            BatchObjectStore store = mock(BatchObjectStore.class);
+            AtomicReference<String> key = new AtomicReference<>();
+            AtomicReference<byte[]> payload = new AtomicReference<>();
+            stubProbeUntilPresign(store, key, payload);
+            when(store.presign(anyString(), anyString(), any()))
+                    .thenReturn("http://127.0.0.1:" + server.getAddress().getPort() + "/probe");
+
+            new ObjectStoreStartupCheck(store, BUCKET, true).run(null);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("预签名 URL 返回非 2xx 时快速失败")
+    void shouldFailFastForHttpError() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/probe", exchange -> {
+            exchange.sendResponseHeaders(500, 0);
+            exchange.close();
+        });
+        server.start();
+        try {
+            BatchObjectStore store = mock(BatchObjectStore.class);
+            AtomicReference<String> key = new AtomicReference<>();
+            AtomicReference<byte[]> payload = new AtomicReference<>();
+            stubProbeUntilPresign(store, key, payload);
+            when(store.presign(anyString(), anyString(), any()))
+                    .thenReturn("http://127.0.0.1:" + server.getAddress().getPort() + "/probe");
+
+            ObjectStoreStartupCheck check = new ObjectStoreStartupCheck(store, BUCKET, true);
+
+            assertThatThrownBy(() -> check.run(null))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("HTTP 500");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static void stubProbeUntilPresign(
+            BatchObjectStore store, AtomicReference<String> key, AtomicReference<byte[]> payload) {
+        doAnswer(invocation -> {
+                    key.set(invocation.getArgument(1));
+                    try (InputStream in = invocation.getArgument(2)) {
+                        payload.set(in.readAllBytes());
+                    }
+                    return null;
+                })
+                .when(store)
+                .put(anyString(), anyString(), any(), anyLong(), anyString());
+        when(store.exists(anyString(), anyString())).thenReturn(true);
+        when(store.statSize(anyString(), anyString())).thenReturn(PROBE_PAYLOAD_LEN);
+        when(store.get(anyString(), anyString())).thenAnswer(invocation -> {
+            byte[] captured = payload.get();
+            return captured == null ? InputStream.nullInputStream() : new ByteArrayInputStream(captured);
+        });
+        when(store.list(anyString(), anyString(), any(), anyInt()))
+                .thenAnswer(invocation -> new ObjectListing(
+                        List.of(new ObjectSummary(key.get(), PROBE_PAYLOAD_LEN, Instant.now(), "e")), null));
+        when(store.presign(anyString(), anyString(), any())).thenReturn("https://example.invalid/probe");
     }
 
     /** 薄委托:除 statSize 在真实值上加固定开销(模拟密文 magic+header+GCM tag)外,全部透传。 */

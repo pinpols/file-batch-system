@@ -50,6 +50,20 @@ switches:
     composeRequired: true
     helmRequired: true
 
+  - key: batch.console.replica.quarantine-on-no-streaming-replicas
+    module: console-api
+    env:
+      - BATCH_CONSOLE_REPLICA_QUARANTINE_ON_NO_STREAMING_REPLICAS
+    composeRequired: false
+    helmRequired: false
+
+  - key: batch.redis.eviction-check.enabled
+    module: all
+    env:
+      - BATCH_REDIS_EVICTION_CHECK_ENABLED
+    composeRequired: false
+    helmRequired: false
+
   - key: batch.console.sso.oidc.enabled
     module: console-api
     env:

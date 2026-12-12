@@ -4,7 +4,7 @@
 
 ## 脚本
 
-- `init-kafka-topics.sh`：创建平台默认 Kafka topics。
+- `init-kafka-topics.sh`：创建平台默认 Kafka topics；校验 RF/min.insync 与 broker 数（`KAFKA_BROKER_API_VERSIONS_BIN` 可指定探测 CLI），集群预建与排空切换见 [Kafka 预建与切换](../../docs/runbook/kafka-cluster-cutover.md)。
 - `init-tenant-topics.sh`：按租户创建隔离 topic。
 - `init-tenant-kafka-acl.sh`：按租户初始化 Kafka ACL。
 - `init-minio.sh`：初始化 S3 兼容对象存储 bucket 和基础策略。

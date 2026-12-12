@@ -72,6 +72,13 @@ KAFKA_TOPIC_REPLICATION_FACTOR=3 \
 # 产出：batch.task.dispatch.import.bigcorp / batch.task.dispatch.export.bigcorp
 ```
 
+脚本按显式 RF 创建 topic；broker 数不足时创建会失败。自定义 worker 直连 topic、RF 校验与集群排空切换见
+[Kafka 预建与切换](kafka-cluster-cutover.md)。建完后核对分区、RF 与 `min.insync.replicas`：
+
+```bash
+kafka-topics.sh --bootstrap-server kafka:29092 --describe
+```
+
 ### 3.2 配 per-tenant 凭据 + 网络隔离（可选但推荐）
 
 `values.yaml`：

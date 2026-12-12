@@ -35,6 +35,15 @@
 #   - KAFKA_TOPIC_MIN_INSYNC_REPLICAS：默认空（不下发 topic 级 min.insync，沿用 broker 默认 1）；
 #     prod 设 2，则建 topic 时随 `--config min.insync.replicas=2` 一并落地，不依赖
 #     “运维记得单独在 broker 上配”。RF=1 时若设 min.insync>1 会让该 topic 无法写入，故 dev 默认留空。
+#
+# 副本拓扑校验（RF>1 或显式设置 min.insync 时生效）：
+#   - RF 或 min.insync 不是正整数、min.insync 大于 RF → 退出码 2，不创建任何 topic。
+#   - RF 大于 broker 数 → 退出码 2，不创建任何 topic。
+#   - broker 数 ≥ 3 且 RF<3 或 min.insync 为空 → 输出 WARN，仍按显式配置执行。
+#   - broker 数来自 kafka-broker-api-versions.sh；可用 KAFKA_BROKER_API_VERSIONS_BIN 指定，
+#     缺失该 CLI 时只 WARN，不阻断。
+#   - 自定义 worker 直连 topic 需写入 KAFKA_DIRECT_WORKER_TOPICS，切换步骤见
+#     docs/runbook/kafka-cluster-cutover.md。
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -157,6 +166,75 @@ echo "Waiting for Kafka at ${bootstrap_server} ..."
 until "${kafka_topics_bin}" --bootstrap-server "${bootstrap_server}" --list >/dev/null 2>&1; do
   sleep 2
 done
+
+resolve_broker_count() {
+  broker_api_bin="${KAFKA_BROKER_API_VERSIONS_BIN:-}"
+  if [ -z "${broker_api_bin}" ] && [ -n "${KAFKA_BIN_DIR:-}" ]; then
+    broker_api_bin="${KAFKA_BIN_DIR%/}/kafka-broker-api-versions.sh"
+  fi
+  if [ -z "${broker_api_bin}" ]; then
+    if command -v kafka-broker-api-versions.sh >/dev/null 2>&1; then
+      broker_api_bin="$(command -v kafka-broker-api-versions.sh)"
+    else
+      broker_api_bin="${kafka_container_bin_dir}/kafka-broker-api-versions.sh"
+    fi
+  fi
+  if ! command -v "${broker_api_bin}" >/dev/null 2>&1; then
+    return 1
+  fi
+  count="$("${broker_api_bin}" --bootstrap-server "${bootstrap_server}" 2>/dev/null \
+    | awk '/\(id: [0-9]+/ { count++ } END { print count + 0 }')"
+  # 0 表示 CLI 没有输出可识别的 broker 行（权限、版本或输出格式差异），按“无法确认”处理，不据此判定 RF 超限。
+  if [ -z "${count}" ] || [ "${count}" -eq 0 ]; then
+    return 1
+  fi
+  echo "${count}"
+}
+
+# RF 大于 broker 数时建 topic 必然失败；集群达到 3 broker 仍用单副本或未设 min.insync 时给出告警。
+# 仅在 RF>1 或显式设置 min.insync 时探测，保持 dev 单 broker 的既有行为不变。
+validate_replication_topology() {
+  needs_broker_count=false
+  if [ "${replication_factor}" -gt 1 ] || [ -n "${min_insync_replicas}" ]; then
+    needs_broker_count=true
+  fi
+  if [ "${needs_broker_count}" = false ]; then
+    return 0
+  fi
+  broker_count="$(resolve_broker_count || true)"
+  if [ -z "${broker_count}" ]; then
+    echo "WARN: 无法获取 Kafka broker 数（缺少 kafka-broker-api-versions.sh），请人工确认 KAFKA_TOPIC_REPLICATION_FACTOR=${replication_factor} 不超过 broker 数" >&2
+    return 0
+  fi
+  if [ "${replication_factor}" -gt "${broker_count}" ]; then
+    echo "ERROR: KAFKA_TOPIC_REPLICATION_FACTOR=${replication_factor} 超过当前 broker 数 ${broker_count}，建 topic 将失败" >&2
+    exit 2
+  fi
+  if [ "${broker_count}" -ge 3 ] &&
+    { [ "${replication_factor}" -lt 3 ] || [ -z "${min_insync_replicas}" ]; }; then
+    echo "WARN: Kafka 当前有 ${broker_count} 个 broker，但 RF=${replication_factor}、min.insync.replicas='${min_insync_replicas}'；生产建议 RF=3 且 min.insync.replicas=2" >&2
+  fi
+}
+
+case "${replication_factor}" in
+  ''|*[!0-9]*|0)
+    echo "ERROR: KAFKA_TOPIC_REPLICATION_FACTOR 必须是正整数，当前为 '${replication_factor}'" >&2
+    exit 2
+    ;;
+esac
+if [ -n "${min_insync_replicas}" ]; then
+  case "${min_insync_replicas}" in
+    *[!0-9]*|0)
+      echo "ERROR: KAFKA_TOPIC_MIN_INSYNC_REPLICAS 必须是正整数，当前为 '${min_insync_replicas}'" >&2
+      exit 2
+      ;;
+  esac
+  if [ "${min_insync_replicas}" -gt "${replication_factor}" ]; then
+    echo "ERROR: KAFKA_TOPIC_MIN_INSYNC_REPLICAS=${min_insync_replicas} 不能大于 KAFKA_TOPIC_REPLICATION_FACTOR=${replication_factor}" >&2
+    exit 2
+  fi
+fi
+validate_replication_topology
 
 topic_partitions() {
   topic="$1"
