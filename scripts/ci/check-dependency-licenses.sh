@@ -36,7 +36,7 @@ REPORT_FILE="${REPORT_DIR}/THIRD-PARTY.txt"
 
 echo "[license-gate] 跑 mvn -P compliance license:aggregate-add-third-party ..."
 mkdir -p "$REPORT_DIR"
-mvn -q -P compliance \
+bash scripts/ci/run-maven-with-resolution-retry.sh -- mvn -q -P compliance \
     license:aggregate-add-third-party \
     -Dlicense.outputDirectory="$REPORT_DIR" \
     -Dlicense.thirdPartyFilename=THIRD-PARTY.txt \
