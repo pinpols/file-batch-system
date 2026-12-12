@@ -67,6 +67,9 @@ public class KafkaConsumerConfiguration {
         properties.put(ConsumerConfig.FETCH_MIN_BYTES_CONFIG, consumer.getFetchMinSize());
         properties.put(ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG, consumer.getFetchMaxWait());
         properties.put(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, consumer.getMaxPollIntervalMs());
+        // Kafka 要求 connections.max.idle.ms > max.poll.interval.ms，否则 rebalance 期间 coordinator 连接可能被关闭。
+        properties.put(
+                ConsumerConfig.CONNECTIONS_MAX_IDLE_MS_CONFIG, Math.max(consumer.getMaxPollIntervalMs(), 1_800_000));
         properties.put(ConsumerConfig.METADATA_MAX_AGE_CONFIG, consumer.getMetadataMaxAgeMs());
         // 单条与批量监听都使用 MANUAL_IMMEDIATE，必须禁用自动提交；公共 spring.kafka.properties.*
         // 可能误带 enable.auto.commit=true，这里在合并后强制覆盖，避免监听容器启动期被 Spring Kafka 拒绝。
