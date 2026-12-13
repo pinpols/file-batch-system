@@ -52,7 +52,7 @@
 | 编号 | 优先级 | 状态 | 退出条件 |
 |---|---|---|---|
 | AI-RAG-01 | P0 | 已落地（单测与预算对照已验） | 新增 `ConsoleAiRetrievalPolicy` 按场景跳过寒暄/纯实时对象态/纯列表查询（零 `EmbeddingModel` 向量请求），收紧单次工具输出上限（`tools.max-output-chars=2400`）与整轮输入总字符预算（`max-turn-input-chars=16000`）确定性裁剪降级，92 条单测覆盖零向量请求、单次出站与超限降级 |
-| AI-RAG-02 | P1 | 待做 | 校准片段与字符预算，分项估算并核对实际 usage，配对比较召回、误判、延迟及有效诊断成本 |
+| AI-RAG-02 | P1 | 部分落地（预算遥测、Token 估算与 usage 偏差指标已验；配对评测未做） | 新增 `ConsoleAiTurnBudgetTelemetry` 分项估算字符与 Token，并仅在 provider 返回正数 prompt usage 时记录 `batch.console.ai.budget.prompt.ratio` 与 `batch.console.ai.budget.prompt.deviation.abs` 低基数 Summary；`DefaultConsoleAiApplicationService` 在普通与流式聊天完成后接入校准，缺失/归零 usage 不记零成本；48 条定向单测通过。剩余召回、误判、延迟及有效诊断成本的离线配对比较，不能据此关闭整项 |
 
 来源（前端仓）：[AI 助手前后端设计与实现审查](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-12-12-ai-design-review.md) 与 [AI 助手前端设计（2026-12-12 基线）](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ai-frontend-design-2026-12-12.md)。本节只登记后端交付物；前端对应项见[前端 AI 台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md)。
 

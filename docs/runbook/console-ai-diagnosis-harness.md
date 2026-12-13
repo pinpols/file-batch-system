@@ -148,6 +148,32 @@ clamp_min(
 | 纯事实卡诊断 P95 耗时异常 | `histogram_quantile(0.95, sum by (le) (rate(batch_console_ai_diagnosis_duration_seconds_bucket{ranking_requested="false"}[5m]))) > 2` | `5m` | Warning | 无模型链路本身变慢，重点排查 Console 只读库查询或集群诊断查询延迟 |
 | 含排序诊断 P95 耗时接近超时上限 | `histogram_quantile(0.95, sum by (le) (rate(batch_console_ai_diagnosis_duration_seconds_bucket{ranking_requested="true"}[5m]))) > 7` | `5m` | Warning | 排序调用逼近默认 `8s` 硬超时，提前预警即将触发 `MODEL_RANKING_UNAVAILABLE` 与熔断 |
 
+### 4.4 聊天预算校准指标
+
+普通 AI 聊天按字符预算组装 `system prompt` 与 `promptPayload`（已含历史、页面上下文和知识片段），
+`ConsoleAiMetrics` 只在 provider 返回正数 prompt usage 时记录两项 Summary；缺失或框架归零的 usage 不记录，
+不得解释为零成本。两项指标均无标签，禁止加入租户、会话、对象或文本。
+
+| Micrometer 指标名 | 类型 | PromQL 指标名 | 解读 |
+|---|---|---|---|
+| `batch.console.ai.budget.prompt.ratio` | DistributionSummary | `batch_console_ai_budget_prompt_ratio_count` / `_sum` / `_max` | `实际 promptTokens / 字符估算`；大于 1 表示估算偏低，小于 1 表示偏高 |
+| `batch.console.ai.budget.prompt.deviation.abs` | DistributionSummary | `batch_console_ai_budget_prompt_deviation_abs_count` / `_sum` / `_max` | 实际与估算的绝对偏差；Micrometer Summary 忽略负数，方向看 ratio |
+
+```promql
+# 估算倍率的平均值（1 表示校准良好；持续 >1.5 应重新评估字符预算换算）
+sum(rate(batch_console_ai_budget_prompt_ratio_sum[1h]))
+/
+clamp_min(sum(rate(batch_console_ai_budget_prompt_ratio_count[1h])), 1e-9)
+
+# 绝对偏差的平均值（tokens）
+sum(rate(batch_console_ai_budget_prompt_deviation_abs_sum[1h]))
+/
+clamp_min(sum(rate(batch_console_ai_budget_prompt_deviation_abs_count[1h])), 1e-9)
+```
+
+字符估算不覆盖工具定义、图片和 provider 内部分词差异，指标只用于校准 `max-turn-input-chars` 与知识片段预算，
+不能替代 `console_ai_monthly_usage` 或供应商账单。
+
 ---
 
 ## 5. 值班排障速查表
