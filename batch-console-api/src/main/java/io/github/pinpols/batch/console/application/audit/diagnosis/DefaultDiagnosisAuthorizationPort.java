@@ -7,10 +7,14 @@ import java.util.Set;
 import org.springframework.beans.factory.ObjectProvider;
 
 import io.github.pinpols.batch.common.exception.BizException;
+import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileRecordDetailResponse;
+import io.github.pinpols.batch.console.domain.governance.application.contract.query.DeadLetterQueryRequest;
+import io.github.pinpols.batch.console.domain.governance.application.contract.response.ConsoleDeadLetterTaskResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleRoles;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.ConsoleWorkflowRunResponse;
@@ -79,6 +83,12 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
         if (request.targetType() == DiagnosisTargetType.WORKFLOW_RUN) {
             return request.scenario() == DiagnosisScenario.WORKFLOW_RUN;
         }
+        if (request.targetType() == DiagnosisTargetType.DEAD_LETTER) {
+            return request.scenario() == DiagnosisScenario.DEAD_LETTER;
+        }
+        if (request.targetType() == DiagnosisTargetType.FILE_RECORD) {
+            return request.scenario() == DiagnosisScenario.FILE_PIPELINE;
+        }
         return false;
     }
 
@@ -107,7 +117,44 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
         if (request.targetType() == DiagnosisTargetType.WORKFLOW_RUN) {
             return isWorkflowRunVisibleInTenant(queryService, request.tenantId(), request.targetId());
         }
+        if (request.targetType() == DiagnosisTargetType.DEAD_LETTER) {
+            return isDeadLetterVisibleInTenant(queryService, request.tenantId(), request.targetId());
+        }
+        if (request.targetType() == DiagnosisTargetType.FILE_RECORD) {
+            return isFileRecordVisibleInTenant(queryService, request.tenantId(), request.targetId());
+        }
         return isJobInstanceVisibleInTenant(queryService, request.tenantId(), request.targetId());
+    }
+
+    private static boolean isDeadLetterVisibleInTenant(
+            ConsoleQueryApplicationService queryService, String tenantId, long targetId) {
+        DeadLetterQueryRequest query = new DeadLetterQueryRequest();
+        query.setTenantId(tenantId);
+        query.setPageNo(1);
+        query.setPageSize(200);
+        PageResponse<ConsoleDeadLetterTaskResponse> page;
+        try {
+            page = queryService.deadLetters(query);
+        } catch (BizException ex) {
+            return false;
+        }
+        if (page == null || EmptyValues.isEmpty(page.items())) {
+            return false;
+        }
+        return page.items().stream()
+                .anyMatch(item ->
+                        item != null && Long.valueOf(targetId).equals(item.id()) && tenantId.equals(item.tenantId()));
+    }
+
+    private static boolean isFileRecordVisibleInTenant(
+            ConsoleQueryApplicationService queryService, String tenantId, long targetId) {
+        ConsoleFileRecordDetailResponse detail;
+        try {
+            detail = queryService.fileRecordDetail(tenantId, targetId);
+        } catch (BizException ex) {
+            return false;
+        }
+        return detail != null && tenantId.equals(detail.tenantId());
     }
 
     private static boolean isJobInstanceVisibleInTenant(

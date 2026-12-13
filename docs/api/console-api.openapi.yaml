@@ -10538,6 +10538,206 @@ paths:
                       degraded: { type: boolean }
                       degradationReason: { type: string, nullable: true }
                       modelInvoked: { type: boolean }
+  /api/console/ops/dead-letters/{deadLetterId}/diagnosis-harness:
+    get:
+      tags: [Ops]
+      summary: Dead letter task read-only diagnosis harness
+      description: >
+        按认证租户执行死信任务只读诊断编排，保证零外部模型调用、零计费预留与零业务状态变更。
+        返回死信重放状态、来源类型与重放次数等受控事实、确定性规则发现、必看/可选只读检查项与本地已审核知识引用；缺测字段显式标注状态不填零。
+      operationId: diagnoseDeadLetterHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - in: path
+          name: deadLetterId
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/TenantIdQuery'
+      responses:
+        '200':
+          description: Read-only dead letter diagnosis harness outcome
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      available: { type: boolean }
+                      schemaVersion: { type: string, nullable: true }
+                      scenario: { type: string, nullable: true }
+                      snapshotRef: { type: string, nullable: true }
+                      collectedAt: { type: string, format: date-time, nullable: true }
+                      validUntil: { type: string, format: date-time, nullable: true }
+                      facts:
+                        type: array
+                        items: { type: object }
+                      findings:
+                        type: array
+                        items: { type: object }
+                      orderedChecks:
+                        type: array
+                        items: { type: object }
+                      matchedKnowledgeRefs:
+                        type: array
+                        items: { type: string }
+                      degraded: { type: boolean }
+                      degradationReason: { type: string, nullable: true }
+                      modelInvoked: { type: boolean }
+  /api/console/ops/dead-letters/{deadLetterId}/diagnosis-harness/ranking:
+    post:
+      tags: [Ops]
+      summary: Dead letter task diagnosis candidate ranking
+      description: >
+        在死信事实卡基础上触发受门控的候选检查项排序（CSRF 双提交保护 + 必填 `Idempotency-Key`）；未开启或门控拒绝时安全回退模板。
+      operationId: rankDeadLetterDiagnosisHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - in: path
+          name: deadLetterId
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: Dead letter diagnosis harness outcome with optional ranking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      available: { type: boolean }
+                      schemaVersion: { type: string, nullable: true }
+                      scenario: { type: string, nullable: true }
+                      snapshotRef: { type: string, nullable: true }
+                      collectedAt: { type: string, format: date-time, nullable: true }
+                      validUntil: { type: string, format: date-time, nullable: true }
+                      facts:
+                        type: array
+                        items: { type: object }
+                      findings:
+                        type: array
+                        items: { type: object }
+                      orderedChecks:
+                        type: array
+                        items: { type: object }
+                      matchedKnowledgeRefs:
+                        type: array
+                        items: { type: string }
+                      degraded: { type: boolean }
+                      degradationReason: { type: string, nullable: true }
+                      modelInvoked: { type: boolean }
+  /api/console/ops/files/{fileId}/diagnosis-harness:
+    get:
+      tags: [Ops]
+      summary: File pipeline and DQ read-only diagnosis harness
+      description: >
+        按认证租户执行文件流水线与数据质量只读诊断编排，保证零外部模型调用、零计费预留与零业务状态变更。
+        返回文件状态、存储类型、校验和状态与 DQ 拒收计数等受控事实、确定性规则发现、只读检查项与本地已审核知识引用。
+      operationId: diagnoseFileRecordHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - in: path
+          name: fileId
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/TenantIdQuery'
+      responses:
+        '200':
+          description: Read-only file pipeline diagnosis harness outcome
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      available: { type: boolean }
+                      schemaVersion: { type: string, nullable: true }
+                      scenario: { type: string, nullable: true }
+                      snapshotRef: { type: string, nullable: true }
+                      collectedAt: { type: string, format: date-time, nullable: true }
+                      validUntil: { type: string, format: date-time, nullable: true }
+                      facts:
+                        type: array
+                        items: { type: object }
+                      findings:
+                        type: array
+                        items: { type: object }
+                      orderedChecks:
+                        type: array
+                        items: { type: object }
+                      matchedKnowledgeRefs:
+                        type: array
+                        items: { type: string }
+                      degraded: { type: boolean }
+                      degradationReason: { type: string, nullable: true }
+                      modelInvoked: { type: boolean }
+  /api/console/ops/files/{fileId}/diagnosis-harness/ranking:
+    post:
+      tags: [Ops]
+      summary: File pipeline diagnosis candidate ranking
+      description: >
+        在文件流水线事实卡基础上触发受门控的候选检查项排序（CSRF 双提交保护 + 必填 `Idempotency-Key`）；未开启或门控拒绝时安全回退模板。
+      operationId: rankFileRecordDiagnosisHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - in: path
+          name: fileId
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: File pipeline diagnosis harness outcome with optional ranking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      available: { type: boolean }
+                      schemaVersion: { type: string, nullable: true }
+                      scenario: { type: string, nullable: true }
+                      snapshotRef: { type: string, nullable: true }
+                      collectedAt: { type: string, format: date-time, nullable: true }
+                      validUntil: { type: string, format: date-time, nullable: true }
+                      facts:
+                        type: array
+                        items: { type: object }
+                      findings:
+                        type: array
+                        items: { type: object }
+                      orderedChecks:
+                        type: array
+                        items: { type: object }
+                      matchedKnowledgeRefs:
+                        type: array
+                        items: { type: string }
+                      degraded: { type: boolean }
+                      degradationReason: { type: string, nullable: true }
+                      modelInvoked: { type: boolean }
   /api/console/tenants:
     get:
       tags: [Tenants]

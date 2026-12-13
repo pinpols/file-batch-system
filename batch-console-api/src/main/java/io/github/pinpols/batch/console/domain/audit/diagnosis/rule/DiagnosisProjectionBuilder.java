@@ -81,7 +81,23 @@ public final class DiagnosisProjectionBuilder {
             DiagnosisFactCodes.WORKFLOW_FAILED_NODE_COUNT,
             DiagnosisFactCodes.WORKFLOW_RUNNING_NODE_COUNT,
             DiagnosisFactCodes.WORKFLOW_WAITING_NODE_COUNT,
-            DiagnosisFactCodes.WORKFLOW_SKIPPED_NODE_COUNT);
+            DiagnosisFactCodes.WORKFLOW_SKIPPED_NODE_COUNT,
+            DiagnosisFactCodes.DLQ_REPLAY_COUNT,
+            DiagnosisFactCodes.FILE_DQ_REJECTED_COUNT);
+
+    private static final Set<String> BOOLEAN_FACT_CODES = Set.of(
+            DiagnosisFactCodes.HAS_NEWER_ATTEMPT,
+            DiagnosisFactCodes.DLQ_HAS_LAST_REPLAY_RESULT,
+            DiagnosisFactCodes.DLQ_PAYLOAD_AVAILABLE);
+
+    private static final Set<String> ENUM_TOKEN_FACT_CODES = Set.of(
+            DiagnosisFactCodes.INSTANCE_STATUS,
+            DiagnosisFactCodes.WORKFLOW_RUN_STATUS,
+            DiagnosisFactCodes.DLQ_SOURCE_TYPE,
+            DiagnosisFactCodes.DLQ_REPLAY_STATUS,
+            DiagnosisFactCodes.FILE_STATUS,
+            DiagnosisFactCodes.FILE_STORAGE_TYPE,
+            DiagnosisFactCodes.FILE_CHECKSUM_STATUS);
 
     private static final Set<String> ALLOWED_FACT_CODES = Set.of(
             DiagnosisFactCodes.INSTANCE_STATUS,
@@ -107,7 +123,19 @@ public final class DiagnosisProjectionBuilder {
             DiagnosisFactCodes.WORKFLOW_WAITING_NODE_COUNT,
             DiagnosisFactCodes.WORKFLOW_SKIPPED_NODE_COUNT,
             DiagnosisFactCodes.WORKFLOW_FAILED_NODE_CODE,
-            DiagnosisFactCodes.WORKFLOW_FAILED_NODE_ERROR_CODE);
+            DiagnosisFactCodes.WORKFLOW_FAILED_NODE_ERROR_CODE,
+            DiagnosisFactCodes.DLQ_SOURCE_TYPE,
+            DiagnosisFactCodes.DLQ_REPLAY_STATUS,
+            DiagnosisFactCodes.DLQ_REPLAY_COUNT,
+            DiagnosisFactCodes.DLQ_ERROR_CLASS,
+            DiagnosisFactCodes.DLQ_HAS_LAST_REPLAY_RESULT,
+            DiagnosisFactCodes.DLQ_PAYLOAD_AVAILABLE,
+            DiagnosisFactCodes.FILE_STATUS,
+            DiagnosisFactCodes.FILE_STORAGE_TYPE,
+            DiagnosisFactCodes.FILE_BIZ_TYPE,
+            DiagnosisFactCodes.FILE_CHECKSUM_STATUS,
+            DiagnosisFactCodes.FILE_DQ_REJECTED_COUNT,
+            DiagnosisFactCodes.FILE_QUARANTINE_REASON_CODE);
 
     public RedactedDiagnosisProjection build(EvidenceSnapshot snapshot, List<String> matchedKnowledgeRefs) {
         Objects.requireNonNull(snapshot, "snapshot must not be null");
@@ -142,11 +170,11 @@ public final class DiagnosisProjectionBuilder {
         if (NUMERIC_FACT_CODES.contains(code)) {
             return SAFE_INT_PATTERN.matcher(trimmed).matches() ? trimmed : null;
         }
-        if (DiagnosisFactCodes.HAS_NEWER_ATTEMPT.equals(code)) {
+        if (BOOLEAN_FACT_CODES.contains(code)) {
             String lower = trimmed.toLowerCase(Locale.ROOT);
             return ("true".equals(lower) || "false".equals(lower)) ? lower : null;
         }
-        if (DiagnosisFactCodes.INSTANCE_STATUS.equals(code) || DiagnosisFactCodes.WORKFLOW_RUN_STATUS.equals(code)) {
+        if (ENUM_TOKEN_FACT_CODES.contains(code)) {
             String upper = trimmed.toUpperCase(Locale.ROOT);
             return SAFE_ENUM_TOKEN.matcher(upper).matches() ? upper : null;
         }
@@ -155,9 +183,14 @@ public final class DiagnosisProjectionBuilder {
             return ALLOWED_FAILURE_CLASSES.contains(upper) ? upper : REDACTED_CODE;
         }
         if (DiagnosisFactCodes.ERROR_CODE.equals(code)
-                || DiagnosisFactCodes.WORKFLOW_FAILED_NODE_ERROR_CODE.equals(code)) {
+                || DiagnosisFactCodes.WORKFLOW_FAILED_NODE_ERROR_CODE.equals(code)
+                || DiagnosisFactCodes.FILE_QUARANTINE_REASON_CODE.equals(code)) {
             String upper = trimmed.toUpperCase(Locale.ROOT);
             return ALLOWED_ERROR_CODES.contains(upper) ? upper : REDACTED_CODE;
+        }
+        if (DiagnosisFactCodes.DLQ_ERROR_CLASS.equals(code) || DiagnosisFactCodes.FILE_BIZ_TYPE.equals(code)) {
+            // 内部业务分类或异常类名不原样外发给外部模型，统一折叠为受控占位码。
+            return REDACTED_CODE;
         }
         if (DiagnosisFactCodes.FAILED_STEP_CODE.equals(code)) {
             // 真实内部业务步骤编码不外发给外部模型，统一折叠为请求内代号。

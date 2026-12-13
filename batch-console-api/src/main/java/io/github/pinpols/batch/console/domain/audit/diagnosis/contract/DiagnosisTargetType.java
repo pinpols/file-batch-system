@@ -4,5 +4,6 @@ package io.github.pinpols.batch.console.domain.audit.diagnosis.contract;
 public enum DiagnosisTargetType {
     JOB_INSTANCE,
     WORKFLOW_RUN,
-    DEAD_LETTER
+    DEAD_LETTER,
+    FILE_RECORD
 }

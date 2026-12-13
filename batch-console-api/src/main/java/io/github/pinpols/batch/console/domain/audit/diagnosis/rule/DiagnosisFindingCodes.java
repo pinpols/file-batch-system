@@ -47,5 +47,17 @@ public final class DiagnosisFindingCodes {
     public static final String WORKFLOW_NODES_RUNNING = "WORKFLOW_NODES_RUNNING";
     public static final String WORKFLOW_RUN_ALREADY_TERMINAL = "WORKFLOW_RUN_ALREADY_TERMINAL";
 
+    public static final String DLQ_PENDING_REPLAY = "DLQ_PENDING_REPLAY";
+    public static final String DLQ_REPLAY_IN_PROGRESS = "DLQ_REPLAY_IN_PROGRESS";
+    public static final String DLQ_REPLAY_GIVE_UP = "DLQ_REPLAY_GIVE_UP";
+    public static final String DLQ_REPLAY_ALREADY_SUCCEEDED = "DLQ_REPLAY_ALREADY_SUCCEEDED";
+    public static final String DLQ_REPEATED_REPLAY_ATTEMPTS = "DLQ_REPEATED_REPLAY_ATTEMPTS";
+
+    public static final String FILE_PIPELINE_FAILED = "FILE_PIPELINE_FAILED";
+    public static final String FILE_CHECKSUM_MISMATCH = "FILE_CHECKSUM_MISMATCH";
+    public static final String FILE_DQ_VIOLATIONS_PRESENT = "FILE_DQ_VIOLATIONS_PRESENT";
+    public static final String FILE_QUARANTINED = "FILE_QUARANTINED";
+    public static final String FILE_STILL_PROCESSING = "FILE_STILL_PROCESSING";
+
     private DiagnosisFindingCodes() {}
 }

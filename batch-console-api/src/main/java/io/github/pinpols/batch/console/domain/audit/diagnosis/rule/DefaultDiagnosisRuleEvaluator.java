@@ -75,6 +75,10 @@ public final class DefaultDiagnosisRuleEvaluator implements DiagnosisRuleEvaluat
 
         if (scenario == DiagnosisScenario.WORKFLOW_RUN) {
             evaluateWorkflowRun(ctx);
+        } else if (scenario == DiagnosisScenario.DEAD_LETTER) {
+            evaluateDeadLetter(ctx);
+        } else if (scenario == DiagnosisScenario.FILE_PIPELINE) {
+            evaluateFilePipeline(ctx);
         } else if (scenario == DiagnosisScenario.JOB_FAILED) {
             evaluateJobFailed(ctx);
         } else {
@@ -501,6 +505,103 @@ public final class DefaultDiagnosisRuleEvaluator implements DiagnosisRuleEvaluat
                     ctx.addFinding(DiagnosisFindingCodes.WORKFLOW_RUN_ALREADY_TERMINAL, List.of(statusFact.id()), true);
             ctx.addCheck(
                     DiagnosisCheckCodes.VERIFY_WORKFLOW_RUN_STATUS, List.of(terminalFindingId, statusFact.id()), true);
+        }
+    }
+
+    private void evaluateDeadLetter(EvaluationContext ctx) {
+        EvidenceFact replayStatusFact = ctx.fact(DiagnosisFactCodes.DLQ_REPLAY_STATUS);
+        String replayStatus = ctx.isUsableKnown(replayStatusFact)
+                ? replayStatusFact.value().trim().toUpperCase(Locale.ROOT)
+                : "";
+        EvidenceFact replayCountFact = ctx.fact(DiagnosisFactCodes.DLQ_REPLAY_COUNT);
+        Long replayCount = ctx.parseLong(replayCountFact);
+
+        if ("GIVE_UP".equals(replayStatus) || "FAILED".equals(replayStatus)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.DLQ_REPLAY_GIVE_UP, List.of(replayStatusFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.INSPECT_DLQ_SOURCE_EXECUTION, List.of(findingId, replayStatusFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.CHECK_DLQ_REPLAY_PREREQUISITES,
+                    List.of(findingId, replayStatusFact.id()),
+                    false);
+        } else if ("PENDING".equals(replayStatus) || "NEW".equals(replayStatus)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.DLQ_PENDING_REPLAY, List.of(replayStatusFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.CHECK_DLQ_REPLAY_PREREQUISITES,
+                    List.of(findingId, replayStatusFact.id()),
+                    true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.INSPECT_DLQ_SOURCE_EXECUTION, List.of(findingId, replayStatusFact.id()), false);
+        } else if ("REPLAYING".equals(replayStatus) || "RUNNING".equals(replayStatus)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.DLQ_REPLAY_IN_PROGRESS, List.of(replayStatusFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.CHECK_DLQ_REPLAY_PROGRESS, List.of(findingId, replayStatusFact.id()), true);
+        } else if ("SUCCESS".equals(replayStatus) || "REPLAYED".equals(replayStatus)) {
+            String findingId = ctx.addFinding(
+                    DiagnosisFindingCodes.DLQ_REPLAY_ALREADY_SUCCEEDED, List.of(replayStatusFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.VERIFY_DLQ_REPLAY_STATUS, List.of(findingId, replayStatusFact.id()), true);
+        }
+
+        if (replayCount != null && replayCount >= 2L) {
+            String repeatId = ctx.addFinding(
+                    DiagnosisFindingCodes.DLQ_REPEATED_REPLAY_ATTEMPTS, List.of(replayCountFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.INSPECT_DLQ_SOURCE_EXECUTION, List.of(repeatId, replayCountFact.id()), false);
+        }
+    }
+
+    private void evaluateFilePipeline(EvaluationContext ctx) {
+        EvidenceFact fileStatusFact = ctx.fact(DiagnosisFactCodes.FILE_STATUS);
+        String fileStatus = ctx.isUsableKnown(fileStatusFact)
+                ? fileStatusFact.value().trim().toUpperCase(Locale.ROOT)
+                : "";
+        EvidenceFact checksumFact = ctx.fact(DiagnosisFactCodes.FILE_CHECKSUM_STATUS);
+        String checksumStatus =
+                ctx.isUsableKnown(checksumFact) ? checksumFact.value().trim().toUpperCase(Locale.ROOT) : "";
+        EvidenceFact dqCountFact = ctx.fact(DiagnosisFactCodes.FILE_DQ_REJECTED_COUNT);
+        Long dqRejected = ctx.parseLong(dqCountFact);
+
+        if ("MISMATCH".equals(checksumStatus) || "FAILED".equals(checksumStatus)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.FILE_CHECKSUM_MISMATCH, List.of(checksumFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.VERIFY_FILE_CHECKSUM_AND_ARRIVAL, List.of(findingId, checksumFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.INSPECT_FILE_PIPELINE_LOGS, List.of(findingId, checksumFact.id()), false);
+        }
+
+        if (dqRejected != null && dqRejected > 0L) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.FILE_DQ_VIOLATIONS_PRESENT, List.of(dqCountFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.INSPECT_FILE_DQ_VIOLATIONS, List.of(findingId, dqCountFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.INSPECT_FILE_PIPELINE_LOGS, List.of(findingId, dqCountFact.id()), false);
+        }
+
+        if ("QUARANTINED".equals(fileStatus) || "REJECTED".equals(fileStatus)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.FILE_QUARANTINED, List.of(fileStatusFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.INSPECT_FILE_DQ_VIOLATIONS, List.of(findingId, fileStatusFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.VERIFY_FILE_CHECKSUM_AND_ARRIVAL,
+                    List.of(findingId, fileStatusFact.id()),
+                    false);
+        } else if ("FAILED".equals(fileStatus) || "ERROR".equals(fileStatus)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.FILE_PIPELINE_FAILED, List.of(fileStatusFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.INSPECT_FILE_PIPELINE_LOGS, List.of(findingId, fileStatusFact.id()), true);
+        } else if ("RECEIVED".equals(fileStatus)
+                || "VALIDATING".equals(fileStatus)
+                || "PROCESSING".equals(fileStatus)
+                || "PARSING".equals(fileStatus)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.FILE_STILL_PROCESSING, List.of(fileStatusFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.VERIFY_FILE_RECORD_STATUS, List.of(findingId, fileStatusFact.id()), true);
+        } else if (EmptyValues.hasText(fileStatus)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.FILE_STILL_PROCESSING, List.of(fileStatusFact.id()), false);
+            ctx.addCheck(DiagnosisCheckCodes.VERIFY_FILE_RECORD_STATUS, List.of(findingId, fileStatusFact.id()), true);
         }
     }
 

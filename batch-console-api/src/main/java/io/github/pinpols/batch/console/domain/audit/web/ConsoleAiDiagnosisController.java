@@ -121,6 +121,63 @@ public class ConsoleAiDiagnosisController {
         return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
     }
 
+    @GetMapping("/dead-letters/{deadLetterId}/diagnosis-harness")
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> diagnoseDeadLetter(
+            @PathVariable("deadLetterId") @Positive long deadLetterId,
+            @RequestParam(value = "tenantId", required = false) String tenantId) {
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(buildRequest(
+                actor, DiagnosisTargetType.DEAD_LETTER, deadLetterId, tenantId, DiagnosisScenario.DEAD_LETTER));
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
+    @Idempotent
+    @PostMapping("/dead-letters/{deadLetterId}/diagnosis-harness/ranking")
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> rankDeadLetterDiagnosis(
+            @PathVariable("deadLetterId") @Positive long deadLetterId,
+            @RequestParam(value = "tenantId", required = false) String tenantId) {
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        DiagnosisOutcome outcome = orchestrator.diagnoseWithOptionalRanking(
+                buildRequest(
+                        actor, DiagnosisTargetType.DEAD_LETTER, deadLetterId, tenantId, DiagnosisScenario.DEAD_LETTER),
+                true);
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
+    @GetMapping("/files/{fileId}/diagnosis-harness")
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> diagnoseFileRecord(
+            @PathVariable("fileId") @Positive long fileId,
+            @RequestParam(value = "tenantId", required = false) String tenantId) {
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(buildRequest(
+                actor, DiagnosisTargetType.FILE_RECORD, fileId, tenantId, DiagnosisScenario.FILE_PIPELINE));
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
+    @Idempotent
+    @PostMapping("/files/{fileId}/diagnosis-harness/ranking")
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> rankFileRecordDiagnosis(
+            @PathVariable("fileId") @Positive long fileId,
+            @RequestParam(value = "tenantId", required = false) String tenantId) {
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        DiagnosisOutcome outcome = orchestrator.diagnoseWithOptionalRanking(
+                buildRequest(actor, DiagnosisTargetType.FILE_RECORD, fileId, tenantId, DiagnosisScenario.FILE_PIPELINE),
+                true);
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
     private CommonResponse<ConsoleAiDiagnosisHarnessResponse> unavailableResponse() {
         DiagnosisOutcome unavailableOutcome =
                 DiagnosisOutcome.unavailable(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE);

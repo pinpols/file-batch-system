@@ -51,7 +51,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
  * 在统一事实快照与知识版本下，对比「纯模板基线」「合法重排」「恶意伪造输出」「超时降级」四条路径，
  * 验证必看项 100% 保序、恶意输出 100% 拒收回退、零误扣费与 Token 估算/实测偏差遥测闭环。
  */
-@DisplayName("AI 诊断 46 例离线配对评测与预算偏差校准基线 (AI-H04 / AI-RAG-02)")
+@DisplayName("AI 诊断 60 例离线配对评测与预算偏差校准基线 (AI-H04 / AI-H05 / AI-RAG-02)")
 class ConsoleAiDiagnosisPairingBenchmarkTest {
 
     private static final Instant FIXED_TIME = Instant.parse("2026-12-13T10:00:00Z");
@@ -59,10 +59,10 @@ class ConsoleAiDiagnosisPairingBenchmarkTest {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @Test
-    @DisplayName("全量 46 例配对基线: 合法重排保必看项、恶意输出 100% 拒收、故障回退与模板逐项一致且预算估算闭环")
-    void shouldPassPairedTemplateVsRankedAndMaliciousAndFallbackBenchmarkAcrossAll46Cases() throws IOException {
+    @DisplayName("全量 60 例配对基线: 合法重排保必看项、恶意输出 100% 拒收、故障回退与模板逐项一致且预算估算闭环")
+    void shouldPassPairedTemplateVsRankedAndMaliciousAndFallbackBenchmarkAcrossAll60Cases() throws IOException {
         List<BenchmarkCase> cases = loadCases();
-        assertThat(cases).hasSize(46);
+        assertThat(cases).hasSize(60);
 
         ConsoleAiTurnBudgetTelemetry budgetTelemetry = new ConsoleAiTurnBudgetTelemetry();
         int multiOptionalCases = 0;

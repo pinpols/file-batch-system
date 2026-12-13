@@ -291,6 +291,69 @@ class ConsoleAiDiagnosisControllerTest {
         assertThat(factsCaptor.getValue().targetId()).isEqualTo(991207L);
     }
 
+    @Test
+    @DisplayName("死信与文件/DQ 诊断 GET 与 POST ranking 路由正确绑定目标类型与场景")
+    void shouldRouteDeadLetterAndFileRecordDiagnosisGetAndRankingPost() throws Exception {
+        authenticate("admin-1", "ta", Set.of("ROLE_ADMIN"));
+        when(tenantIdResolver.resolveTenant("ta")).thenReturn("ta");
+        when(clockProvider.getIfAvailable(any())).thenReturn(FIXED_CLOCK);
+
+        EvidenceSnapshot dlqSnapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.DEAD_LETTER,
+                "S-DLQ-189",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of(new AllowedCheck("C1", "INSPECT_DLQ_SOURCE_EXECUTION", List.of(), true)));
+        DiagnosisOutcome dlqFacts = new DiagnosisOutcome(
+                dlqSnapshot, List.of("KB-09-DLQ-GIVE-UP"), dlqSnapshot.allowedChecks(), false, null, false);
+        DiagnosisOutcome dlqRanked = new DiagnosisOutcome(
+                dlqSnapshot, List.of("KB-09-DLQ-GIVE-UP"), dlqSnapshot.allowedChecks(), false, null, true);
+        when(orchestrator.diagnoseFacts(any(DiagnosisRequest.class))).thenReturn(dlqFacts);
+        when(orchestrator.diagnoseWithOptionalRanking(any(DiagnosisRequest.class), eq(true)))
+                .thenReturn(dlqRanked);
+
+        mockMvc.perform(get("/api/console/ops/dead-letters/189/diagnosis-harness")
+                        .param("tenantId", "ta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scenario").value("DEAD_LETTER"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(false));
+        mockMvc.perform(post("/api/console/ops/dead-letters/189/diagnosis-harness/ranking")
+                        .param("tenantId", "ta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scenario").value("DEAD_LETTER"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(true));
+
+        EvidenceSnapshot fileSnapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.FILE_PIPELINE,
+                "S-FILE-15713",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of(new AllowedCheck("C1", "INSPECT_FILE_DQ_VIOLATIONS", List.of(), true)));
+        DiagnosisOutcome fileFacts = new DiagnosisOutcome(
+                fileSnapshot, List.of("KB-10-FILE-DQ-VIOLATION"), fileSnapshot.allowedChecks(), false, null, false);
+        DiagnosisOutcome fileRanked = new DiagnosisOutcome(
+                fileSnapshot, List.of("KB-10-FILE-DQ-VIOLATION"), fileSnapshot.allowedChecks(), false, null, true);
+        when(orchestrator.diagnoseFacts(any(DiagnosisRequest.class))).thenReturn(fileFacts);
+        when(orchestrator.diagnoseWithOptionalRanking(any(DiagnosisRequest.class), eq(true)))
+                .thenReturn(fileRanked);
+
+        mockMvc.perform(get("/api/console/ops/files/15713/diagnosis-harness").param("tenantId", "ta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scenario").value("FILE_PIPELINE"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(false));
+        mockMvc.perform(post("/api/console/ops/files/15713/diagnosis-harness/ranking")
+                        .param("tenantId", "ta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scenario").value("FILE_PIPELINE"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(true));
+    }
+
     private static void authenticate(String username, String tenantId, Set<String> roles) {
         ConsolePrincipal principal = new ConsolePrincipal(username, tenantId, roles);
         List<SimpleGrantedAuthority> authorities =
