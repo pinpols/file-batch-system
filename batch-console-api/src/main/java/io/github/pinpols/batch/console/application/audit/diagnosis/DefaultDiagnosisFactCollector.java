@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -14,12 +15,17 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.utils.EmptyValues;
+import io.github.pinpols.batch.console.application.contract.query.FileChainQueryRequest;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFactCodes;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFact;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileRecordDetailResponse;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileRecordResponse;
+import io.github.pinpols.batch.console.domain.governance.application.contract.query.DeadLetterQueryRequest;
+import io.github.pinpols.batch.console.domain.governance.application.contract.response.ConsoleDeadLetterTaskResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobStepInstanceQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
@@ -55,9 +61,13 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
     private static final String SOURCE_DEPENDENCY_WAIT = "dependency_wait";
     private static final String SOURCE_WORKFLOW_RUN = "workflow_run";
     private static final String SOURCE_WORKFLOW_NODE_RUN = "workflow_node_run";
+    private static final String SOURCE_DEAD_LETTER = "dead_letter_task";
+    private static final String SOURCE_FILE_RECORD = "file_record";
 
     private static final int STEP_QUERY_LIMIT = 50;
     private static final int WORKFLOW_NODE_QUERY_LIMIT = 200;
+    private static final int DEAD_LETTER_QUERY_LIMIT = 200;
+    private static final int FILE_CHAIN_QUERY_LIMIT = 200;
     private static final int PEER_ATTEMPT_QUERY_LIMIT = 20;
 
     private static final Set<String> FAILED_STEP_STATUSES = Set.of("FAILED", "FAILED_DRY_RUN", "TERMINATED", "TIMEOUT");
@@ -101,6 +111,14 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
             collectWorkflowRunFacts(queryService, request, effectiveScopes, facts);
             return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), false);
         }
+        if (request.targetType() == DiagnosisTargetType.DEAD_LETTER) {
+            collectDeadLetterFacts(queryService, request, effectiveScopes, facts);
+            return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), false);
+        }
+        if (request.targetType() == DiagnosisTargetType.FILE_RECORD) {
+            collectFileRecordFacts(queryService, request, effectiveScopes, facts);
+            return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), false);
+        }
 
         ConsoleJobInstanceResponse instance = fetchJobInstance(queryService, request, effectiveScopes);
         ConsoleQueryApplicationService.JobInstanceAttemptFact attemptFact =
@@ -124,6 +142,181 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
 
         boolean attemptConflict = isAttemptConflict(instance, hasNewerAttempt, clusterDiag);
         return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), attemptConflict);
+    }
+
+    private void collectDeadLetterFacts(
+            ConsoleQueryApplicationService queryService,
+            DiagnosisRequest request,
+            Set<String> scopes,
+            FactAccumulator facts) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE)) {
+            appendAllDeadLetterFactsWithStatus(facts, FactAvailability.UNAUTHORIZED);
+            return;
+        }
+        ConsoleDeadLetterTaskResponse task = fetchDeadLetter(queryService, request);
+        if (task == null) {
+            appendAllDeadLetterFactsWithStatus(facts, FactAvailability.NOT_COLLECTED);
+            return;
+        }
+        facts.addTextOrMissing(DiagnosisFactCodes.DLQ_SOURCE_TYPE, task.sourceType(), SOURCE_DEAD_LETTER);
+        facts.addTextOrMissing(DiagnosisFactCodes.DLQ_REPLAY_STATUS, task.replayStatus(), SOURCE_DEAD_LETTER);
+        facts.addNumberOrMissing(DiagnosisFactCodes.DLQ_REPLAY_COUNT, task.replayCount(), SOURCE_DEAD_LETTER);
+        facts.addTextOrMissing(DiagnosisFactCodes.DLQ_ERROR_CLASS, task.errorClass(), SOURCE_DEAD_LETTER);
+        facts.addKnown(
+                DiagnosisFactCodes.DLQ_HAS_LAST_REPLAY_RESULT,
+                String.valueOf(EmptyValues.hasText(task.lastReplayResult())),
+                SOURCE_DEAD_LETTER);
+        facts.addKnown(
+                DiagnosisFactCodes.DLQ_PAYLOAD_AVAILABLE,
+                String.valueOf(EmptyValues.hasText(task.payloadRef())),
+                SOURCE_DEAD_LETTER);
+    }
+
+    private static void appendAllDeadLetterFactsWithStatus(FactAccumulator facts, FactAvailability availability) {
+        facts.addUnavailable(DiagnosisFactCodes.DLQ_SOURCE_TYPE, availability, SOURCE_DEAD_LETTER);
+        facts.addUnavailable(DiagnosisFactCodes.DLQ_REPLAY_STATUS, availability, SOURCE_DEAD_LETTER);
+        facts.addUnavailable(DiagnosisFactCodes.DLQ_REPLAY_COUNT, availability, SOURCE_DEAD_LETTER);
+        facts.addUnavailable(DiagnosisFactCodes.DLQ_ERROR_CLASS, availability, SOURCE_DEAD_LETTER);
+        facts.addUnavailable(DiagnosisFactCodes.DLQ_HAS_LAST_REPLAY_RESULT, availability, SOURCE_DEAD_LETTER);
+        facts.addUnavailable(DiagnosisFactCodes.DLQ_PAYLOAD_AVAILABLE, availability, SOURCE_DEAD_LETTER);
+    }
+
+    private ConsoleDeadLetterTaskResponse fetchDeadLetter(
+            ConsoleQueryApplicationService queryService, DiagnosisRequest request) {
+        if (queryService == null) {
+            return null;
+        }
+        try {
+            DeadLetterQueryRequest query = new DeadLetterQueryRequest();
+            query.setTenantId(request.tenantId());
+            query.setPageNo(1);
+            query.setPageSize(DEAD_LETTER_QUERY_LIMIT);
+            PageResponse<ConsoleDeadLetterTaskResponse> page = queryService.deadLetters(query);
+            if (page == null || EmptyValues.isEmpty(page.items())) {
+                return null;
+            }
+            Long targetId = request.targetId();
+            return page.items().stream()
+                    .filter(item -> item != null
+                            && targetId.equals(item.id())
+                            && request.tenantId().equals(item.tenantId()))
+                    .findFirst()
+                    .orElse(null);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private void collectFileRecordFacts(
+            ConsoleQueryApplicationService queryService,
+            DiagnosisRequest request,
+            Set<String> scopes,
+            FactAccumulator facts) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE)) {
+            appendAllFileFactsWithStatus(facts, FactAvailability.UNAUTHORIZED);
+            return;
+        }
+        ConsoleFileRecordDetailResponse detail = fetchFileRecordDetail(queryService, request);
+        ConsoleFileRecordResponse summary = fetchFileRecordSummary(queryService, request);
+        if (detail == null && summary == null) {
+            appendAllFileFactsWithStatus(facts, FactAvailability.NOT_COLLECTED);
+            return;
+        }
+        String fileStatus = summary != null ? summary.fileStatus() : extractMetadataString(detail, "fileStatus");
+        String bizType = summary != null ? summary.bizType() : extractMetadataString(detail, "bizType");
+        String storageType = detail != null ? detail.storageType() : null;
+        String checksumStatus = extractMetadataString(detail, "checksumStatus");
+        Long dqRejectedCount = extractMetadataLong(detail, "dqRejectedCount");
+        String quarantineReason = extractMetadataString(detail, "quarantineReasonCode");
+
+        facts.addTextOrMissing(DiagnosisFactCodes.FILE_STATUS, fileStatus, SOURCE_FILE_RECORD);
+        facts.addTextOrMissing(DiagnosisFactCodes.FILE_STORAGE_TYPE, storageType, SOURCE_FILE_RECORD);
+        facts.addTextOrMissing(DiagnosisFactCodes.FILE_BIZ_TYPE, bizType, SOURCE_FILE_RECORD);
+        facts.addTextOrMissing(DiagnosisFactCodes.FILE_CHECKSUM_STATUS, checksumStatus, SOURCE_FILE_RECORD);
+        facts.addNumberOrMissing(DiagnosisFactCodes.FILE_DQ_REJECTED_COUNT, dqRejectedCount, SOURCE_FILE_RECORD);
+        facts.addTextOrMissing(DiagnosisFactCodes.FILE_QUARANTINE_REASON_CODE, quarantineReason, SOURCE_FILE_RECORD);
+    }
+
+    private static void appendAllFileFactsWithStatus(FactAccumulator facts, FactAvailability availability) {
+        facts.addUnavailable(DiagnosisFactCodes.FILE_STATUS, availability, SOURCE_FILE_RECORD);
+        facts.addUnavailable(DiagnosisFactCodes.FILE_STORAGE_TYPE, availability, SOURCE_FILE_RECORD);
+        facts.addUnavailable(DiagnosisFactCodes.FILE_BIZ_TYPE, availability, SOURCE_FILE_RECORD);
+        facts.addUnavailable(DiagnosisFactCodes.FILE_CHECKSUM_STATUS, availability, SOURCE_FILE_RECORD);
+        facts.addUnavailable(DiagnosisFactCodes.FILE_DQ_REJECTED_COUNT, availability, SOURCE_FILE_RECORD);
+        facts.addUnavailable(DiagnosisFactCodes.FILE_QUARANTINE_REASON_CODE, availability, SOURCE_FILE_RECORD);
+    }
+
+    private ConsoleFileRecordDetailResponse fetchFileRecordDetail(
+            ConsoleQueryApplicationService queryService, DiagnosisRequest request) {
+        if (queryService == null) {
+            return null;
+        }
+        try {
+            ConsoleFileRecordDetailResponse detail =
+                    queryService.fileRecordDetail(request.tenantId(), request.targetId());
+            if (detail == null || !request.tenantId().equals(detail.tenantId())) {
+                return null;
+            }
+            return detail;
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private ConsoleFileRecordResponse fetchFileRecordSummary(
+            ConsoleQueryApplicationService queryService, DiagnosisRequest request) {
+        if (queryService == null) {
+            return null;
+        }
+        try {
+            FileChainQueryRequest query = new FileChainQueryRequest();
+            query.setTenantId(request.tenantId());
+            query.setPageNo(1);
+            query.setPageSize(FILE_CHAIN_QUERY_LIMIT);
+            PageResponse<ConsoleFileRecordResponse> page = queryService.fileChains(query);
+            if (page == null || EmptyValues.isEmpty(page.items())) {
+                return null;
+            }
+            Long targetId = request.targetId();
+            return page.items().stream()
+                    .filter(item -> item != null
+                            && targetId.equals(item.id())
+                            && request.tenantId().equals(item.tenantId()))
+                    .findFirst()
+                    .orElse(null);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private static String extractMetadataString(ConsoleFileRecordDetailResponse detail, String key) {
+        if (detail == null || !(detail.metadataJson() instanceof Map<?, ?> map)) {
+            return null;
+        }
+        Object raw = map.get(key);
+        if (raw == null) {
+            return null;
+        }
+        String text = String.valueOf(raw).trim();
+        return EmptyValues.hasText(text) ? text : null;
+    }
+
+    private static Long extractMetadataLong(ConsoleFileRecordDetailResponse detail, String key) {
+        if (detail == null || !(detail.metadataJson() instanceof Map<?, ?> map)) {
+            return null;
+        }
+        Object raw = map.get(key);
+        if (raw instanceof Number number) {
+            return number.longValue();
+        }
+        if (raw instanceof String text && EmptyValues.hasText(text)) {
+            try {
+                return Long.parseLong(text.trim());
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private void collectWorkflowRunFacts(

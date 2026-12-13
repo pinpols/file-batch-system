@@ -37,6 +37,14 @@ public final class BuiltInDiagnosisKnowledgeCatalog {
     public static final String KB_08_WORKFLOW_PAUSED = "KB-08-WORKFLOW-PAUSED";
     public static final String KB_08_WORKFLOW_WAITING = "KB-08-WORKFLOW-WAITING";
 
+    public static final String KB_09_DLQ_GIVE_UP = "KB-09-DLQ-GIVE-UP";
+    public static final String KB_09_DLQ_PENDING = "KB-09-DLQ-PENDING";
+    public static final String KB_09_DLQ_REPLAYING = "KB-09-DLQ-REPLAYING";
+
+    public static final String KB_10_FILE_CHECKSUM = "KB-10-FILE-CHECKSUM";
+    public static final String KB_10_FILE_DQ_VIOLATION = "KB-10-FILE-DQ-VIOLATION";
+    public static final String KB_10_FILE_QUARANTINED = "KB-10-FILE-QUARANTINED";
+
     private static final Set<String> FAILED_ANTI_EXAMPLES = Set.of(
             DiagnosisFindingCodes.NEWER_ATTEMPT_EXISTS,
             DiagnosisFindingCodes.INSTANCE_NOT_IN_FAILED_STATUS,
@@ -205,7 +213,65 @@ public final class BuiltInDiagnosisKnowledgeCatalog {
                     DiagnosisScenario.WORKFLOW_RUN,
                     Set.of(DiagnosisFindingCodes.WORKFLOW_NODES_WAITING),
                     Set.of(DiagnosisFindingCodes.WORKFLOW_RUN_FAILED, DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
-                    List.of(DiagnosisCheckCodes.CHECK_WORKFLOW_PAUSE_OR_GATE)));
+                    List.of(DiagnosisCheckCodes.CHECK_WORKFLOW_PAUSE_OR_GATE)),
+            new KnowledgeApplicabilityEntry(
+                    KB_09_DLQ_GIVE_UP,
+                    VERSION_V1,
+                    "09-dead-letter.md#give-up",
+                    DiagnosisScenario.DEAD_LETTER,
+                    Set.of(DiagnosisFindingCodes.DLQ_REPLAY_GIVE_UP),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.INSPECT_DLQ_SOURCE_EXECUTION,
+                            DiagnosisCheckCodes.CHECK_DLQ_REPLAY_PREREQUISITES)),
+            new KnowledgeApplicabilityEntry(
+                    KB_09_DLQ_PENDING,
+                    VERSION_V1,
+                    "09-dead-letter.md#pending-replay",
+                    DiagnosisScenario.DEAD_LETTER,
+                    Set.of(DiagnosisFindingCodes.DLQ_PENDING_REPLAY),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.CHECK_DLQ_REPLAY_PREREQUISITES,
+                            DiagnosisCheckCodes.INSPECT_DLQ_SOURCE_EXECUTION)),
+            new KnowledgeApplicabilityEntry(
+                    KB_09_DLQ_REPLAYING,
+                    VERSION_V1,
+                    "09-dead-letter.md#replaying",
+                    DiagnosisScenario.DEAD_LETTER,
+                    Set.of(DiagnosisFindingCodes.DLQ_REPLAY_IN_PROGRESS),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(DiagnosisCheckCodes.CHECK_DLQ_REPLAY_PROGRESS)),
+            new KnowledgeApplicabilityEntry(
+                    KB_10_FILE_CHECKSUM,
+                    VERSION_V1,
+                    "10-file-pipeline.md#checksum-mismatch",
+                    DiagnosisScenario.FILE_PIPELINE,
+                    Set.of(DiagnosisFindingCodes.FILE_CHECKSUM_MISMATCH),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.VERIFY_FILE_CHECKSUM_AND_ARRIVAL,
+                            DiagnosisCheckCodes.INSPECT_FILE_PIPELINE_LOGS)),
+            new KnowledgeApplicabilityEntry(
+                    KB_10_FILE_DQ_VIOLATION,
+                    VERSION_V1,
+                    "10-file-pipeline.md#dq-violations",
+                    DiagnosisScenario.FILE_PIPELINE,
+                    Set.of(DiagnosisFindingCodes.FILE_DQ_VIOLATIONS_PRESENT),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.INSPECT_FILE_DQ_VIOLATIONS,
+                            DiagnosisCheckCodes.INSPECT_FILE_PIPELINE_LOGS)),
+            new KnowledgeApplicabilityEntry(
+                    KB_10_FILE_QUARANTINED,
+                    VERSION_V1,
+                    "10-file-pipeline.md#quarantined",
+                    DiagnosisScenario.FILE_PIPELINE,
+                    Set.of(DiagnosisFindingCodes.FILE_QUARANTINED),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.INSPECT_FILE_DQ_VIOLATIONS,
+                            DiagnosisCheckCodes.VERIFY_FILE_CHECKSUM_AND_ARRIVAL)));
 
     private BuiltInDiagnosisKnowledgeCatalog() {}
 

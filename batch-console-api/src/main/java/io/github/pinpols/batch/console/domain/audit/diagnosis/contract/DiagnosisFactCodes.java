@@ -33,5 +33,19 @@ public final class DiagnosisFactCodes {
     public static final String WORKFLOW_FAILED_NODE_CODE = "WORKFLOW_FAILED_NODE_CODE";
     public static final String WORKFLOW_FAILED_NODE_ERROR_CODE = "WORKFLOW_FAILED_NODE_ERROR_CODE";
 
+    public static final String DLQ_SOURCE_TYPE = "DLQ_SOURCE_TYPE";
+    public static final String DLQ_REPLAY_STATUS = "DLQ_REPLAY_STATUS";
+    public static final String DLQ_REPLAY_COUNT = "DLQ_REPLAY_COUNT";
+    public static final String DLQ_ERROR_CLASS = "DLQ_ERROR_CLASS";
+    public static final String DLQ_HAS_LAST_REPLAY_RESULT = "DLQ_HAS_LAST_REPLAY_RESULT";
+    public static final String DLQ_PAYLOAD_AVAILABLE = "DLQ_PAYLOAD_AVAILABLE";
+
+    public static final String FILE_STATUS = "FILE_STATUS";
+    public static final String FILE_STORAGE_TYPE = "FILE_STORAGE_TYPE";
+    public static final String FILE_BIZ_TYPE = "FILE_BIZ_TYPE";
+    public static final String FILE_CHECKSUM_STATUS = "FILE_CHECKSUM_STATUS";
+    public static final String FILE_DQ_REJECTED_COUNT = "FILE_DQ_REJECTED_COUNT";
+    public static final String FILE_QUARANTINE_REASON_CODE = "FILE_QUARANTINE_REASON_CODE";
+
     private DiagnosisFactCodes() {}
 }

@@ -36,5 +36,15 @@ public final class DiagnosisCheckCodes {
     public static final String CHECK_WORKFLOW_RUNNING_NODES = "CHECK_WORKFLOW_RUNNING_NODES";
     public static final String VERIFY_WORKFLOW_RUN_STATUS = "VERIFY_WORKFLOW_RUN_STATUS";
 
+    public static final String INSPECT_DLQ_SOURCE_EXECUTION = "INSPECT_DLQ_SOURCE_EXECUTION";
+    public static final String CHECK_DLQ_REPLAY_PREREQUISITES = "CHECK_DLQ_REPLAY_PREREQUISITES";
+    public static final String CHECK_DLQ_REPLAY_PROGRESS = "CHECK_DLQ_REPLAY_PROGRESS";
+    public static final String VERIFY_DLQ_REPLAY_STATUS = "VERIFY_DLQ_REPLAY_STATUS";
+
+    public static final String INSPECT_FILE_PIPELINE_LOGS = "INSPECT_FILE_PIPELINE_LOGS";
+    public static final String VERIFY_FILE_CHECKSUM_AND_ARRIVAL = "VERIFY_FILE_CHECKSUM_AND_ARRIVAL";
+    public static final String INSPECT_FILE_DQ_VIOLATIONS = "INSPECT_FILE_DQ_VIOLATIONS";
+    public static final String VERIFY_FILE_RECORD_STATUS = "VERIFY_FILE_RECORD_STATUS";
+
     private DiagnosisCheckCodes() {}
 }

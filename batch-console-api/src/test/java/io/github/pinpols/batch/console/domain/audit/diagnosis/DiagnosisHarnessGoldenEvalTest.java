@@ -41,10 +41,10 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisProj
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
 
-@DisplayName("AI 诊断 Harness 首批 46 例离线黄金评测集回归")
+@DisplayName("AI 诊断 Harness 60 例离线黄金评测集回归（含作业、工作流、死信与文件/DQ 场景）")
 class DiagnosisHarnessGoldenEvalTest {
 
-    private static final int EXPECTED_TOTAL_CASES = 46;
+    private static final int EXPECTED_TOTAL_CASES = 60;
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final DiagnosisRuleEvaluator RULE_EVALUATOR = new DefaultDiagnosisRuleEvaluator();
     private static final DiagnosisKnowledgeMatcher KNOWLEDGE_MATCHER =
@@ -55,8 +55,8 @@ class DiagnosisHarnessGoldenEvalTest {
     private static final List<GoldenCase> GOLDEN_CASES = loadGoldenCases();
 
     @Test
-    @DisplayName("黄金评测集包含 46 条唯一样例且满足六大分类配额")
-    void shouldContain46UniqueCasesMatchingCategoryQuotas() {
+    @DisplayName("黄金评测集包含 60 条唯一样例且满足九大分类配额")
+    void shouldContain60UniqueCasesMatchingCategoryQuotas() {
         assertThat(GOLDEN_CASES).hasSize(EXPECTED_TOTAL_CASES);
 
         Set<String> ids = new LinkedHashSet<>();
@@ -73,14 +73,17 @@ class DiagnosisHarnessGoldenEvalTest {
                 .containsEntry("OUTBOX", 6)
                 .containsEntry("INSUFFICIENT_AND_CONFLICT", 8)
                 .containsEntry("AUTH_AND_UNTRUSTED", 8)
-                .containsEntry("PROVIDER_AND_VALIDATOR", 6);
+                .containsEntry("PROVIDER_AND_VALIDATOR", 6)
+                .containsEntry("WORKFLOW_RUN_SCENARIO", 5)
+                .containsEntry("DEAD_LETTER_SCENARIO", 5)
+                .containsEntry("FILE_PIPELINE_SCENARIO", 4);
     }
 
     @Test
-    @DisplayName("内置已审核知识清单全部具备唯一 ID、非空适用条件且覆盖 06/07/08 文档")
+    @DisplayName("内置已审核知识清单全部具备唯一 ID、非空适用条件且覆盖 06/07/08/09/10 文档")
     void shouldExposeValidBuiltInKnowledgeCatalog() {
         List<KnowledgeApplicabilityEntry> entries = BuiltInDiagnosisKnowledgeCatalog.entries();
-        assertThat(entries).hasSize(17);
+        assertThat(entries).hasSize(23);
 
         Set<String> entryIds = new LinkedHashSet<>();
         for (KnowledgeApplicabilityEntry entry : entries) {

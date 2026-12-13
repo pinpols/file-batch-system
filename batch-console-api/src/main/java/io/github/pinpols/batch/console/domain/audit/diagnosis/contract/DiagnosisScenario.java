@@ -10,6 +10,10 @@ public enum DiagnosisScenario {
     JOB_FAILED,
     /** 单作业实例未继续推进/阻塞排查。 */
     JOB_STUCK,
-    /** 工作流运行诊断（后续候选，须独立评审后启用）。 */
-    WORKFLOW_RUN
+    /** 工作流运行诊断。 */
+    WORKFLOW_RUN,
+    /** 死信任务归因与重放前置核查。 */
+    DEAD_LETTER,
+    /** 文件流水线与数据质量异常诊断。 */
+    FILE_PIPELINE
 }
