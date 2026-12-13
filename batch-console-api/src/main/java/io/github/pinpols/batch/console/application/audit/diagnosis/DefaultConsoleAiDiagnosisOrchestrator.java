@@ -99,25 +99,35 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
 
     @Override
     public DiagnosisOutcome diagnoseFacts(DiagnosisRequest request) {
-        return diagnoseWithOptionalRanking(request, false);
+        Objects.requireNonNull(request, "request must not be null");
+        long startNanos = System.nanoTime();
+        DiagnosisOutcome outcome = factsOutcome(collectBaseline(request));
+        metrics.recordOutcome(request.scenario(), false, outcome, elapsedSince(startNanos));
+        return outcome;
     }
 
     @Override
     public DiagnosisOutcome diagnoseWithOptionalRanking(DiagnosisRequest request, boolean rankingRequested) {
         Objects.requireNonNull(request, "request must not be null");
+        if (!rankingRequested) {
+            return diagnoseFacts(request);
+        }
         long startNanos = System.nanoTime();
-        DiagnosisOutcome outcome = executeDiagnosis(request, rankingRequested);
-        long elapsedNanos = Math.max(0L, System.nanoTime() - startNanos);
-        Duration elapsed = Duration.ofNanos(elapsedNanos);
-        metrics.recordOutcome(request.scenario(), rankingRequested, outcome, elapsed);
+        DiagnosisOutcome outcome = rankedOutcome(request, collectBaseline(request));
+        metrics.recordOutcome(request.scenario(), true, outcome, elapsedSince(startNanos));
         return outcome;
     }
 
-    private DiagnosisOutcome executeDiagnosis(DiagnosisRequest request, boolean rankingRequested) {
-
+    /**
+     * 只读事实卡基线与排序路径共享的取数阶段：授权、取证、规则评估与知识匹配。
+     *
+     * <p>本方法不触发任何门控、模型调用或预算预留；终态（拒绝/尝试冲突）通过 {@link DiagnosisBaseline#terminalOutcome()} 提前返回。
+     */
+    private DiagnosisBaseline collectBaseline(DiagnosisRequest request) {
         DiagnosisAuthorizationDecision auth = authorizationPort.authorize(request);
         if (!auth.allowed()) {
-            return DiagnosisOutcome.unavailable(auth.denialCode());
+            DiagnosisOutcome deniedOutcome = DiagnosisOutcome.unavailable(auth.denialCode());
+            return DiagnosisBaseline.terminal(deniedOutcome);
         }
 
         DiagnosisFactCollectionResult collected = factCollector.collect(request, auth.allowedFieldScopes());
@@ -139,11 +149,30 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
                 .toList();
 
         if (collected.attemptConflict()) {
-            return new DiagnosisOutcome(
+            DiagnosisOutcome conflictOutcome = new DiagnosisOutcome(
                     snapshot, matchedKnowledgeRefs, snapshot.allowedChecks(), true, REASON_ATTEMPT_CONFLICT, false);
+            return DiagnosisBaseline.terminal(conflictOutcome);
+        }
+        return new DiagnosisBaseline(snapshot, matchedKnowledgeRefs, null);
+    }
+
+    private static DiagnosisOutcome factsOutcome(DiagnosisBaseline baseline) {
+        if (baseline.terminalOutcome() != null) {
+            return baseline.terminalOutcome();
+        }
+        EvidenceSnapshot snapshot = baseline.snapshot();
+        return new DiagnosisOutcome(
+                snapshot, baseline.matchedKnowledgeRefs(), snapshot.allowedChecks(), false, null, false);
+    }
+
+    private DiagnosisOutcome rankedOutcome(DiagnosisRequest request, DiagnosisBaseline baseline) {
+        if (baseline.terminalOutcome() != null) {
+            return baseline.terminalOutcome();
         }
 
-        if (!rankingRequested || countOptionalChecks(snapshot.allowedChecks()) <= 1) {
+        EvidenceSnapshot snapshot = baseline.snapshot();
+        List<String> matchedKnowledgeRefs = baseline.matchedKnowledgeRefs();
+        if (countOptionalChecks(snapshot.allowedChecks()) <= 1) {
             return new DiagnosisOutcome(snapshot, matchedKnowledgeRefs, snapshot.allowedChecks(), false, null, false);
         }
 
@@ -200,5 +229,23 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
 
     private static long countOptionalChecks(List<AllowedCheck> checks) {
         return checks.stream().filter(check -> !check.mandatory()).count();
+    }
+
+    private static Duration elapsedSince(long startNanos) {
+        long elapsedNanos = Math.max(0L, System.nanoTime() - startNanos);
+        return Duration.ofNanos(elapsedNanos);
+    }
+
+    /**
+     * 事实卡基线与终态结果。
+     *
+     * <p>{@code terminalOutcome} 非空表示无需继续处理（授权拒绝或尝试冲突）；排序路径只允许在空终态上继续。
+     */
+    private record DiagnosisBaseline(
+            EvidenceSnapshot snapshot, List<String> matchedKnowledgeRefs, DiagnosisOutcome terminalOutcome) {
+
+        private static DiagnosisBaseline terminal(DiagnosisOutcome outcome) {
+            return new DiagnosisBaseline(null, List.of(), outcome);
+        }
     }
 }
