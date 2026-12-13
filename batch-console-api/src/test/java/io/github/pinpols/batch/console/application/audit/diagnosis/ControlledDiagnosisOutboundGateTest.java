@@ -7,9 +7,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
@@ -184,6 +187,155 @@ class ControlledDiagnosisOutboundGateTest {
         // 预算拒绝后再次尝试仍由预算拦截而非误报并发饱和
         assertThat(budgetGate.acquire(sampleRequest()).reasonCode())
                 .isEqualTo(ControlledDiagnosisOutboundGate.REASON_BUDGET_EXCEEDED);
+    }
+
+    @Test
+    @DisplayName("预算服务连续抛出运行时异常时拒绝外发且绝不丢失并发许可，恢复后立即可用")
+    void shouldReleaseConcurrencyPermitWhenBudgetReservationThrowsRuntimeException() {
+        ConsoleAiProperties enabledAi = new ConsoleAiProperties();
+        enabledAi.setEnabled(true);
+        enabledAi.setAllowedAuthorities(List.of("ROLE_ADMIN"));
+        enabledAi.getDiagnosis().setRankingEnabled(true);
+        enabledAi.getDiagnosis().setMaxConcurrentRankings(1);
+
+        AtomicBoolean throwError = new AtomicBoolean(true);
+        ControlledDiagnosisOutboundGate gate = new ControlledDiagnosisOutboundGate(
+                enabledAi,
+                new ConsoleAiAuthorizationService(enabledAi),
+                (ControlledDiagnosisOutboundGate.BudgetReservationPort) (tenantId, payload) -> {
+                    if (throwError.get()) {
+                        throw new IllegalStateException("database connection lost");
+                    }
+                    return Optional.of(ControlledDiagnosisOutboundGate.BudgetSettlement.NOOP);
+                },
+                Clock.fixed(BASE_TIME, ZoneOffset.UTC));
+
+        // 连续三次预算异常均应返回 AI_BUDGET_UNAVAILABLE，绝不退化为 RANKING_CONCURRENCY_LIMITED
+        for (int attempt = 0; attempt < 3; attempt++) {
+            DiagnosisOutboundGate.OutboundGateDecision denied = gate.acquire(sampleRequest(), "projection");
+            assertThat(denied.permitted()).isFalse();
+            assertThat(denied.reasonCode()).isEqualTo(ControlledDiagnosisOutboundGate.REASON_BUDGET_UNAVAILABLE);
+        }
+
+        // 预算服务恢复后，并发槽位依然完整可用
+        throwError.set(false);
+        DiagnosisOutboundGate.OutboundGateDecision recovered = gate.acquire(sampleRequest(), "projection");
+        assertThat(recovered.permitted()).isTrue();
+        recovered.permit().close();
+    }
+
+    @Test
+    @DisplayName("预算结算生命周期: 未调用释放、有实测用量按实测结算、无用量或失败按预留保守结算并透传实际负载")
+    void shouldEnforceFullBudgetSettlementLifecycleAndForwardPromptPayload() {
+        ConsoleAiProperties enabledAi = new ConsoleAiProperties();
+        enabledAi.setEnabled(true);
+        enabledAi.setAllowedAuthorities(List.of("ROLE_ADMIN"));
+        enabledAi.getDiagnosis().setRankingEnabled(true);
+        enabledAi.getDiagnosis().setMaxConcurrentRankings(2);
+
+        List<String> events = new ArrayList<>();
+        List<String> capturedPayloads = new ArrayList<>();
+        ControlledDiagnosisOutboundGate gate = new ControlledDiagnosisOutboundGate(
+                enabledAi,
+                new ConsoleAiAuthorizationService(enabledAi),
+                (ControlledDiagnosisOutboundGate.BudgetReservationPort) (tenantId, payload) -> {
+                    capturedPayloads.add(payload);
+                    return Optional.of(new ControlledDiagnosisOutboundGate.BudgetSettlement() {
+                        @Override
+                        public void settleMeasured(String provider, int promptTokens, int completionTokens) {
+                            events.add("MEASURED:" + provider + ":" + promptTokens + ":" + completionTokens);
+                        }
+
+                        @Override
+                        public void settleReserved() {
+                            events.add("RESERVED");
+                        }
+
+                        @Override
+                        public void release() {
+                            events.add("RELEASE");
+                        }
+                    });
+                },
+                Clock.fixed(BASE_TIME, ZoneOffset.UTC));
+
+        // 1. 未触发模型调用直接关闭 -> release
+        try (DiagnosisOutboundGate.OutboundPermit permit =
+                gate.acquire(sampleRequest(), "payload-uninvoked").permit()) {
+            assertThat(permit).isNotNull();
+        }
+
+        // 2. 已触发模型调用并返回实测 usage -> settleMeasured
+        try (DiagnosisOutboundGate.OutboundPermit permit =
+                gate.acquire(sampleRequest(), "payload-measured").permit()) {
+            permit.markModelInvoked();
+            permit.recordSuccess("openai-compatible", 320, 64);
+        }
+
+        // 3. 已触发模型调用但未返回 usage -> settleReserved
+        try (DiagnosisOutboundGate.OutboundPermit permit =
+                gate.acquire(sampleRequest(), "payload-no-usage").permit()) {
+            permit.markModelInvoked();
+            permit.recordSuccess();
+        }
+
+        // 4. 已触发模型调用但失败/超时 -> settleReserved
+        try (DiagnosisOutboundGate.OutboundPermit permit =
+                gate.acquire(sampleRequest(), "payload-failed").permit()) {
+            permit.markModelInvoked();
+            permit.recordFailure();
+        }
+
+        assertThat(capturedPayloads)
+                .containsExactly("payload-uninvoked", "payload-measured", "payload-no-usage", "payload-failed");
+        assertThat(events).containsExactly("RELEASE", "MEASURED:openai-compatible:320:64", "RESERVED", "RESERVED");
+    }
+
+    @Test
+    @DisplayName("预算结算抛出异常时记录待补偿回调、不向外抛出阻断事实卡降级且正常归还并发槽位")
+    void shouldSwallowSettlementExceptionAndReleaseSemaphoreForGracefulDegradation() {
+        ConsoleAiProperties enabledAi = new ConsoleAiProperties();
+        enabledAi.setEnabled(true);
+        enabledAi.setAllowedAuthorities(List.of("ROLE_ADMIN"));
+        enabledAi.getDiagnosis().setRankingEnabled(true);
+        enabledAi.getDiagnosis().setMaxConcurrentRankings(1);
+
+        AtomicInteger settlementFailures = new AtomicInteger(0);
+        ControlledDiagnosisOutboundGate gate = new ControlledDiagnosisOutboundGate(
+                enabledAi,
+                new ConsoleAiAuthorizationService(enabledAi),
+                (ControlledDiagnosisOutboundGate.BudgetReservationPort)
+                        (tenantId, payload) -> Optional.of(new ControlledDiagnosisOutboundGate.BudgetSettlement() {
+                            @Override
+                            public void settleMeasured(String provider, int promptTokens, int completionTokens) {
+                                throw new IllegalStateException("billing database unavailable");
+                            }
+
+                            @Override
+                            public void settleReserved() {
+                                throw new IllegalStateException("billing database unavailable");
+                            }
+
+                            @Override
+                            public void release() {
+                                throw new IllegalStateException("billing database unavailable");
+                            }
+                        }),
+                Clock.fixed(BASE_TIME, ZoneOffset.UTC),
+                settlementFailures::incrementAndGet);
+
+        // close() 不抛出异常，记录结算失败并归还并发槽位
+        try (DiagnosisOutboundGate.OutboundPermit permit =
+                gate.acquire(sampleRequest(), "proj").permit()) {
+            permit.markModelInvoked();
+            permit.recordSuccess("openai-compatible", 100, 20);
+        }
+        assertThat(settlementFailures.get()).isEqualTo(1);
+
+        // 并发槽位已归还，下一次请求仍可正常获取许可
+        DiagnosisOutboundGate.OutboundGateDecision next = gate.acquire(sampleRequest(), "proj");
+        assertThat(next.permitted()).isTrue();
+        next.permit().close();
     }
 
     private static ConsoleAiProperties.Diagnosis enabledDiagnosis(

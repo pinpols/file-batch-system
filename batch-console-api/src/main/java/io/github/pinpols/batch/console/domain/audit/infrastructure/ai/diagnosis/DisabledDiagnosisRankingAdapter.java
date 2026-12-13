@@ -17,4 +17,9 @@ public final class DisabledDiagnosisRankingAdapter implements DiagnosisRankingPo
     public Optional<ModelRankingResult> rank(RedactedDiagnosisProjection projection) {
         return Optional.empty();
     }
+
+    @Override
+    public RankingInvocationOutcome rankWithOutcome(RedactedDiagnosisProjection projection) {
+        return RankingInvocationOutcome.notInvoked();
+    }
 }

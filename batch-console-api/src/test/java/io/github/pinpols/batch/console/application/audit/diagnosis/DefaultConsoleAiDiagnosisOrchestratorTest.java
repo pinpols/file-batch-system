@@ -26,6 +26,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.DefaultD
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisProjectionBuilder;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
+import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
 
 @DisplayName("诊断编排骨架测试: 授权拦截、单候选跳过模型、合法排序与伪造引用降级")
 class DefaultConsoleAiDiagnosisOrchestratorTest {
@@ -199,6 +200,65 @@ class DefaultConsoleAiDiagnosisOrchestratorTest {
                 .isEqualTo(DefaultConsoleAiDiagnosisOrchestrator.REASON_MODEL_EMPTY_OR_UNAVAILABLE);
         assertThat(outcome.orderedChecks()).containsExactly(check1, check2);
         assertThat(failuresRecorded.get()).isEqualTo(1);
+        assertThat(permitClosed.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("禁用适配器或未实际触发外部模型调用时，modelInvoked=false 且仅释放预留预算不触发扣费结算")
+    void shouldReleaseBudgetWithoutChargingWhenModelWasNotActuallyInvoked() {
+        AllowedCheck check1 = new AllowedCheck("C1", "CHECK_A", List.of("E1"), false);
+        AllowedCheck check2 = new AllowedCheck("C2", "CHECK_B", List.of("E1"), false);
+        AtomicInteger invokedMarked = new AtomicInteger(0);
+        AtomicInteger failuresRecorded = new AtomicInteger(0);
+        AtomicInteger permitClosed = new AtomicInteger(0);
+        DiagnosisOutboundGate.OutboundPermit permit = new DiagnosisOutboundGate.OutboundPermit() {
+            @Override
+            public void markModelInvoked() {
+                invokedMarked.incrementAndGet();
+            }
+
+            @Override
+            public void recordFailure() {
+                failuresRecorded.incrementAndGet();
+            }
+
+            @Override
+            public void close() {
+                permitClosed.incrementAndGet();
+            }
+        };
+
+        DefaultConsoleAiDiagnosisOrchestrator orchestrator = new DefaultConsoleAiDiagnosisOrchestrator(
+                req -> DiagnosisAuthorizationDecision.allow(Set.of("BASIC")),
+                (req, scopes) -> new DiagnosisFactCollectionResult(
+                        "S1",
+                        NOW,
+                        NOW.plusSeconds(60),
+                        List.of(new EvidenceFact(
+                                "E1",
+                                "GROUP_ONLINE",
+                                FactAvailability.KNOWN,
+                                "0",
+                                "worker",
+                                NOW,
+                                NOW,
+                                NOW.plusSeconds(60))),
+                        false),
+                (scenario, facts, now) ->
+                        new DiagnosisRuleEvaluator.RuleEvaluationOutcome(List.of(), List.of(check1, check2)),
+                new DefaultDiagnosisKnowledgeMatcher(List.of()),
+                new DiagnosisProjectionBuilder(),
+                req -> DiagnosisOutboundGate.OutboundGateDecision.allow(permit),
+                new DisabledDiagnosisRankingAdapter(),
+                new DiagnosisRankingValidator(),
+                FIXED_CLOCK);
+
+        DiagnosisOutcome outcome = orchestrator.diagnoseWithOptionalRanking(sampleRequest(), true);
+
+        assertThat(outcome.modelInvoked()).isFalse();
+        assertThat(outcome.degraded()).isTrue();
+        assertThat(invokedMarked.get()).isZero();
+        assertThat(failuresRecorded.get()).isZero();
         assertThat(permitClosed.get()).isEqualTo(1);
     }
 

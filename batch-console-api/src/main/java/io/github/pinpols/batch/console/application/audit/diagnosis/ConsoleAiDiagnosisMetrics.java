@@ -31,6 +31,8 @@ public final class ConsoleAiDiagnosisMetrics {
     public static final String REQUESTS_METRIC = "batch.console.ai.diagnosis.requests";
     public static final String DEGRADATIONS_METRIC = "batch.console.ai.diagnosis.ranking.degradations";
     public static final String DURATION_METRIC = "batch.console.ai.diagnosis.duration";
+    public static final String BUDGET_SETTLEMENT_FAILURES_METRIC =
+            "batch.console.ai.diagnosis.budget.settlement.failures";
 
     public static final String TAG_SCENARIO = "scenario";
     public static final String TAG_OUTCOME = "outcome";
@@ -85,6 +87,15 @@ public final class ConsoleAiDiagnosisMetrics {
         String scenarioTag = resolveScenarioTag(scenario);
         Counter counter = registry.counter(REQUESTS_METRIC, TAG_SCENARIO, scenarioTag, TAG_OUTCOME, outcome.name());
         counter.increment();
+    }
+
+    /** 记录单次诊断排序预算结算失败（待补偿），不阻断确定性事实卡返回。 */
+    public void recordBudgetSettlementFailure() {
+        MeterRegistry registry = resolveRegistry();
+        if (registry == null) {
+            return;
+        }
+        registry.counter(BUDGET_SETTLEMENT_FAILURES_METRIC).increment();
     }
 
     /** 记录单次诊断排序降级原因，任何未知或动态原因码统一归一为 {@link DegradationReason#OTHER}。 */

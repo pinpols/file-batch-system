@@ -19,6 +19,9 @@
         <result column="turn_no" property="turnNo"/>
         <result column="client_turn_id" property="clientTurnId"/>
         <result column="context_version" property="contextVersion"/>
+        <result column="auth_scope" property="authScope"/>
+        <result column="resource_type" property="resourceType"/>
+        <result column="resource_id" property="resourceId"/>
         <result column="prompt_text" property="promptText"/>
         <result column="response_text" property="responseText"/>
         <result column="turn_status" property="turnStatus"/>
@@ -83,7 +86,8 @@
     </select>
 
     <select id="selectRecentTurnsByStatuses" resultMap="TurnMap">
-        SELECT id, tenant_id, conversation_id, turn_no, context_version, prompt_text, response_text,
+        SELECT id, tenant_id, conversation_id, turn_no, context_version, auth_scope, resource_type, resource_id,
+               prompt_text, response_text,
                turn_status, prompt_decision, model_name, prompt_tokens, completion_tokens,
                estimated_cost_usd, created_at, completed_at
           FROM batch.console_ai_turn
@@ -99,16 +103,19 @@
 
     <insert id="insertTurnWithStatus">
         INSERT INTO batch.console_ai_turn
-            (tenant_id, conversation_id, turn_no, client_turn_id, context_version, prompt_text, turn_status)
+            (tenant_id, conversation_id, turn_no, client_turn_id, context_version,
+             auth_scope, resource_type, resource_id, prompt_text, turn_status)
         VALUES
             (#{turn.tenantId}, #{turn.conversationId}, #{turn.turnNo}, #{turn.clientTurnId},
-             #{turn.contextVersion}, #{turn.promptText}, #{initialStatus})
+             #{turn.contextVersion}, #{turn.authScope}, #{turn.resourceType}, #{turn.resourceId},
+             #{turn.promptText}, #{initialStatus})
         ON CONFLICT (tenant_id, client_turn_id) WHERE client_turn_id IS NOT NULL DO NOTHING
     </insert>
 
     <select id="selectByClientTurnId" resultMap="TurnMap">
         SELECT t.id, t.tenant_id, t.conversation_id, t.turn_no, t.client_turn_id,
-               t.context_version, t.prompt_text, t.response_text, t.turn_status,
+               t.context_version, t.auth_scope, t.resource_type, t.resource_id,
+               t.prompt_text, t.response_text, t.turn_status,
                t.prompt_decision, t.model_name, t.prompt_tokens, t.completion_tokens,
                t.estimated_cost_usd, t.created_at, t.completed_at
           FROM batch.console_ai_turn t
@@ -160,7 +167,7 @@
 
     <select id="selectTurns" resultMap="TurnMap">
         SELECT t.id, t.tenant_id, t.conversation_id, t.turn_no, t.client_turn_id,
-               t.context_version, t.prompt_text,
+               t.context_version, t.auth_scope, t.resource_type, t.resource_id, t.prompt_text,
                t.response_text, t.turn_status, t.prompt_decision, t.model_name, t.prompt_tokens,
                t.completion_tokens, t.estimated_cost_usd, t.created_at, t.completed_at
           FROM batch.console_ai_turn t
@@ -242,7 +249,7 @@
 
     <select id="selectSharedTurns" resultMap="TurnMap">
         SELECT id, tenant_id, conversation_id, turn_no, client_turn_id,
-               context_version, prompt_text, response_text, turn_status,
+               context_version, auth_scope, resource_type, resource_id, prompt_text, response_text, turn_status,
                prompt_decision, model_name, prompt_tokens, completion_tokens,
                estimated_cost_usd, created_at, completed_at
           FROM batch.console_ai_turn

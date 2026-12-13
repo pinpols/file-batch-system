@@ -109,7 +109,12 @@ class ConsoleAiObjectContextResolverTest {
                 .anyMatch(ev -> "JOB_INSTANCE".equals(ev.kind()) && "9021".equals(ev.targetId()));
         assertThat(diagnosis.suggestedActions())
                 .anyMatch(act -> "NAVIGATE".equals(act.kind()) && "JOB_INSTANCE".equals(act.targetKind()));
-        assertThat(resolved.get().promptSnapshot()).contains("workflowRunId=88").contains("NODE_FAILED");
+        assertThat(resolved.get().promptSnapshot())
+                .contains("objectRef=WF_RUN_REF")
+                .contains("NODE_FAILED")
+                .doesNotContain("workflowRunId=88")
+                .doesNotContain("workflowDefinitionId=12")
+                .doesNotContain("核心清算");
     }
 
     @Test
@@ -157,7 +162,13 @@ class ConsoleAiObjectContextResolverTest {
 
         assertThat(resolved).isPresent();
         assertThat(resolved.get().diagnosis().category()).isEqualTo("STEP_FAILED");
-        assertThat(resolved.get().promptSnapshot()).contains("SocketTimeoutException");
+        assertThat(resolved.get().promptSnapshot())
+                .contains("objectRef=JOB_INST_REF")
+                .contains("SocketTimeoutException")
+                .doesNotContain("301")
+                .doesNotContain("JOB_SETTLE")
+                .doesNotContain("Q_CORE")
+                .doesNotContain("trace-301");
         assertThat(resolved.get().diagnosis().evidences())
                 .anyMatch(ev -> "TRACE".equals(ev.kind()) && "trace-301".equals(ev.targetId()));
     }
@@ -188,7 +199,12 @@ class ConsoleAiObjectContextResolverTest {
 
         assertThat(resolved).isPresent();
         assertThat(resolved.get().diagnosis().category()).isEqualTo("DEAD_LETTER_TASK");
-        assertThat(resolved.get().promptSnapshot()).contains("checksum mismatch");
+        assertThat(resolved.get().promptSnapshot())
+                .contains("objectRef=DLQ_REF")
+                .contains("checksum mismatch")
+                .doesNotContain("deadLetterId=77")
+                .doesNotContain("8801")
+                .doesNotContain("trace-dlq-77");
     }
 
     @Test
@@ -406,7 +422,9 @@ class ConsoleAiObjectContextResolverTest {
                 .doesNotContain("TopSecret!99")
                 .doesNotContain("sk-live1234567890")
                 .doesNotContain("MyDbPass!")
-                .contains("[REDACTED_SECRET]")
-                .contains("JOB_AUTH_SYNC");
+                .doesNotContain("JOB_AUTH_SYNC")
+                .contains("objectRef=JOB_INST_REF")
+                .contains("[REDACTED_SECRET]");
+        assertThat(resolved.get().diagnosis().blockedNodes()).containsExactly("JOB_AUTH_SYNC");
     }
 }

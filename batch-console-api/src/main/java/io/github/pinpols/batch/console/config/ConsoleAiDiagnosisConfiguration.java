@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.github.pinpols.batch.common.exception.BizException;
+import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisMetrics;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ControlledDiagnosisOutboundGate;
@@ -77,7 +78,9 @@ public class ConsoleAiDiagnosisConfiguration {
         ObjectMapper objectMapper = objectMapperProvider.getIfAvailable(ObjectMapper::new);
         Duration rankingTimeout = properties.getDiagnosis().getRankingTimeout();
         int maxConcurrent = properties.getDiagnosis().getMaxConcurrentRankings();
-        return new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, rankingTimeout, maxConcurrent);
+        String providerName = resolveRankingProviderName(aiClientsProvider, properties);
+        return new SpringAiDiagnosisRankingAdapter(
+                chatClient, objectMapper, rankingTimeout, maxConcurrent, providerName);
     }
 
     @Bean
@@ -109,13 +112,23 @@ public class ConsoleAiDiagnosisConfiguration {
                 queryServiceProvider, clusterDiagnosticServiceProvider, clockProvider.getIfAvailable(Clock::systemUTC));
     }
 
+    DiagnosisOutboundGate diagnosisOutboundGate(
+            ObjectProvider<ConsoleAiProperties> propertiesProvider,
+            ObjectProvider<ConsoleAiAuthorizationService> authorizationServiceProvider,
+            ObjectProvider<ConsoleAiCostService> costServiceProvider,
+            ObjectProvider<Clock> clockProvider) {
+        return diagnosisOutboundGate(
+                propertiesProvider, authorizationServiceProvider, costServiceProvider, clockProvider, null);
+    }
+
     @Bean
     @ConditionalOnMissingBean(DiagnosisOutboundGate.class)
     public DiagnosisOutboundGate diagnosisOutboundGate(
             ObjectProvider<ConsoleAiProperties> propertiesProvider,
             ObjectProvider<ConsoleAiAuthorizationService> authorizationServiceProvider,
             ObjectProvider<ConsoleAiCostService> costServiceProvider,
-            ObjectProvider<Clock> clockProvider) {
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider) {
         ConsoleAiProperties properties = propertiesProvider.getIfAvailable();
         if (properties == null
                 || !properties.isEnabled()
@@ -125,22 +138,56 @@ public class ConsoleAiDiagnosisConfiguration {
         Clock clock = clockProvider.getIfAvailable(Clock::systemUTC);
         ConsoleAiAuthorizationService authorizationService = authorizationServiceProvider.getIfAvailable();
         ConsoleAiCostService costService = costServiceProvider.getIfAvailable();
-        ControlledDiagnosisOutboundGate.BudgetGuard budgetGuard = createBudgetGuard(costService);
-        return new ControlledDiagnosisOutboundGate(properties, authorizationService, budgetGuard, clock);
+        ConsoleAiDiagnosisMetrics metrics =
+                metricsProvider == null ? ConsoleAiDiagnosisMetrics.NOOP : metricsProvider.getIfAvailable();
+        Runnable settlementFailureCallback = metrics == null ? () -> {} : metrics::recordBudgetSettlementFailure;
+        ControlledDiagnosisOutboundGate.BudgetReservationPort budgetPort = createBudgetReservationPort(costService);
+        return new ControlledDiagnosisOutboundGate(
+                properties, authorizationService, budgetPort, clock, settlementFailureCallback);
     }
 
-    private static ControlledDiagnosisOutboundGate.BudgetGuard createBudgetGuard(ConsoleAiCostService costService) {
+    private static ControlledDiagnosisOutboundGate.BudgetReservationPort createBudgetReservationPort(
+            ConsoleAiCostService costService) {
         if (costService == null) {
-            return ControlledDiagnosisOutboundGate.BudgetGuard.ALLOW_ALL;
+            return ControlledDiagnosisOutboundGate.BudgetReservationPort.ALLOW_ALL;
         }
-        return tenantId -> {
+        return (tenantId, estimatedPromptPayload) -> {
+            String effectivePayload =
+                    EmptyValues.isBlank(estimatedPromptPayload) ? "diagnosis-ranking" : estimatedPromptPayload;
             try {
-                ConsoleAiCostService.Reservation reservation = costService.reserve(tenantId, "diagnosis-ranking", "");
-                return Optional.of(() -> costService.release(reservation));
+                ConsoleAiCostService.Reservation reservation =
+                        costService.reserve(tenantId, effectivePayload, SpringAiDiagnosisRankingAdapter.SYSTEM_PROMPT);
+                return Optional.of(new ControlledDiagnosisOutboundGate.BudgetSettlement() {
+                    @Override
+                    public void settleMeasured(String provider, int promptTokens, int completionTokens) {
+                        costService.settleMeasured(
+                                reservation,
+                                new ConsoleAiCostService.MeasuredUsage(provider, promptTokens, completionTokens));
+                    }
+
+                    @Override
+                    public void settleReserved() {
+                        costService.settleReserved(reservation);
+                    }
+
+                    @Override
+                    public void release() {
+                        costService.release(reservation);
+                    }
+                });
             } catch (BizException ex) {
                 return Optional.empty();
             }
         };
+    }
+
+    private static String resolveRankingProviderName(
+            ObjectProvider<ConsoleAiClients> aiClientsProvider, ConsoleAiProperties properties) {
+        ConsoleAiClients clients = aiClientsProvider.getIfAvailable();
+        if (clients != null && clients.primary() != null && clients.primary().provider() != null) {
+            return clients.primary().provider();
+        }
+        return properties.getOpenaiCompatible().getProviderName();
     }
 
     private static ChatClient resolveRankingChatClient(

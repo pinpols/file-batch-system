@@ -17,6 +17,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -186,6 +191,37 @@ class SpringAiDiagnosisRankingAdapterTest {
             assertThat(peak.get()).isEqualTo(1);
         } finally {
             releaseSlowCall.countDown();
+        }
+    }
+
+    @Test
+    @DisplayName("模型返回完整 ChatResponse 时提取实测 Usage，空投影时回报 modelInvoked=false")
+    void shouldExtractMeasuredUsageFromChatResponseAndMarkNullProjectionNotInvoked() {
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+
+        String jsonPayload = "{\"rankedChecks\":[{\"checkId\":\"C1\",\"reason\":\"ok\",\"evidenceRefs\":[\"E1\"]}]}";
+        ChatResponseMetadata metadata = ChatResponseMetadata.builder()
+                .usage(new DefaultUsage(120, 30, 150))
+                .build();
+        ChatResponse chatResponse =
+                new ChatResponse(List.of(new Generation(new AssistantMessage(jsonPayload))), metadata);
+        when(responseSpec.chatResponse()).thenReturn(chatResponse);
+
+        try (SpringAiDiagnosisRankingAdapter adapter =
+                new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, Duration.ofSeconds(2), 1, "openai")) {
+            assertThat(adapter.rankWithOutcome(null).modelInvoked()).isFalse();
+
+            var outcome = adapter.rankWithOutcome(sampleProjection());
+            assertThat(outcome.modelInvoked()).isTrue();
+            assertThat(outcome.result()).isPresent();
+            ModelRankingResult.RankingUsage usage = outcome.result().get().usage();
+            assertThat(usage).isEqualTo(new ModelRankingResult.RankingUsage("openai", 120, 30));
         }
     }
 

@@ -176,23 +176,40 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
             return new DiagnosisOutcome(snapshot, matchedKnowledgeRefs, snapshot.allowedChecks(), false, null, false);
         }
 
-        DiagnosisOutboundGate.OutboundGateDecision gate = outboundGate.acquire(request);
+        RedactedDiagnosisProjection projection = projectionBuilder.build(snapshot, matchedKnowledgeRefs);
+        DiagnosisOutboundGate.OutboundGateDecision gate = outboundGate.acquire(request, projection.toString());
         if (!gate.permitted()) {
             return new DiagnosisOutcome(
                     snapshot, matchedKnowledgeRefs, snapshot.allowedChecks(), true, gate.reasonCode(), false);
         }
 
         Optional<ModelRankingResult> rawRanking;
+        boolean modelActuallyInvoked = false;
         try (DiagnosisOutboundGate.OutboundPermit permit = gate.permit()) {
-            RedactedDiagnosisProjection projection = projectionBuilder.build(snapshot, matchedKnowledgeRefs);
             try {
-                rawRanking = rankingPort.rank(projection);
-                if (rawRanking.isPresent()) {
-                    permit.recordSuccess();
-                } else {
-                    permit.recordFailure();
+                DiagnosisRankingPort.RankingInvocationOutcome invocation = rankingPort.rankWithOutcome(projection);
+                if (invocation == null) {
+                    Optional<ModelRankingResult> fallbackResult = rankingPort.rank(projection);
+                    invocation = DiagnosisRankingPort.RankingInvocationOutcome.invoked(fallbackResult);
+                }
+                modelActuallyInvoked = invocation.modelInvoked();
+                rawRanking = invocation.result();
+                if (modelActuallyInvoked) {
+                    permit.markModelInvoked();
+                    if (rawRanking.isPresent()) {
+                        ModelRankingResult.RankingUsage usage = rawRanking.get().usage();
+                        if (usage != null) {
+                            permit.recordSuccess(usage.provider(), usage.promptTokens(), usage.completionTokens());
+                        } else {
+                            permit.recordSuccess();
+                        }
+                    } else {
+                        permit.recordFailure();
+                    }
                 }
             } catch (RuntimeException exception) {
+                modelActuallyInvoked = true;
+                permit.markModelInvoked();
                 permit.recordFailure();
                 rawRanking = Optional.empty();
             }
@@ -215,7 +232,7 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
                     snapshot.allowedChecks(),
                     true,
                     REASON_MODEL_EMPTY_OR_UNAVAILABLE,
-                    true);
+                    modelActuallyInvoked);
         }
 
         DiagnosisValidationResult validation = rankingValidator.validate(snapshot, rawRanking.get());

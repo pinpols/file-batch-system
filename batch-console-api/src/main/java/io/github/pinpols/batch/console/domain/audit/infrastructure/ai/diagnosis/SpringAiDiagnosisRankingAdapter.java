@@ -13,9 +13,12 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -44,7 +47,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.port.DiagnosisRank
 @Slf4j
 public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPort, AutoCloseable {
 
-    private static final String SYSTEM_PROMPT = """
+    public static final String SYSTEM_PROMPT = """
             You are a read-only batch job diagnosis ranking assistant.
             Rank the candidate checks in allowedChecks using ONLY the provided redacted facts, findings, and matchedKnowledgeRefs.
             Never invent new check IDs or evidence references. Do not call any tools.
@@ -52,6 +55,7 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
             {"rankedChecks":[{"checkId":"...","reason":"...","evidenceRefs":["..."]}]}
             """;
 
+    private static final String DEFAULT_PROVIDER_NAME = "openai-compatible";
     private static final AtomicInteger THREAD_COUNTER = new AtomicInteger(1);
 
     private static final int DEFAULT_MAX_CONCURRENT_RANKINGS = 2;
@@ -63,14 +67,30 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
     private final Duration rankingTimeout;
     private final ExecutorService executorService;
     private final boolean ownsExecutor;
+    private final String providerName;
 
     public SpringAiDiagnosisRankingAdapter(ChatClient chatClient, ObjectMapper objectMapper, Duration rankingTimeout) {
-        this(chatClient, objectMapper, rankingTimeout, DEFAULT_MAX_CONCURRENT_RANKINGS);
+        this(chatClient, objectMapper, rankingTimeout, DEFAULT_MAX_CONCURRENT_RANKINGS, DEFAULT_PROVIDER_NAME);
     }
 
     public SpringAiDiagnosisRankingAdapter(
             ChatClient chatClient, ObjectMapper objectMapper, Duration rankingTimeout, int maxConcurrentRankings) {
-        this(chatClient, objectMapper, rankingTimeout, createBoundedExecutor(maxConcurrentRankings), true);
+        this(chatClient, objectMapper, rankingTimeout, maxConcurrentRankings, DEFAULT_PROVIDER_NAME);
+    }
+
+    public SpringAiDiagnosisRankingAdapter(
+            ChatClient chatClient,
+            ObjectMapper objectMapper,
+            Duration rankingTimeout,
+            int maxConcurrentRankings,
+            String providerName) {
+        this(
+                chatClient,
+                objectMapper,
+                rankingTimeout,
+                createBoundedExecutor(maxConcurrentRankings),
+                true,
+                providerName);
     }
 
     SpringAiDiagnosisRankingAdapter(
@@ -78,7 +98,7 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
             ObjectMapper objectMapper,
             Duration rankingTimeout,
             ExecutorService executorService) {
-        this(chatClient, objectMapper, rankingTimeout, executorService, false);
+        this(chatClient, objectMapper, rankingTimeout, executorService, false, DEFAULT_PROVIDER_NAME);
     }
 
     private SpringAiDiagnosisRankingAdapter(
@@ -86,7 +106,8 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
             ObjectMapper objectMapper,
             Duration rankingTimeout,
             ExecutorService executorService,
-            boolean ownsExecutor) {
+            boolean ownsExecutor,
+            String providerName) {
         this.chatClient = Objects.requireNonNull(chatClient, "chatClient must not be null");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
         this.rankingTimeout = Objects.requireNonNull(rankingTimeout, "rankingTimeout must not be null");
@@ -95,24 +116,36 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
         }
         this.executorService = Objects.requireNonNull(executorService, "executorService must not be null");
         this.ownsExecutor = ownsExecutor;
+        this.providerName = EmptyValues.hasText(providerName) ? providerName.trim() : DEFAULT_PROVIDER_NAME;
         ObjectReader baseReader = this.objectMapper.readerFor(RankingPayload.class);
         this.payloadReader = baseReader.with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
 
     @Override
     public Optional<ModelRankingResult> rank(RedactedDiagnosisProjection projection) {
+        return rankWithOutcome(projection).result();
+    }
+
+    @Override
+    public RankingInvocationOutcome rankWithOutcome(RedactedDiagnosisProjection projection) {
         if (projection == null) {
-            return Optional.empty();
+            return RankingInvocationOutcome.notInvoked();
         }
         String userPayload = serializeProjection(projection);
         if (EmptyValues.isBlank(userPayload)) {
-            return Optional.empty();
+            return RankingInvocationOutcome.notInvoked();
         }
-        String rawResponse = invokeModelWithTimeout(projection.snapshotRef(), userPayload);
-        if (EmptyValues.isBlank(rawResponse)) {
-            return Optional.empty();
+        InvocationAttempt attempt = invokeModelWithTimeout(projection.snapshotRef(), userPayload);
+        if (!attempt.modelInvoked()) {
+            return RankingInvocationOutcome.notInvoked();
         }
-        return parseRankingResponse(projection.snapshotRef(), rawResponse);
+        ModelCallOutput output = attempt.output();
+        if (output == null || EmptyValues.isBlank(output.content())) {
+            return RankingInvocationOutcome.invoked(Optional.empty());
+        }
+        Optional<ModelRankingResult> parsed =
+                parseRankingResponse(projection.snapshotRef(), output.content(), output.usage());
+        return RankingInvocationOutcome.invoked(parsed);
     }
 
     @Override
@@ -134,46 +167,70 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
         }
     }
 
-    private String invokeModelWithTimeout(String snapshotRef, String userPayload) {
+    private InvocationAttempt invokeModelWithTimeout(String snapshotRef, String userPayload) {
         long timeoutMillis = Math.max(1L, rankingTimeout.toMillis());
-        Future<String> future;
+        AtomicBoolean callStarted = new AtomicBoolean(false);
+        Future<ModelCallOutput> future;
         try {
-            future = executorService.submit(() -> executeSingleModelCall(userPayload));
+            future = executorService.submit(() -> {
+                callStarted.set(true);
+                return executeSingleModelCall(userPayload);
+            });
         } catch (RuntimeException exception) {
             log.warn("Failed to schedule diagnosis ranking call snapshotRef={}", snapshotRef, exception);
-            return null;
+            return new InvocationAttempt(false, null);
         }
         try {
-            return future.get(timeoutMillis, TimeUnit.MILLISECONDS);
+            return new InvocationAttempt(true, future.get(timeoutMillis, TimeUnit.MILLISECONDS));
         } catch (TimeoutException exception) {
             future.cancel(true);
             log.warn("Diagnosis ranking model call timed out after {}ms snapshotRef={}", timeoutMillis, snapshotRef);
-            return null;
+            return new InvocationAttempt(callStarted.get(), null);
         } catch (InterruptedException exception) {
             future.cancel(true);
             Thread.currentThread().interrupt();
             log.warn("Diagnosis ranking model call interrupted snapshotRef={}", snapshotRef);
-            return null;
+            return new InvocationAttempt(callStarted.get(), null);
         } catch (ExecutionException exception) {
             future.cancel(true);
             log.warn("Diagnosis ranking model call failed snapshotRef={}", snapshotRef, exception.getCause());
-            return null;
+            return new InvocationAttempt(callStarted.get(), null);
         } catch (RuntimeException exception) {
             future.cancel(true);
             log.warn("Unexpected diagnosis ranking call error snapshotRef={}", snapshotRef, exception);
-            return null;
+            return new InvocationAttempt(callStarted.get(), null);
         }
     }
 
-    private String executeSingleModelCall(String userPayload) {
+    private ModelCallOutput executeSingleModelCall(String userPayload) {
         ChatClient.ChatClientRequestSpec requestSpec = chatClient.prompt();
         requestSpec = requestSpec.system(SYSTEM_PROMPT);
         requestSpec = requestSpec.user(userPayload);
         ChatClient.CallResponseSpec responseSpec = requestSpec.call();
-        return responseSpec.content();
+        ChatResponse chatResponse = responseSpec.chatResponse();
+        if (chatResponse != null) {
+            String text =
+                    chatResponse.getResult() == null || chatResponse.getResult().getOutput() == null
+                            ? null
+                            : chatResponse.getResult().getOutput().getText();
+            ModelRankingResult.RankingUsage usage = extractUsage(chatResponse);
+            return new ModelCallOutput(text, usage);
+        }
+        return new ModelCallOutput(responseSpec.content(), null);
     }
 
-    private Optional<ModelRankingResult> parseRankingResponse(String snapshotRef, String rawResponse) {
+    private ModelRankingResult.RankingUsage extractUsage(ChatResponse chatResponse) {
+        Usage usage = chatResponse.getMetadata() == null
+                ? null
+                : chatResponse.getMetadata().getUsage();
+        if (usage == null || usage.getPromptTokens() == null || usage.getCompletionTokens() == null) {
+            return null;
+        }
+        return new ModelRankingResult.RankingUsage(providerName, usage.getPromptTokens(), usage.getCompletionTokens());
+    }
+
+    private Optional<ModelRankingResult> parseRankingResponse(
+            String snapshotRef, String rawResponse, ModelRankingResult.RankingUsage usage) {
         String trimmed = rawResponse.trim();
         RankingPayload payload;
         try {
@@ -201,7 +258,7 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
         if (EmptyValues.isEmpty(orderedChecks)) {
             return Optional.empty();
         }
-        return Optional.of(new ModelRankingResult(snapshotRef, orderedChecks));
+        return Optional.of(new ModelRankingResult(snapshotRef, orderedChecks, usage));
     }
 
     private static List<String> normalizeEvidenceRefs(List<String> rawRefs) {
@@ -239,6 +296,10 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
         executor.allowCoreThreadTimeOut(true);
         return executor;
     }
+
+    private record InvocationAttempt(boolean modelInvoked, ModelCallOutput output) {}
+
+    private record ModelCallOutput(String content, ModelRankingResult.RankingUsage usage) {}
 
     private record RankingPayload(List<RankedCheckPayload> rankedChecks) {}
 

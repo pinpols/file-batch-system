@@ -27,11 +27,10 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RedactedD
 public final class DiagnosisProjectionBuilder {
 
     public static final String REDACTED_CODE = "REDACTED_CODE";
+    public static final String REDACTED_STEP_REF = "STEP_REF";
 
     private static final Pattern SAFE_INT_PATTERN = Pattern.compile("^-?[0-9]{1,12}$");
     private static final Pattern SAFE_ENUM_TOKEN = Pattern.compile("^[A-Z][A-Z0-9_]{0,39}$");
-    private static final Pattern SAFE_CODE_TOKEN = Pattern.compile("^[A-Z][A-Z0-9_.-]{0,47}$");
-    private static final Pattern LONG_DIGIT_RUN = Pattern.compile("[0-9]{6,}");
 
     private static final Set<String> ALLOWED_FAILURE_CLASSES = Set.of(
             "INFRASTRUCTURE",
@@ -42,6 +41,28 @@ public final class DiagnosisProjectionBuilder {
             "TIMEOUT",
             "UNKNOWN",
             "UNCLASSIFIED");
+
+    /** 批准外发给模型的平台标准错误分类码白名单；未列入的自定义内部业务错误码一律脱敏。 */
+    private static final Set<String> ALLOWED_ERROR_CODES = Set.of(
+            "TIMEOUT",
+            "TASK_TIMEOUT",
+            "CONNECTION_TIMEOUT",
+            "DEPENDENCY_UNMET",
+            "SCHEMA_MISMATCH",
+            "CHECKSUM_MISMATCH",
+            "PERMISSION_DENIED",
+            "RESOURCE_EXHAUSTED",
+            "OUT_OF_MEMORY",
+            "CONFIG_INVALID",
+            "FILE_NOT_FOUND",
+            "TRANSIENT_IO_ERROR",
+            "LOCK_CONFLICT",
+            "DEADLOCK",
+            "TASK_LEASE_EXPIRED",
+            "ERR_TIMEOUT",
+            "ERR_IO",
+            "ERR_CONFIG",
+            "ERR_DEPENDENCY");
 
     private static final Set<String> NUMERIC_FACT_CODES = Set.of(
             DiagnosisFactCodes.CURRENT_ATTEMPT_NO,
@@ -117,11 +138,13 @@ public final class DiagnosisProjectionBuilder {
             String upper = trimmed.toUpperCase(Locale.ROOT);
             return ALLOWED_FAILURE_CLASSES.contains(upper) ? upper : REDACTED_CODE;
         }
-        if (DiagnosisFactCodes.ERROR_CODE.equals(code) || DiagnosisFactCodes.FAILED_STEP_CODE.equals(code)) {
+        if (DiagnosisFactCodes.ERROR_CODE.equals(code)) {
             String upper = trimmed.toUpperCase(Locale.ROOT);
-            boolean safe = SAFE_CODE_TOKEN.matcher(upper).matches()
-                    && !LONG_DIGIT_RUN.matcher(upper).find();
-            return safe ? upper : REDACTED_CODE;
+            return ALLOWED_ERROR_CODES.contains(upper) ? upper : REDACTED_CODE;
+        }
+        if (DiagnosisFactCodes.FAILED_STEP_CODE.equals(code)) {
+            // 真实内部业务步骤编码不外发给外部模型，统一折叠为请求内代号。
+            return REDACTED_STEP_REF;
         }
         return null;
     }

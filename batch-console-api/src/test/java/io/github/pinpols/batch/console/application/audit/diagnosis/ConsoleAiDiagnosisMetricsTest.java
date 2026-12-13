@@ -147,6 +147,10 @@ class ConsoleAiDiagnosisMetricsTest {
 
         metrics.recordDegradation(null);
         metrics.recordDegradation("   ");
+        metrics.recordBudgetSettlementFailure();
+        assertThat(registry.counter(ConsoleAiDiagnosisMetrics.BUDGET_SETTLEMENT_FAILURES_METRIC)
+                        .count())
+                .isEqualTo(1.0);
         metrics.recordDegradation(DefaultConsoleAiDiagnosisOrchestrator.REASON_ATTEMPT_CONFLICT);
         metrics.recordDegradation("tenant-alpha:instance-9981:java.sql.SQLException:SYNTH_L4_TOKEN_SECRET");
 

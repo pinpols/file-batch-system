@@ -21,4 +21,10 @@ public interface JobInstanceMapper {
 
     List<JobInstanceEntity> selectByInstanceNos(
             @Param("tenantId") String tenantId, @Param("instanceNos") List<String> instanceNos);
+
+    boolean existsNewerAttempt(
+            @Param("tenantId") String tenantId,
+            @Param("instanceId") Long instanceId,
+            @Param("dedupKey") String dedupKey,
+            @Param("runAttempt") Integer runAttempt);
 }

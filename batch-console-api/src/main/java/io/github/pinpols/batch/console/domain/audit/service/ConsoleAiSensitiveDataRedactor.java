@@ -23,27 +23,31 @@ public final class ConsoleAiSensitiveDataRedactor {
 
     static final Pattern PRIVATE_KEY_END_PATTERN = Pattern.compile("-----END [A-Z ]*PRIVATE KEY-----");
 
-    /** PEM 私钥块或未闭合私钥头。 */
-    private static final Pattern PRIVATE_KEY_PATTERN =
-            Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----)?");
+    /** PEM 私钥块（含未闭合私钥块，统一视为敏感内容直至当前输入结束，与流式安全语义一致）。 */
+    private static final Pattern PRIVATE_KEY_PATTERN = Pattern.compile(
+            "-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----|[\\s\\S]*)");
 
     /** JDBC 连接串中的账号口令段。 */
     private static final Pattern JDBC_CREDENTIAL_PATTERN =
             Pattern.compile("jdbc:[^\\s'\"]+://[^\\s'\":/]+:[^\\s'\"@]+@");
 
     /** Bearer Token。 */
-    private static final Pattern BEARER_TOKEN_PATTERN = Pattern.compile("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]{8,}");
+    static final Pattern BEARER_TOKEN_PATTERN = Pattern.compile("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]{8,}");
 
     /** JWT 三段式令牌。 */
-    private static final Pattern JWT_PATTERN =
-            Pattern.compile("\\beyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+");
+    static final Pattern JWT_PATTERN = Pattern.compile("\\beyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+");
 
     /** 常见 API Key / Personal Access Token 前缀。 */
-    private static final Pattern API_KEY_PREFIX_PATTERN =
+    static final Pattern API_KEY_PREFIX_PATTERN =
             Pattern.compile("\\b(?:sk-[A-Za-z0-9_-]{8,}|ak-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{10,})");
 
+    /** 键值对敏感凭据前缀（供流式缓冲器进入有状态值抑制）。 */
+    static final Pattern KEY_VALUE_SECRET_PREFIX_PATTERN = Pattern.compile(
+            "(?i)\\b([a-z0-9_-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|credential))"
+                    + "(['\"]?\\s*[:=]\\s*)");
+
     /**
-     * 常见键值对口令/密钥/令牌（保留键名、分隔符与引号形态，完整替换带空格的引号值或非引号值）。
+     * 常见键值对口令/密钥/令牌（保留键名、分隔符与引号形态，完整替换带空格的引号值、未闭合引号值或非引号值）。
      *
      * <p>覆盖 {@code access_token}、{@code refresh_token}、{@code client_secret}、{@code db_password} 等组合字段，
      * 通过词尾边界排除 {@code max_tokens}、{@code promptTokens}、{@code tokenCount} 等非凭据计数字段。
@@ -51,7 +55,7 @@ public final class ConsoleAiSensitiveDataRedactor {
     private static final Pattern KEY_VALUE_SECRET_PATTERN = Pattern.compile(
             "(?i)\\b([a-z0-9_-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|credential))"
                     + "(['\"]?\\s*[:=]\\s*)"
-                    + "(?:\"((?:[^\"\\\\\\r\\n]|\\\\.)*)\"|'((?:[^'\\\\\\r\\n]|\\\\.)*)'|([^\\s,;'\"}&]+))");
+                    + "(?:\"((?:[^\"\\\\\\r\\n]|\\\\.)*)(?:\"|$|(?=\\r|\\n))|'((?:[^'\\\\\\r\\n]|\\\\.)*)(?:'|$|(?=\\r|\\n))|([^\\s,;'\"}&]+))");
 
     /** 18 位中国大陆居民身份证号。 */
     private static final Pattern CHINA_ID_CARD_PATTERN = Pattern.compile(

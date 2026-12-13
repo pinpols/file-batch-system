@@ -15,6 +15,9 @@ public class ConsoleAiTurnEntity {
     private Long turnNo;
     private UUID clientTurnId;
     private String contextVersion;
+    private String authScope;
+    private String resourceType;
+    private String resourceId;
     private String promptText;
     private String responseText;
     private String turnStatus;

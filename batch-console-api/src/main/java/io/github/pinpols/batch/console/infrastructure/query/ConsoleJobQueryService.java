@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
@@ -26,6 +27,7 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.JsonUtils;
 import io.github.pinpols.batch.common.utils.Nullables;
 import io.github.pinpols.batch.common.utils.SecretMasking;
+import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobDefinitionQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
@@ -419,6 +421,25 @@ public class ConsoleJobQueryService {
                 .failureClass(failureClass)
                 .rootTriggerType(display(entity.getRootTriggerType()))
                 .build();
+    }
+
+    /** 仅限内部诊断取证使用的作业实例权威重跑投影，避免将内部 dedupKey 暴露到公共 Console API。 */
+    public Optional<ConsoleQueryApplicationService.JobInstanceAttemptFact> jobInstanceAttemptFact(
+            String tenantId, Long instanceId) {
+        if (EmptyValues.isBlank(tenantId) || instanceId == null) {
+            return Optional.empty();
+        }
+        String effectiveTenantId = resolveTenant(tenantGuard, tenantId);
+        JobInstanceEntity entity = jobMappers.jobInstanceMapper.selectById(effectiveTenantId, instanceId);
+        if (entity == null || !effectiveTenantId.equals(entity.getTenantId())) {
+            return Optional.empty();
+        }
+        boolean hasNewerAttempt = jobMappers.jobInstanceMapper.existsNewerAttempt(
+                effectiveTenantId, instanceId, entity.getDedupKey(), entity.getRunAttempt());
+        ConsoleQueryApplicationService.JobInstanceAttemptFact fact =
+                new ConsoleQueryApplicationService.JobInstanceAttemptFact(
+                        entity.getRunAttempt(), entity.getDedupKey(), hasNewerAttempt);
+        return Optional.of(fact);
     }
 
     private ConsoleJobStepInstanceResponse toJobStepInstanceResponse(JobStepInstanceView entity) {

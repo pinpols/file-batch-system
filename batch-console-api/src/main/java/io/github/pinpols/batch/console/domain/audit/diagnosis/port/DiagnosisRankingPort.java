@@ -19,4 +19,27 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RedactedD
 public interface DiagnosisRankingPort {
 
     Optional<ModelRankingResult> rank(RedactedDiagnosisProjection projection);
+
+    /**
+     * 带外发调用事实的排序入口，区分「未实际发起模型调用（应释放预留预算）」与「已实际发起调用（应实测或保守结算）」。
+     */
+    default RankingInvocationOutcome rankWithOutcome(RedactedDiagnosisProjection projection) {
+        return RankingInvocationOutcome.invoked(rank(projection));
+    }
+
+    /** 单次排序推理调用事实：明确是否真正触达外部模型，防止零调用误扣租户预算。 */
+    record RankingInvocationOutcome(boolean modelInvoked, Optional<ModelRankingResult> result) {
+
+        public RankingInvocationOutcome {
+            result = result == null ? Optional.empty() : result;
+        }
+
+        public static RankingInvocationOutcome notInvoked() {
+            return new RankingInvocationOutcome(false, Optional.empty());
+        }
+
+        public static RankingInvocationOutcome invoked(Optional<ModelRankingResult> result) {
+            return new RankingInvocationOutcome(true, result);
+        }
+    }
 }

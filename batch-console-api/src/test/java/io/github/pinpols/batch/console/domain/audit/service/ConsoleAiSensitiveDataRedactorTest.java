@@ -109,4 +109,24 @@ class ConsoleAiSensitiveDataRedactorTest {
                 .contains("\"max_tokens\": 3072")
                 .contains("\"promptTokens\": 128");
     }
+
+    @Test
+    @DisplayName("未闭合 PEM 私钥与截断引号凭据在普通脱敏通道整段脱敏，不泄露正文")
+    void shouldRedactUnclosedPrivateKeyAndUnclosedQuotedSecretInBulkRedaction() {
+        String pemHeader = String.join(" ", "-----BEGIN", "RSA PRIVATE KEY-----");
+        String unclosedPem = "日志截断前缀 " + pemHeader + "\nMIIEpAIBAAKCAQEA_SYNTHETIC_BODY_LINE_1\nLINE_2_TAIL";
+
+        String redactedPem = ConsoleAiSensitiveDataRedactor.redact(unclosedPem);
+        assertThat(redactedPem)
+                .isEqualTo("日志截断前缀 " + ConsoleAiSensitiveDataRedactor.REDACTED_SECRET)
+                .doesNotContain("BEGIN RSA PRIVATE KEY")
+                .doesNotContain("SYNTHETIC_BODY_LINE_1")
+                .doesNotContain("LINE_2_TAIL");
+
+        String unclosedQuoted = "log prefix password=\"SYNTHETIC_TRUNCATED_SECRET_BODY_1234567890";
+        String redactedQuoted = ConsoleAiSensitiveDataRedactor.redact(unclosedQuoted);
+        assertThat(redactedQuoted)
+                .isEqualTo("log prefix password=\"" + ConsoleAiSensitiveDataRedactor.REDACTED_SECRET + "\"")
+                .doesNotContain("SYNTHETIC_TRUNCATED_SECRET_BODY");
+    }
 }

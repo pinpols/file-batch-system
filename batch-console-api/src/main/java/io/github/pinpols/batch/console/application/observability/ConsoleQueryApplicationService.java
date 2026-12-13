@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.application.observability;
 
 import java.util.List;
+import java.util.Optional;
 
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.console.application.contract.query.ApprovalCommandQueryRequest;
@@ -130,6 +131,17 @@ public interface ConsoleQueryApplicationService {
 
     /** 查询作业实例详情。 */
     ConsoleJobInstanceResponse jobInstance(String tenantId, Long id);
+
+    /** 仅限内部诊断取证使用的作业实例权威重跑投影，不扩大公共 Console API 响应契约。 */
+    record JobInstanceAttemptFact(Integer runAttempt, String dedupKey, boolean hasNewerAttempt) {}
+
+    /**
+     * 查询作业实例的权威运行次数与重跑关系（{@code job_instance.run_attempt}、{@code dedup_key} 与子/后续重跑存在性）。
+     * 返回 {@link Optional#empty()} 表示当前实现未提供该内部投影。
+     */
+    default Optional<JobInstanceAttemptFact> jobInstanceAttemptFact(String tenantId, Long instanceId) {
+        return Optional.empty();
+    }
 
     /** 查询任务级执行日志(job_execution_log)。 */
     PageResponse<ConsoleJobExecutionLogResponse> jobExecutionLogs(JobExecutionLogQueryRequest request);

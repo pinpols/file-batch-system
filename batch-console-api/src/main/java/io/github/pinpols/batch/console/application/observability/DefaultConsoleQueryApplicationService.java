@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -645,6 +646,11 @@ public class DefaultConsoleQueryApplicationService implements ConsoleQueryApplic
     @Override
     public ConsoleJobInstanceResponse jobInstance(String tenantId, Long id) {
         return jobQueryService.jobInstance(tenantId, id);
+    }
+
+    @Override
+    public Optional<JobInstanceAttemptFact> jobInstanceAttemptFact(String tenantId, Long instanceId) {
+        return jobQueryService.jobInstanceAttemptFact(tenantId, instanceId);
     }
 
     @Override

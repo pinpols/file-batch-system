@@ -14,6 +14,9 @@ public record ConsoleAiTurnStartInput(
         String ownerUserId,
         String requestedConversationId,
         String contextVersion,
+        String authScope,
+        String resourceType,
+        String resourceId,
         String prompt,
         UUID clientTurnId,
         List<UUID> attachmentIds) {
