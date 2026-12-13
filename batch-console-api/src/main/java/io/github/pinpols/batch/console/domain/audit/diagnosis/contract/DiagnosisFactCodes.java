@@ -23,5 +23,15 @@ public final class DiagnosisFactCodes {
     public static final String SHARED_POOL_FALLBACK_ONLINE_WORKERS = "SHARED_POOL_FALLBACK_ONLINE_WORKERS";
     public static final String UPSTREAM_UNMET_COUNT = "UPSTREAM_UNMET_COUNT";
 
+    public static final String WORKFLOW_RUN_STATUS = "WORKFLOW_RUN_STATUS";
+    public static final String WORKFLOW_CURRENT_NODE_CODE = "WORKFLOW_CURRENT_NODE_CODE";
+    public static final String WORKFLOW_TOTAL_NODE_COUNT = "WORKFLOW_TOTAL_NODE_COUNT";
+    public static final String WORKFLOW_FAILED_NODE_COUNT = "WORKFLOW_FAILED_NODE_COUNT";
+    public static final String WORKFLOW_RUNNING_NODE_COUNT = "WORKFLOW_RUNNING_NODE_COUNT";
+    public static final String WORKFLOW_WAITING_NODE_COUNT = "WORKFLOW_WAITING_NODE_COUNT";
+    public static final String WORKFLOW_SKIPPED_NODE_COUNT = "WORKFLOW_SKIPPED_NODE_COUNT";
+    public static final String WORKFLOW_FAILED_NODE_CODE = "WORKFLOW_FAILED_NODE_CODE";
+    public static final String WORKFLOW_FAILED_NODE_ERROR_CODE = "WORKFLOW_FAILED_NODE_ERROR_CODE";
+
     private DiagnosisFactCodes() {}
 }

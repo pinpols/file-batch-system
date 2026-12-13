@@ -248,6 +248,49 @@ class ConsoleAiDiagnosisControllerTest {
         verifyNoInteractions(orchestrator);
     }
 
+    @Test
+    @DisplayName("工作流运行诊断 GET 与 POST ranking 均固定绑定 WORKFLOW_RUN 目标与场景")
+    void shouldRouteWorkflowRunDiagnosisGetAndRankingPost() throws Exception {
+        authenticate("admin-1", "ta", Set.of("ROLE_ADMIN"));
+        when(tenantIdResolver.resolveTenant("ta")).thenReturn("ta");
+        when(clockProvider.getIfAvailable(any())).thenReturn(FIXED_CLOCK);
+
+        EvidenceSnapshot snapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.WORKFLOW_RUN,
+                "S-WF-991207",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of(new AllowedCheck("C1", "INSPECT_WORKFLOW_FAILED_NODES", List.of(), true)));
+        DiagnosisOutcome factsOnly = new DiagnosisOutcome(
+                snapshot, List.of("KB-08-WORKFLOW-FAILED"), snapshot.allowedChecks(), false, null, false);
+        DiagnosisOutcome ranked = new DiagnosisOutcome(
+                snapshot, List.of("KB-08-WORKFLOW-FAILED"), snapshot.allowedChecks(), false, null, true);
+        when(orchestrator.diagnoseFacts(any(DiagnosisRequest.class))).thenReturn(factsOnly);
+        when(orchestrator.diagnoseWithOptionalRanking(any(DiagnosisRequest.class), eq(true)))
+                .thenReturn(ranked);
+
+        mockMvc.perform(get("/api/console/ops/workflow-runs/991207/diagnosis-harness")
+                        .param("tenantId", "ta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scenario").value("WORKFLOW_RUN"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(false));
+
+        mockMvc.perform(post("/api/console/ops/workflow-runs/991207/diagnosis-harness/ranking")
+                        .param("tenantId", "ta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scenario").value("WORKFLOW_RUN"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(true));
+
+        ArgumentCaptor<DiagnosisRequest> factsCaptor = ArgumentCaptor.forClass(DiagnosisRequest.class);
+        verify(orchestrator).diagnoseFacts(factsCaptor.capture());
+        assertThat(factsCaptor.getValue().targetType()).isEqualTo(DiagnosisTargetType.WORKFLOW_RUN);
+        assertThat(factsCaptor.getValue().scenario()).isEqualTo(DiagnosisScenario.WORKFLOW_RUN);
+        assertThat(factsCaptor.getValue().targetId()).isEqualTo(991207L);
+    }
+
     private static void authenticate(String username, String tenantId, Set<String> roles) {
         ConsolePrincipal principal = new ConsolePrincipal(username, tenantId, roles);
         List<SimpleGrantedAuthority> authorities =

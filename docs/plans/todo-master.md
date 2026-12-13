@@ -98,11 +98,11 @@
 
 | 批次 | 优先级 | 当前状态 | 下一步及退出条件 |
 |---|---|---|---|
-| AI-H01 | P0 | 已落地（待真实环境联测） | 已落地 `DefaultDiagnosisAuthorizationPort`（ADMIN/AUDITOR 深度诊断分级）、`DefaultDiagnosisFactCollector`（缺测不填零、权威 `job_instance.run_attempt` 与 `dedup_key`/`parent_instance_id` 精确重跑判定）、`FailClosedDiagnosisOutboundGate`，以及只读事实卡 `GET /api/console/ops/job-instances/{instanceId}/diagnosis-harness` 与 CSRF 保护的排序 `POST /api/console/ops/job-instances/{instanceId}/diagnosis-harness/ranking` 及单测；剩余真实双租户环境联测 |
+| AI-H01 | P0 | ✅ 已完成（双租户真机联测已验） | 已落地 `DefaultDiagnosisAuthorizationPort`、`DefaultDiagnosisFactCollector`、`FailClosedDiagnosisOutboundGate` 及只读 `GET .../diagnosis-harness` / CSRF `POST .../ranking`；2026-12-13 已在本机全栈（真实认证 + PostgreSQL 17 + Flyway V400 + 配对前端 #485）完成 `dev-console-demo` / `ta` / `tb` 双租户与 `ADMIN` / `AUDITOR` 角色分级真机验收 |
 | AI-H02 | P0 | ✅ 已完成（#1576） | 已随 #1576 落地 `DefaultDiagnosisRuleEvaluator`、`BuiltInDiagnosisKnowledgeCatalog`（14 条）与 `test-data/ai-diagnosis/golden-cases-v1.json` 首批 46 例离线评测（51/51 + ArchUnit 4/4 PASS），并已装配至 `ConsoleAiDiagnosisConfiguration` |
-| AI-H03 | P1 | 已落地（默认关闭，待试点盲评） | 已落地 `ConsoleAiProperties.Diagnosis`（默认 `rankingEnabled=false`）、`ControlledDiagnosisOutboundGate`（并发信号量 + 连续失败熔断与冷却恢复）与 `SpringAiDiagnosisRankingAdapter`（仅传脱敏投影、硬超时、非法 JSON/异常自动回退模板），配对前端 PR #480 已接入可选「AI 辅助排序」与局部降级 |
+| AI-H03 | P1 | 已落地（本地真实模型试点已验，默认保持关闭） | 已落地 `ConsoleAiProperties.Diagnosis`（默认 `rankingEnabled=false`）、`ControlledDiagnosisOutboundGate` 与 `SpringAiDiagnosisRankingAdapter`；2026-12-13 已在本地临时开启 `ranking-enabled=true` 完成真实 Provider 排序调用（`modelInvoked=true`、`MODEL_RANKED` 指标与前端「AI 辅助排序（已校验）」呈现）并已恢复默认关闭；剩余正式样本盲评 |
 | AI-H04 | P1 | 离线配对基线就绪（待授权真实样本与预算盲评） | 已通过 `ConsoleAiDiagnosisPairingBenchmarkTest` 固化 46 例离线配对基线，并在 `docs/runbook/console-ai-diagnosis-harness.md` §6.3 明确真实模型盲评与成本校准放行门槛；待获批脱敏样本与预算后执行 |
-| AI-H05 | P2 | 未立项 | 获批后按工作流、文件与 DQ 场景补足 60 例，后续场景按收益分别决策 |
+| AI-H05 | P2 | 工作流运行场景已首期落地（文件与 DQ 场景待立项） | 已扩展 `WORKFLOW_RUN` 只读诊断 Harness（`GET /api/console/ops/workflow-runs/{workflowRunId}/diagnosis-harness` 与 `POST .../ranking`、9 项工作流受控事实、7 条确定性发现、5 项只读检查、3 条内置知识与节点码外发脱敏），配对前端同步接入工作流运行详情页；后续文件与 DQ 场景按收益决策 |
 
 配对前端以[前端诊断验收矩阵](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md#ai-诊断-harness-验收矩阵)为唯一逐项进度来源。FE-AI-H01–H06（P0）与后端 H01–H03、SEC、REL 共同验证独立诊断、安全展示及故障隔离。FE-AI-H07–H09（P1）对应业务场景，FE-AI-H10–H11（P2）按试点决定反馈及授权聚合展示。11 项均属规划，未验收，不重复统计为后端任务。
 

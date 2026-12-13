@@ -68,18 +68,14 @@ public final class DefaultDiagnosisRuleEvaluator implements DiagnosisRuleEvaluat
         List<EvidenceFact> safeFacts = facts == null ? List.of() : facts;
         EvaluationContext ctx = new EvaluationContext(safeFacts, now);
 
-        if (scenario == DiagnosisScenario.WORKFLOW_RUN) {
-            String findingId = ctx.addFinding(DiagnosisFindingCodes.SCENARIO_NOT_ENABLED, List.of(), false);
-            ctx.addCheck(DiagnosisCheckCodes.VERIFY_CURRENT_INSTANCE_STATUS, List.of(findingId), true);
-            return ctx.toOutcome();
-        }
-
         evaluateSnapshotAnomalies(ctx);
         if (ctx.hasConflict()) {
             return ctx.toOutcome();
         }
 
-        if (scenario == DiagnosisScenario.JOB_FAILED) {
+        if (scenario == DiagnosisScenario.WORKFLOW_RUN) {
+            evaluateWorkflowRun(ctx);
+        } else if (scenario == DiagnosisScenario.JOB_FAILED) {
             evaluateJobFailed(ctx);
         } else {
             evaluateJobStuck(ctx);
@@ -429,6 +425,82 @@ public final class DefaultDiagnosisRuleEvaluator implements DiagnosisRuleEvaluat
             String findingId =
                     ctx.addFinding(DiagnosisFindingCodes.TASKS_CURRENTLY_RUNNING, List.of(runningFact.id()), true);
             ctx.addCheck(DiagnosisCheckCodes.CHECK_RUNNING_TASK_PROGRESS, List.of(findingId, runningFact.id()), false);
+        }
+    }
+
+    private void evaluateWorkflowRun(EvaluationContext ctx) {
+        EvidenceFact statusFact = ctx.fact(DiagnosisFactCodes.WORKFLOW_RUN_STATUS);
+        String runStatus =
+                ctx.isUsableKnown(statusFact) ? statusFact.value().trim().toUpperCase(Locale.ROOT) : "";
+
+        EvidenceFact failedCountFact = ctx.fact(DiagnosisFactCodes.WORKFLOW_FAILED_NODE_COUNT);
+        Long failedCount = ctx.parseLong(failedCountFact);
+        EvidenceFact failedNodeCodeFact = ctx.fact(DiagnosisFactCodes.WORKFLOW_FAILED_NODE_CODE);
+        EvidenceFact failedErrorFact = ctx.fact(DiagnosisFactCodes.WORKFLOW_FAILED_NODE_ERROR_CODE);
+        EvidenceFact waitingCountFact = ctx.fact(DiagnosisFactCodes.WORKFLOW_WAITING_NODE_COUNT);
+        Long waitingCount = ctx.parseLong(waitingCountFact);
+        EvidenceFact runningCountFact = ctx.fact(DiagnosisFactCodes.WORKFLOW_RUNNING_NODE_COUNT);
+        Long runningCount = ctx.parseLong(runningCountFact);
+
+        boolean runFailed =
+                "FAILED".equals(runStatus) || "PARTIAL_FAILED".equals(runStatus) || "TIMEOUT".equals(runStatus);
+        if (runFailed) {
+            String failedFindingId =
+                    ctx.addFinding(DiagnosisFindingCodes.WORKFLOW_RUN_FAILED, List.of(statusFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.INSPECT_WORKFLOW_FAILED_NODES, List.of(failedFindingId, statusFact.id()), true);
+        }
+
+        if (failedCount != null && failedCount > 0L) {
+            List<String> refs = ctx.isUsableKnown(failedNodeCodeFact)
+                    ? List.of(failedCountFact.id(), failedNodeCodeFact.id())
+                    : List.of(failedCountFact.id());
+            String nodesFindingId = ctx.addFinding(DiagnosisFindingCodes.WORKFLOW_FAILED_NODES_PRESENT, refs, true);
+            ctx.addCheck(DiagnosisCheckCodes.INSPECT_WORKFLOW_FAILED_NODES, List.of(nodesFindingId), true);
+            ctx.addCheck(DiagnosisCheckCodes.INSPECT_WORKFLOW_NODE_JOB_INSTANCE, List.of(nodesFindingId), false);
+        }
+
+        if (ctx.isUsableKnown(failedErrorFact)) {
+            String errFindingId = ctx.addFinding(
+                    DiagnosisFindingCodes.WORKFLOW_NODE_ERROR_CODE_RECORDED, List.of(failedErrorFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.INSPECT_WORKFLOW_NODE_JOB_INSTANCE,
+                    List.of(errFindingId, failedErrorFact.id()),
+                    false);
+        }
+
+        if ("PAUSED".equals(runStatus)) {
+            String pausedFindingId =
+                    ctx.addFinding(DiagnosisFindingCodes.WORKFLOW_RUN_PAUSED, List.of(statusFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.CHECK_WORKFLOW_PAUSE_OR_GATE, List.of(pausedFindingId, statusFact.id()), true);
+        }
+
+        if (waitingCount != null && waitingCount > 0L) {
+            String waitingFindingId =
+                    ctx.addFinding(DiagnosisFindingCodes.WORKFLOW_NODES_WAITING, List.of(waitingCountFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.CHECK_WORKFLOW_PAUSE_OR_GATE,
+                    List.of(waitingFindingId, waitingCountFact.id()),
+                    !"PAUSED".equals(runStatus) && !runFailed);
+        }
+
+        if (runningCount != null && runningCount > 0L) {
+            String runningFindingId =
+                    ctx.addFinding(DiagnosisFindingCodes.WORKFLOW_NODES_RUNNING, List.of(runningCountFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.CHECK_WORKFLOW_RUNNING_NODES,
+                    List.of(runningFindingId, runningCountFact.id()),
+                    false);
+        }
+
+        boolean nonFailedTerminal =
+                "SUCCESS".equals(runStatus) || "CANCELLED".equals(runStatus) || "TERMINATED".equals(runStatus);
+        if (nonFailedTerminal) {
+            String terminalFindingId =
+                    ctx.addFinding(DiagnosisFindingCodes.WORKFLOW_RUN_ALREADY_TERMINAL, List.of(statusFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.VERIFY_WORKFLOW_RUN_STATUS, List.of(terminalFindingId, statusFact.id()), true);
         }
     }
 

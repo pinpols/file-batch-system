@@ -49,7 +49,7 @@ import jakarta.validation.constraints.Positive;
  */
 @RestController
 @Validated
-@RequestMapping("/api/console/ops/job-instances")
+@RequestMapping("/api/console/ops")
 @PreAuthorize(ConsoleSecurityExpressions.ANY_CONSOLE_ROLE)
 @RequiredArgsConstructor
 public class ConsoleAiDiagnosisController {
@@ -59,7 +59,7 @@ public class ConsoleAiDiagnosisController {
     private final ConsoleResponseFactory responseFactory;
     private final ObjectProvider<Clock> clockProvider;
 
-    @GetMapping("/{instanceId}/diagnosis-harness")
+    @GetMapping("/job-instances/{instanceId}/diagnosis-harness")
     public CommonResponse<ConsoleAiDiagnosisHarnessResponse> diagnoseJobInstance(
             @PathVariable("instanceId") @Positive long instanceId,
             @RequestParam(value = "tenantId", required = false) String tenantId,
@@ -68,12 +68,13 @@ public class ConsoleAiDiagnosisController {
         if (actor == null) {
             return unavailableResponse();
         }
-        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(buildRequest(actor, instanceId, tenantId, scenario));
+        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(
+                buildRequest(actor, DiagnosisTargetType.JOB_INSTANCE, instanceId, tenantId, scenario));
         return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
     }
 
     @Idempotent
-    @PostMapping("/{instanceId}/diagnosis-harness/ranking")
+    @PostMapping("/job-instances/{instanceId}/diagnosis-harness/ranking")
     public CommonResponse<ConsoleAiDiagnosisHarnessResponse> rankJobInstanceDiagnosis(
             @PathVariable("instanceId") @Positive long instanceId,
             @RequestParam(value = "tenantId", required = false) String tenantId,
@@ -82,8 +83,41 @@ public class ConsoleAiDiagnosisController {
         if (actor == null) {
             return unavailableResponse();
         }
-        DiagnosisOutcome outcome =
-                orchestrator.diagnoseWithOptionalRanking(buildRequest(actor, instanceId, tenantId, scenario), true);
+        DiagnosisOutcome outcome = orchestrator.diagnoseWithOptionalRanking(
+                buildRequest(actor, DiagnosisTargetType.JOB_INSTANCE, instanceId, tenantId, scenario), true);
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
+    @GetMapping("/workflow-runs/{workflowRunId}/diagnosis-harness")
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> diagnoseWorkflowRun(
+            @PathVariable("workflowRunId") @Positive long workflowRunId,
+            @RequestParam(value = "tenantId", required = false) String tenantId) {
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(buildRequest(
+                actor, DiagnosisTargetType.WORKFLOW_RUN, workflowRunId, tenantId, DiagnosisScenario.WORKFLOW_RUN));
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
+    @Idempotent
+    @PostMapping("/workflow-runs/{workflowRunId}/diagnosis-harness/ranking")
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> rankWorkflowRunDiagnosis(
+            @PathVariable("workflowRunId") @Positive long workflowRunId,
+            @RequestParam(value = "tenantId", required = false) String tenantId) {
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        DiagnosisOutcome outcome = orchestrator.diagnoseWithOptionalRanking(
+                buildRequest(
+                        actor,
+                        DiagnosisTargetType.WORKFLOW_RUN,
+                        workflowRunId,
+                        tenantId,
+                        DiagnosisScenario.WORKFLOW_RUN),
+                true);
         return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
     }
 
@@ -94,15 +128,24 @@ public class ConsoleAiDiagnosisController {
     }
 
     private DiagnosisRequest buildRequest(
-            ActorContext actor, long instanceId, String tenantId, DiagnosisScenario scenario) {
+            ActorContext actor,
+            DiagnosisTargetType targetType,
+            long targetId,
+            String tenantId,
+            DiagnosisScenario scenario) {
         Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemUTC);
+        DiagnosisScenario resolvedScenario = scenario != null
+                ? scenario
+                : (targetType == DiagnosisTargetType.WORKFLOW_RUN
+                        ? DiagnosisScenario.WORKFLOW_RUN
+                        : DiagnosisScenario.JOB_FAILED);
         return new DiagnosisRequest(
                 tenantIdResolver.resolveTenant(tenantId),
                 actor.userId(),
                 actor.roles(),
-                scenario == null ? DiagnosisScenario.JOB_FAILED : scenario,
-                DiagnosisTargetType.JOB_INSTANCE,
-                instanceId,
+                resolvedScenario,
+                targetType,
+                targetId,
                 Instant.now(effectiveClock));
     }
 

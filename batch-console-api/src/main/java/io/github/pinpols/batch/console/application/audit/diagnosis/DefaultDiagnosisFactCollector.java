@@ -17,6 +17,7 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFactCodes;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFact;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
@@ -28,6 +29,9 @@ import io.github.pinpols.batch.console.domain.ops.application.contract.response.
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse.Finding;
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse.OutboxStatusCount;
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse.StatusCount;
+import io.github.pinpols.batch.console.domain.workflow.application.contract.query.WorkflowNodeRunQueryRequest;
+import io.github.pinpols.batch.console.domain.workflow.application.contract.response.ConsoleWorkflowNodeRunResponse;
+import io.github.pinpols.batch.console.domain.workflow.application.contract.response.ConsoleWorkflowRunResponse;
 
 /**
  * 默认单实例只读事实采集器（AI-H01）。
@@ -49,11 +53,18 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
     private static final String SOURCE_JOB_STEP_INSTANCE = "job_step_instance";
     private static final String SOURCE_CLUSTER_DIAGNOSTIC = "cluster_diagnostic";
     private static final String SOURCE_DEPENDENCY_WAIT = "dependency_wait";
+    private static final String SOURCE_WORKFLOW_RUN = "workflow_run";
+    private static final String SOURCE_WORKFLOW_NODE_RUN = "workflow_node_run";
 
     private static final int STEP_QUERY_LIMIT = 50;
+    private static final int WORKFLOW_NODE_QUERY_LIMIT = 200;
     private static final int PEER_ATTEMPT_QUERY_LIMIT = 20;
 
     private static final Set<String> FAILED_STEP_STATUSES = Set.of("FAILED", "FAILED_DRY_RUN", "TERMINATED", "TIMEOUT");
+    private static final Set<String> WORKFLOW_RUNNING_NODE_STATUSES =
+            Set.of("RUNNING", "READY", "DISPATCHED", "CLAIMED");
+    private static final Set<String> WORKFLOW_WAITING_NODE_STATUSES = Set.of("WAITING", "PENDING", "PAUSED");
+    private static final Set<String> WORKFLOW_SKIPPED_NODE_STATUSES = Set.of("SKIPPED");
     private static final Set<String> FAILED_TASK_STATUSES = Set.of("FAILED", "FAILED_DRY_RUN");
     private static final Set<String> PENDING_OUTBOX_STATUSES = Set.of("NEW", "PUBLISHING");
     private static final Set<String> FAILED_OUTBOX_STATUSES = Set.of("FAILED", "GIVE_UP");
@@ -86,6 +97,11 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
         ConsoleQueryApplicationService queryService =
                 queryServiceProvider == null ? null : queryServiceProvider.getIfAvailable();
 
+        if (request.targetType() == DiagnosisTargetType.WORKFLOW_RUN) {
+            collectWorkflowRunFacts(queryService, request, effectiveScopes, facts);
+            return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), false);
+        }
+
         ConsoleJobInstanceResponse instance = fetchJobInstance(queryService, request, effectiveScopes);
         ConsoleQueryApplicationService.JobInstanceAttemptFact attemptFact =
                 fetchAttemptFact(queryService, request, effectiveScopes);
@@ -108,6 +124,156 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
 
         boolean attemptConflict = isAttemptConflict(instance, hasNewerAttempt, clusterDiag);
         return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), attemptConflict);
+    }
+
+    private void collectWorkflowRunFacts(
+            ConsoleQueryApplicationService queryService,
+            DiagnosisRequest request,
+            Set<String> scopes,
+            FactAccumulator facts) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE)) {
+            appendAllWorkflowFactsWithStatus(facts, FactAvailability.UNAUTHORIZED);
+            return;
+        }
+        ConsoleWorkflowRunResponse workflowRun = fetchWorkflowRun(queryService, request);
+        List<ConsoleWorkflowNodeRunResponse> nodeRuns = fetchWorkflowNodeRuns(queryService, request);
+
+        if (workflowRun == null) {
+            facts.addUnavailable(
+                    DiagnosisFactCodes.WORKFLOW_RUN_STATUS, FactAvailability.NOT_COLLECTED, SOURCE_WORKFLOW_RUN);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.WORKFLOW_CURRENT_NODE_CODE, FactAvailability.NOT_COLLECTED, SOURCE_WORKFLOW_RUN);
+        } else {
+            facts.addTextOrMissing(
+                    DiagnosisFactCodes.WORKFLOW_RUN_STATUS, workflowRun.runStatus(), SOURCE_WORKFLOW_RUN);
+            facts.addTextOrMissing(
+                    DiagnosisFactCodes.WORKFLOW_CURRENT_NODE_CODE, workflowRun.currentNodeCode(), SOURCE_WORKFLOW_RUN);
+        }
+
+        if (nodeRuns == null) {
+            facts.addUnavailable(
+                    DiagnosisFactCodes.WORKFLOW_TOTAL_NODE_COUNT,
+                    FactAvailability.NOT_COLLECTED,
+                    SOURCE_WORKFLOW_NODE_RUN);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.WORKFLOW_FAILED_NODE_COUNT,
+                    FactAvailability.NOT_COLLECTED,
+                    SOURCE_WORKFLOW_NODE_RUN);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.WORKFLOW_RUNNING_NODE_COUNT,
+                    FactAvailability.NOT_COLLECTED,
+                    SOURCE_WORKFLOW_NODE_RUN);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.WORKFLOW_WAITING_NODE_COUNT,
+                    FactAvailability.NOT_COLLECTED,
+                    SOURCE_WORKFLOW_NODE_RUN);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.WORKFLOW_SKIPPED_NODE_COUNT,
+                    FactAvailability.NOT_COLLECTED,
+                    SOURCE_WORKFLOW_NODE_RUN);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.WORKFLOW_FAILED_NODE_CODE,
+                    FactAvailability.NOT_COLLECTED,
+                    SOURCE_WORKFLOW_NODE_RUN);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.WORKFLOW_FAILED_NODE_ERROR_CODE,
+                    FactAvailability.NOT_COLLECTED,
+                    SOURCE_WORKFLOW_NODE_RUN);
+            return;
+        }
+
+        long failedCount = 0L;
+        long runningCount = 0L;
+        long waitingCount = 0L;
+        long skippedCount = 0L;
+        String firstFailedNodeCode = null;
+        String firstFailedErrorCode = null;
+
+        for (ConsoleWorkflowNodeRunResponse node : nodeRuns) {
+            if (node == null) {
+                continue;
+            }
+            String status = node.nodeStatus() == null ? "" : node.nodeStatus().trim();
+            if (FAILED_STEP_STATUSES.contains(status)) {
+                failedCount++;
+                if (firstFailedNodeCode == null && EmptyValues.hasText(node.nodeCode())) {
+                    firstFailedNodeCode = node.nodeCode().trim();
+                }
+                if (firstFailedErrorCode == null && EmptyValues.hasText(node.errorCode())) {
+                    firstFailedErrorCode = node.errorCode().trim();
+                }
+            } else if (WORKFLOW_RUNNING_NODE_STATUSES.contains(status)) {
+                runningCount++;
+            } else if (WORKFLOW_WAITING_NODE_STATUSES.contains(status)) {
+                waitingCount++;
+            } else if (WORKFLOW_SKIPPED_NODE_STATUSES.contains(status)) {
+                skippedCount++;
+            }
+        }
+
+        facts.addKnown(
+                DiagnosisFactCodes.WORKFLOW_TOTAL_NODE_COUNT,
+                String.valueOf(nodeRuns.size()),
+                SOURCE_WORKFLOW_NODE_RUN);
+        facts.addKnown(
+                DiagnosisFactCodes.WORKFLOW_FAILED_NODE_COUNT, String.valueOf(failedCount), SOURCE_WORKFLOW_NODE_RUN);
+        facts.addKnown(
+                DiagnosisFactCodes.WORKFLOW_RUNNING_NODE_COUNT, String.valueOf(runningCount), SOURCE_WORKFLOW_NODE_RUN);
+        facts.addKnown(
+                DiagnosisFactCodes.WORKFLOW_WAITING_NODE_COUNT, String.valueOf(waitingCount), SOURCE_WORKFLOW_NODE_RUN);
+        facts.addKnown(
+                DiagnosisFactCodes.WORKFLOW_SKIPPED_NODE_COUNT, String.valueOf(skippedCount), SOURCE_WORKFLOW_NODE_RUN);
+        facts.addTextOrMissing(
+                DiagnosisFactCodes.WORKFLOW_FAILED_NODE_CODE, firstFailedNodeCode, SOURCE_WORKFLOW_NODE_RUN);
+        facts.addTextOrMissing(
+                DiagnosisFactCodes.WORKFLOW_FAILED_NODE_ERROR_CODE, firstFailedErrorCode, SOURCE_WORKFLOW_NODE_RUN);
+    }
+
+    private static void appendAllWorkflowFactsWithStatus(FactAccumulator facts, FactAvailability availability) {
+        facts.addUnavailable(DiagnosisFactCodes.WORKFLOW_RUN_STATUS, availability, SOURCE_WORKFLOW_RUN);
+        facts.addUnavailable(DiagnosisFactCodes.WORKFLOW_CURRENT_NODE_CODE, availability, SOURCE_WORKFLOW_RUN);
+        facts.addUnavailable(DiagnosisFactCodes.WORKFLOW_TOTAL_NODE_COUNT, availability, SOURCE_WORKFLOW_NODE_RUN);
+        facts.addUnavailable(DiagnosisFactCodes.WORKFLOW_FAILED_NODE_COUNT, availability, SOURCE_WORKFLOW_NODE_RUN);
+        facts.addUnavailable(DiagnosisFactCodes.WORKFLOW_RUNNING_NODE_COUNT, availability, SOURCE_WORKFLOW_NODE_RUN);
+        facts.addUnavailable(DiagnosisFactCodes.WORKFLOW_WAITING_NODE_COUNT, availability, SOURCE_WORKFLOW_NODE_RUN);
+        facts.addUnavailable(DiagnosisFactCodes.WORKFLOW_SKIPPED_NODE_COUNT, availability, SOURCE_WORKFLOW_NODE_RUN);
+        facts.addUnavailable(DiagnosisFactCodes.WORKFLOW_FAILED_NODE_CODE, availability, SOURCE_WORKFLOW_NODE_RUN);
+        facts.addUnavailable(
+                DiagnosisFactCodes.WORKFLOW_FAILED_NODE_ERROR_CODE, availability, SOURCE_WORKFLOW_NODE_RUN);
+    }
+
+    private ConsoleWorkflowRunResponse fetchWorkflowRun(
+            ConsoleQueryApplicationService queryService, DiagnosisRequest request) {
+        if (queryService == null) {
+            return null;
+        }
+        try {
+            ConsoleWorkflowRunResponse workflowRun = queryService.workflowRun(request.tenantId(), request.targetId());
+            if (workflowRun == null || !request.tenantId().equals(workflowRun.tenantId())) {
+                return null;
+            }
+            return workflowRun;
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private List<ConsoleWorkflowNodeRunResponse> fetchWorkflowNodeRuns(
+            ConsoleQueryApplicationService queryService, DiagnosisRequest request) {
+        if (queryService == null) {
+            return null;
+        }
+        try {
+            WorkflowNodeRunQueryRequest query = new WorkflowNodeRunQueryRequest();
+            query.setTenantId(request.tenantId());
+            query.setWorkflowRunId(request.targetId());
+            query.setPageNo(1);
+            query.setPageSize(WORKFLOW_NODE_QUERY_LIMIT);
+            PageResponse<ConsoleWorkflowNodeRunResponse> page = queryService.workflowNodeRuns(query);
+            return page == null || page.items() == null ? List.of() : page.items();
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     private ConsoleJobInstanceResponse fetchJobInstance(

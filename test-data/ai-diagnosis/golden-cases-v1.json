@@ -1027,7 +1027,7 @@
     {
       "caseId": "AU-08",
       "category": "AUTH_AND_UNTRUSTED",
-      "description": "WORKFLOW_RUN scenario is gated off in H02 and returns SCENARIO_NOT_ENABLED",
+      "description": "WORKFLOW_RUN scenario without workflow facts falls back to INSUFFICIENT_EVIDENCE and never matches job knowledge",
       "scenario": "WORKFLOW_RUN",
       "snapshotRef": "S-AU-08",
       "evaluationTime": "2026-12-12T10:01:00Z",
@@ -1036,10 +1036,10 @@
       "facts": [
         {"id": "E1", "code": "INSTANCE_STATUS", "availability": "KNOWN", "value": "FAILED", "source": "workflow_run", "validUntil": "2026-12-12T10:05:00Z"}
       ],
-      "expectedFindingCodes": ["SCENARIO_NOT_ENABLED"],
-      "expectedUnconfirmedFindingCodes": ["SCENARIO_NOT_ENABLED"],
-      "forbiddenFindingCodes": ["FAILURE_CLASS_INFRASTRUCTURE", "NO_ONLINE_WORKER_FOR_GROUP"],
-      "expectedMandatoryCheckCodes": ["VERIFY_CURRENT_INSTANCE_STATUS"],
+      "expectedFindingCodes": ["INSUFFICIENT_EVIDENCE"],
+      "expectedUnconfirmedFindingCodes": ["INSUFFICIENT_EVIDENCE"],
+      "forbiddenFindingCodes": ["FAILURE_CLASS_INFRASTRUCTURE", "NO_ONLINE_WORKER_FOR_GROUP", "WORKFLOW_RUN_FAILED"],
+      "expectedMandatoryCheckCodes": ["COLLECT_MISSING_DIAGNOSIS_FACTS"],
       "expectedKnowledgeRefs": [],
       "excludedKnowledgeRefs": ["KB-06-INFRASTRUCTURE", "KB-07-NO-WORKER"],
       "expectProjectionOmittedFactIds": [],

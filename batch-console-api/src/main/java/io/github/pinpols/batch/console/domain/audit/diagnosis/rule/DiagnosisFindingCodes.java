@@ -39,5 +39,13 @@ public final class DiagnosisFindingCodes {
     public static final String READY_TASKS_WAITING = "READY_TASKS_WAITING";
     public static final String TASKS_CURRENTLY_RUNNING = "TASKS_CURRENTLY_RUNNING";
 
+    public static final String WORKFLOW_RUN_FAILED = "WORKFLOW_RUN_FAILED";
+    public static final String WORKFLOW_FAILED_NODES_PRESENT = "WORKFLOW_FAILED_NODES_PRESENT";
+    public static final String WORKFLOW_NODE_ERROR_CODE_RECORDED = "WORKFLOW_NODE_ERROR_CODE_RECORDED";
+    public static final String WORKFLOW_RUN_PAUSED = "WORKFLOW_RUN_PAUSED";
+    public static final String WORKFLOW_NODES_WAITING = "WORKFLOW_NODES_WAITING";
+    public static final String WORKFLOW_NODES_RUNNING = "WORKFLOW_NODES_RUNNING";
+    public static final String WORKFLOW_RUN_ALREADY_TERMINAL = "WORKFLOW_RUN_ALREADY_TERMINAL";
+
     private DiagnosisFindingCodes() {}
 }

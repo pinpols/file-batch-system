@@ -10436,6 +10436,108 @@ paths:
                       degraded: { type: boolean }
                       degradationReason: { type: string, nullable: true }
                       modelInvoked: { type: boolean }
+  /api/console/ops/workflow-runs/{workflowRunId}/diagnosis-harness:
+    get:
+      tags: [Ops]
+      summary: Workflow run read-only diagnosis harness
+      description: >
+        按认证租户执行工作流运行只读诊断编排，保证零外部模型调用、零计费预留与零业务状态变更。
+        返回工作流运行状态与节点聚合事实、确定性规则发现、必看/可选只读检查项与本地已审核知识引用；缺测字段显式标注状态不填零。
+        需要候选检查排序时改用 `POST /api/console/ops/workflow-runs/{workflowRunId}/diagnosis-harness/ranking`。
+      operationId: diagnoseWorkflowRunHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - in: path
+          name: workflowRunId
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/TenantIdQuery'
+      responses:
+        '200':
+          description: Read-only workflow run diagnosis harness outcome
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      available: { type: boolean }
+                      schemaVersion: { type: string, nullable: true }
+                      scenario: { type: string, nullable: true }
+                      snapshotRef: { type: string, nullable: true }
+                      collectedAt: { type: string, format: date-time, nullable: true }
+                      validUntil: { type: string, format: date-time, nullable: true }
+                      facts:
+                        type: array
+                        items: { type: object }
+                      findings:
+                        type: array
+                        items: { type: object }
+                      orderedChecks:
+                        type: array
+                        items: { type: object }
+                      matchedKnowledgeRefs:
+                        type: array
+                        items: { type: string }
+                      degraded: { type: boolean }
+                      degradationReason: { type: string, nullable: true }
+                      modelInvoked: { type: boolean }
+  /api/console/ops/workflow-runs/{workflowRunId}/diagnosis-harness/ranking:
+    post:
+      tags: [Ops]
+      summary: Workflow run diagnosis candidate ranking
+      description: >
+        在工作流运行事实卡基础上触发一次受门控的候选检查项排序（最多一次外部模型调用），并预留租户月度预算。
+        固定使用 CSRF 双提交保护的 POST 且必须携带 `Idempotency-Key`；未开启、单候选、预算不足、并发受限、熔断打开或排序结果校验失败时安全回退确定性模板。
+      operationId: rankWorkflowRunDiagnosisHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - in: path
+          name: workflowRunId
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: Workflow run diagnosis harness outcome with optional ranking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      available: { type: boolean }
+                      schemaVersion: { type: string, nullable: true }
+                      scenario: { type: string, nullable: true }
+                      snapshotRef: { type: string, nullable: true }
+                      collectedAt: { type: string, format: date-time, nullable: true }
+                      validUntil: { type: string, format: date-time, nullable: true }
+                      facts:
+                        type: array
+                        items: { type: object }
+                      findings:
+                        type: array
+                        items: { type: object }
+                      orderedChecks:
+                        type: array
+                        items: { type: object }
+                      matchedKnowledgeRefs:
+                        type: array
+                        items: { type: string }
+                      degraded: { type: boolean }
+                      degradationReason: { type: string, nullable: true }
+                      modelInvoked: { type: boolean }
   /api/console/tenants:
     get:
       tags: [Tenants]
