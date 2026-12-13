@@ -30,5 +30,11 @@ public final class DiagnosisCheckCodes {
     public static final String CHECK_READY_TASK_DISPATCH = "CHECK_READY_TASK_DISPATCH";
     public static final String CHECK_RUNNING_TASK_PROGRESS = "CHECK_RUNNING_TASK_PROGRESS";
 
+    public static final String INSPECT_WORKFLOW_FAILED_NODES = "INSPECT_WORKFLOW_FAILED_NODES";
+    public static final String INSPECT_WORKFLOW_NODE_JOB_INSTANCE = "INSPECT_WORKFLOW_NODE_JOB_INSTANCE";
+    public static final String CHECK_WORKFLOW_PAUSE_OR_GATE = "CHECK_WORKFLOW_PAUSE_OR_GATE";
+    public static final String CHECK_WORKFLOW_RUNNING_NODES = "CHECK_WORKFLOW_RUNNING_NODES";
+    public static final String VERIFY_WORKFLOW_RUN_STATUS = "VERIFY_WORKFLOW_RUN_STATUS";
+
     private DiagnosisCheckCodes() {}
 }

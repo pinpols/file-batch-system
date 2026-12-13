@@ -13,6 +13,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.Diagnosis
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleRoles;
+import io.github.pinpols.batch.console.domain.workflow.application.contract.response.ConsoleWorkflowRunResponse;
 
 /**
  * 默认诊断主体与对象级授权端口实现（AI-SEC-01）。
@@ -32,7 +33,7 @@ import io.github.pinpols.batch.console.domain.rbac.support.ConsoleRoles;
 public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthorizationPort {
 
     private static final String ROLE_OPERATOR = "ROLE_OPERATOR";
-    private static final Set<DiagnosisScenario> ALLOWED_SCENARIOS =
+    private static final Set<DiagnosisScenario> JOB_INSTANCE_SCENARIOS =
             EnumSet.of(DiagnosisScenario.JOB_FAILED, DiagnosisScenario.JOB_STUCK);
     private static final Set<String> BASIC_INSTANCE_READ_ROLES = Set.of(
             ConsoleRoles.ADMIN,
@@ -56,7 +57,7 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
         if (EmptyValues.isEmpty(allowedFieldScopes)) {
             return DiagnosisAuthorizationDecision.deny();
         }
-        if (!isJobInstanceVisibleInTenant(request.tenantId(), request.targetId())) {
+        if (!isTargetVisibleInTenant(request)) {
             return DiagnosisAuthorizationDecision.deny();
         }
         return DiagnosisAuthorizationDecision.allow(allowedFieldScopes);
@@ -72,10 +73,13 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
         if (request.targetId() <= 0L) {
             return false;
         }
-        if (!ALLOWED_SCENARIOS.contains(request.scenario())) {
-            return false;
+        if (request.targetType() == DiagnosisTargetType.JOB_INSTANCE) {
+            return JOB_INSTANCE_SCENARIOS.contains(request.scenario());
         }
-        return request.targetType() == DiagnosisTargetType.JOB_INSTANCE;
+        if (request.targetType() == DiagnosisTargetType.WORKFLOW_RUN) {
+            return request.scenario() == DiagnosisScenario.WORKFLOW_RUN;
+        }
+        return false;
     }
 
     private static Set<String> resolveAllowedFieldScopes(Set<String> actorRoles) {
@@ -94,12 +98,20 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
         return Set.copyOf(scopes);
     }
 
-    private boolean isJobInstanceVisibleInTenant(String tenantId, long targetId) {
+    private boolean isTargetVisibleInTenant(DiagnosisRequest request) {
         ConsoleQueryApplicationService queryService =
                 queryServiceProvider == null ? null : queryServiceProvider.getIfAvailable();
         if (queryService == null) {
             return false;
         }
+        if (request.targetType() == DiagnosisTargetType.WORKFLOW_RUN) {
+            return isWorkflowRunVisibleInTenant(queryService, request.tenantId(), request.targetId());
+        }
+        return isJobInstanceVisibleInTenant(queryService, request.tenantId(), request.targetId());
+    }
+
+    private static boolean isJobInstanceVisibleInTenant(
+            ConsoleQueryApplicationService queryService, String tenantId, long targetId) {
         ConsoleJobInstanceResponse instance;
         try {
             instance = queryService.jobInstance(tenantId, targetId);
@@ -107,5 +119,16 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
             return false;
         }
         return instance != null && tenantId.equals(instance.tenantId());
+    }
+
+    private static boolean isWorkflowRunVisibleInTenant(
+            ConsoleQueryApplicationService queryService, String tenantId, long targetId) {
+        ConsoleWorkflowRunResponse workflowRun;
+        try {
+            workflowRun = queryService.workflowRun(tenantId, targetId);
+        } catch (BizException ex) {
+            return false;
+        }
+        return workflowRun != null && tenantId.equals(workflowRun.tenantId());
     }
 }

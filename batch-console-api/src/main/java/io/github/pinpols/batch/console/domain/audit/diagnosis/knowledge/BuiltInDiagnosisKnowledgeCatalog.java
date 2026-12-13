@@ -33,6 +33,10 @@ public final class BuiltInDiagnosisKnowledgeCatalog {
     public static final String KB_07_TERMINAL_ACTIVE_CHILDREN = "KB-07-TERMINAL-ACTIVE-CHILDREN";
     public static final String KB_07_UPSTREAM_DEPENDENCY = "KB-07-UPSTREAM-DEPENDENCY";
 
+    public static final String KB_08_WORKFLOW_FAILED = "KB-08-WORKFLOW-FAILED";
+    public static final String KB_08_WORKFLOW_PAUSED = "KB-08-WORKFLOW-PAUSED";
+    public static final String KB_08_WORKFLOW_WAITING = "KB-08-WORKFLOW-WAITING";
+
     private static final Set<String> FAILED_ANTI_EXAMPLES = Set.of(
             DiagnosisFindingCodes.NEWER_ATTEMPT_EXISTS,
             DiagnosisFindingCodes.INSTANCE_NOT_IN_FAILED_STATUS,
@@ -175,7 +179,33 @@ public final class BuiltInDiagnosisKnowledgeCatalog {
                     DiagnosisScenario.JOB_STUCK,
                     Set.of(DiagnosisFindingCodes.UPSTREAM_DEPENDENCY_UNMET),
                     STUCK_ANTI_EXAMPLES,
-                    List.of(DiagnosisCheckCodes.CHECK_UPSTREAM_DEPENDENCIES)));
+                    List.of(DiagnosisCheckCodes.CHECK_UPSTREAM_DEPENDENCIES)),
+            new KnowledgeApplicabilityEntry(
+                    KB_08_WORKFLOW_FAILED,
+                    VERSION_V1,
+                    "08-workflow-run.md#failed-node",
+                    DiagnosisScenario.WORKFLOW_RUN,
+                    Set.of(DiagnosisFindingCodes.WORKFLOW_RUN_FAILED),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.INSPECT_WORKFLOW_FAILED_NODES,
+                            DiagnosisCheckCodes.INSPECT_WORKFLOW_NODE_JOB_INSTANCE)),
+            new KnowledgeApplicabilityEntry(
+                    KB_08_WORKFLOW_PAUSED,
+                    VERSION_V1,
+                    "08-workflow-run.md#paused-gate",
+                    DiagnosisScenario.WORKFLOW_RUN,
+                    Set.of(DiagnosisFindingCodes.WORKFLOW_RUN_PAUSED),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(DiagnosisCheckCodes.CHECK_WORKFLOW_PAUSE_OR_GATE)),
+            new KnowledgeApplicabilityEntry(
+                    KB_08_WORKFLOW_WAITING,
+                    VERSION_V1,
+                    "08-workflow-run.md#waiting-nodes",
+                    DiagnosisScenario.WORKFLOW_RUN,
+                    Set.of(DiagnosisFindingCodes.WORKFLOW_NODES_WAITING),
+                    Set.of(DiagnosisFindingCodes.WORKFLOW_RUN_FAILED, DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(DiagnosisCheckCodes.CHECK_WORKFLOW_PAUSE_OR_GATE)));
 
     private BuiltInDiagnosisKnowledgeCatalog() {}
 

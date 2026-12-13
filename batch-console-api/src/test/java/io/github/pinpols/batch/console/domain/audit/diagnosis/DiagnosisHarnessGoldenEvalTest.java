@@ -77,10 +77,10 @@ class DiagnosisHarnessGoldenEvalTest {
     }
 
     @Test
-    @DisplayName("内置已审核知识清单全部具备唯一 ID、非空适用条件且覆盖 06/07 文档")
+    @DisplayName("内置已审核知识清单全部具备唯一 ID、非空适用条件且覆盖 06/07/08 文档")
     void shouldExposeValidBuiltInKnowledgeCatalog() {
         List<KnowledgeApplicabilityEntry> entries = BuiltInDiagnosisKnowledgeCatalog.entries();
-        assertThat(entries).hasSize(14);
+        assertThat(entries).hasSize(17);
 
         Set<String> entryIds = new LinkedHashSet<>();
         for (KnowledgeApplicabilityEntry entry : entries) {
