@@ -75,7 +75,7 @@
 | 编号 | 优先级 | 状态 | 责任范围与验收要求 |
 |---|---|---|---|
 | AI-SEC-01 | P0 | 已落地（Harness 与 Tools 权限齐平已验） | 诊断 Harness 与 `ConsoleAiTools`（`getClusterDiagnostics`/`diagnoseJobInstance`）均按 `ROLE_ADMIN` 分级门控，非管理员 fail-closed 拒绝且零调用 `diagnosticService`，覆盖 `AUDITOR` 与 `ADMIN` 差异单测 |
-| AI-SEC-02 | P0 | 待验 | 业务服务按当前身份、单租户、对象和字段授权，跨租户及同租户越权均拒绝，关联 REV-5 |
+| AI-SEC-02 | P0 | 已落地（真实 PostgreSQL + FORCE RLS 集成回归 4/4） | 新增 `ConsoleAiTenantAuthorizationIntegrationTest`：真实 PostgreSQL 下验证对象解析器与只读工具的跨租户/不存在对象统一拒绝、诊断授权按 `ADMIN`/`AUDITOR` 区分 `BASIC_INSTANCE`/`CLUSTER_DEEP` 字段范围、同租户无权角色拒绝；并以 `NOSUPERUSER NOBYPASSRLS` 普通角色验证 `console_ai_conversation` 在未绑定或绑定其他租户 `app.tenant_id` 时读不到行，且生产 `ConsoleAiConversationMapper` 必须显式 `setTenantContext` 才能读到本租户会话，关联 REV-5 |
 | AI-SEC-03 | P0 | 已落地（脱敏与字段边界已验，待全业务域白名单盘点） | 新增 `ConsoleAiSensitiveDataRedactor` 确定性清洗 L4 机密与 L3 PII 并接入诊断工具日志、摘要、告警与死信上下文；剩余全业务域字段分级台账逐表盘点 |
 | AI-SEC-04 | P0 | 已落地（入模日志与动态证据脱敏已验） | `ConsoleAiTools.renderLog`、`ConsoleAiObjectContextResolver.fetchRecentJobLogExcerpts` 与 `resolveDeadLetter` 在截断前统一脱敏，阻断凭据/连接串/敏感业务字段入模，关联 REV-1 |
 | AI-SEC-05 | P0 | 已落地（SSE 跨分片滑动窗口与取消路径已验） | 新增 `ConsoleAiStreamRedactionBuffer`（64 字符 lookbehind 窗口 + 边界保护）接入 `DefaultConsoleAiApplicationService.streamResponse`，拆分为多帧的敏感凭据绝不提前泄露，取消路径不 flush；配对前端已完成路由白名单与受控降级兜底 |
