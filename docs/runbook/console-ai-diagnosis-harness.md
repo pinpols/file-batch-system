@@ -4,7 +4,7 @@
 > 前置条件：具备目标环境的配置变更与 `batch-console-api` 滚动发布权限、Prometheus 指标查询权限及应用日志查看权限；紧急阻断入口需具备网关/Ingress 变更权限。
 > 最后核查：2026-12-13（对齐 `ConsoleAiProperties`、`ConsoleAiDiagnosisConfiguration`、`ControlledDiagnosisOutboundGate`、`SpringAiDiagnosisRankingAdapter` 与 `ConsoleAiDiagnosisMetrics`）
 
-本文是 Console AI 诊断 Harness 的权威值班运维、可观测与紧急回退手册。入口按副作用拆分：纯只读事实卡为 `GET /api/console/ops/job-instances/{instanceId}/diagnosis-harness`；可能触发模型外发与预算预占的候选排序固定为 CSRF 双提交保护的 `POST /api/console/ops/job-instances/{instanceId}/diagnosis-harness/ranking`。
+本文是 Console AI 诊断 Harness 的权威值班运维、可观测与紧急回退手册。入口按副作用拆分：纯只读事实卡为 `GET /api/console/ops/job-instances/{instanceId}/diagnosis-harness`；可能触发模型外发与预算预占的候选排序固定为 CSRF 双提交保护且必填 `Idempotency-Key` 的 `POST /api/console/ops/job-instances/{instanceId}/diagnosis-harness/ranking`（缺失幂等键返回 `400`，同键重试复用首次结果，避免重复计费）。
 
 ---
 

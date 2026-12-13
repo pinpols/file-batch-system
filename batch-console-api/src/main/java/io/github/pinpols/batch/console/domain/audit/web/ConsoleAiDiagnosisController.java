@@ -35,6 +35,7 @@ import io.github.pinpols.batch.console.domain.rbac.support.ConsoleSecurityExpres
 import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
 import io.github.pinpols.batch.console.shared.security.ConsolePrincipal;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
+import io.github.pinpols.batch.console.support.web.Idempotent;
 
 import jakarta.validation.constraints.Positive;
 
@@ -66,6 +67,7 @@ public class ConsoleAiDiagnosisController {
         return diagnose(instanceId, tenantId, scenario, false);
     }
 
+    @Idempotent
     @PostMapping("/{instanceId}/diagnosis-harness/ranking")
     public CommonResponse<ConsoleAiDiagnosisHarnessResponse> rankJobInstanceDiagnosis(
             @PathVariable("instanceId") @Positive long instanceId,
