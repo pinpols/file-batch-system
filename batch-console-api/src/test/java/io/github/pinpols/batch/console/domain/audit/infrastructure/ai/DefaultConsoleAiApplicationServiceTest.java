@@ -1538,6 +1538,70 @@ class DefaultConsoleAiApplicationServiceTest {
                 .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
     }
 
+    @Test
+    @DisplayName("TENANT 范围绑定业务对象但对象解析器不可用或对象信息不完整时，分享与历史读取一律 fail-closed 拒绝")
+    void shouldFailClosedWhenObjectResolverUnavailableOrResourceRefIncomplete() {
+        Instant now = Instant.parse("2026-12-13T10:00:00Z");
+        OffsetDateTime expires = now.plusSeconds(3600).atOffset(ZoneOffset.UTC);
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        "auditor-1", null, List.of(new SimpleGrantedAuthority("ROLE_AUDITOR"))));
+        when(requestMetadataResolver.current())
+                .thenReturn(new ConsoleRequestMetadata("req-fc", "trace-fc", "tenant-1", "auditor-1", null, null));
+        when(objectContextResolverProvider.getIfAvailable()).thenReturn(null);
+
+        ConsoleAiConversationService.TurnView boundTurn = new ConsoleAiConversationService.TurnView(
+                1L,
+                null,
+                "v1",
+                "作业问题",
+                "SYNTHETIC_JOB_FACT",
+                "COMPLETE",
+                "APPROVED",
+                "model",
+                10,
+                20,
+                BigDecimal.ZERO,
+                now,
+                now,
+                "TENANT",
+                "JOB_INSTANCE",
+                "1001");
+        when(conversationService.getSharedConversation("tenant-1", "share-bound"))
+                .thenReturn(new ConsoleAiConversationService.SharedConversationView(
+                        "share-bound", "tenant-1", "作业排障", "op-1", now, expires, List.of(boundTurn)));
+
+        assertThatThrownBy(() -> service.sharedConversation("tenant-1", "share-bound"))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+
+        // 对象信息不完整（有 type 无 id）同样 fail-closed
+        ConsoleAiConversationService.TurnView incompleteTurn = new ConsoleAiConversationService.TurnView(
+                1L,
+                null,
+                "v1",
+                "作业问题",
+                "SYNTHETIC_JOB_FACT",
+                "COMPLETE",
+                "APPROVED",
+                "model",
+                10,
+                20,
+                BigDecimal.ZERO,
+                now,
+                now,
+                "TENANT",
+                "JOB_INSTANCE",
+                null);
+        when(conversationService.getSharedConversation("tenant-1", "share-incomplete"))
+                .thenReturn(new ConsoleAiConversationService.SharedConversationView(
+                        "share-incomplete", "tenant-1", "作业排障", "op-1", now, expires, List.of(incompleteTurn)));
+
+        assertThatThrownBy(() -> service.sharedConversation("tenant-1", "share-incomplete"))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+    }
+
     private double tokenCount(String type) {
         Counter counter = meterRegistry
                 .find("batch.console.ai.tokens.total")

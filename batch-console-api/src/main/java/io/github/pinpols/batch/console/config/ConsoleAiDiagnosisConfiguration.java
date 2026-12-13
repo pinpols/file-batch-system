@@ -26,6 +26,7 @@ import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisOutb
 import io.github.pinpols.batch.console.application.audit.diagnosis.FailClosedDiagnosisOutboundGate;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
+import io.github.pinpols.batch.console.domain.audit.command.AiAuditCommand;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.BuiltInDiagnosisKnowledgeCatalog;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.DefaultDiagnosisKnowledgeMatcher;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.DiagnosisKnowledgeMatcher;
@@ -38,6 +39,7 @@ import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.ConsoleAiC
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
+import io.github.pinpols.batch.console.domain.audit.support.ConsoleAiAuditService;
 import io.micrometer.core.instrument.MeterRegistry;
 
 /**
@@ -118,7 +120,22 @@ public class ConsoleAiDiagnosisConfiguration {
             ObjectProvider<ConsoleAiCostService> costServiceProvider,
             ObjectProvider<Clock> clockProvider) {
         return diagnosisOutboundGate(
-                propertiesProvider, authorizationServiceProvider, costServiceProvider, clockProvider, null);
+                propertiesProvider, authorizationServiceProvider, costServiceProvider, clockProvider, null, null);
+    }
+
+    DiagnosisOutboundGate diagnosisOutboundGate(
+            ObjectProvider<ConsoleAiProperties> propertiesProvider,
+            ObjectProvider<ConsoleAiAuthorizationService> authorizationServiceProvider,
+            ObjectProvider<ConsoleAiCostService> costServiceProvider,
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider) {
+        return diagnosisOutboundGate(
+                propertiesProvider,
+                authorizationServiceProvider,
+                costServiceProvider,
+                clockProvider,
+                metricsProvider,
+                null);
     }
 
     @Bean
@@ -128,7 +145,8 @@ public class ConsoleAiDiagnosisConfiguration {
             ObjectProvider<ConsoleAiAuthorizationService> authorizationServiceProvider,
             ObjectProvider<ConsoleAiCostService> costServiceProvider,
             ObjectProvider<Clock> clockProvider,
-            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider) {
+            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider,
+            ObjectProvider<ConsoleAiAuditService> auditServiceProvider) {
         ConsoleAiProperties properties = propertiesProvider.getIfAvailable();
         if (properties == null
                 || !properties.isEnabled()
@@ -140,10 +158,41 @@ public class ConsoleAiDiagnosisConfiguration {
         ConsoleAiCostService costService = costServiceProvider.getIfAvailable();
         ConsoleAiDiagnosisMetrics metrics =
                 metricsProvider == null ? ConsoleAiDiagnosisMetrics.NOOP : metricsProvider.getIfAvailable();
-        Runnable settlementFailureCallback = metrics == null ? () -> {} : metrics::recordBudgetSettlementFailure;
+        ConsoleAiAuditService auditService =
+                auditServiceProvider == null ? null : auditServiceProvider.getIfAvailable();
         ControlledDiagnosisOutboundGate.BudgetReservationPort budgetPort = createBudgetReservationPort(costService);
         return new ControlledDiagnosisOutboundGate(
-                properties, authorizationService, budgetPort, clock, settlementFailureCallback);
+                properties,
+                authorizationService,
+                budgetPort,
+                clock,
+                pending -> handleSettlementFailure(metrics, auditService, pending));
+    }
+
+    private static void handleSettlementFailure(
+            ConsoleAiDiagnosisMetrics metrics,
+            ConsoleAiAuditService auditService,
+            ControlledDiagnosisOutboundGate.PendingBudgetSettlement pending) {
+        if (metrics != null) {
+            metrics.recordBudgetSettlementFailure();
+        }
+        if (auditService == null || pending == null) {
+            return;
+        }
+        AiAuditCommand pendingAudit = AiAuditCommand.builder()
+                .tenantId(pending.tenantId())
+                .requestId("diag-settle:" + pending.settlementId())
+                .operatorId(pending.actorUserId())
+                .promptCategory("DIAGNOSIS_BUDGET_SETTLEMENT")
+                .promptDecision("SETTLEMENT_PENDING")
+                .modelName(pending.provider())
+                .promptTokens(pending.promptTokens())
+                .completionTokens(pending.completionTokens())
+                .refusalReason(pending.mode() + ":" + pending.failureClass())
+                .costStatus("SETTLEMENT_PENDING")
+                .createdAt(pending.occurredAt())
+                .build();
+        auditService.record(pendingAudit);
     }
 
     private static ControlledDiagnosisOutboundGate.BudgetReservationPort createBudgetReservationPort(

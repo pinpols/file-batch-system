@@ -183,23 +183,17 @@ public class ConsoleAiTools {
                 progress.nodes() == null ? List.of() : progress.nodes();
         String nodeLines = nodes.stream()
                 .limit(maxRows)
-                .map(node -> node.nodeCode()
-                        + "("
-                        + nullToDash(node.nodeName())
-                        + ") status="
-                        + nullToDash(node.nodeStatus())
-                        + " jobStatus="
-                        + nullToDash(node.jobInstanceStatus())
-                        + " jobId="
-                        + value(node.jobInstanceId())
-                        + " err="
-                        + nullToDash(node.errorCode()))
+                .map(node -> "nodeRef=NODE_REF status=%s jobStatus=%s jobRef=%s err=%s"
+                        .formatted(
+                                nullToDash(node.nodeStatus()),
+                                nullToDash(node.jobInstanceStatus()),
+                                node.jobInstanceId() == null ? "-" : "JOB_INST_REF",
+                                nullToDash(node.errorCode())))
                 .collect(Collectors.joining("\n"));
         String rendered = """
-                [工作流运行进度] workflowRunId=%s bizDate=%s runStatus=%s generatedAt=%s
+                [工作流运行进度] objectRef=WF_RUN_REF bizDate=%s runStatus=%s generatedAt=%s
                 %s
                 """.formatted(
-                progress.workflowRunId(),
                 value(progress.bizDate()),
                 nullToDash(progress.runStatus()),
                 value(progress.generatedAt()),
@@ -246,17 +240,23 @@ public class ConsoleAiTools {
         if (page.items().isEmpty()) {
             return boundOutput("当前租户近期无 FAILED 实例。");
         }
-        String rendered = page.items().stream()
-                .map(instance -> "id="
-                        + instance.id()
-                        + " jobCode="
-                        + instance.jobCode()
-                        + " failureClass="
-                        + nullToDash(instance.failureClass())
-                        + " finishedAt="
-                        + instance.finishedAt())
-                .collect(Collectors.joining("\n"));
-        return boundOutput(rendered);
+        List<ConsoleJobInstanceResponse> items = page.items();
+        StringBuilder rendered = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            ConsoleJobInstanceResponse instance = items.get(i);
+            if (i > 0) {
+                rendered.append('\n');
+            }
+            rendered.append("ref=JOB_INST_REF_")
+                    .append(i + 1)
+                    .append(" status=")
+                    .append(nullToDash(instance.instanceStatus()))
+                    .append(" failureClass=")
+                    .append(nullToDash(instance.failureClass()))
+                    .append(" finishedAt=")
+                    .append(instance.finishedAt());
+        }
+        return boundOutput(rendered.toString());
     }
 
     @Tool(
@@ -524,7 +524,7 @@ public class ConsoleAiTools {
 
     private String renderTraceSnapshot(ConsoleTraceSnapshotResponse snapshot) {
         StringBuilder out = new StringBuilder();
-        out.append("[全链路快照] traceId=").append(nullToDash(snapshot.traceId()));
+        out.append("[全链路快照] traceRef=TRACE_REF");
         out.append("\n计数概览: files=")
                 .append(sizeOf(snapshot.files()))
                 .append(" pipelines=")
@@ -548,9 +548,7 @@ public class ConsoleAiTools {
             out.append("\n工作流运行:");
             snapshot.workflowRuns().stream()
                     .limit(maxRows)
-                    .forEach(run -> out.append("\n- workflowRunId=")
-                            .append(value(run.id()))
-                            .append(" status=")
+                    .forEach(run -> out.append("\n- workflowRef=WF_RUN_REF status=")
                             .append(nullToDash(run.runStatus()))
                             .append(" bizDate=")
                             .append(value(run.bizDate())));
@@ -559,16 +557,10 @@ public class ConsoleAiTools {
             out.append("\n作业实例:");
             snapshot.jobInstances().stream()
                     .limit(maxRows)
-                    .forEach(inst -> out.append("\n- jobInstanceId=")
-                            .append(value(inst.id()))
-                            .append(" jobCode=")
-                            .append(nullToDash(inst.jobCode()))
-                            .append(" status=")
+                    .forEach(inst -> out.append("\n- jobRef=JOB_INST_REF status=")
                             .append(nullToDash(inst.instanceStatus()))
                             .append(" failureClass=")
-                            .append(nullToDash(inst.failureClass()))
-                            .append(" queue=")
-                            .append(nullToDash(inst.queueCode())));
+                            .append(nullToDash(inst.failureClass())));
         }
         if (!EmptyValues.isEmpty(snapshot.alerts())) {
             out.append("\n关联告警:");
@@ -581,9 +573,7 @@ public class ConsoleAiTools {
             snapshot.deadLetters().stream().limit(maxRows).forEach(dlq -> {
                 String redactedReason = ConsoleAiSensitiveDataRedactor.redact(dlq.deadLetterReason());
                 String truncatedReason = truncate(redactedReason, ALERT_TITLE_MAX_LENGTH);
-                out.append("\n- deadLetterId=")
-                        .append(value(dlq.id()))
-                        .append(" replayStatus=")
+                out.append("\n- deadLetterRef=DLQ_REF replayStatus=")
                         .append(nullToDash(dlq.replayStatus()))
                         .append(" errorClass=")
                         .append(nullToDash(dlq.errorClass()))
@@ -609,9 +599,7 @@ public class ConsoleAiTools {
                 + nullToDash(item.source())
                 + "/"
                 + nullToDash(item.eventType())
-                + " ref="
-                + value(item.referenceId())
-                + " status="
+                + " ref=ITEM_REF status="
                 + nullToDash(item.status())
                 + " | "
                 + truncatedMessage;
@@ -641,9 +629,7 @@ public class ConsoleAiTools {
     private String renderAlert(ConsoleAlertEventResponse alert) {
         String redactedTitle = ConsoleAiSensitiveDataRedactor.redact(alert.title());
         String truncatedTitle = truncate(redactedTitle, ALERT_TITLE_MAX_LENGTH);
-        return "id="
-                + alert.id()
-                + " alertType="
+        return "alertRef=ALERT_REF alertType="
                 + nullToDash(alert.alertType())
                 + " severity="
                 + nullToDash(alert.severity())
@@ -655,8 +641,6 @@ public class ConsoleAiTools {
                 + alert.firstSeenAt()
                 + " lastSeenAt="
                 + alert.lastSeenAt()
-                + " traceId="
-                + nullToDash(alert.traceId())
                 + " | "
                 + truncatedTitle;
     }
@@ -666,14 +650,10 @@ public class ConsoleAiTools {
     }
 
     private String renderInstance(ConsoleJobInstanceResponse instance) {
+        // 遵循 AI 外发数据分级台账（§4.5）：实例 ID、作业编码、实例号、Trace ID 折叠为代号，禁止原始 resultSummary 入模。
         String displayFailureClass = nullToDash(instance.failureClass());
-        String displayTraceId = nullToDash(instance.traceId());
-        String redactedSummary = ConsoleAiSensitiveDataRedactor.redact(instance.resultSummary());
-        String displayResultSummary = truncate(redactedSummary, RESULT_SUMMARY_MAX_LENGTH);
         String formattedInstance = """
-        id=%s
-        jobCode=%s
-        instanceNo=%s
+        objectRef=JOB_INST_REF
         status=%s
         failureClass=%s
         bizDate=%s
@@ -681,21 +661,14 @@ public class ConsoleAiTools {
         finishedAt=%s
         retryFlag=%s
         rerunFlag=%s
-        traceId=%s
-        resultSummary=%s
         """.formatted(
-                        instance.id(),
-                        instance.jobCode(),
-                        instance.instanceNo(),
                         instance.instanceStatus(),
                         displayFailureClass,
                         instance.bizDate(),
                         instance.startedAt(),
                         instance.finishedAt(),
                         instance.retryFlag(),
-                        instance.rerunFlag(),
-                        displayTraceId,
-                        displayResultSummary);
+                        instance.rerunFlag());
         return formattedInstance.stripTrailing();
     }
 
@@ -708,9 +681,7 @@ public class ConsoleAiTools {
                 + nullToDash(log.logLevel())
                 + " "
                 + nullToDash(log.logType())
-                + " partition="
-                + log.jobPartitionId()
-                + " | "
+                + " partitionRef=PART_REF | "
                 + truncatedMessage;
     }
 

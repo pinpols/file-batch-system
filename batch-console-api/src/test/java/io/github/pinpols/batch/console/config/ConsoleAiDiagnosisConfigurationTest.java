@@ -18,6 +18,7 @@ import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -35,6 +36,7 @@ import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisRequ
 import io.github.pinpols.batch.console.application.audit.diagnosis.FailClosedDiagnosisOutboundGate;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
+import io.github.pinpols.batch.console.domain.audit.command.AiAuditCommand;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisOutcome;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
@@ -46,6 +48,7 @@ import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.ConsoleAiC
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
+import io.github.pinpols.batch.console.domain.audit.support.ConsoleAiAuditService;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -297,6 +300,64 @@ class ConsoleAiDiagnosisConfigurationTest {
         verify(costService).settleMeasured(reservation, new ConsoleAiCostService.MeasuredUsage("openai", 100, 20));
         verify(costService).settleReserved(reservation);
         verify(costService).release(reservation);
+    }
+
+    @Test
+    @DisplayName("预算结算抛出异常时递增待补偿指标并持久化带幂等键的 SETTLEMENT_PENDING 审计记录")
+    void shouldPersistIdempotentPendingSettlementAuditWhenCostSettlementThrows() {
+        ConsoleAiProperties properties = new ConsoleAiProperties();
+        properties.setEnabled(true);
+        properties.setAllowedAuthorities(List.of("ROLE_ADMIN"));
+        properties.getDiagnosis().setRankingEnabled(true);
+        properties.getDiagnosis().setMaxConcurrentRankings(1);
+
+        ConsoleAiCostService costService = mock(ConsoleAiCostService.class);
+        ConsoleAiCostService.Reservation reservation =
+                new ConsoleAiCostService.Reservation("tenant-a", LocalDate.of(2026, 12, 1), BigDecimal.ONE, true);
+        when(costService.reserve(eq("tenant-a"), anyString(), anyString())).thenReturn(reservation);
+        when(costService.settleMeasured(any(), any())).thenThrow(new IllegalStateException("db transient down"));
+
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        ConsoleAiDiagnosisMetrics metrics = new ConsoleAiDiagnosisMetrics(meterRegistry);
+        ConsoleAiAuditService auditService = mock(ConsoleAiAuditService.class);
+
+        ConsoleAiDiagnosisConfiguration configuration = new ConsoleAiDiagnosisConfiguration();
+        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(
+                providerOf(properties),
+                providerOf(new ConsoleAiAuthorizationService(properties)),
+                providerOf(costService),
+                clockProviderOf(Clock.fixed(NOW, ZoneOffset.UTC)),
+                providerOf(metrics),
+                providerOf(auditService));
+
+        DiagnosisRequest req = new DiagnosisRequest(
+                "tenant-a",
+                "admin-1",
+                Set.of("ROLE_ADMIN"),
+                DiagnosisScenario.JOB_STUCK,
+                DiagnosisTargetType.JOB_INSTANCE,
+                1001L,
+                NOW);
+
+        try (DiagnosisOutboundGate.OutboundPermit permit =
+                gate.acquire(req, "proj").permit()) {
+            permit.markModelInvoked();
+            permit.recordSuccess("openai", 120, 30);
+        }
+
+        assertThat(meterRegistry
+                        .counter(ConsoleAiDiagnosisMetrics.BUDGET_SETTLEMENT_FAILURES_METRIC)
+                        .count())
+                .isEqualTo(1.0);
+        ArgumentCaptor<AiAuditCommand> auditCaptor = ArgumentCaptor.forClass(AiAuditCommand.class);
+        verify(auditService).record(auditCaptor.capture());
+        AiAuditCommand pending = auditCaptor.getValue();
+        assertThat(pending.tenantId()).isEqualTo("tenant-a");
+        assertThat(pending.requestId()).startsWith("diag-settle:");
+        assertThat(pending.costStatus()).isEqualTo("SETTLEMENT_PENDING");
+        assertThat(pending.promptDecision()).isEqualTo("SETTLEMENT_PENDING");
+        assertThat(pending.promptTokens()).isEqualTo(120);
+        assertThat(pending.completionTokens()).isEqualTo(30);
     }
 
     @SuppressWarnings("unchecked")

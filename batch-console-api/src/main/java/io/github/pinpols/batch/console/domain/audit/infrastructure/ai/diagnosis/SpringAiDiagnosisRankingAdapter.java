@@ -172,10 +172,7 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
         AtomicBoolean callStarted = new AtomicBoolean(false);
         Future<ModelCallOutput> future;
         try {
-            future = executorService.submit(() -> {
-                callStarted.set(true);
-                return executeSingleModelCall(userPayload);
-            });
+            future = executorService.submit(() -> executeSingleModelCall(userPayload, callStarted));
         } catch (RuntimeException exception) {
             log.warn("Failed to schedule diagnosis ranking call snapshotRef={}", snapshotRef, exception);
             return new InvocationAttempt(false, null);
@@ -202,11 +199,13 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
         }
     }
 
-    private ModelCallOutput executeSingleModelCall(String userPayload) {
+    private ModelCallOutput executeSingleModelCall(String userPayload, AtomicBoolean callStarted) {
         ChatClient.ChatClientRequestSpec requestSpec = chatClient.prompt();
         requestSpec = requestSpec.system(SYSTEM_PROMPT);
         requestSpec = requestSpec.user(userPayload);
         ChatClient.CallResponseSpec responseSpec = requestSpec.call();
+        // 仅在请求对象构建完毕、即将发起真正远程调用前标记已外发，本地构造失败保持 modelInvoked=false（释放预留预算）。
+        callStarted.set(true);
         ChatResponse chatResponse = responseSpec.chatResponse();
         if (chatResponse != null) {
             String text =

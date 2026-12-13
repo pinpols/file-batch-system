@@ -92,7 +92,14 @@ class ConsoleAiToolsTest {
 
         String out = tools().getJobInstance(42L);
 
-        assertThat(out).contains("jobCode=JOB_A").contains("status=FAILED").contains("DOWNSTREAM_ERROR");
+        assertThat(out)
+                .contains("objectRef=JOB_INST_REF")
+                .contains("status=FAILED")
+                .contains("DOWNSTREAM_ERROR")
+                .doesNotContain("JOB_A")
+                .doesNotContain("INST-1")
+                .doesNotContain("trace-1")
+                .doesNotContain("boom");
         // 租户由构造绑定,模型只传了 id —— 查询强制限定当前租户
         verify(queryService).jobInstance(TENANT, 42L);
     }
@@ -143,7 +150,11 @@ class ConsoleAiToolsTest {
 
         String out = tools().listRecentFailedJobInstances();
 
-        assertThat(out).contains("id=7").contains("TIMEOUT");
+        assertThat(out)
+                .contains("ref=JOB_INST_REF_1")
+                .contains("TIMEOUT")
+                .doesNotContain("id=7")
+                .doesNotContain("JOB_A");
         ArgumentCaptor<JobInstanceQueryRequest> captor = ArgumentCaptor.forClass(JobInstanceQueryRequest.class);
         verify(queryService).jobInstances(captor.capture());
         assertThat(captor.getValue().getTenantId()).isEqualTo(TENANT);
@@ -241,10 +252,11 @@ class ConsoleAiToolsTest {
         String out = tools().getOpenAlerts();
 
         assertThat(out)
-                .contains("id=5")
+                .contains("alertRef=ALERT_REF")
                 .contains("JOB_SLA_VIOLATION")
                 .contains("CRITICAL")
-                .contains("occurrenceCount=7");
+                .contains("occurrenceCount=7")
+                .doesNotContain("id=5");
         ArgumentCaptor<AlertEventQueryRequest> captor = ArgumentCaptor.forClass(AlertEventQueryRequest.class);
         verify(queryService).alertEvents(captor.capture());
         // 租户由构造绑定,模型不传租户;强制只读当前租户的 OPEN 告警
@@ -268,7 +280,11 @@ class ConsoleAiToolsTest {
 
         String out = tools().getRecentAlerts();
 
-        assertThat(out).contains("id=9").contains("ASSET_FRESHNESS_STALE").contains("status=ACKED");
+        assertThat(out)
+                .contains("alertRef=ALERT_REF")
+                .contains("ASSET_FRESHNESS_STALE")
+                .contains("status=ACKED")
+                .doesNotContain("id=9");
         ArgumentCaptor<AlertEventQueryRequest> captor = ArgumentCaptor.forClass(AlertEventQueryRequest.class);
         verify(queryService).alertEvents(captor.capture());
         assertThat(captor.getValue().getTenantId()).isEqualTo(TENANT);
@@ -299,7 +315,13 @@ class ConsoleAiToolsTest {
 
         String out = wfTools.getWorkflowRunProgress(88L);
 
-        assertThat(out).contains("workflowRunId=88").contains("settle(清算)").contains("ERR_TIMEOUT");
+        assertThat(out)
+                .contains("objectRef=WF_RUN_REF")
+                .contains("nodeRef=NODE_REF")
+                .contains("ERR_TIMEOUT")
+                .doesNotContain("workflowRunId=88")
+                .doesNotContain("settle")
+                .doesNotContain("清算");
         verify(workflowExecutionQueryService).progress(TENANT, 88L);
     }
 
@@ -381,9 +403,11 @@ class ConsoleAiToolsTest {
         String out = tools().searchByTraceId("trace-xyz-123");
 
         assertThat(out)
-                .contains("traceId=trace-xyz-123")
-                .contains("jobInstanceId=77")
-                .contains("downstream timeout");
+                .contains("traceRef=TRACE_REF")
+                .contains("jobRef=JOB_INST_REF")
+                .contains("downstream timeout")
+                .doesNotContain("trace-xyz-123")
+                .doesNotContain("jobInstanceId=77");
         verify(queryService).traceSnapshot(TENANT, "trace-xyz-123");
     }
 
