@@ -10325,8 +10325,9 @@ paths:
       tags: [Ops]
       summary: Single job instance read-only diagnosis harness
       description: >
-        按认证租户与角色分级执行单作业实例只读诊断编排（默认零外部模型调用）。
+        按认证租户与角色分级执行单作业实例只读诊断编排，保证零外部模型调用、零计费预留与零业务状态变更。
         返回结构化授权事实、确定性规则发现、必看/可选检查项与本地已审核知识引用；缺测字段显式标注状态不填零。
+        需要候选检查排序时改用 `POST /api/console/ops/job-instances/{instanceId}/diagnosis-harness/ranking`。
       operationId: diagnoseJobInstanceHarness
       security:
         - consoleCookieAuth: []
@@ -10342,15 +10343,66 @@ paths:
           schema:
             type: string
             enum: [JOB_FAILED, JOB_STUCK]
-        - in: query
-          name: rankingRequested
-          required: false
-          schema:
-            type: boolean
-            default: false
       responses:
         '200':
           description: Read-only diagnosis harness outcome
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      available: { type: boolean }
+                      schemaVersion: { type: string, nullable: true }
+                      scenario: { type: string, nullable: true }
+                      snapshotRef: { type: string, nullable: true }
+                      collectedAt: { type: string, format: date-time, nullable: true }
+                      validUntil: { type: string, format: date-time, nullable: true }
+                      facts:
+                        type: array
+                        items: { type: object }
+                      findings:
+                        type: array
+                        items: { type: object }
+                      orderedChecks:
+                        type: array
+                        items: { type: object }
+                      matchedKnowledgeRefs:
+                        type: array
+                        items: { type: string }
+                      degraded: { type: boolean }
+                      degradationReason: { type: string, nullable: true }
+                      modelInvoked: { type: boolean }
+  /api/console/ops/job-instances/{instanceId}/diagnosis-harness/ranking:
+    post:
+      tags: [Ops]
+      summary: Single job instance diagnosis candidate ranking
+      description: >
+        在事实卡基础上触发一次受门控的候选检查项排序（最多一次外部模型调用），并预留租户月度预算。
+        该入口会消耗预算并产生外部模型外发，属于状态变更动作，因此固定使用 CSRF 双提交保护的 POST；
+        未开启、单候选、预算不足、并发受限、熔断打开或排序结果校验失败时安全回退确定性模板。
+      operationId: rankJobInstanceDiagnosisHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - in: path
+          name: instanceId
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - in: query
+          name: scenario
+          required: false
+          schema:
+            type: string
+            enum: [JOB_FAILED, JOB_STUCK]
+      responses:
+        '200':
+          description: Diagnosis harness outcome with optional ranking
           content:
             application/json:
               schema:

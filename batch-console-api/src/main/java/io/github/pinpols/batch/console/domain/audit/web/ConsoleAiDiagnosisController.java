@@ -15,6 +15,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -38,9 +39,12 @@ import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 import jakarta.validation.constraints.Positive;
 
 /**
- * Console AI 诊断 Harness 只读入口。
+ * Console AI 诊断 Harness 入口。
  *
  * <p>独立于 AI 总开关与聊天白名单运行：有作业实例只读权限的业务用户即可获取结构化事实卡与确定性规则发现；排序外发由门控 fail-closed 保护。
+ *
+ * <p>{@code GET} 仅返回事实卡，保证零外部模型调用、零计费预留与零业务状态变更；可能触发模型外发与预算预占的排序固定走 CSRF 双提交保护的 {@code POST}
+ * 子路径，避免浏览器跨站 GET 导航（SameSite=Lax 仍会携带 HttpOnly 会话 Cookie）消耗租户预算。
  */
 @RestController
 @Validated
@@ -58,15 +62,25 @@ public class ConsoleAiDiagnosisController {
     public CommonResponse<ConsoleAiDiagnosisHarnessResponse> diagnoseJobInstance(
             @PathVariable("instanceId") @Positive long instanceId,
             @RequestParam(value = "tenantId", required = false) String tenantId,
-            @RequestParam(value = "scenario", required = false) DiagnosisScenario scenario,
-            @RequestParam(value = "rankingRequested", defaultValue = "false") boolean rankingRequested) {
+            @RequestParam(value = "scenario", required = false) DiagnosisScenario scenario) {
+        return diagnose(instanceId, tenantId, scenario, false);
+    }
+
+    @PostMapping("/{instanceId}/diagnosis-harness/ranking")
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> rankJobInstanceDiagnosis(
+            @PathVariable("instanceId") @Positive long instanceId,
+            @RequestParam(value = "tenantId", required = false) String tenantId,
+            @RequestParam(value = "scenario", required = false) DiagnosisScenario scenario) {
+        return diagnose(instanceId, tenantId, scenario, true);
+    }
+
+    private CommonResponse<ConsoleAiDiagnosisHarnessResponse> diagnose(
+            long instanceId, String tenantId, DiagnosisScenario scenario, boolean rankingRequested) {
         ActorContext actor = resolveActorContext();
         if (actor == null) {
             DiagnosisOutcome unavailableOutcome =
                     DiagnosisOutcome.unavailable(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE);
-            ConsoleAiDiagnosisHarnessResponse unavailableResponse =
-                    ConsoleAiDiagnosisHarnessResponse.fromOutcome(unavailableOutcome);
-            return responseFactory.success(unavailableResponse);
+            return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(unavailableOutcome));
         }
         String resolvedTenantId = tenantIdResolver.resolveTenant(tenantId);
         DiagnosisScenario resolvedScenario = scenario == null ? DiagnosisScenario.JOB_FAILED : scenario;
@@ -79,7 +93,9 @@ public class ConsoleAiDiagnosisController {
                 DiagnosisTargetType.JOB_INSTANCE,
                 instanceId,
                 Instant.now(effectiveClock));
-        DiagnosisOutcome outcome = orchestrator.diagnoseWithOptionalRanking(request, rankingRequested);
+        DiagnosisOutcome outcome = rankingRequested
+                ? orchestrator.diagnoseWithOptionalRanking(request, true)
+                : orchestrator.diagnoseFacts(request);
         return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
     }
 
