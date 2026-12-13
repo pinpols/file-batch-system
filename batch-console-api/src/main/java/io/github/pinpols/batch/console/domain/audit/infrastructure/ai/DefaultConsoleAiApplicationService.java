@@ -53,6 +53,7 @@ import com.openai.errors.OpenAIServiceException;
 
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 import io.github.pinpols.batch.common.enums.AiPromptCategory;
 import io.github.pinpols.batch.common.enums.AiPromptDecision;
@@ -118,6 +119,7 @@ import reactor.core.publisher.Flux;
  * <p>租户一致性：{@link #resolveTenantId} 要求请求 body 的 tenantId 与 header 携带的 tenantId 必须一致（若两者都给），不一致直接
  * {@code FORBIDDEN}——防跨租户注入。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationService {
@@ -219,7 +221,10 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
 
             @Override
             public AiChatResponse execute(StreamObserver observer) {
-                return executeChat(request, captured, observer, adminAuthorized);
+                // 异步排队执行前再次校验 AI 授权与管理员权限，防止准备后撤权仍沿用旧权限快照。
+                authorizationService.assertAllowed();
+                boolean effectiveAdminAuthorized = adminAuthorized && isCurrentUserAdmin();
+                return executeChat(request, captured, observer, effectiveAdminAuthorized);
             }
         };
     }
@@ -339,8 +344,11 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         PreparedChatClients preparedClients = prepareChatClients(request);
         ConsoleAiClients chatClients = preparedClients.clients();
         boolean hasImages = preparedClients.hasImages();
+        // 统一生成脱敏后的外发提问文本，确保 EmbeddingModel 检索与 ChatModel 组装均不外发原始敏感信息（AI-SEC-04）。
+        String outboundPrompt = ConsoleAiSensitiveDataRedactor.redact(prompt);
         // 技能路由前置：将命中的专项技能与页面上下文作为检索提示，提升 RAG 相关性与 System Prompt 聚焦度。
-        ConsoleAiSkillRouter.SkillSelection skills = skillRouter.select(prompt, gateResult.category(), contextJson);
+        ConsoleAiSkillRouter.SkillSelection skills =
+                skillRouter.select(outboundPrompt, gateResult.category(), contextJson);
         // 对象级页面上下文二次授权读取：先解析实态快照，供检索路由决策判断是否跳过无关知识/向量检索。
         ConsoleAiObjectContextResolver objectContextResolver = objectContextResolverProvider.getIfAvailable();
         ConsoleAiObjectContextResolver.ResolvedObjectContext resolvedObject = objectContextResolver == null
@@ -351,18 +359,14 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         boolean hasResolvedObjectSnapshot =
                 resolvedObject != null && EmptyValues.hasText(resolvedObject.promptSnapshot());
         ConsoleAiRetrievalPolicy.RetrievalDecision retrievalDecision =
-                ConsoleAiRetrievalPolicy.decide(prompt, hasResolvedObjectSnapshot);
-        List<ConsoleAiKnowledgeBase.Snippet> snippets;
-        if (retrievalDecision.shouldRetrieve()) {
-            String pageType = request.getPageContext() == null
-                    ? null
-                    : request.getPageContext().getPageType();
-            String retrievalHint = buildRetrievalHint(pageType, skills);
-            // RAG:检索系统自身语料,让模型基于事实作答(检索为空时退化为「仅 primer」)。
-            snippets = knowledgeBase.retrieve(prompt, retrievalHint);
-        } else {
-            snippets = List.of();
-        }
+                ConsoleAiRetrievalPolicy.decide(outboundPrompt, hasResolvedObjectSnapshot);
+        String pageType = request.getPageContext() == null
+                ? null
+                : request.getPageContext().getPageType();
+        String retrievalHint = retrievalDecision.shouldRetrieve() ? buildRetrievalHint(pageType, skills) : null;
+        // 统一走带 RetrievalDecision 的 retrieve 重载，确保生产路径与单测路径完全一致，跳过时零向量出站。
+        List<ConsoleAiKnowledgeBase.Snippet> snippets =
+                knowledgeBase.retrieve(outboundPrompt, retrievalHint, retrievalDecision);
         // L3:按租户绑定只读诊断工具(模型按需拉取实时工作流/job 状态与日志);未启用或不可用则为 null。
         ConsoleAiTools tools = resolveTools(tenantId, adminAuthorized);
         ConsoleAiConversationService.StartedTurn persistedTurn = null;
@@ -373,7 +377,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         PromptAssemblyContext promptAssemblyContext = PromptAssemblyContext.builder()
                 .tenantId(tenantId)
                 .sessionId(sessionId)
-                .prompt(prompt)
+                .prompt(outboundPrompt)
                 .contextJson(contextJson)
                 .objectSnapshot(resolvedObject == null ? null : resolvedObject.promptSnapshot())
                 .category(gateResult.category())
@@ -1399,6 +1403,25 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         int maxTurnInputChars = aiProperties.getMaxTurnInputChars();
         ConsoleAiRetrievalPolicy.TurnInputBudgetResult budgetResult =
                 ConsoleAiRetrievalPolicy.enforceTurnInputBudget(sections, maxTurnInputChars);
+        if (budgetResult.promptTruncated()) {
+            log.warn(
+                    "Console AI current prompt exceeds turn input budget and cannot be silently truncated: "
+                            + "tenantId={}, sessionId={}, maxTurnInputChars={}, promptLength={}",
+                    tenantId,
+                    sessionId,
+                    maxTurnInputChars,
+                    prompt == null ? 0 : prompt.length());
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.ai.prompt_too_long");
+        }
+        if (budgetResult.truncated()) {
+            log.info(
+                    "Console AI turn input trimmed by budget: tenantId={}, sessionId={}, maxTurnInputChars={}, "
+                            + "finalLength={}",
+                    tenantId,
+                    sessionId,
+                    maxTurnInputChars,
+                    budgetResult.payload().length());
+        }
         return budgetResult.payload();
     }
 
