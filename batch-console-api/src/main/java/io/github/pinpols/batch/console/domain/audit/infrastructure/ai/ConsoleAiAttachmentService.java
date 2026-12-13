@@ -350,7 +350,7 @@ public class ConsoleAiAttachmentService implements ConsoleAiAttachmentUseCase {
             return false;
         }
         String rowTenantId = row.getTenantId();
-        return EmptyValues.isBlank(rowTenantId) || tenantId.equals(rowTenantId);
+        return EmptyValues.hasText(rowTenantId) && tenantId.equals(rowTenantId);
     }
 
     private void requireEnabled() {

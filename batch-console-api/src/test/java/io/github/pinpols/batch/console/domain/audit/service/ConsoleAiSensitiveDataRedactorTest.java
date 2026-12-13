@@ -87,4 +87,26 @@ class ConsoleAiSensitiveDataRedactorTest {
         String twice = ConsoleAiSensitiveDataRedactor.redact(once);
         assertThat(twice).isEqualTo(once);
     }
+
+    @Test
+    @DisplayName("组合凭据字段与含空格的引号值均完整脱敏，同时不误杀 max_tokens 等计数键")
+    void shouldRedactCompoundCredentialKeysAndQuotedValuesWithSpacesWithoutFalsePositives() {
+        String input = "access_token=sampleValue refresh_token=refresh999 client_secret=\"sec syntheticTail\" "
+                + "password=\"example syntheticTail\" db_password='single quoted tail' "
+                + "{\"access_token\": \"json token with space\", \"max_tokens\": 3072, \"promptTokens\": 128}";
+
+        String redacted = ConsoleAiSensitiveDataRedactor.redact(input);
+
+        assertThat(redacted)
+                .doesNotContain("sampleValue")
+                .doesNotContain("refresh999")
+                .doesNotContain("syntheticTail")
+                .doesNotContain("single quoted tail")
+                .doesNotContain("json token with space")
+                .contains("access_token=" + ConsoleAiSensitiveDataRedactor.REDACTED_SECRET)
+                .contains("password=\"" + ConsoleAiSensitiveDataRedactor.REDACTED_SECRET + "\"")
+                .contains("db_password='" + ConsoleAiSensitiveDataRedactor.REDACTED_SECRET + "'")
+                .contains("\"max_tokens\": 3072")
+                .contains("\"promptTokens\": 128");
+    }
 }

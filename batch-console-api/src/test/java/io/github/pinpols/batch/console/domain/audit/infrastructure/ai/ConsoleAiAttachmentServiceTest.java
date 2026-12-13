@@ -93,6 +93,7 @@ class ConsoleAiAttachmentServiceTest {
         Instant expiration = Instant.now().plusSeconds(3600);
         ConsoleAiAttachmentEntity draft = new ConsoleAiAttachmentEntity();
         draft.setId(attachmentId);
+        draft.setTenantId("tenant-a");
         draft.setOwnerUserId("owner-a");
         draft.setStatus("DRAFT");
         draft.setExpiresAt(expiration);
@@ -189,6 +190,7 @@ class ConsoleAiAttachmentServiceTest {
         UUID id = UUID.randomUUID();
         ConsoleAiAttachmentEntity row = new ConsoleAiAttachmentEntity();
         row.setId(id);
+        row.setTenantId("tenant");
         row.setObjectKey("ai/images/private");
         row.setOwnerUserId("owner");
         row.setStatus("BOUND");
@@ -203,6 +205,26 @@ class ConsoleAiAttachmentServiceTest {
                 .satisfies(error ->
                         assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.SERVICE_UNAVAILABLE));
         verify(crypto, never()).decrypt(any(byte[].class));
+    }
+
+    @Test
+    @DisplayName("缺失或空白租户字段的附件记录按 fail-closed 拒绝读取，且零对象存储访问")
+    void shouldRejectAttachment_whenRowTenantIdIsBlankOrMissing() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        UUID id = UUID.randomUUID();
+        ConsoleAiAttachmentEntity row = new ConsoleAiAttachmentEntity();
+        row.setId(id);
+        row.setTenantId("   ");
+        row.setObjectKey("ai/images/no-tenant");
+        row.setOwnerUserId("owner-a");
+        row.setStatus("BOUND");
+        row.setExpiresAt(Instant.now().plusSeconds(3600));
+        when(mapper.byId("tenant-alpha", id)).thenReturn(row);
+
+        assertThatThrownBy(() -> service.content("tenant-alpha", "owner-a", id))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+        Mockito.verifyNoInteractions(store);
     }
 
     @Test

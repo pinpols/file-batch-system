@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import io.github.pinpols.batch.common.utils.EmptyValues;
@@ -30,7 +31,38 @@ public final class ConsoleAiRetrievalPolicy {
     public static final String TOOL_OUTPUT_TRUNCATED_MARKER = "[已按单次工具输出预算裁剪]";
     public static final String TURN_INPUT_TRUNCATED_MARKER = "[已按整轮输入预算裁剪]";
 
-    private static final int SHORT_SMALL_TALK_MAX_LENGTH = 8;
+    /** 仅显式寒暄/确认词才跳过检索，避免误伤 "SLA是什么" 等短业务概念提问。 */
+    private static final Set<String> EXPLICIT_SMALL_TALK_PHRASES = Set.of(
+            "你好",
+            "您好",
+            "嗨",
+            "在吗",
+            "谢谢",
+            "感谢",
+            "多谢",
+            "好的",
+            "好",
+            "好的收到",
+            "收到",
+            "明白",
+            "明白了",
+            "了解",
+            "知道了",
+            "赞",
+            "再见",
+            "拜拜",
+            "hi",
+            "hello",
+            "hey",
+            "ok",
+            "okay",
+            "thanks",
+            "thank you",
+            "thx",
+            "got it",
+            "bye");
+
+    private static final Pattern SMALL_TALK_STRIP_PATTERN = Pattern.compile("[\\s!！。.,，~～]+");
 
     private static final Pattern ERROR_CODE_PATTERN = Pattern.compile(
             "(?:^|[^A-Za-z0-9_])(?:[A-Z][A-Z0-9]{1,12}_[A-Z0-9_]{2,}|ERR[-_]?\\d{2,})(?:$|[^A-Za-z0-9_])");
@@ -42,16 +74,14 @@ public final class ConsoleAiRetrievalPolicy {
             "为何",
             "原因",
             "根因",
-            "怎么修",
-            "如何修",
-            "怎么解决",
-            "如何解决",
-            "怎么处理",
-            "如何处理",
-            "如何配置",
-            "怎么配置",
-            "怎么用",
-            "如何使用",
+            "怎么",
+            "如何",
+            "怎样",
+            "什么是",
+            "是什么",
+            "是什么意思",
+            "在哪",
+            "在哪里",
             "规则",
             "规范",
             "概念",
@@ -83,6 +113,9 @@ public final class ConsoleAiRetrievalPolicy {
             "why",
             "how to",
             "how do",
+            "how can",
+            "what is",
+            "where to",
             "configure",
             "config",
             "rule",
@@ -97,46 +130,6 @@ public final class ConsoleAiRetrievalPolicy {
             "error code",
             "meaning",
             "draft");
-
-    private static final List<String> BUSINESS_ENTITY_KEYWORDS = List.of(
-            "作业",
-            "任务",
-            "实例",
-            "工作流",
-            "节点",
-            "告警",
-            "队列",
-            "批次",
-            "日历",
-            "文件",
-            "分片",
-            "分区",
-            "集群",
-            "日志",
-            "链路",
-            "调度",
-            "触发",
-            "失败",
-            "异常",
-            "报错",
-            "超时",
-            "卡住",
-            "状态",
-            "job",
-            "task",
-            "workflow",
-            "alert",
-            "queue",
-            "batch",
-            "worker",
-            "file",
-            "trace",
-            "log",
-            "fail",
-            "error",
-            "stuck",
-            "cluster",
-            "status");
 
     private static final List<String> LIVE_OBJECT_STATE_KEYWORDS = List.of(
             "状态",
@@ -198,12 +191,7 @@ public final class ConsoleAiRetrievalPolicy {
         boolean hasTechnicalIdentifier = hasErrorCodeOrTableName(trimmed);
         boolean hasKnowledgeIntent = containsAny(lower, KNOWLEDGE_OR_TROUBLESHOOTING_KEYWORDS);
 
-        boolean isShortSmallTalk = trimmed.length() <= SHORT_SMALL_TALK_MAX_LENGTH
-                && !containsQuestionMark(trimmed)
-                && !hasTechnicalIdentifier
-                && !hasKnowledgeIntent
-                && !containsAny(lower, BUSINESS_ENTITY_KEYWORDS);
-        if (isShortSmallTalk) {
+        if (isExplicitSmallTalk(lower)) {
             return RetrievalDecision.skip(SKIP_SHORT_SMALL_TALK);
         }
         if (hasTechnicalIdentifier || hasKnowledgeIntent) {
@@ -248,9 +236,10 @@ public final class ConsoleAiRetrievalPolicy {
                 + noticeBlock.length()
                 + questionBlock.length();
         if (fixedLength >= budget) {
+            boolean promptTruncated = questionBlock.length() > budget;
             String emergencyPayload =
                     buildEmergencyBoundedPayload(header, snapshotBlock, noticeBlock, questionBlock, budget);
-            return new TurnInputBudgetResult(emergencyPayload, true);
+            return new TurnInputBudgetResult(emergencyPayload, true, promptTruncated);
         }
 
         int remaining = budget - fixedLength;
@@ -397,8 +386,12 @@ public final class ConsoleAiRetrievalPolicy {
         return TABLE_NAME_PATTERN.matcher(lower).find();
     }
 
-    private static boolean containsQuestionMark(String text) {
-        return text.indexOf('?') >= 0 || text.indexOf('？') >= 0;
+    private static boolean isExplicitSmallTalk(String lower) {
+        if (lower.indexOf('?') >= 0 || lower.indexOf('？') >= 0) {
+            return false;
+        }
+        String normalized = SMALL_TALK_STRIP_PATTERN.matcher(lower).replaceAll("");
+        return EXPLICIT_SMALL_TALK_PHRASES.contains(normalized) || EXPLICIT_SMALL_TALK_PHRASES.contains(lower);
     }
 
     private static boolean containsAny(String lower, List<String> keywords) {
@@ -437,6 +430,11 @@ public final class ConsoleAiRetrievalPolicy {
             List<HistoryTurn> historyTurns,
             String currentPrompt) {}
 
-    /** 整轮输入预算裁剪结果。 */
-    public record TurnInputBudgetResult(String payload, boolean truncated) {}
+    /** 整轮输入预算裁剪结果；{@code promptTruncated} 为 true 表示当前用户问题本身无法在预算内完整容纳。 */
+    public record TurnInputBudgetResult(String payload, boolean truncated, boolean promptTruncated) {
+
+        public TurnInputBudgetResult(String payload, boolean truncated) {
+            this(payload, truncated, false);
+        }
+    }
 }

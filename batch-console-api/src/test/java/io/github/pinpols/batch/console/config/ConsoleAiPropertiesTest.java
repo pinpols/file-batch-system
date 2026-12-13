@@ -174,6 +174,14 @@ class ConsoleAiPropertiesTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("maxTurnInputChars");
 
+        ConsoleAiProperties smallerThanPromptBudget = new ConsoleAiProperties();
+        smallerThanPromptBudget.setMaxPromptLength(4000);
+        smallerThanPromptBudget.setMaxTurnInputChars(2000);
+        assertThatThrownBy(smallerThanPromptBudget::validateGovernanceSettings)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("maxTurnInputChars")
+                .hasMessageContaining("maxPromptLength");
+
         ConsoleAiProperties tooSmallToolBudget = new ConsoleAiProperties();
         tooSmallToolBudget.getTools().setMaxOutputChars(399);
         assertThatThrownBy(tooSmallToolBudget::validateGovernanceSettings)

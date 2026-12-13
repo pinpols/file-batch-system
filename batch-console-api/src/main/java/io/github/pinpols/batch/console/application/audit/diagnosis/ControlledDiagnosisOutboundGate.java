@@ -126,7 +126,7 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
             return OutboundGateDecision.deny(REASON_BUDGET_EXCEEDED);
         }
         Runnable budgetRelease = budgetHold.get();
-        OutboundPermit permit = new ControlledOutboundPermit(budgetRelease);
+        ControlledOutboundPermit permit = new ControlledOutboundPermit(budgetRelease);
         return OutboundGateDecision.allow(permit);
     }
 
