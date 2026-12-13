@@ -162,14 +162,11 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
         facts.addTextOrMissing(DiagnosisFactCodes.DLQ_REPLAY_STATUS, task.replayStatus(), SOURCE_DEAD_LETTER);
         facts.addNumberOrMissing(DiagnosisFactCodes.DLQ_REPLAY_COUNT, task.replayCount(), SOURCE_DEAD_LETTER);
         facts.addTextOrMissing(DiagnosisFactCodes.DLQ_ERROR_CLASS, task.errorClass(), SOURCE_DEAD_LETTER);
+        boolean hasLastReplayResult = EmptyValues.hasText(task.lastReplayResult());
+        boolean payloadAvailable = EmptyValues.hasText(task.payloadRef());
         facts.addKnown(
-                DiagnosisFactCodes.DLQ_HAS_LAST_REPLAY_RESULT,
-                String.valueOf(EmptyValues.hasText(task.lastReplayResult())),
-                SOURCE_DEAD_LETTER);
-        facts.addKnown(
-                DiagnosisFactCodes.DLQ_PAYLOAD_AVAILABLE,
-                String.valueOf(EmptyValues.hasText(task.payloadRef())),
-                SOURCE_DEAD_LETTER);
+                DiagnosisFactCodes.DLQ_HAS_LAST_REPLAY_RESULT, String.valueOf(hasLastReplayResult), SOURCE_DEAD_LETTER);
+        facts.addKnown(DiagnosisFactCodes.DLQ_PAYLOAD_AVAILABLE, String.valueOf(payloadAvailable), SOURCE_DEAD_LETTER);
     }
 
     private static void appendAllDeadLetterFactsWithStatus(FactAccumulator facts, FactAvailability availability) {
