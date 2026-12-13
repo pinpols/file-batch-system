@@ -143,8 +143,9 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
         if (output == null || EmptyValues.isBlank(output.content())) {
             return RankingInvocationOutcome.invoked(Optional.empty());
         }
-        return RankingInvocationOutcome.invoked(
-                parseRankingResponse(projection.snapshotRef(), output.content(), output.usage()));
+        Optional<ModelRankingResult> parsed =
+                parseRankingResponse(projection.snapshotRef(), output.content(), output.usage());
+        return RankingInvocationOutcome.invoked(parsed);
     }
 
     @Override

@@ -436,8 +436,10 @@ public class ConsoleJobQueryService {
         }
         boolean hasNewerAttempt = jobMappers.jobInstanceMapper.existsNewerAttempt(
                 effectiveTenantId, instanceId, entity.getDedupKey(), entity.getRunAttempt());
-        return Optional.of(new ConsoleQueryApplicationService.JobInstanceAttemptFact(
-                entity.getRunAttempt(), entity.getDedupKey(), hasNewerAttempt));
+        ConsoleQueryApplicationService.JobInstanceAttemptFact fact =
+                new ConsoleQueryApplicationService.JobInstanceAttemptFact(
+                        entity.getRunAttempt(), entity.getDedupKey(), hasNewerAttempt);
+        return Optional.of(fact);
     }
 
     private ConsoleJobStepInstanceResponse toJobStepInstanceResponse(JobStepInstanceView entity) {
