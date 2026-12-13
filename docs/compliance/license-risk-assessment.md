@@ -2,7 +2,7 @@
 
 > 评估时间：2026-08-09  
 > 数据源：`docs/compliance/sbom.json`（CycloneDX 1.6，`mvn -P compliance cyclonedx:makeAggregateBom` 产出；组件总数以该文件为准）
-> 项目自身许可：**Apache License 2.0**（见 `LICENSE`，`Copyright 2026 Dengchao`）
+> 项目自身许可：**Apache License 2.0**（见 `LICENSE`，`Copyright 2026 pinpols`）
 
 本文档**只评估 license 兼容性 / 分发义务 / copyleft 传染风险**，不涉及业务运行时的服务条款（OpenAI ToS、云服务 EULA 等）。
 

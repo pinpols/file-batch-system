@@ -20,10 +20,10 @@
 ---
 
 ## 关联日志(本次跑)
-- /Users/dengchao/Downloads/file-batch-system/logs/runs/be-acceptance/be-acceptance-20260713-102219-671f90f5a/01-build-maven.log
-- /Users/dengchao/Downloads/file-batch-system/logs/runs/be-acceptance/be-acceptance-20260713-102219-671f90f5a/01-restart-console.log
-- /Users/dengchao/Downloads/file-batch-system/logs/runs/be-acceptance/be-acceptance-20260713-102219-671f90f5a/05-strict-verify.log
-- /Users/dengchao/Downloads/file-batch-system/logs/runs/be-acceptance/be-acceptance-20260713-102219-671f90f5a/07-fe-build.log
+- logs/runs/be-acceptance/be-acceptance-20260713-102219-671f90f5a/01-build-maven.log
+- logs/runs/be-acceptance/be-acceptance-20260713-102219-671f90f5a/01-restart-console.log
+- logs/runs/be-acceptance/be-acceptance-20260713-102219-671f90f5a/05-strict-verify.log
+- logs/runs/be-acceptance/be-acceptance-20260713-102219-671f90f5a/07-fe-build.log
 
 ## gh CLI dry-run(确认后自己 push)
 ```bash
