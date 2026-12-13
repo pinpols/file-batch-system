@@ -193,6 +193,74 @@ class DeadLetterAndFileDiagnosisHarnessTest {
                 .isNull();
     }
 
+    @Test
+    @DisplayName("死信与文件采数在无权限或下游异常时返回 UNAUTHORIZED 或 NOT_COLLECTED 且不填零")
+    void shouldMarkFactsUnauthorizedOrNotCollectedOnMissingScopeOrQueryFailure() {
+        ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
+        when(queryService.deadLetters(any())).thenThrow(new IllegalStateException("dlq query down"));
+        when(queryService.fileRecordDetail(any(), any())).thenThrow(new IllegalStateException("file detail down"));
+        when(queryService.fileChains(any())).thenThrow(new IllegalStateException("file chain down"));
+
+        DefaultDiagnosisFactCollector collector =
+                new DefaultDiagnosisFactCollector(providerOf(queryService), null, FIXED_CLOCK);
+
+        DiagnosisFactCollectionResult unauthDlq = collector.collect(
+                new DiagnosisRequest(
+                        "ta",
+                        "u1",
+                        Set.of(),
+                        DiagnosisScenario.DEAD_LETTER,
+                        DiagnosisTargetType.DEAD_LETTER,
+                        189L,
+                        NOW),
+                Set.of());
+        assertThat(unauthDlq.facts())
+                .isNotEmpty()
+                .allSatisfy(f -> assertThat(f.availability().name()).isEqualTo("UNAUTHORIZED"));
+
+        DiagnosisFactCollectionResult failedDlq = collector.collect(
+                new DiagnosisRequest(
+                        "ta",
+                        "admin",
+                        Set.of(ConsoleRoles.ADMIN),
+                        DiagnosisScenario.DEAD_LETTER,
+                        DiagnosisTargetType.DEAD_LETTER,
+                        189L,
+                        NOW),
+                Set.of(DiagnosisFieldScopes.BASIC_INSTANCE));
+        assertThat(failedDlq.facts())
+                .isNotEmpty()
+                .allSatisfy(f -> assertThat(f.availability().name()).isEqualTo("NOT_COLLECTED"));
+
+        DiagnosisFactCollectionResult unauthFile = collector.collect(
+                new DiagnosisRequest(
+                        "ta",
+                        "u1",
+                        Set.of(),
+                        DiagnosisScenario.FILE_PIPELINE,
+                        DiagnosisTargetType.FILE_RECORD,
+                        15713L,
+                        NOW),
+                Set.of());
+        assertThat(unauthFile.facts())
+                .isNotEmpty()
+                .allSatisfy(f -> assertThat(f.availability().name()).isEqualTo("UNAUTHORIZED"));
+
+        DiagnosisFactCollectionResult failedFile = collector.collect(
+                new DiagnosisRequest(
+                        "ta",
+                        "admin",
+                        Set.of(ConsoleRoles.ADMIN),
+                        DiagnosisScenario.FILE_PIPELINE,
+                        DiagnosisTargetType.FILE_RECORD,
+                        15713L,
+                        NOW),
+                Set.of(DiagnosisFieldScopes.BASIC_INSTANCE));
+        assertThat(failedFile.facts())
+                .isNotEmpty()
+                .allSatisfy(f -> assertThat(f.availability().name()).isEqualTo("NOT_COLLECTED"));
+    }
+
     private static DefaultConsoleAiDiagnosisOrchestrator newOrchestrator(ConsoleQueryApplicationService queryService) {
         ObjectProvider<ConsoleQueryApplicationService> queryProvider = providerOf(queryService);
         return new DefaultConsoleAiDiagnosisOrchestrator(
