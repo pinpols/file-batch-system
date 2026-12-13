@@ -783,7 +783,7 @@ ROWS=300000 BATCH_SIZE=5000 bash scripts/local/import-copy-worth-benchmark.sh
 # bench-run.sh — 跑 N 轮导入,输出每轮耗时 + 中位数
 set -euo pipefail
 ROUNDS=${ROUNDS:-3}
-SECRET="${BATCH_INTERNAL_SECRET:-batch-platform-internal-secret-2026}"
+SECRET="${BATCH_INTERNAL_SECRET:?Set BATCH_INTERNAL_SECRET before running}"
 PSQL_BUSI() { docker exec batch-postgres-primary psql -U batch_user -d batch_business -t -A -c "$1"; }
 PSQL_PLAT() { docker exec batch-postgres-primary psql -U batch_user -d batch_platform -t -A -c "$1"; }
 
