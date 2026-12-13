@@ -125,7 +125,9 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
             concurrencySemaphore.release();
             return OutboundGateDecision.deny(REASON_BUDGET_EXCEEDED);
         }
-        return OutboundGateDecision.allow(new ControlledOutboundPermit(budgetHold.get()));
+        Runnable budgetRelease = budgetHold.get();
+        OutboundPermit permit = new ControlledOutboundPermit(budgetRelease);
+        return OutboundGateDecision.allow(permit);
     }
 
     /** 记录一次模型排序成功：重置连续失败计数并关闭熔断窗口。 */
