@@ -288,20 +288,35 @@ public class ConfigPackageExcelWorkbookWriter {
         }
     }
 
+    private static Sheet createDataSheet(Workbook wb, String name) {
+        Sheet sheet = wb.createSheet(name);
+        int color =
+                switch (name) {
+                    case RESOURCE_QUEUE_SHEET, BUSINESS_CALENDAR_SHEET, BATCH_WINDOW_SHEET ->
+                        ConsoleExcelStyles.TAB_COLOR_RESOURCE;
+                    case JOB_MONITORING_POLICY_SHEET, WORKFLOW_MONITORING_POLICY_SHEET ->
+                        ConsoleExcelStyles.TAB_COLOR_POLICY;
+                    default -> ConsoleExcelStyles.TAB_COLOR_CORE;
+                };
+        ConsoleExcelStyles.applySheetTabColor(sheet, color);
+        sheet.createFreezePane(0, 1, 0, 1);
+        return sheet;
+    }
+
     private void writeDataSheet(
             Workbook wb, ConfigPackageSheetSpecs.SheetDef def, List<Map<String, Object>> dataRows, Locale locale) {
-        Sheet sheet = wb.createSheet(def.name());
-        sheet.createFreezePane(0, 1, 0, 1);
+        Sheet sheet = createDataSheet(wb, def.name());
         writeTemplateHeaders(sheet, def.columns(), def.guides(), wb, messageSource, locale);
         CellStyle textStyle = ConsoleExcelStyles.applyTextDataStyleToColumns(
                 wb, sheet, def.columns().size());
+        CellStyle alternateStyle = ConsoleExcelStyles.createZebraTextDataStyle(wb);
         int idx = 1;
         for (Map<String, Object> row : dataRows) {
             Row dataRow = sheet.createRow(idx++);
             for (int c = 0; c < def.columns().size(); c++) {
                 Object val = row.get(def.columns().get(c));
                 Cell cell = dataRow.createCell(c);
-                cell.setCellStyle(textStyle);
+                cell.setCellStyle(dataRow.getRowNum() % 2 == 0 ? alternateStyle : textStyle);
                 String cellText;
                 if (val == null) {
                     cellText = EMPTY;
@@ -326,8 +341,7 @@ public class ConfigPackageExcelWorkbookWriter {
             List<Map<String, String>> dataRows,
             List<WorkbookIssue> sheetIssues,
             Locale locale) {
-        Sheet sheet = wb.createSheet(def.name());
-        sheet.createFreezePane(0, 1, 0, 1);
+        Sheet sheet = createDataSheet(wb, def.name());
         CellStyle headerStyle = ConsoleExcelStyles.createHeaderStyle(wb);
         writeHeaders(sheet, def.columns(), headerStyle);
         CellStyle textStyle = ConsoleExcelStyles.applyTextDataStyleToColumns(
@@ -380,6 +394,7 @@ public class ConfigPackageExcelWorkbookWriter {
 
     private void createFieldGuideSheet(Workbook wb) {
         Sheet sheet = wb.createSheet(ConsoleExcelStyles.SHEET_NAME_GUIDE);
+        ConsoleExcelStyles.applySheetTabColor(sheet, ConsoleExcelStyles.TAB_COLOR_GUIDE);
         setGuideColumnWidths(sheet);
         GuideStyles styles = buildGuideStyles(wb);
         writeGuideHeader(sheet, styles.head());
