@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Fixed
+- 修复 AI W4 / W5 代码审核发现的 7 项安全与检索预算问题：`ConsoleAiStreamRedactionBuffer` 升级为有状态 PEM 私钥块抑制（防跨分片与未闭合泄露）；`ConsoleAiSensitiveDataRedactor` 补齐 `access_token`/`client_secret` 等组合凭据键与含空格引号值脱敏；`DefaultConsoleAiApplicationService` 在进入 `EmbeddingModel` 与 `ChatModel` 前统一脱敏当前提问、统一走带 `RetrievalDecision` 的 `retrieve` 重载、在 `PreparedStream.execute()` 复核实时授权与管理员权限（配合 `ConsoleAiController` 透传 `SecurityContext`）；`ConsoleAiAttachmentService` 附件租户校验改为严格 fail-closed；`ConsoleAiRetrievalPolicy` 与 `ConsoleAiProperties` 修复短概念/操作指引误跳过检索，并补齐 `maxTurnInputChars >= maxPromptLength + 512` 启动校验与当前提问防静默截断。
 - 修复 `Backend / Full CI gate` 中 `ScheduledOccurrenceMapperIntegrationTest#shouldConcurrentCalendarChangeRollbackPlannerAndNextPassRestoreCoverage` 对 MyBatis 接口 `default` 方法 `supersedeFuturePlanned` 做 Mockito spy stubbing 导致的 `UnfinishedStubbingException`，改为对紧邻的抽象方法 `lockTenantConfigurationRevision` 做一次性拦截并通过 `SqlSessionTemplate` 执行同事务真实查询。
 - 修复 AI 提示词安全守卫对排障附件中普通 `token`/`password` 日志词及控制台密码重置/Token 续期咨询的误杀（保留对明文凭据赋值、私钥块、索取凭据意图与 `system prompt` 的拦截），并补齐单测（F3）。
 - 修复 `WorkflowSensorApplicationContextRestartIntegrationTest` 中 `SETTLEMENT_FIRST` 与后台 `SensorPollScheduler` 竞态，以及 `JobSlaSchedulerRecoveryIntegrationTest` 清理顺序/删除触发器死锁重试与基线计数隔离；同步刷新代码量与可读性快照。

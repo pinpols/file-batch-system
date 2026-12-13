@@ -18,7 +18,12 @@ public final class ConsoleAiSensitiveDataRedactor {
     public static final String REDACTED_SECRET = "[REDACTED_SECRET]";
     public static final String REDACTED_PII = "[REDACTED_PII]";
 
-    /** PEM 私钥块或私钥头。 */
+    /** PEM 私钥块起止标记（供流式缓冲器执行有状态整块抑制，防止跨分片泄露私钥正文）。 */
+    static final Pattern PRIVATE_KEY_BEGIN_PATTERN = Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY-----");
+
+    static final Pattern PRIVATE_KEY_END_PATTERN = Pattern.compile("-----END [A-Z ]*PRIVATE KEY-----");
+
+    /** PEM 私钥块或未闭合私钥头。 */
     private static final Pattern PRIVATE_KEY_PATTERN =
             Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----)?");
 
@@ -37,10 +42,16 @@ public final class ConsoleAiSensitiveDataRedactor {
     private static final Pattern API_KEY_PREFIX_PATTERN =
             Pattern.compile("\\b(?:sk-[A-Za-z0-9_-]{8,}|ak-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{10,})");
 
-    /** 常见键值对口令/密钥/令牌（保留键名与分隔符，替换敏感值）。 */
-    private static final Pattern KEY_VALUE_SECRET_PATTERN =
-            Pattern.compile("(?i)\\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)"
-                    + "(['\"]?\\s*[:=]\\s*['\"]?)([^\\s,;'\"}&]+)");
+    /**
+     * 常见键值对口令/密钥/令牌（保留键名、分隔符与引号形态，完整替换带空格的引号值或非引号值）。
+     *
+     * <p>覆盖 {@code access_token}、{@code refresh_token}、{@code client_secret}、{@code db_password} 等组合字段，
+     * 通过词尾边界排除 {@code max_tokens}、{@code promptTokens}、{@code tokenCount} 等非凭据计数字段。
+     */
+    private static final Pattern KEY_VALUE_SECRET_PATTERN = Pattern.compile(
+            "(?i)\\b([a-z0-9_-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|credential))"
+                    + "(['\"]?\\s*[:=]\\s*)"
+                    + "(?:\"((?:[^\"\\\\\\r\\n]|\\\\.)*)\"|'((?:[^'\\\\\\r\\n]|\\\\.)*)'|([^\\s,;'\"}&]+))");
 
     /** 18 位中国大陆居民身份证号。 */
     private static final Pattern CHINA_ID_CARD_PATTERN = Pattern.compile(
@@ -126,7 +137,13 @@ public final class ConsoleAiSensitiveDataRedactor {
             out.append(input, cursor, matcher.start());
             out.append(matcher.group(1));
             out.append(matcher.group(2));
-            out.append(REDACTED_SECRET);
+            if (matcher.group(3) != null) {
+                out.append('"').append(REDACTED_SECRET).append('"');
+            } else if (matcher.group(4) != null) {
+                out.append('\'').append(REDACTED_SECRET).append('\'');
+            } else {
+                out.append(REDACTED_SECRET);
+            }
             cursor = matcher.end();
         } while (matcher.find());
         out.append(input, cursor, input.length());

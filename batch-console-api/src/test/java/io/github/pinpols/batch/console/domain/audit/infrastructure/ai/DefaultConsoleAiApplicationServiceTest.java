@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -81,6 +80,7 @@ import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiMonthlyUsage
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiPromptGuard;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiRetrievalPolicy;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiSensitiveDataRedactor;
 import io.github.pinpols.batch.console.domain.audit.support.AiPromptGateResult;
 import io.github.pinpols.batch.console.domain.audit.support.ConsoleAiAuditService;
 import io.github.pinpols.batch.console.support.ratelimit.SlidingWindowRateLimiter;
@@ -485,7 +485,7 @@ class DefaultConsoleAiApplicationServiceTest {
     @DisplayName("模型成功且命中知识库 → 返回去重后的结构化来源，不透出片段正文")
     void shouldReturnDistinctStructuredSources_whenKnowledgeBaseMatches() {
         stubApprovedChatClient(chatResponseWithUsage("按需重试即可。", 20, 8));
-        when(knowledgeBase.retrieve(any(), any()))
+        when(knowledgeBase.retrieve(any(), any(), any()))
                 .thenReturn(List.of(
                         new ConsoleAiKnowledgeBase.Snippet("operations.md", "内部片段一", 0.92),
                         new ConsoleAiKnowledgeBase.Snippet("operations.md", "内部片段二", 0.88),
@@ -502,7 +502,7 @@ class DefaultConsoleAiApplicationServiceTest {
     void shouldStreamProviderChunksAndAuditFinalResponse() throws Exception {
         aiProperties.getTools().setEnabled(false);
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
         ChatClient chatClient = mock(ChatClient.class);
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
         ChatClient.StreamResponseSpec streamSpec = mock(ChatClient.StreamResponseSpec.class);
@@ -539,12 +539,6 @@ class DefaultConsoleAiApplicationServiceTest {
         };
 
         Thread requestThread = Thread.currentThread();
-        doAnswer(invocation -> {
-                    assertThat(Thread.currentThread()).isSameAs(requestThread);
-                    return null;
-                })
-                .when(authorizationService)
-                .assertAllowed();
         when(requestMetadataResolver.current()).thenAnswer(invocation -> {
             assertThat(Thread.currentThread()).isSameAs(requestThread);
             return meta("tenant-1", "req-stream", "trace-1");
@@ -553,6 +547,8 @@ class DefaultConsoleAiApplicationServiceTest {
                 service.prepareStream(request("tenant-1", "查询失败作业"), "idem-1");
         AiChatResponse response =
                 CompletableFuture.supplyAsync(() -> prepared.execute(observer)).get(10, TimeUnit.SECONDS);
+
+        verify(authorizationService, times(2)).assertAllowed();
 
         assertThat(String.join("", deltas)).isEqualTo("hello world");
         assertThat(response.getAnswer()).contains("hello world");
@@ -567,7 +563,7 @@ class DefaultConsoleAiApplicationServiceTest {
     void shouldSettleAndAuditStoppedStreamAsFailed() {
         aiProperties.getTools().setEnabled(false);
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
         ChatClient chatClient = mock(ChatClient.class);
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
         ChatClient.StreamResponseSpec streamSpec = mock(ChatClient.StreamResponseSpec.class);
@@ -754,7 +750,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.setFailoverEnabled(true);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
         ChatClient primary = mock(ChatClient.class);
         ChatClient fallback = mock(ChatClient.class);
         ChatClient.CallResponseSpec primaryCall = stubProviderClient(primary);
@@ -782,7 +778,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.getTools().setEnabled(false);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
         ChatClient primary = mock(ChatClient.class);
         ChatClient fallback = mock(ChatClient.class);
         ChatClient.CallResponseSpec primaryCall = stubProviderClient(primary);
@@ -860,7 +856,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.getTools().setEnabled(false);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
 
         ChatClient chatClient = mock(ChatClient.class);
         when(chatClientsProvider.getIfAvailable())
@@ -874,7 +870,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.getPersistence().setEnabled(true);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
         when(chatClientsProvider.getIfAvailable())
                 .thenReturn(new ConsoleAiClients(
                         new ConsoleAiClients.ProviderClient("openai", mock(ChatClient.class)), null));
@@ -908,7 +904,7 @@ class DefaultConsoleAiApplicationServiceTest {
     void shouldEmitContextAndGeneratingStatusDuringStreamExecution() {
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-st", "trace-st"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
         ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
         when(queryServiceProvider.getIfAvailable()).thenReturn(queryService);
         ConsoleAiObjectContextResolver resolver = mock(ConsoleAiObjectContextResolver.class);
@@ -1006,7 +1002,7 @@ class DefaultConsoleAiApplicationServiceTest {
     void shouldRedactSplitSecretsAcrossSseChunksWithoutEarlyLeak() {
         aiProperties.getTools().setEnabled(false);
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
         ChatClient chatClient = mock(ChatClient.class);
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
         ChatClient.StreamResponseSpec streamSpec = mock(ChatClient.StreamResponseSpec.class);
@@ -1143,7 +1139,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.getTools().setEnabled(true);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-role", "trace-role"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
         ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
         when(queryServiceProvider.getIfAvailable()).thenReturn(queryService);
         ConsoleAiObjectContextResolver resolver = mock(ConsoleAiObjectContextResolver.class);
@@ -1194,7 +1190,12 @@ class DefaultConsoleAiApplicationServiceTest {
 
         assertThat(listResponse.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
         assertThat(listResponse.getSources()).isEmpty();
-        verifyNoInteractions(knowledgeBase);
+        verify(knowledgeBase, times(1))
+                .retrieve(
+                        eq("列出近期失败作业实例"),
+                        eq(null),
+                        eq(ConsoleAiRetrievalPolicy.RetrievalDecision.skip(
+                                ConsoleAiRetrievalPolicy.SKIP_LIVE_LIST_QUERY_ONLY)));
         verify(chatClient, times(1)).prompt();
 
         ConsoleAiObjectContextResolver resolver = mock(ConsoleAiObjectContextResolver.class);
@@ -1206,7 +1207,12 @@ class DefaultConsoleAiApplicationServiceTest {
         AiChatResponse statusResponse = service.chat(request("tenant-1", "看看当前状态和最新日志"), "idem-skip-obj");
 
         assertThat(statusResponse.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
-        verifyNoInteractions(knowledgeBase);
+        verify(knowledgeBase, times(1))
+                .retrieve(
+                        eq("看看当前状态和最新日志"),
+                        eq(null),
+                        eq(ConsoleAiRetrievalPolicy.RetrievalDecision.skip(
+                                ConsoleAiRetrievalPolicy.SKIP_LIVE_OBJECT_STATUS_ONLY)));
         verify(chatClient, times(2)).prompt();
     }
 
@@ -1216,7 +1222,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.getTools().setEnabled(false);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-rag", "trace-rag"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(eq("排查 ERR_TIMEOUT 失败原因并给重试配置规范"), any()))
+        when(knowledgeBase.retrieve(eq("排查 ERR_TIMEOUT 失败原因并给重试配置规范"), any(), any()))
                 .thenReturn(List.of(new ConsoleAiKnowledgeBase.Snippet("06-failure-root-causes.md", "超时排查指南", 0.91)));
         ChatClient chatClient = mock(ChatClient.class);
         ChatClient.CallResponseSpec callSpec = stubProviderClient(chatClient);
@@ -1228,7 +1234,11 @@ class DefaultConsoleAiApplicationServiceTest {
 
         assertThat(response.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
         assertThat(response.getSources()).extracting("source").containsExactly("06-failure-root-causes.md");
-        verify(knowledgeBase, times(1)).retrieve(eq("排查 ERR_TIMEOUT 失败原因并给重试配置规范"), any());
+        verify(knowledgeBase, times(1))
+                .retrieve(
+                        eq("排查 ERR_TIMEOUT 失败原因并给重试配置规范"),
+                        any(),
+                        eq(ConsoleAiRetrievalPolicy.RetrievalDecision.retrieve()));
         verify(chatClient, times(1)).prompt();
     }
 
@@ -1241,7 +1251,7 @@ class DefaultConsoleAiApplicationServiceTest {
         aiProperties.setMaxTurnInputChars(2000);
         when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-budget", "trace-budget"));
         when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
-        when(knowledgeBase.retrieve(any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
 
         ConsoleAiObjectContextResolver resolver = mock(ConsoleAiObjectContextResolver.class);
         when(objectContextResolverProvider.getIfAvailable()).thenReturn(resolver);
@@ -1285,6 +1295,86 @@ class DefaultConsoleAiApplicationServiceTest {
                 .contains(snapshot)
                 .contains(ConsoleAiRetrievalPolicy.TURN_INPUT_TRUNCATED_MARKER)
                 .doesNotContain("超长历史提问-");
+    }
+
+    @Test
+    @DisplayName("当前提问含敏感邮箱与凭据时，Embedding 知识检索与 ChatModel 外发均仅收到脱敏文本")
+    void shouldRedactCurrentPromptBeforeKnowledgeRetrievalAndChatModelCall() {
+        aiProperties.getTools().setEnabled(false);
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-outbound", "trace-outbound"));
+        String rawPrompt = "作业失败怎么排查？联系人 demo@example.org access_token=syntheticToken99";
+        when(promptGuard.check(anyString()))
+                .thenAnswer(inv -> AiPromptGateResult.approved(AiPromptCategory.PLATFORM, inv.getArgument(0)));
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
+
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec callSpec = mock(ChatClient.CallResponseSpec.class);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.options(any(ChatOptions.Builder.class))).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(callSpec);
+        when(callSpec.chatResponse()).thenReturn(chatResponseWithUsage("请查看失败分片日志。", 40, 10));
+        when(chatClientsProvider.getIfAvailable())
+                .thenReturn(new ConsoleAiClients(new ConsoleAiClients.ProviderClient("openai", chatClient), null));
+
+        AiChatResponse response = service.chat(request("tenant-1", rawPrompt), "idem-outbound");
+
+        assertThat(response.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
+        ArgumentCaptor<String> retrieveQueryCaptor = ArgumentCaptor.forClass(String.class);
+        verify(knowledgeBase).retrieve(retrieveQueryCaptor.capture(), any(), any());
+        assertThat(retrieveQueryCaptor.getValue())
+                .doesNotContain("demo@example.org")
+                .doesNotContain("syntheticToken99")
+                .contains(ConsoleAiSensitiveDataRedactor.REDACTED_PII)
+                .contains(ConsoleAiSensitiveDataRedactor.REDACTED_SECRET);
+
+        ArgumentCaptor<String> modelUserPromptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(requestSpec).user(modelUserPromptCaptor.capture());
+        assertThat(modelUserPromptCaptor.getValue())
+                .doesNotContain("demo@example.org")
+                .doesNotContain("syntheticToken99")
+                .contains(ConsoleAiSensitiveDataRedactor.REDACTED_PII)
+                .contains(ConsoleAiSensitiveDataRedactor.REDACTED_SECRET);
+    }
+
+    @Test
+    @DisplayName("异步流在 prepareStream 之后、execute 之前被撤权时，实际执行拒绝继续调用模型")
+    void shouldRejectQueuedStreamExecution_whenAuthorizationRevokedBeforeExecute() {
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-revoke", "trace-revoke"));
+        ConsoleAiApplicationService.PreparedStream prepared =
+                service.prepareStream(request("tenant-1", "查询失败作业"), "idem-revoke");
+
+        doThrow(BizException.of(ResultCode.FORBIDDEN, ResultCode.FORBIDDEN.detailKey()))
+                .when(authorizationService)
+                .assertAllowed();
+
+        assertThatThrownBy(() -> prepared.execute(mock(ConsoleAiApplicationService.StreamObserver.class)))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+        verifyNoInteractions(knowledgeBase);
+    }
+
+    @Test
+    @DisplayName("当前用户问题本身超出整轮输入预算时显式拒绝，不静默截断问题末尾")
+    void shouldRejectPrompt_whenCurrentPromptExceedsTurnInputBudget() {
+        aiProperties.getTools().setEnabled(false);
+        aiProperties.setMaxTurnInputChars(40);
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-over", "trace-over"));
+        String longPrompt = "请帮我排查批量作业失败原因，并务必仅分析昨天失败的实例且给出重试建议";
+        when(promptGuard.check(anyString()))
+                .thenAnswer(inv -> AiPromptGateResult.approved(AiPromptCategory.PLATFORM, inv.getArgument(0)));
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
+        ChatClient chatClient = mock(ChatClient.class);
+        when(chatClientsProvider.getIfAvailable())
+                .thenReturn(new ConsoleAiClients(new ConsoleAiClients.ProviderClient("openai", chatClient), null));
+
+        assertThatThrownBy(() -> service.chat(request("tenant-1", longPrompt), "idem-over"))
+                .isInstanceOf(BizException.class)
+                .satisfies(
+                        error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.INVALID_ARGUMENT));
+        verifyNoInteractions(chatClient);
     }
 
     private double tokenCount(String type) {

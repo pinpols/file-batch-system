@@ -225,6 +225,11 @@ public class ConsoleAiProperties {
         if (turnInputBudgetIsInvalid) {
             throw new IllegalStateException("AI maxTurnInputChars must be between 2000 and 64000");
         }
+        int minimumBudgetForPrompt = maxPromptLength + 512;
+        if (maxTurnInputChars < minimumBudgetForPrompt) {
+            throw new IllegalStateException(
+                    "AI maxTurnInputChars must be at least maxPromptLength + 512 to avoid truncating user prompt");
+        }
         boolean toolBudgetIsInvalid =
                 tools == null || tools.getMaxOutputChars() < 400 || tools.getMaxOutputChars() > 16000;
         if (toolBudgetIsInvalid) {

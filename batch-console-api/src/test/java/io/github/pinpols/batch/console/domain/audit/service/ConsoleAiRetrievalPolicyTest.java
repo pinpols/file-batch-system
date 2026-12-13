@@ -68,6 +68,14 @@ class ConsoleAiRetrievalPolicyTest {
         // 已绑定对象快照但询问根因或修复步骤时仍应放行知识检索
         ConsoleAiRetrievalPolicy.RetrievalDecision boundWhy = ConsoleAiRetrievalPolicy.decide("这个实例为什么失败了，怎么修复？", true);
         assertThat(boundWhy.shouldRetrieve()).isTrue();
+
+        // 短概念问题与已绑定对象快照的操作指引问题不得被误判跳过
+        assertThat(ConsoleAiRetrievalPolicy.decide("SLA是什么", false).shouldRetrieve())
+                .isTrue();
+        for (String guidance : List.of("如何查看作业状态？", "如何查看日志？", "告警怎么关闭？")) {
+            ConsoleAiRetrievalPolicy.RetrievalDecision decision = ConsoleAiRetrievalPolicy.decide(guidance, true);
+            assertThat(decision.shouldRetrieve()).as("guidance=%s", guidance).isTrue();
+        }
     }
 
     @Test
@@ -122,10 +130,11 @@ class ConsoleAiRetrievalPolicyTest {
                 "[tenantId]\nt1\n", "{\"k\":\"v\"}", "snapshot-data", List.of(), "请说明当前失败原因");
 
         ConsoleAiRetrievalPolicy.TurnInputBudgetResult result =
-                ConsoleAiRetrievalPolicy.enforceTurnInputBudget(sections, 20);
+                ConsoleAiRetrievalPolicy.enforceTurnInputBudget(sections, 15);
 
         assertThat(result.truncated()).isTrue();
-        assertThat(result.payload().length()).isLessThanOrEqualTo(20);
+        assertThat(result.promptTruncated()).isTrue();
+        assertThat(result.payload().length()).isLessThanOrEqualTo(15);
     }
 
     @Test

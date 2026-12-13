@@ -22,6 +22,8 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -167,6 +169,7 @@ public class ConsoleAiController {
         PreparedStream prepared = applicationService.prepareStream(request, idempotencyKey);
         String requestId = prepared.requestId();
         Locale requestLocale = LocaleContextHolder.getLocale();
+        SecurityContext requestSecurityContext = SecurityContextHolder.getContext();
         long configuredRequestTimeoutMillis = aiProperties.getRequestTimeout().toMillis();
         long minimumRequestTimeoutMillis = Math.max(1, configuredRequestTimeoutMillis);
         long timeout = minimumRequestTimeoutMillis + SSE_TIMEOUT_MARGIN_MILLIS;
@@ -179,6 +182,7 @@ public class ConsoleAiController {
         try {
             streamExecutor.execute(() -> {
                 LocaleContextHolder.setLocale(requestLocale);
+                SecurityContextHolder.setContext(requestSecurityContext);
                 try {
                     sendStreamResult(prepared, active, requestId);
                 } catch (CancellationException ignored) {
@@ -186,6 +190,7 @@ public class ConsoleAiController {
                 } catch (Exception exception) {
                     sendStreamFailure(active, exception);
                 } finally {
+                    SecurityContextHolder.clearContext();
                     finishStream(active, registration, requestId, emitter);
                 }
             });
