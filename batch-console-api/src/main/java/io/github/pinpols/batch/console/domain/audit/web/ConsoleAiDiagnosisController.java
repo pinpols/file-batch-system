@@ -64,7 +64,12 @@ public class ConsoleAiDiagnosisController {
             @PathVariable("instanceId") @Positive long instanceId,
             @RequestParam(value = "tenantId", required = false) String tenantId,
             @RequestParam(value = "scenario", required = false) DiagnosisScenario scenario) {
-        return diagnose(instanceId, tenantId, scenario, false);
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(buildRequest(actor, instanceId, tenantId, scenario));
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
     }
 
     @Idempotent
@@ -73,32 +78,32 @@ public class ConsoleAiDiagnosisController {
             @PathVariable("instanceId") @Positive long instanceId,
             @RequestParam(value = "tenantId", required = false) String tenantId,
             @RequestParam(value = "scenario", required = false) DiagnosisScenario scenario) {
-        return diagnose(instanceId, tenantId, scenario, true);
-    }
-
-    private CommonResponse<ConsoleAiDiagnosisHarnessResponse> diagnose(
-            long instanceId, String tenantId, DiagnosisScenario scenario, boolean rankingRequested) {
         ActorContext actor = resolveActorContext();
         if (actor == null) {
-            DiagnosisOutcome unavailableOutcome =
-                    DiagnosisOutcome.unavailable(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE);
-            return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(unavailableOutcome));
+            return unavailableResponse();
         }
-        String resolvedTenantId = tenantIdResolver.resolveTenant(tenantId);
-        DiagnosisScenario resolvedScenario = scenario == null ? DiagnosisScenario.JOB_FAILED : scenario;
+        DiagnosisOutcome outcome =
+                orchestrator.diagnoseWithOptionalRanking(buildRequest(actor, instanceId, tenantId, scenario), true);
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
+    private CommonResponse<ConsoleAiDiagnosisHarnessResponse> unavailableResponse() {
+        DiagnosisOutcome unavailableOutcome =
+                DiagnosisOutcome.unavailable(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE);
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(unavailableOutcome));
+    }
+
+    private DiagnosisRequest buildRequest(
+            ActorContext actor, long instanceId, String tenantId, DiagnosisScenario scenario) {
         Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemUTC);
-        DiagnosisRequest request = new DiagnosisRequest(
-                resolvedTenantId,
+        return new DiagnosisRequest(
+                tenantIdResolver.resolveTenant(tenantId),
                 actor.userId(),
                 actor.roles(),
-                resolvedScenario,
+                scenario == null ? DiagnosisScenario.JOB_FAILED : scenario,
                 DiagnosisTargetType.JOB_INSTANCE,
                 instanceId,
                 Instant.now(effectiveClock));
-        DiagnosisOutcome outcome = rankingRequested
-                ? orchestrator.diagnoseWithOptionalRanking(request, true)
-                : orchestrator.diagnoseFacts(request);
-        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
     }
 
     private static ActorContext resolveActorContext() {
