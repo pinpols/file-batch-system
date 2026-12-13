@@ -10,6 +10,9 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiPredicate;
 
+import lombok.extern.slf4j.Slf4j;
+
+import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 
@@ -28,6 +31,7 @@ import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizati
  *   <li>许可对象的 {@link OutboundPermit#close()} 保证幂等执行预算结算（未调用释放 / 有 usage 实测结算 / 无 usage 保守结算）并归还并发槽位。
  * </ol>
  */
+@Slf4j
 public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundGate {
 
     public static final String REASON_AI_DISABLED = "AI_ASSISTANT_DISABLED";
@@ -44,6 +48,7 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
     private final BiPredicate<String, Set<String>> aiAccessChecker;
     private final BudgetReservationPort budgetReservationPort;
     private final Clock clock;
+    private final Runnable settlementFailureCallback;
     private final Semaphore concurrencySemaphore;
     private final int circuitBreakerFailureThreshold;
     private final Duration circuitBreakerOpenDuration;
@@ -76,6 +81,15 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
             ConsoleAiAuthorizationService authorizationService,
             BudgetReservationPort budgetReservationPort,
             Clock clock) {
+        this(aiProperties, authorizationService, budgetReservationPort, clock, () -> {});
+    }
+
+    public ControlledDiagnosisOutboundGate(
+            ConsoleAiProperties aiProperties,
+            ConsoleAiAuthorizationService authorizationService,
+            BudgetReservationPort budgetReservationPort,
+            Clock clock,
+            Runnable settlementFailureCallback) {
         this(
                 aiProperties,
                 authorizationService == null
@@ -84,7 +98,8 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
                                 .resolveCapabilities(userId, roles)
                                 .contains(ConsoleAiAuthorizationService.AI_ASSISTANT_USE),
                 budgetReservationPort,
-                clock);
+                clock,
+                settlementFailureCallback);
     }
 
     public ControlledDiagnosisOutboundGate(
@@ -92,6 +107,15 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
             BiPredicate<String, Set<String>> aiAccessChecker,
             BudgetReservationPort budgetReservationPort,
             Clock clock) {
+        this(aiProperties, aiAccessChecker, budgetReservationPort, clock, () -> {});
+    }
+
+    public ControlledDiagnosisOutboundGate(
+            ConsoleAiProperties aiProperties,
+            BiPredicate<String, Set<String>> aiAccessChecker,
+            BudgetReservationPort budgetReservationPort,
+            Clock clock,
+            Runnable settlementFailureCallback) {
         this.aiProperties = Objects.requireNonNull(aiProperties, "aiProperties must not be null");
         this.diagnosisProperties =
                 Objects.requireNonNull(aiProperties.getDiagnosis(), "diagnosisProperties must not be null");
@@ -99,6 +123,7 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
         this.budgetReservationPort =
                 budgetReservationPort == null ? BudgetReservationPort.ALLOW_ALL : budgetReservationPort;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.settlementFailureCallback = settlementFailureCallback == null ? () -> {} : settlementFailureCallback;
         int maxConcurrent = diagnosisProperties.getMaxConcurrentRankings();
         if (maxConcurrent < 1) {
             throw new IllegalArgumentException("maxConcurrentRankings must be at least 1");
@@ -284,7 +309,7 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
         @Override
         public void recordSuccess(String provider, Integer promptTokens, Integer completionTokens) {
             this.modelInvoked = true;
-            if (provider != null && !provider.isBlank() && promptTokens != null && completionTokens != null) {
+            if (EmptyValues.hasText(provider) && promptTokens != null && completionTokens != null) {
                 this.measuredUsage = new MeasuredUsageRecord(provider, promptTokens, completionTokens);
             }
             if (outcomeRecorded.compareAndSet(false, true)) {
@@ -305,6 +330,10 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
             if (released.compareAndSet(false, true)) {
                 try {
                     settleBudget();
+                } catch (RuntimeException ex) {
+                    // 结算异常记日志与待补偿告警，绝不向外抛出破坏确定性事实卡降级返回。
+                    log.warn("Diagnosis ranking budget settlement failed; marked for reconciliation", ex);
+                    settlementFailureCallback.run();
                 } finally {
                     concurrencySemaphore.release();
                 }

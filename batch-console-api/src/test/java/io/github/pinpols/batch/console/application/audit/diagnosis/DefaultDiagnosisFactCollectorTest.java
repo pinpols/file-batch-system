@@ -58,10 +58,11 @@ class DefaultDiagnosisFactCollectorTest {
                 .bizDate(LocalDate.of(2026, 12, 12))
                 .instanceStatus("FAILED")
                 .failureClass("DEPENDENCY")
-                .dedupKey("tenant-a:SETTLE_DAILY:2026-12-12:file-111")
-                .runAttempt(3)
                 .build();
         when(queryService.jobInstance("tenant-a", 1001L)).thenReturn(instance);
+        when(queryService.jobInstanceAttemptFact("tenant-a", 1001L))
+                .thenReturn(Optional.of(new ConsoleQueryApplicationService.JobInstanceAttemptFact(
+                        3, "tenant-a:SETTLE_DAILY:2026-12-12:file-111", false)));
         when(queryService.jobStepInstances(any()))
                 .thenReturn(new PageResponse<>(
                         1L,
@@ -222,8 +223,6 @@ class DefaultDiagnosisFactCollectorTest {
                 .jobCode("SETTLE_DAILY")
                 .bizDate(LocalDate.of(2026, 12, 12))
                 .relatedFileId(111L)
-                .dedupKey("tenant-a:SETTLE_DAILY:file-111")
-                .runAttempt(1)
                 .instanceStatus("FAILED")
                 .failureClass("CONFIG")
                 .build();
@@ -233,14 +232,11 @@ class DefaultDiagnosisFactCollectorTest {
                 .jobCode("SETTLE_DAILY")
                 .bizDate(LocalDate.of(2026, 12, 12))
                 .relatedFileId(222L)
-                .dedupKey("tenant-a:SETTLE_DAILY:file-222")
-                .runAttempt(1)
                 .instanceStatus("SUCCESS")
                 .build();
         when(queryService.jobInstance("tenant-a", 1001L)).thenReturn(file111);
         when(queryService.jobStepInstances(any())).thenReturn(new PageResponse<>(0L, 1, 50, List.of()));
-        when(queryService.hasNewerAttempt("tenant-a", 1001L, "tenant-a:SETTLE_DAILY:file-111", 1))
-                .thenReturn(Optional.empty());
+        when(queryService.jobInstanceAttemptFact("tenant-a", 1001L)).thenReturn(Optional.empty());
         when(queryService.jobInstances(any()))
                 .thenReturn(new PageResponse<>(2L, 1, 20, List.of(file111, independentFile222)));
 
@@ -256,19 +252,10 @@ class DefaultDiagnosisFactCollectorTest {
                 FactAvailability.KNOWN,
                 "false");
 
-        // 同 dedupKey 且 runAttempt 更大时才确认存在更新重跑尝试
-        ConsoleJobInstanceResponse realRerun = ConsoleJobInstanceResponse.builder()
-                .id(1003L)
-                .tenantId("tenant-a")
-                .jobCode("SETTLE_DAILY")
-                .bizDate(LocalDate.of(2026, 12, 12))
-                .relatedFileId(111L)
-                .dedupKey("tenant-a:SETTLE_DAILY:file-111")
-                .runAttempt(2)
-                .instanceStatus("RUNNING")
-                .build();
-        when(queryService.jobInstances(any()))
-                .thenReturn(new PageResponse<>(3L, 1, 20, List.of(file111, independentFile222, realRerun)));
+        // 权威内部投影回报同 dedupKey 存在更高 runAttempt 时确认冲突
+        when(queryService.jobInstanceAttemptFact("tenant-a", 1001L))
+                .thenReturn(Optional.of(new ConsoleQueryApplicationService.JobInstanceAttemptFact(
+                        1, "tenant-a:SETTLE_DAILY:file-111", true)));
 
         DiagnosisFactCollectionResult rerunResult = collector.collect(
                 sampleRequest(Set.of(ConsoleRoles.AUDITOR)), Set.of(DiagnosisFieldScopes.BASIC_INSTANCE));
@@ -288,13 +275,12 @@ class DefaultDiagnosisFactCollectorTest {
                 .tenantId("tenant-a")
                 .jobCode("SETTLE_DAILY")
                 .bizDate(LocalDate.of(2026, 12, 12))
-                .dedupKey("tenant-a:SETTLE_DAILY:file-111")
-                .runAttempt(1)
                 .instanceStatus("FAILED")
                 .build();
         when(queryService.jobInstance("tenant-a", 1001L)).thenReturn(instance);
-        when(queryService.hasNewerAttempt("tenant-a", 1001L, "tenant-a:SETTLE_DAILY:file-111", 1))
-                .thenReturn(Optional.of(Boolean.FALSE));
+        when(queryService.jobInstanceAttemptFact("tenant-a", 1001L))
+                .thenReturn(Optional.of(new ConsoleQueryApplicationService.JobInstanceAttemptFact(
+                        1, "tenant-a:SETTLE_DAILY:file-111", false)));
         when(queryService.jobStepInstances(any()))
                 .thenReturn(new PageResponse<>(
                         2L,

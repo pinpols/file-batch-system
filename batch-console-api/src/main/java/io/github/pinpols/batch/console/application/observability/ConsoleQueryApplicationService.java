@@ -132,11 +132,14 @@ public interface ConsoleQueryApplicationService {
     /** 查询作业实例详情。 */
     ConsoleJobInstanceResponse jobInstance(String tenantId, Long id);
 
+    /** 仅限内部诊断取证使用的作业实例权威重跑投影，不扩大公共 Console API 响应契约。 */
+    record JobInstanceAttemptFact(Integer runAttempt, String dedupKey, boolean hasNewerAttempt) {}
+
     /**
-     * 基于权威父子重跑关系或同业务幂等键（dedup_key + run_attempt）判断是否存在更新的作业尝试。
-     * 返回 {@link Optional#empty()} 表示当前实现未提供该查询，调用方按权威字段回退。
+     * 查询作业实例的权威运行次数与重跑关系（{@code job_instance.run_attempt}、{@code dedup_key} 与子/后续重跑存在性）。
+     * 返回 {@link Optional#empty()} 表示当前实现未提供该内部投影。
      */
-    default Optional<Boolean> hasNewerAttempt(String tenantId, Long instanceId, String dedupKey, Integer runAttempt) {
+    default Optional<JobInstanceAttemptFact> jobInstanceAttemptFact(String tenantId, Long instanceId) {
         return Optional.empty();
     }
 

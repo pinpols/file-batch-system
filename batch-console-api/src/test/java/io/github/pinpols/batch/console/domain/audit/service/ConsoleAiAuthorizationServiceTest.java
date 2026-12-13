@@ -21,6 +21,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
+import io.github.pinpols.batch.console.shared.security.ConsoleLiveAuthorityResolver.LiveAccountAuthorities;
 
 /**
  * 守护 AI 助手鉴权 4 条决策路径:
@@ -231,8 +232,8 @@ class ConsoleAiAuthorizationServiceTest {
         properties.setEnabled(true);
         properties.setAllowedAuthorities(List.of("ROLE_ADMIN"));
 
-        AtomicReference<ConsoleAiAuthorizationService.LiveAccountAuthorities> liveState = new AtomicReference<>(
-                new ConsoleAiAuthorizationService.LiveAccountAuthorities(true, Set.of("ROLE_ADMIN")));
+        AtomicReference<LiveAccountAuthorities> liveState =
+                new AtomicReference<>(new LiveAccountAuthorities(true, Set.of("ROLE_ADMIN")));
 
         ConsoleAiAuthorizationService service =
                 new ConsoleAiAuthorizationService(properties, username -> Optional.ofNullable(liveState.get()));
@@ -247,7 +248,7 @@ class ConsoleAiAuthorizationServiceTest {
         assertThat(service.checkLiveAdminOverride()).contains(Boolean.TRUE);
 
         // 排队期间数据库将 admin-1 降权为 ROLE_AUDITOR（未改 SecurityContext）
-        liveState.set(new ConsoleAiAuthorizationService.LiveAccountAuthorities(true, Set.of("ROLE_AUDITOR")));
+        liveState.set(new LiveAccountAuthorities(true, Set.of("ROLE_AUDITOR")));
         assertThat(service.isCurrentUserAdmin()).isFalse();
         assertThat(service.checkLiveAdminOverride()).contains(Boolean.FALSE);
         assertThatThrownBy(service::assertAllowed)
@@ -255,7 +256,7 @@ class ConsoleAiAuthorizationServiceTest {
                 .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
 
         // 排队期间数据库禁用账号，同样立即拒绝
-        liveState.set(new ConsoleAiAuthorizationService.LiveAccountAuthorities(false, Set.of("ROLE_ADMIN")));
+        liveState.set(new LiveAccountAuthorities(false, Set.of("ROLE_ADMIN")));
         assertThat(service.isCurrentUserAdmin()).isFalse();
         assertThatThrownBy(service::assertAllowed)
                 .isInstanceOf(BizException.class)

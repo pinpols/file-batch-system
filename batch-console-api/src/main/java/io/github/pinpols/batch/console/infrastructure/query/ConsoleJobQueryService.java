@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
@@ -26,6 +27,7 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.JsonUtils;
 import io.github.pinpols.batch.common.utils.Nullables;
 import io.github.pinpols.batch.common.utils.SecretMasking;
+import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobDefinitionQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
@@ -418,17 +420,24 @@ public class ConsoleJobQueryService {
                 .dryRun(dryRun)
                 .failureClass(failureClass)
                 .rootTriggerType(display(entity.getRootTriggerType()))
-                .dedupKey(display(entity.getDedupKey()))
-                .runAttempt(entity.getRunAttempt())
                 .build();
     }
 
-    public boolean hasNewerAttempt(String tenantId, Long instanceId, String dedupKey, Integer runAttempt) {
+    /** 仅限内部诊断取证使用的作业实例权威重跑投影，避免将内部 dedupKey 暴露到公共 Console API。 */
+    public Optional<ConsoleQueryApplicationService.JobInstanceAttemptFact> jobInstanceAttemptFact(
+            String tenantId, Long instanceId) {
         if (EmptyValues.isBlank(tenantId) || instanceId == null) {
-            return false;
+            return Optional.empty();
         }
         String effectiveTenantId = resolveTenant(tenantGuard, tenantId);
-        return jobMappers.jobInstanceMapper.existsNewerAttempt(effectiveTenantId, instanceId, dedupKey, runAttempt);
+        JobInstanceEntity entity = jobMappers.jobInstanceMapper.selectById(effectiveTenantId, instanceId);
+        if (entity == null || !effectiveTenantId.equals(entity.getTenantId())) {
+            return Optional.empty();
+        }
+        boolean hasNewerAttempt = jobMappers.jobInstanceMapper.existsNewerAttempt(
+                effectiveTenantId, instanceId, entity.getDedupKey(), entity.getRunAttempt());
+        return Optional.of(new ConsoleQueryApplicationService.JobInstanceAttemptFact(
+                entity.getRunAttempt(), entity.getDedupKey(), hasNewerAttempt));
     }
 
     private ConsoleJobStepInstanceResponse toJobStepInstanceResponse(JobStepInstanceView entity) {

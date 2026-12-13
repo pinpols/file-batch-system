@@ -13,6 +13,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.ai.chat.client.ChatClient;
@@ -122,18 +123,28 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
 
     @Override
     public Optional<ModelRankingResult> rank(RedactedDiagnosisProjection projection) {
+        return rankWithOutcome(projection).result();
+    }
+
+    @Override
+    public RankingInvocationOutcome rankWithOutcome(RedactedDiagnosisProjection projection) {
         if (projection == null) {
-            return Optional.empty();
+            return RankingInvocationOutcome.notInvoked();
         }
         String userPayload = serializeProjection(projection);
         if (EmptyValues.isBlank(userPayload)) {
-            return Optional.empty();
+            return RankingInvocationOutcome.notInvoked();
         }
-        ModelCallOutput output = invokeModelWithTimeout(projection.snapshotRef(), userPayload);
+        InvocationAttempt attempt = invokeModelWithTimeout(projection.snapshotRef(), userPayload);
+        if (!attempt.modelInvoked()) {
+            return RankingInvocationOutcome.notInvoked();
+        }
+        ModelCallOutput output = attempt.output();
         if (output == null || EmptyValues.isBlank(output.content())) {
-            return Optional.empty();
+            return RankingInvocationOutcome.invoked(Optional.empty());
         }
-        return parseRankingResponse(projection.snapshotRef(), output.content(), output.usage());
+        return RankingInvocationOutcome.invoked(
+                parseRankingResponse(projection.snapshotRef(), output.content(), output.usage()));
     }
 
     @Override
@@ -155,34 +166,38 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
         }
     }
 
-    private ModelCallOutput invokeModelWithTimeout(String snapshotRef, String userPayload) {
+    private InvocationAttempt invokeModelWithTimeout(String snapshotRef, String userPayload) {
         long timeoutMillis = Math.max(1L, rankingTimeout.toMillis());
+        AtomicBoolean callStarted = new AtomicBoolean(false);
         Future<ModelCallOutput> future;
         try {
-            future = executorService.submit(() -> executeSingleModelCall(userPayload));
+            future = executorService.submit(() -> {
+                callStarted.set(true);
+                return executeSingleModelCall(userPayload);
+            });
         } catch (RuntimeException exception) {
             log.warn("Failed to schedule diagnosis ranking call snapshotRef={}", snapshotRef, exception);
-            return null;
+            return new InvocationAttempt(false, null);
         }
         try {
-            return future.get(timeoutMillis, TimeUnit.MILLISECONDS);
+            return new InvocationAttempt(true, future.get(timeoutMillis, TimeUnit.MILLISECONDS));
         } catch (TimeoutException exception) {
             future.cancel(true);
             log.warn("Diagnosis ranking model call timed out after {}ms snapshotRef={}", timeoutMillis, snapshotRef);
-            return null;
+            return new InvocationAttempt(callStarted.get(), null);
         } catch (InterruptedException exception) {
             future.cancel(true);
             Thread.currentThread().interrupt();
             log.warn("Diagnosis ranking model call interrupted snapshotRef={}", snapshotRef);
-            return null;
+            return new InvocationAttempt(callStarted.get(), null);
         } catch (ExecutionException exception) {
             future.cancel(true);
             log.warn("Diagnosis ranking model call failed snapshotRef={}", snapshotRef, exception.getCause());
-            return null;
+            return new InvocationAttempt(callStarted.get(), null);
         } catch (RuntimeException exception) {
             future.cancel(true);
             log.warn("Unexpected diagnosis ranking call error snapshotRef={}", snapshotRef, exception);
-            return null;
+            return new InvocationAttempt(callStarted.get(), null);
         }
     }
 
@@ -280,6 +295,8 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
         executor.allowCoreThreadTimeOut(true);
         return executor;
     }
+
+    private record InvocationAttempt(boolean modelInvoked, ModelCallOutput output) {}
 
     private record ModelCallOutput(String content, ModelRankingResult.RankingUsage usage) {}
 

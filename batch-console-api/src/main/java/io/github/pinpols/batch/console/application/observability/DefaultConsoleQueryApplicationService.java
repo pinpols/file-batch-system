@@ -649,8 +649,8 @@ public class DefaultConsoleQueryApplicationService implements ConsoleQueryApplic
     }
 
     @Override
-    public Optional<Boolean> hasNewerAttempt(String tenantId, Long instanceId, String dedupKey, Integer runAttempt) {
-        return Optional.of(jobQueryService.hasNewerAttempt(tenantId, instanceId, dedupKey, runAttempt));
+    public Optional<JobInstanceAttemptFact> jobInstanceAttemptFact(String tenantId, Long instanceId) {
+        return jobQueryService.jobInstanceAttemptFact(tenantId, instanceId);
     }
 
     @Override

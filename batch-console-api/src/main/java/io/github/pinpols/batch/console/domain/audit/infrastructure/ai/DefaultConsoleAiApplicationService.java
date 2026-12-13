@@ -70,6 +70,7 @@ import io.github.pinpols.batch.common.utils.Preconditions;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiObjectContextResolver;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
 import io.github.pinpols.batch.console.application.contract.request.auth.AiChatRequest;
+import io.github.pinpols.batch.console.application.contract.request.auth.AiPageContextRequest;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
 import io.github.pinpols.batch.console.config.ConsoleAiClients;
@@ -245,7 +246,9 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             return false;
         }
         Optional<Boolean> liveOverride = authorizationService.checkLiveAdminOverride();
-        return liveOverride == null || liveOverride.isEmpty() || Boolean.TRUE.equals(liveOverride.get());
+        boolean noLiveOverride =
+                liveOverride == null || liveOverride.isEmpty(); // empty-check: allow - Optional absence check
+        return noLiveOverride || Boolean.TRUE.equals(liveOverride.get());
     }
 
     private ConsoleRequestMetadata requireRequestIdentity(ConsoleRequestMetadata metadata) {
@@ -376,20 +379,21 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         // L3:按租户绑定只读诊断工具(模型按需拉取实时工作流/job 状态与日志);未启用或不可用则为 null。
         ConsoleAiTools tools = resolveTools(tenantId, adminAuthorized);
         boolean toolsEnabled = tools != null;
-        String turnAuthScope = resolveTurnAuthScope(adminAuthorized, toolsEnabled, resolvedObject);
+        TurnAuthOrigin authOrigin = resolveTurnAuthOrigin(adminAuthorized, toolsEnabled, resolvedObject);
         ConsoleAiConversationService.StartedTurn persistedTurn = null;
         if (aiProperties.getPersistence().isEnabled()) {
-            persistedTurn = beginPersistedTurn(request, requestMetadata, tenantId, prompt, turnAuthScope);
+            persistedTurn = beginPersistedTurn(request, requestMetadata, tenantId, prompt, authOrigin);
             sessionId = persistedTurn.conversationId();
         }
         List<ConsoleAiTurnEntity> authorizedHistory = persistedTurn == null
                 ? List.of()
-                : filterAuthorizedHistoryTurns(persistedTurn.history(), adminAuthorized);
+                : filterAuthorizedHistoryTurns(tenantId, persistedTurn.history(), adminAuthorized);
+        String outboundContextJson = redactOutboundContextIdentifiers(contextJson);
         PromptAssemblyContext promptAssemblyContext = PromptAssemblyContext.builder()
                 .tenantId(tenantId)
                 .sessionId(sessionId)
                 .prompt(outboundPrompt)
-                .contextJson(contextJson)
+                .contextJson(outboundContextJson)
                 .objectSnapshot(resolvedObject == null ? null : resolvedObject.promptSnapshot())
                 .category(gateResult.category())
                 .contextVersion(request.getContextVersion())
@@ -566,18 +570,21 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         return new PreparedChatClients(chatClients, hasImages);
     }
 
-    /** 只在已启用持久化的分支开始轮次，草稿绑定仍由会话事务统一完成，并写入最小授权来源策略标记。 */
+    /** 只在已启用持久化的分支开始轮次，草稿绑定仍由会话事务统一完成，并独立落库最小授权来源字段（不复用 contextVersion）。 */
     private ConsoleAiConversationService.StartedTurn beginPersistedTurn(
             AiChatRequest request,
             ConsoleRequestMetadata metadata,
             String tenantId,
             String prompt,
-            String turnAuthScope) {
+            TurnAuthOrigin authOrigin) {
         ConsoleAiTurnStartInput turnInput = ConsoleAiTurnStartInput.builder()
                 .tenantId(tenantId)
                 .ownerUserId(metadata.operatorId())
                 .requestedConversationId(request.getSessionId())
-                .contextVersion(turnAuthScope)
+                .contextVersion(request.getContextVersion())
+                .authScope(authOrigin.authScope())
+                .resourceType(authOrigin.resourceType())
+                .resourceId(authOrigin.resourceId())
                 .prompt(prompt)
                 .clientTurnId(request.getClientTurnId())
                 .attachmentIds(request.getAttachmentIds())
@@ -646,7 +653,8 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         List<ConsoleAiConversationService.TurnView> turnViews =
                 conversationService.turns(tenantId, ownerUserId, conversationId, beforeTurnNo, limit);
         for (ConsoleAiConversationService.TurnView view : turnViews) {
-            if (!adminAuthorized && isAdminScopedContextVersion(view.contextVersion())) {
+            if (!isTurnAuthorizedForReader(
+                    tenantId, view.authScope(), view.resourceType(), view.resourceId(), adminAuthorized)) {
                 throw BizException.of(ResultCode.FORBIDDEN, ResultCode.FORBIDDEN.detailKey());
             }
         }
@@ -662,12 +670,14 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         boolean adminAuthorized = isCurrentUserAdmin();
         ConsoleAiConversationService.ClientTurnView view =
                 conversationService.byClientTurnId(tenantId, ownerUserId, clientTurnId);
-        if (!adminAuthorized && isAdminScopedContextVersion(view.turn().contextVersion())) {
+        ConsoleAiConversationService.TurnView turn = view.turn();
+        if (!isTurnAuthorizedForReader(
+                tenantId, turn.authScope(), turn.resourceType(), turn.resourceId(), adminAuthorized)) {
             throw BizException.of(ResultCode.FORBIDDEN, ResultCode.FORBIDDEN.detailKey());
         }
         String summaryConversationId = view.conversationId();
         String turnConversationId = view.conversationId();
-        ConsoleAiApplicationService.TurnSummary turnSummary = toTurnSummary(tenantId, turnConversationId, view.turn());
+        ConsoleAiApplicationService.TurnSummary turnSummary = toTurnSummary(tenantId, turnConversationId, turn);
         return new ConsoleAiApplicationService.ClientTurnSummary(summaryConversationId, turnSummary);
     }
 
@@ -767,8 +777,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             throw BizException.of(ResultCode.FORBIDDEN, ResultCode.FORBIDDEN.detailKey());
         }
         boolean receiverIsAdmin = isCurrentUserAdmin();
-        boolean isOwner = Objects.equals(metadata.operatorId(), view.sharedBy());
-        if (!isSharedConversationAuthorized(view.turns(), receiverIsAdmin, isOwner)) {
+        if (!isSharedConversationAuthorized(tenantId, view.turns(), receiverIsAdmin)) {
             recordShareAudit(ShareAuditEvent.builder()
                     .tenantId(tenantId)
                     .operatorId(metadata.operatorId())
@@ -793,76 +802,107 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                 turns);
     }
 
+    private record TurnAuthOrigin(String authScope, String resourceType, String resourceId) {}
+
     /**
-     * 生成持久化在轮次上的最小授权来源标记（策略版本 p1，长度受限于 context_version VARCHAR(32)）：
+     * 生成持久化在轮次独立列上的最小授权来源信息：
      * <ul>
-     *   <li>{@code p1:ADMIN[:OBJ]}：管理员权限下启用诊断工具或绑定业务对象产生，仅限实时具备 ROLE_ADMIN 的主体读取；
-     *   <li>{@code p1:TENANT[:OBJ]}：普通租户业务上下文产生，同租户已授权 AI 用户可读；
-     *   <li>{@code p1:PUBLIC}：纯公开帮助文档问答（无业务工具且无业务对象），同租户已授权 AI 用户可读。
+     *   <li>{@code ADMIN}：管理员权限下启用诊断工具或绑定业务对象产生，仅限实时具备 ROLE_ADMIN 的主体读取；
+     *   <li>{@code TENANT}：普通租户业务上下文产生，同租户已授权 AI 用户可读（带对象引用时二次复核对象可见性）；
+     *   <li>{@code PUBLIC}：纯公开帮助文档问答（无业务工具且无业务对象），同租户已授权 AI 用户可读。
      * </ul>
      */
-    static String resolveTurnAuthScope(
+    private static TurnAuthOrigin resolveTurnAuthOrigin(
             boolean adminAuthorized,
             boolean toolsEnabled,
             ConsoleAiObjectContextResolver.ResolvedObjectContext resolvedObject) {
-        String objectSuffix = "";
-        if (resolvedObject != null
-                && resolvedObject.diagnosis() != null
-                && EmptyValues.hasText(resolvedObject.diagnosis().objectType())) {
-            String rawType = resolvedObject.diagnosis().objectType().trim().toUpperCase(Locale.ROOT);
-            objectSuffix = switch (rawType) {
-                case "WORKFLOW_RUN" -> ":WF";
-                case "JOB_INSTANCE" -> ":JOB";
-                case "DEAD_LETTER" -> ":DLQ";
-                default -> ":OBJ";
-            };
+        String resourceType = null;
+        String resourceId = null;
+        if (resolvedObject != null && resolvedObject.diagnosis() != null) {
+            if (EmptyValues.hasText(resolvedObject.diagnosis().objectType())) {
+                resourceType = resolvedObject.diagnosis().objectType().trim().toUpperCase(Locale.ROOT);
+            }
+            if (EmptyValues.hasText(resolvedObject.diagnosis().objectId())) {
+                resourceId = resolvedObject.diagnosis().objectId().trim();
+            }
         }
         boolean hasBusinessContext = toolsEnabled || resolvedObject != null;
         if (!hasBusinessContext) {
-            return "p1:PUBLIC";
+            return new TurnAuthOrigin("PUBLIC", null, null);
         }
-        return (adminAuthorized ? "p1:ADMIN" : "p1:TENANT") + objectSuffix;
+        return new TurnAuthOrigin(adminAuthorized ? "ADMIN" : "TENANT", resourceType, resourceId);
     }
 
-    private static List<ConsoleAiTurnEntity> filterAuthorizedHistoryTurns(
-            List<ConsoleAiTurnEntity> history, boolean adminAuthorized) {
-        if (EmptyValues.isEmpty(history) || adminAuthorized) {
+    private List<ConsoleAiTurnEntity> filterAuthorizedHistoryTurns(
+            String tenantId, List<ConsoleAiTurnEntity> history, boolean adminAuthorized) {
+        if (EmptyValues.isEmpty(history)) {
             return history;
         }
         return history.stream()
-                .filter(turn -> turn != null && !isAdminScopedContextVersion(turn.getContextVersion()))
+                .filter(turn -> turn != null
+                        && isTurnAuthorizedForReader(
+                                tenantId,
+                                turn.getAuthScope(),
+                                turn.getResourceType(),
+                                turn.getResourceId(),
+                                adminAuthorized))
                 .toList();
     }
 
-    private static boolean isSharedConversationAuthorized(
-            List<ConsoleAiConversationService.TurnView> turns, boolean receiverIsAdmin, boolean isOwner) {
+    private boolean isSharedConversationAuthorized(
+            String tenantId, List<ConsoleAiConversationService.TurnView> turns, boolean receiverIsAdmin) {
         if (EmptyValues.isEmpty(turns)) {
-            return receiverIsAdmin || isOwner;
+            return receiverIsAdmin;
         }
         for (ConsoleAiConversationService.TurnView turn : turns) {
             if (turn == null) {
                 continue;
             }
-            String scope = turn.contextVersion();
-            if (isAdminScopedContextVersion(scope)) {
-                if (!receiverIsAdmin) {
-                    return false;
-                }
-                continue;
-            }
-            if (scope != null && (scope.equals("p1:PUBLIC") || scope.startsWith("p1:TENANT"))) {
-                continue;
-            }
-            // 未携带 p1 授权来源策略的历史旧轮次无法证明接收者具备原始业务对象权限，对非所有者非管理员 fail-closed 拒绝。
-            if (!receiverIsAdmin && !isOwner) {
+            if (!isTurnAuthorizedForReader(
+                    tenantId, turn.authScope(), turn.resourceType(), turn.resourceId(), receiverIsAdmin)) {
                 return false;
             }
         }
         return true;
     }
 
-    private static boolean isAdminScopedContextVersion(String contextVersion) {
-        return contextVersion != null && (contextVersion.equals("p1:ADMIN") || contextVersion.startsWith("p1:ADMIN:"));
+    /**
+     * 统一重验读取者对历史/分享/续问轮次的实时权限：
+     * <ul>
+     *   <li>{@code PUBLIC}：同租户已授权 AI 用户可读；
+     *   <li>{@code TENANT}：同租户已授权 AI 用户可读，若记录了业务对象引用且解析器可用，二次复核该对象在当前租户仍可见；
+     *   <li>{@code ADMIN} 与历史未标记轮次（{@code authScope == null}）：无法证明对普通/已降权用户安全，统一 fail-closed 仅放行实时 {@code ROLE_ADMIN}。
+     * </ul>
+     */
+    private boolean isTurnAuthorizedForReader(
+            String tenantId, String authScope, String resourceType, String resourceId, boolean readerIsAdmin) {
+        if (readerIsAdmin) {
+            return true;
+        }
+        if ("PUBLIC".equals(authScope)) {
+            return true;
+        }
+        if ("TENANT".equals(authScope)) {
+            if (EmptyValues.hasText(resourceType) && EmptyValues.hasText(resourceId)) {
+                ConsoleAiObjectContextResolver resolver = objectContextResolverProvider.getIfAvailable();
+                if (resolver != null) {
+                    AiPageContextRequest checkContext = new AiPageContextRequest();
+                    checkContext.setObjectType(resourceType);
+                    checkContext.setObjectId(resourceId);
+                    return resolver.resolve(tenantId, checkContext, null).isPresent();
+                }
+            }
+            return true;
+        }
+        // ADMIN 或未标记授权来源的历史旧轮次（null）对非管理员/已降权用户一律 fail-closed 拒绝。
+        return false;
+    }
+
+    private static String redactOutboundContextIdentifiers(String contextJson) {
+        if (EmptyValues.isBlank(contextJson)) {
+            return contextJson;
+        }
+        return contextJson.replaceAll("\"objectId\"\\s*:\\s*\"[^\"]*\"", "\"objectId\":\"OBJ_REF\"");
     }
 
     private static ConsoleAiApplicationService.SharedTurnSummary toSharedTurnSummary(
@@ -1501,12 +1541,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         List<ConsoleAiTurnEntity> history = context.history();
 
         StringBuilder headerBuilder = new StringBuilder();
-        headerBuilder
-                .append("[tenantId]")
-                .append('\n')
-                .append(tenantId == null ? "" : tenantId)
-                .append('\n');
-        headerBuilder.append("[sessionId]").append('\n').append(sessionId).append('\n');
+        // 模型提示头不外发真实 tenantId 与内部 sessionId，仅保留场景分类与上下文协议版本（AI-SEC-03）。
         headerBuilder.append("[category]").append('\n').append(category.code()).append('\n');
         headerBuilder
                 .append("[contextVersion]")

@@ -1,6 +1,5 @@
 package io.github.pinpols.batch.console.domain.audit.service;
 
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,15 +21,15 @@ import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
-import io.github.pinpols.batch.console.domain.rbac.entity.ConsoleUserAccountEntity;
-import io.github.pinpols.batch.console.domain.rbac.mapper.ConsoleUserAccountMapper;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleRoles;
 import io.github.pinpols.batch.console.shared.security.ConsoleCapabilityProvider;
+import io.github.pinpols.batch.console.shared.security.ConsoleLiveAuthorityResolver;
+import io.github.pinpols.batch.console.shared.security.ConsoleLiveAuthorityResolver.LiveAccountAuthorities;
 
 /**
  * 控制台 AI 功能授权：按配置校验当前登录用户/角色是否允许使用 AI 助手。
  *
- * <p>当服务端用户账户存储可用时，会在每次授权检查时同步核对账号启用态与数据库最新角色集合（与当前认证上下文取交集），
+ * <p>当服务端实时账户解析器可用时，会在每次授权检查时同步核对账号启用态与数据库最新角色集合（与当前认证上下文取交集），
  * 防止异步流式排队或旧 Token 窗口期间已撤销的角色继续生效。
  */
 @Service
@@ -39,22 +38,23 @@ public class ConsoleAiAuthorizationService implements ConsoleCapabilityProvider 
     public static final String AI_ASSISTANT_USE = "AI_ASSISTANT_USE";
 
     private final ConsoleAiProperties properties;
-    private final LiveAuthorityResolver liveAuthorityResolver;
+    private final ConsoleLiveAuthorityResolver liveAuthorityResolver;
 
     /** 单测便捷构造器：仅基于当前 SecurityContext 认证快照做授权判定。 */
     public ConsoleAiAuthorizationService(ConsoleAiProperties properties) {
-        this(properties, username -> Optional.empty());
+        this(properties, (ConsoleLiveAuthorityResolver) username -> Optional.empty());
     }
 
-    /** 生产构造器：接入用户账户表以在同步与异步路径实时核验账号启用状态及最新角色。 */
+    /** 生产构造器：通过共享安全端口接入实时账户状态与角色核验，不跨限界上下文直连 RBAC 持久层。 */
     @Autowired
     public ConsoleAiAuthorizationService(
-            ConsoleAiProperties properties, ObjectProvider<ConsoleUserAccountMapper> userAccountMapperProvider) {
-        this(properties, createMapperResolver(userAccountMapperProvider));
+            ConsoleAiProperties properties, ObjectProvider<ConsoleLiveAuthorityResolver> liveResolverProvider) {
+        this(properties, createProviderResolver(liveResolverProvider));
     }
 
     /** 可测试构造器：显式注入服务端实时角色解析器，用于验证异步撤权与角色降级。 */
-    public ConsoleAiAuthorizationService(ConsoleAiProperties properties, LiveAuthorityResolver liveAuthorityResolver) {
+    public ConsoleAiAuthorizationService(
+            ConsoleAiProperties properties, ConsoleLiveAuthorityResolver liveAuthorityResolver) {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.liveAuthorityResolver =
                 liveAuthorityResolver == null ? username -> Optional.empty() : liveAuthorityResolver;
@@ -168,10 +168,6 @@ public class ConsoleAiAuthorizationService implements ConsoleCapabilityProvider 
         return new EffectivePrincipal(username, true, effectiveAuthorities);
     }
 
-    /**
-     * 若服务端账户存储中存在该用户：账号禁用返回 {@code null}；否则返回服务端最新角色与令牌角色的交集（防止提权并使撤权立即生效）。
-     * 若账户不在本地账户表（如 OIDC/测试主体），保留原认证角色集合。
-     */
     private Set<String> intersectWithLiveAuthorities(String username, Set<String> tokenAuthorities) {
         Set<String> safeTokenAuthorities = EmptyValues.isEmpty(tokenAuthorities) ? Set.of() : tokenAuthorities;
         Optional<LiveAccountAuthorities> live;
@@ -194,27 +190,18 @@ public class ConsoleAiAuthorizationService implements ConsoleCapabilityProvider 
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
-    private static LiveAuthorityResolver createMapperResolver(ObjectProvider<ConsoleUserAccountMapper> mapperProvider) {
-        if (mapperProvider == null) {
+    private static ConsoleLiveAuthorityResolver createProviderResolver(
+            ObjectProvider<ConsoleLiveAuthorityResolver> resolverProvider) {
+        if (resolverProvider == null) {
             return username -> Optional.empty();
         }
         return username -> {
-            ConsoleUserAccountMapper mapper = mapperProvider.getIfAvailable();
-            if (mapper == null || EmptyValues.isBlank(username)) {
+            ConsoleLiveAuthorityResolver resolver = resolverProvider.getIfAvailable();
+            if (resolver == null || EmptyValues.isBlank(username)) {
                 return Optional.empty();
             }
-            return mapper.findByUsernameIgnoreCase(username).map(ConsoleAiAuthorizationService::toLiveAuthorities);
+            return resolver.resolve(username);
         };
-    }
-
-    private static LiveAccountAuthorities toLiveAuthorities(ConsoleUserAccountEntity entity) {
-        Set<String> parsed = EmptyValues.isBlank(entity.getAuthoritiesCsv())
-                ? Set.of()
-                : Arrays.stream(entity.getAuthoritiesCsv().split(","))
-                        .map(String::trim)
-                        .filter(EmptyValues::hasText)
-                        .collect(Collectors.toCollection(LinkedHashSet::new));
-        return new LiveAccountAuthorities(entity.isEnabled(), parsed);
     }
 
     private static boolean isAuthenticatedPrincipal(Authentication authentication) {
@@ -248,15 +235,6 @@ public class ConsoleAiAuthorizationService implements ConsoleCapabilityProvider 
                 .filter(EmptyValues::hasText)
                 .collect(Collectors.toSet());
     }
-
-    /** 服务端实时账户状态与角色快照解析端口。 */
-    @FunctionalInterface
-    public interface LiveAuthorityResolver {
-        Optional<LiveAccountAuthorities> resolve(String username);
-    }
-
-    /** 服务端实时账户启用状态与已授予角色集合。 */
-    public record LiveAccountAuthorities(boolean enabled, Set<String> authorities) {}
 
     private record EffectivePrincipal(String username, boolean enabled, Set<String> authorities) {}
 }

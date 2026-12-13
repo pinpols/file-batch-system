@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.github.pinpols.batch.common.exception.BizException;
+import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisMetrics;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ControlledDiagnosisOutboundGate;
@@ -111,13 +112,23 @@ public class ConsoleAiDiagnosisConfiguration {
                 queryServiceProvider, clusterDiagnosticServiceProvider, clockProvider.getIfAvailable(Clock::systemUTC));
     }
 
+    DiagnosisOutboundGate diagnosisOutboundGate(
+            ObjectProvider<ConsoleAiProperties> propertiesProvider,
+            ObjectProvider<ConsoleAiAuthorizationService> authorizationServiceProvider,
+            ObjectProvider<ConsoleAiCostService> costServiceProvider,
+            ObjectProvider<Clock> clockProvider) {
+        return diagnosisOutboundGate(
+                propertiesProvider, authorizationServiceProvider, costServiceProvider, clockProvider, null);
+    }
+
     @Bean
     @ConditionalOnMissingBean(DiagnosisOutboundGate.class)
     public DiagnosisOutboundGate diagnosisOutboundGate(
             ObjectProvider<ConsoleAiProperties> propertiesProvider,
             ObjectProvider<ConsoleAiAuthorizationService> authorizationServiceProvider,
             ObjectProvider<ConsoleAiCostService> costServiceProvider,
-            ObjectProvider<Clock> clockProvider) {
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider) {
         ConsoleAiProperties properties = propertiesProvider.getIfAvailable();
         if (properties == null
                 || !properties.isEnabled()
@@ -127,8 +138,12 @@ public class ConsoleAiDiagnosisConfiguration {
         Clock clock = clockProvider.getIfAvailable(Clock::systemUTC);
         ConsoleAiAuthorizationService authorizationService = authorizationServiceProvider.getIfAvailable();
         ConsoleAiCostService costService = costServiceProvider.getIfAvailable();
+        ConsoleAiDiagnosisMetrics metrics =
+                metricsProvider == null ? ConsoleAiDiagnosisMetrics.NOOP : metricsProvider.getIfAvailable();
+        Runnable settlementFailureCallback = metrics == null ? () -> {} : metrics::recordBudgetSettlementFailure;
         ControlledDiagnosisOutboundGate.BudgetReservationPort budgetPort = createBudgetReservationPort(costService);
-        return new ControlledDiagnosisOutboundGate(properties, authorizationService, budgetPort, clock);
+        return new ControlledDiagnosisOutboundGate(
+                properties, authorizationService, budgetPort, clock, settlementFailureCallback);
     }
 
     private static ControlledDiagnosisOutboundGate.BudgetReservationPort createBudgetReservationPort(
@@ -137,9 +152,8 @@ public class ConsoleAiDiagnosisConfiguration {
             return ControlledDiagnosisOutboundGate.BudgetReservationPort.ALLOW_ALL;
         }
         return (tenantId, estimatedPromptPayload) -> {
-            String effectivePayload = estimatedPromptPayload == null || estimatedPromptPayload.isBlank()
-                    ? "diagnosis-ranking"
-                    : estimatedPromptPayload;
+            String effectivePayload =
+                    EmptyValues.isBlank(estimatedPromptPayload) ? "diagnosis-ranking" : estimatedPromptPayload;
             try {
                 ConsoleAiCostService.Reservation reservation =
                         costService.reserve(tenantId, effectivePayload, SpringAiDiagnosisRankingAdapter.SYSTEM_PROMPT);

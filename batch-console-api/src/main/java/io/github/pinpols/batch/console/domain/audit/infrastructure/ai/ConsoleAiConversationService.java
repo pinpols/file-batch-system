@@ -193,6 +193,9 @@ public class ConsoleAiConversationService {
         turn.setTurnNo(turnNo);
         turn.setClientTurnId(input.clientTurnId());
         turn.setContextVersion(input.contextVersion());
+        turn.setAuthScope(input.authScope());
+        turn.setResourceType(input.resourceType());
+        turn.setResourceId(input.resourceId());
         int maxPromptLength = properties.getMaxPromptLength();
         String sanitizedPrompt = ConsoleTextSanitizer.safeInput(input.prompt(), maxPromptLength);
         String encryptedPrompt = encryptText(sanitizedPrompt);
@@ -409,7 +412,10 @@ public class ConsoleAiConversationService {
                 row.getCompletionTokens(),
                 row.getEstimatedCostUsd(),
                 row.getCreatedAt(),
-                row.getCompletedAt());
+                row.getCompletedAt(),
+                row.getAuthScope(),
+                row.getResourceType(),
+                row.getResourceId());
     }
 
     @Transactional
@@ -647,7 +653,45 @@ public class ConsoleAiConversationService {
             Integer completionTokens,
             BigDecimal estimatedCostUsd,
             Instant createdAt,
-            Instant completedAt) {}
+            Instant completedAt,
+            String authScope,
+            String resourceType,
+            String resourceId) {
+
+        /** 兼容历史 13 参构造器（无授权来源标记，等价于迁移前旧轮次）。 */
+        public TurnView(
+                long turnNo,
+                UUID clientTurnId,
+                String contextVersion,
+                String prompt,
+                String response,
+                String status,
+                String promptDecision,
+                String modelName,
+                Integer promptTokens,
+                Integer completionTokens,
+                BigDecimal estimatedCostUsd,
+                Instant createdAt,
+                Instant completedAt) {
+            this(
+                    turnNo,
+                    clientTurnId,
+                    contextVersion,
+                    prompt,
+                    response,
+                    status,
+                    promptDecision,
+                    modelName,
+                    promptTokens,
+                    completionTokens,
+                    estimatedCostUsd,
+                    createdAt,
+                    completedAt,
+                    null,
+                    null,
+                    null);
+        }
+    }
 
     public record ClientTurnView(String conversationId, TurnView turn) {}
 

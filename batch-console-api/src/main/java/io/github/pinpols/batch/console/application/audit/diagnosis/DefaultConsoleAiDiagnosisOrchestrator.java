@@ -184,21 +184,28 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
         }
 
         Optional<ModelRankingResult> rawRanking;
+        boolean modelActuallyInvoked = false;
         try (DiagnosisOutboundGate.OutboundPermit permit = gate.permit()) {
-            permit.markModelInvoked();
             try {
-                rawRanking = rankingPort.rank(projection);
-                if (rawRanking.isPresent()) {
-                    ModelRankingResult.RankingUsage usage = rawRanking.get().usage();
-                    if (usage != null) {
-                        permit.recordSuccess(usage.provider(), usage.promptTokens(), usage.completionTokens());
+                DiagnosisRankingPort.RankingInvocationOutcome invocation = rankingPort.rankWithOutcome(projection);
+                modelActuallyInvoked = invocation != null && invocation.modelInvoked();
+                rawRanking = invocation == null ? Optional.empty() : invocation.result();
+                if (modelActuallyInvoked) {
+                    permit.markModelInvoked();
+                    if (rawRanking.isPresent()) {
+                        ModelRankingResult.RankingUsage usage = rawRanking.get().usage();
+                        if (usage != null) {
+                            permit.recordSuccess(usage.provider(), usage.promptTokens(), usage.completionTokens());
+                        } else {
+                            permit.recordSuccess();
+                        }
                     } else {
-                        permit.recordSuccess();
+                        permit.recordFailure();
                     }
-                } else {
-                    permit.recordFailure();
                 }
             } catch (RuntimeException exception) {
+                modelActuallyInvoked = true;
+                permit.markModelInvoked();
                 permit.recordFailure();
                 rawRanking = Optional.empty();
             }
@@ -221,7 +228,7 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
                     snapshot.allowedChecks(),
                     true,
                     REASON_MODEL_EMPTY_OR_UNAVAILABLE,
-                    true);
+                    modelActuallyInvoked);
         }
 
         DiagnosisValidationResult validation = rankingValidator.validate(snapshot, rawRanking.get());

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
@@ -288,6 +289,53 @@ class ControlledDiagnosisOutboundGateTest {
         assertThat(capturedPayloads)
                 .containsExactly("payload-uninvoked", "payload-measured", "payload-no-usage", "payload-failed");
         assertThat(events).containsExactly("RELEASE", "MEASURED:openai-compatible:320:64", "RESERVED", "RESERVED");
+    }
+
+    @Test
+    @DisplayName("预算结算抛出异常时记录待补偿回调、不向外抛出阻断事实卡降级且正常归还并发槽位")
+    void shouldSwallowSettlementExceptionAndReleaseSemaphoreForGracefulDegradation() {
+        ConsoleAiProperties enabledAi = new ConsoleAiProperties();
+        enabledAi.setEnabled(true);
+        enabledAi.setAllowedAuthorities(List.of("ROLE_ADMIN"));
+        enabledAi.getDiagnosis().setRankingEnabled(true);
+        enabledAi.getDiagnosis().setMaxConcurrentRankings(1);
+
+        AtomicInteger settlementFailures = new AtomicInteger(0);
+        ControlledDiagnosisOutboundGate gate = new ControlledDiagnosisOutboundGate(
+                enabledAi,
+                new ConsoleAiAuthorizationService(enabledAi),
+                (ControlledDiagnosisOutboundGate.BudgetReservationPort)
+                        (tenantId, payload) -> Optional.of(new ControlledDiagnosisOutboundGate.BudgetSettlement() {
+                            @Override
+                            public void settleMeasured(String provider, int promptTokens, int completionTokens) {
+                                throw new IllegalStateException("billing database unavailable");
+                            }
+
+                            @Override
+                            public void settleReserved() {
+                                throw new IllegalStateException("billing database unavailable");
+                            }
+
+                            @Override
+                            public void release() {
+                                throw new IllegalStateException("billing database unavailable");
+                            }
+                        }),
+                Clock.fixed(BASE_TIME, ZoneOffset.UTC),
+                settlementFailures::incrementAndGet);
+
+        // close() 不抛出异常，记录结算失败并归还并发槽位
+        try (DiagnosisOutboundGate.OutboundPermit permit =
+                gate.acquire(sampleRequest(), "proj").permit()) {
+            permit.markModelInvoked();
+            permit.recordSuccess("openai-compatible", 100, 20);
+        }
+        assertThat(settlementFailures.get()).isEqualTo(1);
+
+        // 并发槽位已归还，下一次请求仍可正常获取许可
+        DiagnosisOutboundGate.OutboundGateDecision next = gate.acquire(sampleRequest(), "proj");
+        assertThat(next.permitted()).isTrue();
+        next.permit().close();
     }
 
     private static ConsoleAiProperties.Diagnosis enabledDiagnosis(

@@ -285,7 +285,10 @@ class DefaultConsoleAiApplicationServiceTest {
                                 2,
                                 BigDecimal.ONE,
                                 created,
-                                created))));
+                                created,
+                                "PUBLIC",
+                                null,
+                                null))));
         ConsoleAiApplicationService.SharedConversationDetail detail =
                 service.sharedConversation("tenant-1", "token1234567890abcdef");
         assertThat(detail.turns()).hasSize(1);
@@ -1103,7 +1106,10 @@ class DefaultConsoleAiApplicationServiceTest {
                 20,
                 BigDecimal.ONE,
                 now,
-                now);
+                now,
+                "PUBLIC",
+                null,
+                null);
         when(conversationService.turns("tenant-1", "operator-1", "conv-sec", null, 20))
                 .thenReturn(List.of(leakyTurn));
         when(attachmentService.byTurn("tenant-1", "conv-sec", 1L)).thenReturn(List.of());
@@ -1270,6 +1276,7 @@ class DefaultConsoleAiApplicationServiceTest {
                 .thenReturn(Optional.of(new ConsoleAiObjectContextResolver.ResolvedObjectContext(snapshot, null)));
 
         ConsoleAiTurnEntity oldTurn = new ConsoleAiTurnEntity();
+        oldTurn.setAuthScope("PUBLIC");
         oldTurn.setPromptText("超长历史提问-" + "h".repeat(1800));
         oldTurn.setResponseText("超长历史回答-" + "r".repeat(1800));
         ConsoleAiConversationService.StartedTurn startedTurn =
@@ -1303,7 +1310,10 @@ class DefaultConsoleAiApplicationServiceTest {
         assertThat(sentUserPrompt)
                 .contains(currentPrompt)
                 .contains(snapshot)
+                .contains("\"objectId\":\"OBJ_REF\"")
                 .contains(ConsoleAiRetrievalPolicy.TURN_INPUT_TRUNCATED_MARKER)
+                .doesNotContain("[tenantId]")
+                .doesNotContain("[sessionId]")
                 .doesNotContain("超长历史提问-");
     }
 
@@ -1400,11 +1410,11 @@ class DefaultConsoleAiApplicationServiceTest {
         when(requestMetadataResolver.current())
                 .thenReturn(new ConsoleRequestMetadata("req-sh", "trace-sh", "tenant-1", "auditor-1", null, null));
 
-        // 1. 管理员专属诊断会话（p1:ADMIN）-> 同租户 AUDITOR 拒绝
+        // 1. 管理员专属诊断会话（authScope=ADMIN）-> 同租户 AUDITOR 拒绝
         ConsoleAiConversationService.TurnView adminTurn = new ConsoleAiConversationService.TurnView(
                 1L,
                 null,
-                "p1:ADMIN",
+                "v1",
                 "查询集群诊断",
                 "ADMIN_ONLY_SYNTHETIC onlineWorkers=42",
                 "COMPLETE",
@@ -1414,7 +1424,10 @@ class DefaultConsoleAiApplicationServiceTest {
                 20,
                 BigDecimal.ZERO,
                 now,
-                now);
+                now,
+                "ADMIN",
+                "JOB_INSTANCE",
+                "1001");
         when(conversationService.getSharedConversation("tenant-1", "share-admin"))
                 .thenReturn(new ConsoleAiConversationService.SharedConversationView(
                         "share-admin", "tenant-1", "集群诊断", "admin-1", now, expires, List.of(adminTurn)));
@@ -1422,7 +1435,7 @@ class DefaultConsoleAiApplicationServiceTest {
                 .isInstanceOf(BizException.class)
                 .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
 
-        // 2. 历史未标记旧会话（v1）-> 同租户非所有者 AUDITOR 默认拒绝（fail-closed）
+        // 2. 历史未标记旧会话（authScope=null）-> 同租户非管理员 AUDITOR 默认拒绝（fail-closed）
         ConsoleAiConversationService.TurnView legacyTurn = new ConsoleAiConversationService.TurnView(
                 1L, null, "v1", "历史问题", "历史业务回答", "COMPLETE", "APPROVED", "model", 10, 20, BigDecimal.ZERO, now, now);
         when(conversationService.getSharedConversation("tenant-1", "share-legacy"))
@@ -1432,11 +1445,11 @@ class DefaultConsoleAiApplicationServiceTest {
                 .isInstanceOf(BizException.class)
                 .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
 
-        // 3. 普通公开帮助文档（p1:PUBLIC）-> 同租户 AUDITOR 允许读取
+        // 3. 普通公开帮助文档（authScope=PUBLIC）-> 同租户 AUDITOR 允许读取
         ConsoleAiConversationService.TurnView publicTurn = new ConsoleAiConversationService.TurnView(
                 1L,
                 null,
-                "p1:PUBLIC",
+                "v1",
                 "什么是 SLA？",
                 "SLA 是服务等级协议。",
                 "COMPLETE",
@@ -1446,7 +1459,10 @@ class DefaultConsoleAiApplicationServiceTest {
                 20,
                 BigDecimal.ZERO,
                 now,
-                now);
+                now,
+                "PUBLIC",
+                null,
+                null);
         when(conversationService.getSharedConversation("tenant-1", "share-public"))
                 .thenReturn(new ConsoleAiConversationService.SharedConversationView(
                         "share-public", "tenant-1", "SLA 帮助", "admin-1", now, expires, List.of(publicTurn)));
@@ -1455,7 +1471,7 @@ class DefaultConsoleAiApplicationServiceTest {
         assertThat(publicDetail.turns()).hasSize(1);
         assertThat(publicDetail.turns().get(0).response()).isEqualTo("SLA 是服务等级协议。");
 
-        // 4. 同租户另一位 ADMIN 打开 p1:ADMIN 分享 -> 允许读取
+        // 4. 同租户另一位 ADMIN 打开 ADMIN 分享 -> 允许读取
         SecurityContextHolder.getContext()
                 .setAuthentication(new UsernamePasswordAuthenticationToken(
                         "admin-2", null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
@@ -1467,7 +1483,7 @@ class DefaultConsoleAiApplicationServiceTest {
     }
 
     @Test
-    @DisplayName("已降权用户读取历史中的管理员专属轮次时被拒绝，防止权限收回后继续回放高权限内容")
+    @DisplayName("已降权用户读取历史中的管理员专属轮次或未标记历史旧轮次时一律被拒绝，防止权限收回后回放高权限内容")
     void shouldRejectHistoryTurnsWhenUserLostAdminPrivilege() {
         Instant now = Instant.parse("2026-12-13T10:00:00Z");
         SecurityContextHolder.getContext()
@@ -1478,7 +1494,7 @@ class DefaultConsoleAiApplicationServiceTest {
         ConsoleAiConversationService.TurnView adminTurn = new ConsoleAiConversationService.TurnView(
                 1L,
                 null,
-                "p1:ADMIN:JOB",
+                "v1",
                 "集群诊断",
                 "onlineWorkers=42",
                 "COMPLETE",
@@ -1488,11 +1504,36 @@ class DefaultConsoleAiApplicationServiceTest {
                 20,
                 BigDecimal.ZERO,
                 now,
-                now);
+                now,
+                "ADMIN",
+                "JOB_INSTANCE",
+                "1001");
         when(conversationService.turns("tenant-1", "ex-admin", "conv-admin", null, 20))
                 .thenReturn(List.of(adminTurn));
 
         assertThatThrownBy(() -> service.turns("tenant-1", "ex-admin", "conv-admin", null, 20))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+
+        // 历史未标记旧轮次（authScope=null）：已降权原所有者同样被 fail-closed 拒绝
+        ConsoleAiConversationService.TurnView legacyTurn = new ConsoleAiConversationService.TurnView(
+                1L,
+                null,
+                "v1",
+                "旧集群诊断",
+                "ADMIN_ONLY_SYNTHETIC onlineWorkers=42",
+                "COMPLETE",
+                "APPROVED",
+                "model",
+                10,
+                20,
+                BigDecimal.ZERO,
+                now,
+                now);
+        when(conversationService.turns("tenant-1", "ex-admin", "conv-legacy", null, 20))
+                .thenReturn(List.of(legacyTurn));
+
+        assertThatThrownBy(() -> service.turns("tenant-1", "ex-admin", "conv-legacy", null, 20))
                 .isInstanceOf(BizException.class)
                 .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
     }

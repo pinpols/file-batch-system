@@ -87,10 +87,12 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
                 queryServiceProvider == null ? null : queryServiceProvider.getIfAvailable();
 
         ConsoleJobInstanceResponse instance = fetchJobInstance(queryService, request, effectiveScopes);
+        ConsoleQueryApplicationService.JobInstanceAttemptFact attemptFact =
+                fetchAttemptFact(queryService, request, effectiveScopes);
         StepFacts stepFacts = fetchStepFacts(queryService, request, effectiveScopes);
-        Boolean hasNewerAttempt = detectNewerAttempt(queryService, request, instance, effectiveScopes);
+        Boolean hasNewerAttempt = detectNewerAttempt(queryService, request, instance, attemptFact, effectiveScopes);
 
-        appendBasicFacts(facts, effectiveScopes, instance, stepFacts, hasNewerAttempt);
+        appendBasicFacts(facts, effectiveScopes, instance, attemptFact, stepFacts, hasNewerAttempt);
 
         boolean clusterAuthorized = effectiveScopes.contains(DiagnosisFieldScopes.CLUSTER_DEEP);
         ConsoleInstanceDiagnosisResponse clusterDiag =
@@ -169,23 +171,34 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
         return new StepFacts(failedStepCode, errorCode);
     }
 
+    private ConsoleQueryApplicationService.JobInstanceAttemptFact fetchAttemptFact(
+            ConsoleQueryApplicationService queryService, DiagnosisRequest request, Set<String> scopes) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE) || queryService == null) {
+            return null;
+        }
+        try {
+            Optional<ConsoleQueryApplicationService.JobInstanceAttemptFact> result =
+                    queryService.jobInstanceAttemptFact(request.tenantId(), request.targetId());
+            if (result == null || result.isEmpty()) { // empty-check: allow - Optional absence check
+                return null;
+            }
+            return result.get();
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
     private Boolean detectNewerAttempt(
             ConsoleQueryApplicationService queryService,
             DiagnosisRequest request,
             ConsoleJobInstanceResponse instance,
+            ConsoleQueryApplicationService.JobInstanceAttemptFact attemptFact,
             Set<String> scopes) {
         if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE) || queryService == null || instance == null) {
             return null;
         }
-        try {
-            Optional<Boolean> direct = queryService.hasNewerAttempt(
-                    request.tenantId(), request.targetId(), instance.dedupKey(), instance.runAttempt());
-            if (direct != null && direct.isPresent()) {
-                return direct.get();
-            }
-        } catch (RuntimeException ex) {
-            // 权威重跑关系查询异常按缺测处理，不默认判定为 false。
-            return null;
+        if (attemptFact != null) {
+            return attemptFact.hasNewerAttempt();
         }
         if (EmptyValues.isBlank(instance.jobCode()) || instance.bizDate() == null) {
             return null;
@@ -212,12 +225,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
                     continue;
                 }
                 boolean isChildRetry = peer.parentInstanceId() != null && peer.parentInstanceId() == request.targetId();
-                boolean isSameDedupNewerAttempt = EmptyValues.hasText(instance.dedupKey())
-                        && instance.dedupKey().equals(peer.dedupKey())
-                        && instance.runAttempt() != null
-                        && peer.runAttempt() != null
-                        && peer.runAttempt() > instance.runAttempt();
-                if (isChildRetry || isSameDedupNewerAttempt) {
+                if (isChildRetry) {
                     return Boolean.TRUE;
                 }
             }
@@ -253,6 +261,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
             FactAccumulator facts,
             Set<String> scopes,
             ConsoleJobInstanceResponse instance,
+            ConsoleQueryApplicationService.JobInstanceAttemptFact attemptFact,
             StepFacts stepFacts,
             Boolean hasNewerAttempt) {
         if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE)) {
@@ -275,7 +284,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
                 SOURCE_JOB_INSTANCE);
         facts.addNumberOrMissing(
                 DiagnosisFactCodes.CURRENT_ATTEMPT_NO,
-                instance == null ? null : instance.runAttempt(),
+                attemptFact == null ? null : attemptFact.runAttempt(),
                 SOURCE_JOB_INSTANCE);
         facts.addTextOrMissing(
                 DiagnosisFactCodes.FAILURE_CLASS,
