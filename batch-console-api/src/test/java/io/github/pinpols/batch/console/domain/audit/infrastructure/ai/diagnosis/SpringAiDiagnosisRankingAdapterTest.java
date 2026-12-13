@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -141,6 +142,50 @@ class SpringAiDiagnosisRankingAdapterTest {
             Optional<ModelRankingResult> result = adapter.rank(sampleProjection());
 
             assertThat(result).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("超时调用忽略中断继续占线程时, 有界执行器仍严格限制实际峰值并发不超过 maxConcurrentRankings")
+    void shouldEnforceHardConcurrencyCapWhenTimedOutCallIgnoresInterrupt() {
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger peak = new AtomicInteger();
+        CountDownLatch releaseSlowCall = new CountDownLatch(1);
+
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenAnswer(invocation -> {
+            int current = active.incrementAndGet();
+            peak.accumulateAndGet(current, Math::max);
+            try {
+                // 模拟忽略线程中断的底层阻塞 HTTP 调用
+                long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(400);
+                while (releaseSlowCall.getCount() > 0 && System.nanoTime() < deadline) {
+                    try {
+                        releaseSlowCall.await(50, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException ignored) {
+                        // 故意吞掉中断以复现不响应中断的底层客户端
+                    }
+                }
+                return "{\"rankedChecks\":[{\"checkId\":\"C1\",\"reason\":\"slow\",\"evidenceRefs\":[\"E1\"]}]}";
+            } finally {
+                active.decrementAndGet();
+            }
+        });
+
+        try (SpringAiDiagnosisRankingAdapter adapter =
+                new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, Duration.ofMillis(100), 1)) {
+            assertThat(adapter.rank(sampleProjection())).isEmpty();
+            // 第一次调用虽已超时，但底层仍在占线程；第二次调用应被有界线程池直接拒绝，峰值并发恒为 1
+            assertThat(adapter.rank(sampleProjection())).isEmpty();
+            assertThat(peak.get()).isEqualTo(1);
+        } finally {
+            releaseSlowCall.countDown();
         }
     }
 

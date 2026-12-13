@@ -39,6 +39,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.port.DiagnosisRank
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -69,15 +70,43 @@ class ConsoleAiDiagnosisConfigurationTest {
                 "1", DiagnosisScenario.JOB_STUCK, "S1", List.of(), List.of(), List.of(), List.of());
         assertThat(port.rank(projection)).isEmpty();
 
-        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(propertiesProvider, clockProvider);
+        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(
+                propertiesProvider, providerOf(null), providerOf(null), clockProvider);
         assertThat(gate).isInstanceOf(FailClosedDiagnosisOutboundGate.class);
     }
 
     @Test
-    @DisplayName("开启排序开关但缺少 ChatClient 时仍安全回退至 DisabledDiagnosisRankingAdapter")
+    @DisplayName("全局 AI 总开关关闭时即使开启排序开关仍保持 fail-closed")
+    void shouldStayFailClosedWhenGlobalAiDisabledEvenIfRankingEnabled() {
+        ConsoleAiDiagnosisConfiguration configuration = new ConsoleAiDiagnosisConfiguration();
+        ConsoleAiProperties properties = new ConsoleAiProperties();
+        properties.setEnabled(false);
+        properties.getDiagnosis().setRankingEnabled(true);
+        ChatClient chatClient = mock(ChatClient.class);
+        ConsoleAiClients clients =
+                new ConsoleAiClients(new ConsoleAiClients.ProviderClient("openai", chatClient), null);
+
+        DiagnosisRankingPort port = configuration.diagnosisRankingPort(
+                providerOf(properties),
+                providerOf(clients),
+                providerOf(chatClient),
+                objectMapperProviderOf(new ObjectMapper()));
+        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(
+                providerOf(properties),
+                providerOf(new ConsoleAiAuthorizationService(properties)),
+                providerOf(null),
+                clockProviderOf(Clock.fixed(NOW, ZoneOffset.UTC)));
+
+        assertThat(port).isInstanceOf(DisabledDiagnosisRankingAdapter.class);
+        assertThat(gate).isInstanceOf(FailClosedDiagnosisOutboundGate.class);
+    }
+
+    @Test
+    @DisplayName("开启全局 AI 与排序开关但缺少 ChatClient 时仍安全回退至 DisabledDiagnosisRankingAdapter")
     void shouldFallbackToDisabledAdapterWhenRankingEnabledWithoutChatClient() {
         ConsoleAiDiagnosisConfiguration configuration = new ConsoleAiDiagnosisConfiguration();
         ConsoleAiProperties enabled = new ConsoleAiProperties();
+        enabled.setEnabled(true);
         enabled.getDiagnosis().setRankingEnabled(true);
         ObjectProvider<ConsoleAiProperties> propertiesProvider = providerOf(enabled);
         ObjectProvider<ConsoleAiClients> aiClientsProvider = providerOf(null);
@@ -87,17 +116,22 @@ class ConsoleAiDiagnosisConfigurationTest {
 
         DiagnosisRankingPort port = configuration.diagnosisRankingPort(
                 propertiesProvider, aiClientsProvider, chatClientProvider, objectMapperProvider);
-        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(propertiesProvider, clockProvider);
+        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(
+                propertiesProvider,
+                providerOf(new ConsoleAiAuthorizationService(enabled)),
+                providerOf(null),
+                clockProvider);
 
         assertThat(port).isInstanceOf(DisabledDiagnosisRankingAdapter.class);
         assertThat(gate).isInstanceOf(ControlledDiagnosisOutboundGate.class);
     }
 
     @Test
-    @DisplayName("开启排序开关且主模型客户端就绪时装配受控 SpringAiDiagnosisRankingAdapter 与受控门控")
+    @DisplayName("开启全局 AI 与排序开关且主模型客户端就绪时装配受控 SpringAiDiagnosisRankingAdapter 与受控门控")
     void shouldAssembleControlledAdapterAndGateWhenRankingEnabledAndChatClientAvailable() throws Exception {
         ConsoleAiDiagnosisConfiguration configuration = new ConsoleAiDiagnosisConfiguration();
         ConsoleAiProperties enabled = new ConsoleAiProperties();
+        enabled.setEnabled(true);
         enabled.getDiagnosis().setRankingEnabled(true);
         ChatClient chatClient = mock(ChatClient.class);
         ConsoleAiClients.ProviderClient primary = new ConsoleAiClients.ProviderClient("anthropic", chatClient);
@@ -111,7 +145,11 @@ class ConsoleAiDiagnosisConfigurationTest {
 
         DiagnosisRankingPort port = configuration.diagnosisRankingPort(
                 propertiesProvider, aiClientsProvider, chatClientProvider, objectMapperProvider);
-        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(propertiesProvider, clockProvider);
+        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(
+                propertiesProvider,
+                providerOf(new ConsoleAiAuthorizationService(enabled)),
+                providerOf(null),
+                clockProvider);
 
         try {
             assertThat(port).isInstanceOf(SpringAiDiagnosisRankingAdapter.class);
@@ -149,7 +187,8 @@ class ConsoleAiDiagnosisConfigurationTest {
         DiagnosisAuthorizationPort authPort = configuration.diagnosisAuthorizationPort(queryProvider);
         DiagnosisFactCollector collector =
                 configuration.diagnosisFactCollector(queryProvider, clusterProvider, clockProvider);
-        DiagnosisOutboundGate outboundGate = configuration.diagnosisOutboundGate(propertiesProvider, clockProvider);
+        DiagnosisOutboundGate outboundGate = configuration.diagnosisOutboundGate(
+                propertiesProvider, providerOf(null), providerOf(null), clockProvider);
         DiagnosisRankingPort rankingPort = configuration.diagnosisRankingPort(
                 propertiesProvider, aiClientsProvider, chatClientProvider, objectMapperProvider);
         ConsoleAiDiagnosisConfiguration.DiagnosisKernelComponents kernel = configuration.diagnosisKernelComponents(

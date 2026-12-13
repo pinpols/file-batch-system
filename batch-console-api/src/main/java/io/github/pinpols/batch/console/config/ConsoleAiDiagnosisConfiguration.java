@@ -2,6 +2,7 @@ package io.github.pinpols.batch.console.config;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Optional;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
@@ -11,6 +12,7 @@ import org.springframework.context.annotation.Configuration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisMetrics;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ControlledDiagnosisOutboundGate;
@@ -31,8 +33,10 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DefaultDiagno
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisProjectionBuilder;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
+import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.ConsoleAiCostService;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.micrometer.core.instrument.MeterRegistry;
 
 /**
@@ -61,7 +65,9 @@ public class ConsoleAiDiagnosisConfiguration {
             ObjectProvider<ChatClient> chatClientProvider,
             ObjectProvider<ObjectMapper> objectMapperProvider) {
         ConsoleAiProperties properties = propertiesProvider.getIfAvailable();
-        if (properties == null || !properties.getDiagnosis().isRankingEnabled()) {
+        if (properties == null
+                || !properties.isEnabled()
+                || !properties.getDiagnosis().isRankingEnabled()) {
             return new DisabledDiagnosisRankingAdapter();
         }
         ChatClient chatClient = resolveRankingChatClient(aiClientsProvider, chatClientProvider);
@@ -70,7 +76,8 @@ public class ConsoleAiDiagnosisConfiguration {
         }
         ObjectMapper objectMapper = objectMapperProvider.getIfAvailable(ObjectMapper::new);
         Duration rankingTimeout = properties.getDiagnosis().getRankingTimeout();
-        return new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, rankingTimeout);
+        int maxConcurrent = properties.getDiagnosis().getMaxConcurrentRankings();
+        return new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, rankingTimeout, maxConcurrent);
     }
 
     @Bean
@@ -105,13 +112,35 @@ public class ConsoleAiDiagnosisConfiguration {
     @Bean
     @ConditionalOnMissingBean(DiagnosisOutboundGate.class)
     public DiagnosisOutboundGate diagnosisOutboundGate(
-            ObjectProvider<ConsoleAiProperties> propertiesProvider, ObjectProvider<Clock> clockProvider) {
+            ObjectProvider<ConsoleAiProperties> propertiesProvider,
+            ObjectProvider<ConsoleAiAuthorizationService> authorizationServiceProvider,
+            ObjectProvider<ConsoleAiCostService> costServiceProvider,
+            ObjectProvider<Clock> clockProvider) {
         ConsoleAiProperties properties = propertiesProvider.getIfAvailable();
-        if (properties == null || !properties.getDiagnosis().isRankingEnabled()) {
+        if (properties == null
+                || !properties.isEnabled()
+                || !properties.getDiagnosis().isRankingEnabled()) {
             return new FailClosedDiagnosisOutboundGate();
         }
         Clock clock = clockProvider.getIfAvailable(Clock::systemUTC);
-        return new ControlledDiagnosisOutboundGate(properties.getDiagnosis(), clock);
+        ConsoleAiAuthorizationService authorizationService = authorizationServiceProvider.getIfAvailable();
+        ConsoleAiCostService costService = costServiceProvider.getIfAvailable();
+        ControlledDiagnosisOutboundGate.BudgetGuard budgetGuard = createBudgetGuard(costService);
+        return new ControlledDiagnosisOutboundGate(properties, authorizationService, budgetGuard, clock);
+    }
+
+    private static ControlledDiagnosisOutboundGate.BudgetGuard createBudgetGuard(ConsoleAiCostService costService) {
+        if (costService == null) {
+            return ControlledDiagnosisOutboundGate.BudgetGuard.ALLOW_ALL;
+        }
+        return tenantId -> {
+            try {
+                ConsoleAiCostService.Reservation reservation = costService.reserve(tenantId, "diagnosis-ranking", "");
+                return Optional.of(() -> costService.release(reservation));
+            } catch (BizException ex) {
+                return Optional.empty();
+            }
+        };
     }
 
     private static ChatClient resolveRankingChatClient(

@@ -174,7 +174,7 @@ data:
   # ── Redis（用于 ShedLock / 配置缓存 / 实时 SSE Pub-Sub）─────────────────
   BATCH_REDIS_HOST: {{ .Values.redis.host | quote }}
   BATCH_REDIS_PORT: {{ .Values.redis.port | quote }}
-  BATCH_REDIS_EVICTION_CHECK_ENABLED: {{ .Values.redis.evictionCheckEnabled | default true | quote }}
+  BATCH_REDIS_EVICTION_CHECK_ENABLED: {{ dig "evictionCheckEnabled" true (.Values.redis | default dict) | quote }}
   BATCH_SHEDLOCK_PROVIDER: {{ (.Values.shedlock).provider | default "redis" | quote }}
 
   # ── 各模块 server.port 显式注入（Spring Boot 4 对 ${VAR:default} fallback
@@ -200,8 +200,8 @@ data:
   BATCH_S3_ENDPOINT: {{ .Values.objectStorage.endpoint | quote }}
   BATCH_S3_BUCKET: {{ .Values.objectStorage.bucket | quote }}
   BATCH_S3_REGION: {{ .Values.objectStorage.region | default "" | quote }}
-  BATCH_S3_AUTO_CREATE_BUCKET: {{ .Values.objectStorage.autoCreateBucket | default true | quote }}
-  BATCH_S3_PATH_STYLE_ENABLED: {{ .Values.objectStorage.pathStyleEnabled | default true | quote }}
+  BATCH_S3_AUTO_CREATE_BUCKET: {{ dig "autoCreateBucket" true (.Values.objectStorage | default dict) | quote }}
+  BATCH_S3_PATH_STYLE_ENABLED: {{ dig "pathStyleEnabled" true (.Values.objectStorage | default dict) | quote }}
   BATCH_S3_REQUEST_CHECKSUM_CALCULATION: {{ .Values.objectStorage.requestChecksumCalculation | default "WHEN_REQUIRED" | quote }}
   BATCH_S3_RESPONSE_CHECKSUM_VALIDATION: {{ .Values.objectStorage.responseChecksumValidation | default "WHEN_REQUIRED" | quote }}
   BATCH_S3_CONNECT_TIMEOUT_MS: {{ .Values.objectStorage.connectTimeoutMs | default 5000 | quote }}
@@ -213,7 +213,7 @@ data:
   BATCH_S3_VERIFY_PRESIGN_REACHABLE: {{ .Values.objectStorage.verifyPresignReachable | default false | quote }}
   BATCH_ALERT_AM_EMIT_ENABLED: {{ (.Values.alertmanager).enabled | default false | quote }}
   BATCH_ALERT_AM_EMIT_ENDPOINT: {{ (.Values.alertmanager).endpoint | default "" | quote }}
-  BATCH_CONSOLE_ALERTMANAGER_ENABLED: {{ ((.Values.alertmanager).console).enabled | default true | quote }}
+  BATCH_CONSOLE_ALERTMANAGER_ENABLED: {{ dig "enabled" true (((.Values.alertmanager).console) | default dict) | quote }}
   BATCH_CONSOLE_ALERTMANAGER_TENANT_ID: {{ ((.Values.alertmanager).console).tenantId | default "system" | quote }}
   BATCH_CONSOLE_ALERTMANAGER_SILENCE_ENABLED: {{ ((.Values.alertmanager).console).silenceEnabled | default false | quote }}
   BATCH_CONSOLE_ALERTMANAGER_API_BASE_URL: {{ ((.Values.alertmanager).console).apiBaseUrl | default "" | quote }}
@@ -235,8 +235,8 @@ data:
   BATCH_TRIGGER_CONSUMER_CONCURRENCY: {{ .Values.orchestrator.triggerConsumer.concurrency | default 6 | quote }}
   # P1-8 (pre-launch audit 2026-05-18)：console 主/从库池暴露,默认 16+16 应对 2 replicas * 64 共 128 上限。
   {{- $consoleReadReplica := .Values.consoleApi.readReplica | default dict }}
-  BATCH_CONSOLE_READ_REPLICA_ENABLED: {{ $consoleReadReplica.enabled | default true | quote }}
-  BATCH_CONSOLE_REPLICA_QUARANTINE_ON_NO_STREAMING_REPLICAS: {{ $consoleReadReplica.quarantineOnNoStreamingReplicas | default true | quote }}
+  BATCH_CONSOLE_READ_REPLICA_ENABLED: {{ dig "enabled" true $consoleReadReplica | quote }}
+  BATCH_CONSOLE_REPLICA_QUARANTINE_ON_NO_STREAMING_REPLICAS: {{ dig "quarantineOnNoStreamingReplicas" true $consoleReadReplica | quote }}
   BATCH_CONSOLE_PRIMARY_URL: {{ $consoleReadReplica.primaryUrl | default .Values.postgresql.platform.url | quote }}
   BATCH_CONSOLE_PRIMARY_USER: {{ $consoleReadReplica.primaryUsername | default .Values.postgresql.platform.username | quote }}
   BATCH_CONSOLE_REPLICA_URL: {{ $consoleReadReplica.replicaUrl | default .Values.postgresql.platform.url | quote }}
@@ -244,7 +244,7 @@ data:
   BATCH_CONSOLE_PRIMARY_POOL: {{ .Values.consoleApi.primaryPool | default 16 | quote }}
   BATCH_CONSOLE_REPLICA_POOL: {{ .Values.consoleApi.replicaPool | default 16 | quote }}
   # 2026-05-18 console 登录加密总开关 / 严格模式(对应 ConsoleSecurityProperties.LoginEncryption)。
-  BATCH_CONSOLE_SECURITY_LOGIN_ENCRYPTION_ENABLED: {{ (.Values.security.loginEncryption).enabled | default "true" | quote }}
+  BATCH_CONSOLE_SECURITY_LOGIN_ENCRYPTION_ENABLED: {{ dig "enabled" true ((.Values.security).loginEncryption | default dict) | quote }}
   BATCH_CONSOLE_SECURITY_LOGIN_ENCRYPTION_REQUIRED: {{ (.Values.security.loginEncryption).required | default "false" | quote }}
   BATCH_CONSOLE_SECURITY_RATE_LIMIT_EXPENSIVE_OP_USER_LIMIT_PER_MINUTE: {{ (((.Values.consoleApi).security).rateLimit).expensiveOpUserLimitPerMinute | default 10 | quote }}
   BATCH_CONSOLE_SECURITY_RATE_LIMIT_FILE_OP_USER_LIMIT_PER_MINUTE: {{ (((.Values.consoleApi).security).rateLimit).fileOpUserLimitPerMinute | default 60 | quote }}

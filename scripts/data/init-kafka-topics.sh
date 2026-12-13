@@ -145,6 +145,20 @@ resolve_retention_ms() {
   esac
 }
 
+kafka_command_config="${KAFKA_COMMAND_CONFIG:-${BATCH_KAFKA_COMMAND_CONFIG:-}}"
+kafka_wait_timeout_seconds="${KAFKA_WAIT_TIMEOUT_SECONDS:-120}"
+kafka_wait_interval_seconds="${KAFKA_WAIT_INTERVAL_SECONDS:-2}"
+
+run_kafka_cli() {
+  cli_bin="$1"
+  shift
+  if [ -n "${kafka_command_config}" ]; then
+    "${cli_bin}" --bootstrap-server "${bootstrap_server}" --command-config "${kafka_command_config}" "$@"
+  else
+    "${cli_bin}" --bootstrap-server "${bootstrap_server}" "$@"
+  fi
+}
+
 apply_topic_config() {
   topic="$1"
   key="$2"
@@ -154,17 +168,27 @@ apply_topic_config() {
     echo "kafka-configs.sh not found: set KAFKA_BIN_DIR or KAFKA_CONFIGS_BIN before applying ${key}" >&2
     exit 2
   fi
-  "${kafka_configs_bin}" \
-    --bootstrap-server "${bootstrap_server}" \
+  run_kafka_cli "${kafka_configs_bin}" \
     --entity-type topics \
     --entity-name "${topic}" \
     --alter \
     --add-config "${key}=${value}" >/dev/null
 }
 
-echo "Waiting for Kafka at ${bootstrap_server} ..."
-until "${kafka_topics_bin}" --bootstrap-server "${bootstrap_server}" --list >/dev/null 2>&1; do
-  sleep 2
+echo "Waiting for Kafka at ${bootstrap_server} (timeout=${kafka_wait_timeout_seconds}s) ..."
+wait_elapsed=0
+last_probe_err=""
+while true; do
+  if last_probe_err="$(run_kafka_cli "${kafka_topics_bin}" --list 2>&1 >/dev/null)"; then
+    break
+  fi
+  if [ "${wait_elapsed}" -ge "${kafka_wait_timeout_seconds}" ]; then
+    sanitized_err="$(printf '%s' "${last_probe_err}" | tr '\n' ' ' | sed -E 's/(password|secret|token|key)[[:space:]]*=[[:space:]]*[^[:space:];,]+/\1=***REDACTED***/gi' | cut -c 1-240)"
+    echo "ERROR: Kafka readiness timed out after ${kafka_wait_timeout_seconds}s at ${bootstrap_server}: ${sanitized_err}" >&2
+    exit 1
+  fi
+  sleep "${kafka_wait_interval_seconds}"
+  wait_elapsed=$((wait_elapsed + kafka_wait_interval_seconds))
 done
 
 resolve_broker_count() {
@@ -182,7 +206,7 @@ resolve_broker_count() {
   if ! command -v "${broker_api_bin}" >/dev/null 2>&1; then
     return 1
   fi
-  count="$("${broker_api_bin}" --bootstrap-server "${bootstrap_server}" 2>/dev/null \
+  count="$(run_kafka_cli "${broker_api_bin}" 2>/dev/null \
     | awk '/\(id: [0-9]+/ { count++ } END { print count + 0 }')"
   # 0 表示 CLI 没有输出可识别的 broker 行（权限、版本或输出格式差异），按“无法确认”处理，不据此判定 RF 超限。
   if [ -z "${count}" ] || [ "${count}" -eq 0 ]; then
@@ -238,8 +262,7 @@ validate_replication_topology
 
 topic_partitions() {
   topic="$1"
-  "${kafka_topics_bin}" \
-    --bootstrap-server "${bootstrap_server}" \
+  run_kafka_cli "${kafka_topics_bin}" \
     --describe \
     --topic "${topic}" 2>/dev/null \
     | awk -F'PartitionCount: ' '
@@ -260,8 +283,7 @@ ensure_topic() {
   if [ -z "${current}" ]; then
     # min.insync.replicas 为空则不下发该 --config（dev 行为不变）。
     if [ -n "${min_insync_replicas}" ]; then
-      "${kafka_topics_bin}" \
-        --bootstrap-server "${bootstrap_server}" \
+      run_kafka_cli "${kafka_topics_bin}" \
         --create \
         --if-not-exists \
         --topic "${topic}" \
@@ -269,8 +291,7 @@ ensure_topic() {
         --replication-factor "${replication_factor}" \
         --config "min.insync.replicas=${min_insync_replicas}"
     else
-      "${kafka_topics_bin}" \
-        --bootstrap-server "${bootstrap_server}" \
+      run_kafka_cli "${kafka_topics_bin}" \
         --create \
         --if-not-exists \
         --topic "${topic}" \
@@ -281,8 +302,7 @@ ensure_topic() {
   fi
   if [ "${current}" -lt "${partitions}" ]; then
     echo "Increasing ${topic} partitions ${current} -> ${partitions}"
-    "${kafka_topics_bin}" \
-      --bootstrap-server "${bootstrap_server}" \
+    run_kafka_cli "${kafka_topics_bin}" \
       --alter \
       --topic "${topic}" \
       --partitions "${partitions}"

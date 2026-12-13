@@ -7,6 +7,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 
 @DisplayName("受控诊断排序外发门控测试: 开关关闭、并发限流、幂等释放与熔断冷却恢复")
 class ControlledDiagnosisOutboundGateTest {
@@ -134,6 +137,53 @@ class ControlledDiagnosisOutboundGateTest {
         DiagnosisOutboundGate.OutboundGateDecision reopened = gate.acquire(sampleRequest());
         assertThat(reopened.permitted()).isFalse();
         assertThat(reopened.reasonCode()).isEqualTo(ControlledDiagnosisOutboundGate.REASON_CIRCUIT_OPEN);
+    }
+
+    @Test
+    @DisplayName("全局 AI 关闭、无 AI_ASSISTANT_USE 授权或租户预算不足时门控一律拒绝且不泄漏并发槽位")
+    void shouldEnforceGlobalAiSwitchAuthorizationAndBudgetGuard() {
+        ConsoleAiProperties disabledGlobal = new ConsoleAiProperties();
+        disabledGlobal.setEnabled(false);
+        disabledGlobal.getDiagnosis().setRankingEnabled(true);
+        ControlledDiagnosisOutboundGate disabledGate = new ControlledDiagnosisOutboundGate(
+                disabledGlobal,
+                new ConsoleAiAuthorizationService(disabledGlobal),
+                ControlledDiagnosisOutboundGate.BudgetGuard.ALLOW_ALL,
+                Clock.fixed(BASE_TIME, ZoneOffset.UTC));
+        assertThat(disabledGate.acquire(sampleRequest()).reasonCode())
+                .isEqualTo(ControlledDiagnosisOutboundGate.REASON_AI_DISABLED);
+
+        ConsoleAiProperties enabledAi = new ConsoleAiProperties();
+        enabledAi.setEnabled(true);
+        enabledAi.setAllowedAuthorities(List.of("ROLE_ADMIN"));
+        enabledAi.getDiagnosis().setRankingEnabled(true);
+        enabledAi.getDiagnosis().setMaxConcurrentRankings(1);
+        ControlledDiagnosisOutboundGate roleGate = new ControlledDiagnosisOutboundGate(
+                enabledAi,
+                new ConsoleAiAuthorizationService(enabledAi),
+                ControlledDiagnosisOutboundGate.BudgetGuard.ALLOW_ALL,
+                Clock.fixed(BASE_TIME, ZoneOffset.UTC));
+        DiagnosisRequest nonAiUserRequest = new DiagnosisRequest(
+                "tenant-a",
+                "user-basic",
+                Set.of("ROLE_TENANT_USER"),
+                DiagnosisScenario.JOB_STUCK,
+                DiagnosisTargetType.JOB_INSTANCE,
+                1001L,
+                BASE_TIME);
+        assertThat(roleGate.acquire(nonAiUserRequest).reasonCode())
+                .isEqualTo(ControlledDiagnosisOutboundGate.REASON_AI_ACCESS_DENIED);
+
+        ControlledDiagnosisOutboundGate budgetGate = new ControlledDiagnosisOutboundGate(
+                enabledAi,
+                new ConsoleAiAuthorizationService(enabledAi),
+                tenantId -> Optional.empty(),
+                Clock.fixed(BASE_TIME, ZoneOffset.UTC));
+        assertThat(budgetGate.acquire(sampleRequest()).reasonCode())
+                .isEqualTo(ControlledDiagnosisOutboundGate.REASON_BUDGET_EXCEEDED);
+        // 预算拒绝后再次尝试仍由预算拦截而非误报并发饱和
+        assertThat(budgetGate.acquire(sampleRequest()).reasonCode())
+                .isEqualTo(ControlledDiagnosisOutboundGate.REASON_BUDGET_EXCEEDED);
     }
 
     private static ConsoleAiProperties.Diagnosis enabledDiagnosis(
