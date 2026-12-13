@@ -144,6 +144,22 @@ class ConsoleAiAuthorizationServiceTest {
     }
 
     @Test
+    @DisplayName("已认证主体无任何权限且不在用户白名单时返回空权限集并拒绝访问")
+    void shouldRejectAuthenticatedUserWithEmptyAuthorities_whenNotInUserAllowlist() {
+        ConsoleAiProperties properties = new ConsoleAiProperties();
+        properties.setEnabled(true);
+        properties.setAllowedUsers(List.of("admin"));
+        properties.setAllowedAuthorities(List.of("ROLE_ADMIN"));
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken("guest", null, List.of()));
+
+        ConsoleAiAuthorizationService service = new ConsoleAiAuthorizationService(properties);
+        assertThatThrownBy(service::assertAllowed)
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+    }
+
+    @Test
     @DisplayName("图片上传角色白名单:运维角色放行，只读角色拒绝")
     void assertImageUploadAllowed_checksRoleWhitelist() {
         ConsoleAiProperties properties = new ConsoleAiProperties();
@@ -181,5 +197,28 @@ class ConsoleAiAuthorizationServiceTest {
                 .setAuthentication(new UsernamePasswordAuthenticationToken(
                         "viewer", null, List.of(new SimpleGrantedAuthority("ROLE_VIEWER"))));
         assertThat(service.isImageUploadAllowed()).isTrue();
+    }
+
+    @Test
+    @DisplayName("空白主体或未认证令牌即使携带高权限角色也必须 fail-closed 拒绝")
+    void shouldRejectBlankPrincipalAndUnauthenticatedToken_whenEvaluatingAccess() {
+        ConsoleAiAuthorizationService service = newService(List.of("admin"), List.of("ROLE_ADMIN"));
+
+        UsernamePasswordAuthenticationToken blankPrincipalToken =
+                new UsernamePasswordAuthenticationToken("   ", null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
+        SecurityContextHolder.getContext().setAuthentication(blankPrincipalToken);
+        assertThatThrownBy(service::assertAllowed)
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+        assertThat(service.isImageUploadAllowed()).isFalse();
+        assertThat(service.resolveCapabilities("   ", Set.of("ROLE_ADMIN"))).isEmpty();
+
+        UsernamePasswordAuthenticationToken unauthenticatedToken =
+                UsernamePasswordAuthenticationToken.unauthenticated("admin", null);
+        SecurityContextHolder.getContext().setAuthentication(unauthenticatedToken);
+        assertThatThrownBy(service::assertAllowed)
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+        assertThat(service.isImageUploadAllowed()).isFalse();
     }
 }

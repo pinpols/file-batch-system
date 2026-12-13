@@ -33,10 +33,7 @@ public class ConsoleAiAuthorizationService implements ConsoleCapabilityProvider 
     /** 未配置在白名单则抛出 FORBIDDEN。 */
     public void assertAllowed() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        boolean authenticationIsMissingOrAnonymous = authentication == null
-                || !authentication.isAuthenticated()
-                || authentication instanceof AnonymousAuthenticationToken;
-        if (authenticationIsMissingOrAnonymous) {
+        if (!isAuthenticatedPrincipal(authentication)) {
             throw BizException.of(
                     ResultCode.FORBIDDEN,
                     ResultCode.FORBIDDEN.detailKey(),
@@ -65,9 +62,7 @@ public class ConsoleAiAuthorizationService implements ConsoleCapabilityProvider 
     /** 当前登录主体是否被允许自由上传图片附件（未配置图片角色白名单时沿用基础 AI 权限）。 */
     public boolean isImageUploadAllowed() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null
-                || !authentication.isAuthenticated()
-                || authentication instanceof AnonymousAuthenticationToken) {
+        if (!isAuthenticatedPrincipal(authentication)) {
             return false;
         }
         Set<String> userAuthorities = authorities(authentication.getAuthorities());
@@ -86,17 +81,35 @@ public class ConsoleAiAuthorizationService implements ConsoleCapabilityProvider 
         return properties.isEnabled() && isIdentityAllowed(username, authorities) ? Set.of(AI_ASSISTANT_USE) : Set.of();
     }
 
+    private static boolean isAuthenticatedPrincipal(Authentication authentication) {
+        return authentication != null
+                && authentication.isAuthenticated()
+                && !(authentication instanceof AnonymousAuthenticationToken)
+                && EmptyValues.hasText(authentication.getName());
+    }
+
     private boolean isIdentityAllowed(String username, Set<String> authorities) {
-        boolean allowedByUser = properties.getAllowedUsers().stream().anyMatch(user -> Objects.equals(user, username));
-        boolean allowedByAuthority = properties.getAllowedAuthorities().stream().anyMatch(authorities::contains);
+        if (EmptyValues.isBlank(username)) {
+            return false;
+        }
+        Set<String> safeAuthorities = EmptyValues.isEmpty(authorities) ? Set.of() : authorities;
+        List<String> allowedUsers = properties.getAllowedUsers();
+        boolean allowedByUser = EmptyValues.isNotEmpty(allowedUsers)
+                && allowedUsers.stream().anyMatch(user -> Objects.equals(user, username));
+        List<String> allowedAuthorities = properties.getAllowedAuthorities();
+        boolean allowedByAuthority = EmptyValues.isNotEmpty(allowedAuthorities)
+                && allowedAuthorities.stream().anyMatch(safeAuthorities::contains);
         return allowedByUser || allowedByAuthority;
     }
 
     private Set<String> authorities(Collection<? extends GrantedAuthority> grantedAuthorities) {
-        return grantedAuthorities == null
-                ? Set.of()
-                : grantedAuthorities.stream()
-                        .map(GrantedAuthority::getAuthority)
-                        .collect(Collectors.toSet());
+        if (EmptyValues.isEmpty(grantedAuthorities)) {
+            return Set.of();
+        }
+        return grantedAuthorities.stream()
+                .filter(Objects::nonNull)
+                .map(GrantedAuthority::getAuthority)
+                .filter(EmptyValues::hasText)
+                .collect(Collectors.toSet());
     }
 }

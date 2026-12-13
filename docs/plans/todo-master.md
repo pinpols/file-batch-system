@@ -81,8 +81,8 @@
 | AI-SEC-05 | P0 | 已落地（SSE 跨分片滑动窗口与取消路径已验） | 新增 `ConsoleAiStreamRedactionBuffer`（64 字符 lookbehind 窗口 + 边界保护）接入 `DefaultConsoleAiApplicationService.streamResponse`，拆分为多帧的敏感凭据绝不提前泄露，取消路径不 flush；配对前端已完成路由白名单与受控降级兜底 |
 | AI-SEC-06 | P0 | 已落地（历史读出脱敏与租户/身份校验已验） | `conversations`/`turns`/`turnByClientId` 强制当前身份与租户校验并对历史标题与正文执行兜底脱敏，关联 REV-6 |
 | AI-SEC-07 | P0 | 已落地（分享接收者重验与读出脱敏已验） | `sharedConversation` 校验当前主体 AI 使用权与租户一致性、记录拒访审计 `operatorId` 并对分享正文执行兜底脱敏，撤销与过期立即失效，关联 REV-2 |
-| AI-SEC-08 | P0 | 待验 | 异步上下文缺失时拒绝，缓存按租户、主体、权限版本和对象隔离，验证并发与撤权 |
-| AI-SEC-09 | P0 | 待验 | 附件、知识检索与向量化分别核实归属、索引范围和外发策略 |
+| AI-SEC-08 | P0 | 已落地（异步上下文 fail-closed 与并发隔离已验） | `ConsoleAiAuthorizationService` 补齐空白主体/未认证/匿名主体 fail-closed 防护；新增 `ConsoleAiAsyncContextSecurityTest` 验证异步线程缺失 `SecurityContext`、撤权与双租户并发交替执行零串租户/串角色 |
+| AI-SEC-09 | P0 | 已落地（附件归属与知识索引边界已验） | `ConsoleAiAttachmentService` 补齐跨租户/跨用户归属纵深校验（拒绝后零对象存储读写）；`ConsoleAiKnowledgeBaseTest` 补齐路径穿越/绝对路径/非 `.md` 拒绝、RAG 关闭/空查询零向量外发及仅受控 `classpath:` 索引回归 |
 | AI-SEC-10 | P0 | 已落地（Harness 诊断矩阵已验，待补全聊天通道） | 已新增 `ConsoleAiDiagnosisSecurityMatrixTest`（双租户 × `ADMIN`/`OPERATOR`/`AUDITOR`/跨租户与无权主体 + 合成 L3/L4 敏感标记零泄露 + 恶意排序拒收回归）；剩余历史普通聊天/分享通道全量矩阵留证 |
 | AI-SEC-11 | P1 | 已落地（低基数指标与零泄露约束已验） | 已落地 `ConsoleAiDiagnosisMetrics`（仅有限枚举标签 `requests`/`ranking.degradations`/`duration`，未知降级码归一 `OTHER`），严禁租户/实例/敏感文本进入指标与日志；剩余运维审计留存与删除巡检 |
 | AI-SEC-12 | P1 | 待验 | 平台核对供应商数据处理、留存、区域、出口白名单及备用路径，未批准禁止转发 |
