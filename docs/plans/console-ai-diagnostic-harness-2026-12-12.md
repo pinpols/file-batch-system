@@ -400,6 +400,21 @@ sequenceDiagram
 
 未分类字段默认拒绝。Kafka、Outbox、死信与 SDK 回调原文、完整异常栈、SQL 参数、内部拓扑和真实路径均不进入诊断模型。例如导入失败只给规则码、字段别名及授权计数，错误行留在原业务页面复核。
 
+#### 全业务域 AI 外发字段分级与白名单台账（AI-SEC-03）
+
+| 业务实体 / 表 | 涉及 AI 通道 | 允许外发字段（L1） | 折叠为代号或拦截字段（L2 / L3 / L4） | 确定性守卫位置 |
+|---|---|---|---|---|
+| `batch.job_instance` | 诊断投影 / 对象快照 / 工具 | `instance_status`、`failure_class`、`biz_date`、`run_attempt`（内部投影）、重跑布尔态 | `id`、`job_code`、`queue_code`、`trace_id`、`dedup_key`、`params_snapshot`、`result_summary`（L2 折叠为 `JOB_INST_REF` / `S-*`，L3/L4 禁止入模） | `DiagnosisProjectionBuilder`、`ConsoleAiObjectContextResolver`、`DefaultDiagnosisFactCollector` |
+| `batch.job_step_instance` | 诊断投影 | 平台标准错误分类码白名单（`TIMEOUT`、`TASK_TIMEOUT` 等 19 项） | `step_code`（折叠为 `STEP_REF`）、非白名单自定义 `error_code`（折叠为 `REDACTED_CODE`）、`error_message` 原文与异常栈 | `DiagnosisProjectionBuilder`、`DefaultDiagnosisFactCollector` |
+| `batch.job_execution_log` | 聊天对象快照 / 工具 | 仅限经 L3/L4 确定性脱敏且硬截断的最近 3 条摘要 | 凭据、Bearer/JWT、JDBC 口令、未闭合 PEM 私钥、手机号/邮箱/身份证/银行卡、`extra_json` | `ConsoleAiSensitiveDataRedactor`、`ConsoleAiObjectContextResolver`、`ConsoleAiTools` |
+| `batch.workflow_run` / `workflow_node_run` | 聊天对象快照 / 工具 | `run_status`、`biz_date`、`category`、`blockedNodeCount`、`impactedDownstreamCount` | `workflow_run_id`、`workflow_definition_id`（折叠为 `WF_RUN_REF`）、真实节点中文名与业务参数 | `ConsoleAiObjectContextResolver`、`ConsoleAiTools` |
+| `batch.dead_letter_task` | 聊天对象快照 / 工具 | `source_type`、`replay_status`、`replay_count`、`error_class`、脱敏后截断原因 | `id`、`source_id`、`trace_id`（折叠为 `DLQ_REF`）、原始载荷 | `ConsoleAiObjectContextResolver`、`ConsoleAiSensitiveDataRedactor` |
+| `batch.job_task` / `event_outbox` / `worker_registry` | 集群深度诊断（仅 `ROLE_ADMIN`） | 按状态聚合的计数（`READY`/`RUNNING`/`FAILED`/`EXPIRED_LEASE`/`OUTBOX_PENDING`/`OUTBOX_FAILED`/`onlineWorkers`） | 单条任务载荷、Outbox 事件正文、Worker 主机 IP/拓扑、非管理员视角全部标 `UNAUTHORIZED` 并在投影中省略 | `DefaultDiagnosisAuthorizationPort`、`DefaultDiagnosisFactCollector`、`DiagnosisProjectionBuilder` |
+| `batch.alert_event` | 聊天工具 | 严重度、状态、时间窗与脱敏摘要 | 通知渠道密钥/Webhook URL、客户/流水正文 | `ConsoleAiTools`、`ConsoleAiSensitiveDataRedactor` |
+| `batch.console_ai_conversation` / `console_ai_turn` / `console_ai_conversation_share` | 历史 / 续问 / 分享 | 仅放行通过 `auth_scope` 实时权限重验且脱敏后的问答正文 | `tenant_id`、`session_id`（不进提示头）、`resource_id`（仅服务端二次复核）、`ADMIN` 及历史未标记 `auth_scope=NULL` 轮次对非管理员 fail-closed | `DefaultConsoleAiApplicationService`、`V400__console_ai_turn_auth_scope.sql` |
+| `batch.console_ai_attachment` | 图片输入 | 经归一化重写且通过租户+属主纵深校验的图片字节 | 跨租户/跨用户附件、原始 EXIF 元数据、批次业务文件桶（物理隔离） | `ConsoleAiAttachmentService`、`ConsoleAiImageNormalizer` |
+| `batch.file_record` / `batch.process_staging` / `batch.file_error_record` | 禁止直接入模 | 仅在聚合统计/规则码层引用，禁止原始文件行与暂存业务明细入模 | 全部 L3 业务行明细、客户/账号/金额/流水 | 架构边界守护 + `ConsoleAiTools` 白名单 |
+
 **安全验收**：至少两个租户，各准备授权和未授权对象，覆盖管理员、审计员、仅 AI 白名单、业务只读及无 AI 权限主体。用合成标记区分租户、对象和字段，逐层检查查询范围、聊天与向量化出站请求、SSE、历史、分享、缓存、审计与导出。覆盖切租户、降权、异步上下文丢失、并发请求及分享失效。跨租户读取、同租户越权、未授权对象展示、敏感字段外发、机密入模、越权历史读取、越权分享读取、流式提前泄露、拒绝后模型调用和 AI 业务写入均须为零。保存覆盖分母、缺测项和脱敏证据。此矩阵独立于 §5 的 60 条规划样本，不能用其中 8 条负例替代。
 
 ### 4.6 故障隔离与独立出数（P0）
