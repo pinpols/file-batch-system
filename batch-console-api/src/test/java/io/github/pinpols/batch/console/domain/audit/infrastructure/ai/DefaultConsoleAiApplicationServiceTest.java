@@ -87,6 +87,7 @@ import io.github.pinpols.batch.console.support.ratelimit.SlidingWindowRateLimite
 import io.github.pinpols.batch.console.support.web.ConsoleRequestMetadata;
 import io.github.pinpols.batch.console.support.web.ConsoleRequestMetadataResolver;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import reactor.core.publisher.Flux;
@@ -473,6 +474,10 @@ class DefaultConsoleAiApplicationServiceTest {
         assertThat(tokenCount("prompt")).isEqualTo(120.0);
         assertThat(tokenCount("completion")).isEqualTo(45.0);
         assertThat(decisionCount("approved")).isEqualTo(1.0);
+        assertThat(budgetCalibrationCount(ConsoleAiMetrics.BUDGET_PROMPT_DEVIATION_METRIC))
+                .isEqualTo(1);
+        assertThat(budgetCalibrationCount(ConsoleAiMetrics.BUDGET_PROMPT_RATIO_METRIC))
+                .isEqualTo(1);
 
         ArgumentCaptor<AiAuditCommand> captor = ArgumentCaptor.forClass(AiAuditCommand.class);
         verify(auditService).record(captor.capture());
@@ -624,6 +629,10 @@ class DefaultConsoleAiApplicationServiceTest {
         assertThat(response.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
         // EmptyUsage 的 token 计数为 0,不触发指标自增(仅 >0 才 increment)
         assertThat(tokenCount("prompt")).isZero();
+        assertThat(budgetCalibrationCount(ConsoleAiMetrics.BUDGET_PROMPT_DEVIATION_METRIC))
+                .isZero();
+        assertThat(budgetCalibrationCount(ConsoleAiMetrics.BUDGET_PROMPT_RATIO_METRIC))
+                .isZero();
         ArgumentCaptor<AiAuditCommand> captor = ArgumentCaptor.forClass(AiAuditCommand.class);
         verify(auditService).record(captor.capture());
         assertThat(captor.getValue().promptTokens()).isZero();
@@ -1391,5 +1400,10 @@ class DefaultConsoleAiApplicationServiceTest {
                 .tag("decision", decision)
                 .counter();
         return counter == null ? 0.0 : counter.count();
+    }
+
+    private long budgetCalibrationCount(String metricName) {
+        DistributionSummary summary = meterRegistry.find(metricName).summary();
+        return summary == null ? 0L : summary.count();
     }
 }

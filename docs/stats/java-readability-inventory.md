@@ -7,7 +7,7 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3219 |
+| 生产 Java 源文件 | 3220 |
 | CGLIB 自注入类 | 0 |
 | `Map<String, Object>` 出现次数 | 2262 |
 | 含 Map 的源文件 | 426 |
@@ -34,7 +34,7 @@
 | 模块 | 生产 Java 文件 |
 |---|---:|
 | `batch-common` | 373 |
-| `batch-console-api` | 1340 |
+| `batch-console-api` | 1341 |
 | `batch-orchestrator` | 802 |
 | `batch-trigger` | 135 |
 | `batch-worker` | 464 |
@@ -50,7 +50,7 @@
 
 | 文件 | 行数 |
 |---|---:|
-| `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1685 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationService.java` | 1701 |
 | `batch-worker/import/src/main/java/io/github/pinpols/batch/worker/imports/runtime/ImportIngressScanner.java` | 1643 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/infrastructure/excel/ConfigPackageSheetSpecs.java` | 1497 |
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/governance/DefaultCompensationService.java` | 1307 |

@@ -168,6 +168,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
     private final SlidingWindowRateLimiter rateLimiter;
     private final BatchDateTimeSupport dateTimeSupport;
     private final ConsoleAiMetrics aiMetrics;
+    private final ConsoleAiTurnBudgetTelemetry turnBudgetTelemetry = new ConsoleAiTurnBudgetTelemetry();
     private final MessageSource messageSource;
     private final ConsoleAiSkillRouter skillRouter = new ConsoleAiSkillRouter();
 
@@ -481,6 +482,8 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                 .snippets(prepared.snippets())
                 .persistedTurn(persistedTurn)
                 .diagnosis(prepared.diagnosis())
+                .promptPayload(prepared.promptPayload())
+                .systemPrompt(prepared.systemPrompt())
                 .build();
         return completeApprovedChat(execution);
     }
@@ -855,6 +858,10 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             cost = costService.settleReserved(execution.reservation());
         }
         aiMetrics.recordTokens(promptTokens, completionTokens);
+        // promptPayload 已包含历史、页面上下文和知识片段；历史入参留空避免重复估算。
+        ConsoleAiTurnBudgetTelemetry.Estimate budgetEstimate =
+                turnBudgetTelemetry.estimate(execution.systemPrompt(), execution.promptPayload(), List.of());
+        aiMetrics.recordBudgetCalibration(turnBudgetTelemetry.compare(budgetEstimate, promptTokens, completionTokens));
         aiMetrics.recordDecision(ConsoleAiMetrics.DECISION_APPROVED);
 
         String answer = extractContent(execution.chatResponse());
@@ -1162,7 +1169,16 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             ConsoleAiCostService.Reservation reservation,
             List<ConsoleAiKnowledgeBase.Snippet> snippets,
             ConsoleAiConversationService.StartedTurn persistedTurn,
-            AiDiagnosisSummaryResponse diagnosis) {}
+            AiDiagnosisSummaryResponse diagnosis,
+            String promptPayload,
+            String systemPrompt) {
+
+        @Override
+        public String toString() {
+            // 提示词、上下文和模型输出可能含业务数据，不在诊断信息中展开。
+            return "ApprovedChatExecution[redacted]";
+        }
+    }
 
     private String extractContent(ChatResponse chatResponse) {
         return Optional.ofNullable(chatResponse)
