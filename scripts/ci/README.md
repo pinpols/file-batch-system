@@ -758,10 +758,12 @@ Full 和 Staging Gate 的 `java-governance` job 单独执行这些测试；业�
 python3 scripts/ci/check-java-governance-test-coverage.py
 python3 scripts/ci/check-java-governance-test-coverage.py --print-modules
 python3 scripts/ci/check-java-governance-test-coverage.py --verify-reports
+python3 scripts/ci/check-java-governance-test-coverage.py --verify-reports --exclude-module batch-e2e-tests
 ```
 
 报告校验必须在 Maven 执行后运行，任一源码类没有对应 `TEST-<FQCN>.xml` 就失败。
-实际执行统一使用 `bash scripts/ci/run-java-governance-tests.sh`，从同一源码清单生成 Maven `-pl` 参数。本地 pre-push 和三个在线 workflow 共用入口。本地 pre-push 复用 Maven 缓存 worktree 时使用带 PID 的锁目录；上次推送被中断留下的空锁或死 PID 锁会在下一次获取时自动清理，不会永久退化为冷构建。本地 Java 治理测试默认排除 `batch-e2e-tests`（E2E/容器模块）；PR、Full、Staging 的在线门禁仍使用完整模块清单。新增治理测试或模块时随源码发现，无需同步模块列表。pre-commit 只运行源码清单检查，
+`--exclude-module` 用于让报告校验与实际执行的 Maven 模块范围保持一致，避免把本地未构建的模块误判为漏跑。
+实际执行统一使用 `bash scripts/ci/run-java-governance-tests.sh`，从同一源码清单生成 Maven `-pl` 参数。本地 pre-push 和三个在线 workflow 共用入口。本地 pre-push 复用 Maven 缓存 worktree 时使用带 PID 的锁目录；上次推送被中断留下的空锁或死 PID 锁会在下一次获取时自动清理，不会永久退化为冷构建。本地 Java 治理测试默认排除 `batch-e2e-tests`（E2E/容器模块），报告校验使用同一排除范围；PR、Full、Staging 的在线门禁仍使用完整模块清单。新增治理测试或模块时随源码发现，无需同步模块列表。pre-commit 只运行源码清单检查，
 避免每次提交承担 Maven 构建成本。
 
 ## `install-upstream-modules.sh`
