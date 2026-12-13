@@ -115,7 +115,7 @@
 
 | 项 | 现状 | 行动 |
 |---|---|---|
-| BE LICENSE | Apache 2.0 short notice + 2026 Dengchao | ✅ 已对齐 |
+| BE LICENSE | Apache 2.0 short notice + 2026 pinpols | ✅ 已对齐 |
 | FE LICENSE(2026-05-23 同 PR 补) | 与 BE 完全一致 Apache 2.0 + `package.json` 加 `"license": "Apache-2.0"` | ✅ 已对齐 |
 | 实际依赖 license 审计 | BE 无 GPL/AGPL/SSPL/ELv2/BUSL 主代码依赖;MinIO AGPL 但只跑 binary,合规 | ✅ 干净 |
 | BOM 暴露但禁用清单 | ES/Hazelcast/Mongo/Oracle 等 | 持续观察 PR 引入 |

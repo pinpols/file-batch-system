@@ -25,7 +25,7 @@ $sshArgs = @(
   '-R','26379:localhost:16379',   # redis
   '-R','29092:localhost:19092',   # kafka
   '-R','29000:localhost:19000',   # minio
-  'dengchao@192.168.1.15'
+  'tunnel-user@192.168.1.15'
 )
 Start-Process ssh -ArgumentList $sshArgs -NoNewWindow -PassThru `
   -RedirectStandardError "$env:USERPROFILE\logs\ssh-tunnel-15.err.log"
@@ -59,7 +59,7 @@ ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\id_ed25519 -N '""'
 ```
 Accepted key ED25519 SHA256:...
 debug3: send packet: type 60                  ← server 让 client 签名
-Postponed publickey for dengchao...
+Postponed publickey for tunnel-user...
 Connection reset by authenticating user      ← client 主动断
 ```
 
@@ -114,7 +114,7 @@ sudo log show --predicate 'process == "sshd"' --last 10m --info
 ```bash
 sudo /usr/sbin/sshd -ddd -e -p 22222 2>/tmp/sshd-debug.log
 # 客户端从另一台连一次:
-#   ssh -p 22222 dengchao@192.168.1.15 'echo OK'
+#   ssh -p 22222 tunnel-user@192.168.1.15 'echo OK'
 # 然后:
 cat /tmp/sshd-debug.log
 ```
@@ -123,7 +123,7 @@ cat /tmp/sshd-debug.log
 
 ### 问题 3:GatewayPorts 默认 no,反向口只绑 127.0.0.1
 
-`ssh -R 28090:localhost:18090 dengchao@.15` 在 .15 上 listen,**默认只绑 .15 的 `127.0.0.1`** —— `.15` 自己 `curl localhost:28090` 通,LAN 其它机器 `curl 192.168.1.15:28090` **不通**。
+`ssh -R 28090:localhost:18090 tunnel-user@.15` 在 .15 上 listen,**默认只绑 .15 的 `127.0.0.1`** —— `.15` 自己 `curl localhost:28090` 通,LAN 其它机器 `curl 192.168.1.15:28090` **不通**。
 
 **只让 .15 本机用**:默认配置即可,无需改。
 
