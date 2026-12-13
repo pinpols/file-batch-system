@@ -9,7 +9,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.Diagnosis
  */
 public interface ConsoleAiDiagnosisOrchestrator {
 
-    /** 仅计算授权事实卡、确定性规则发现与本地知识匹配；保证零模型调用。 */
+    /** 仅计算授权事实卡、确定性规则发现与本地知识匹配；保证零模型调用，且实现不得经由排序方法。 */
     DiagnosisOutcome diagnoseFacts(DiagnosisRequest request);
 
     /** 在事实卡基础上按需执行候选检查项排序；未开启、单候选、拒绝或校验失败时安全回退模板。 */
