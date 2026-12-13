@@ -98,7 +98,7 @@
 
 | 批次 | 优先级 | 当前状态 | 下一步及退出条件 |
 |---|---|---|---|
-| AI-H01 | P0 | 已落地（待真实环境联测） | 已落地 `DefaultDiagnosisAuthorizationPort`（ADMIN/AUDITOR 深度诊断分级）、`DefaultDiagnosisFactCollector`（缺测不填零）、`FailClosedDiagnosisOutboundGate` 与 `GET /api/console/ops/job-instances/{instanceId}/diagnosis-harness` 只读入口及单测；剩余真实双租户环境联测 |
+| AI-H01 | P0 | 已落地（待真实环境联测） | 已落地 `DefaultDiagnosisAuthorizationPort`（ADMIN/AUDITOR 深度诊断分级）、`DefaultDiagnosisFactCollector`（缺测不填零）、`FailClosedDiagnosisOutboundGate`，以及只读事实卡 `GET /api/console/ops/job-instances/{instanceId}/diagnosis-harness` 与 CSRF 保护的排序 `POST /api/console/ops/job-instances/{instanceId}/diagnosis-harness/ranking` 及单测；剩余真实双租户环境联测 |
 | AI-H02 | P0 | ✅ 已完成（#1576） | 已随 #1576 落地 `DefaultDiagnosisRuleEvaluator`、`BuiltInDiagnosisKnowledgeCatalog`（14 条）与 `test-data/ai-diagnosis/golden-cases-v1.json` 首批 46 例离线评测（51/51 + ArchUnit 4/4 PASS），并已装配至 `ConsoleAiDiagnosisConfiguration` |
 | AI-H03 | P1 | 已落地（默认关闭，待试点盲评） | 已落地 `ConsoleAiProperties.Diagnosis`（默认 `rankingEnabled=false`）、`ControlledDiagnosisOutboundGate`（并发信号量 + 连续失败熔断与冷却恢复）与 `SpringAiDiagnosisRankingAdapter`（仅传脱敏投影、硬超时、非法 JSON/异常自动回退模板），配对前端 PR #480 已接入可选「AI 辅助排序」与局部降级 |
 | AI-H04 | P1 | 待授权样本与预算 | 固定事实和知识版本盲评模板与模型排序，按取数、规则、知识匹配、模型排序追踪误判并补回归。结合并发对照、成本核对和回退演练决定是否启用 |

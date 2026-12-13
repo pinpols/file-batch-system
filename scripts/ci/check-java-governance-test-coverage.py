@@ -79,6 +79,13 @@ def main() -> int:
     parser.add_argument("--verify-reports", action="store_true")
     parser.add_argument("--reports-after-ns", type=int, default=0)
     parser.add_argument("--print-modules", action="store_true", help="输出 Maven -pl 模块选择器")
+    parser.add_argument(
+        "--exclude-module",
+        action="append",
+        default=[],
+        metavar="MODULE",
+        help="排除指定模块的治理测试（模块相对仓库根路径，可重复）",
+    )
     args = parser.parse_args()
 
     root = args.root.resolve()
@@ -87,6 +94,11 @@ def main() -> int:
     except (OSError, ValueError) as exc:
         print(f"❌ {exc}", file=sys.stderr)
         return 1
+
+    # 报告校验必须与实际执行的 Maven 模块一致：本地 pre-push 不构建 E2E 模块时，
+    # 不能要求该模块的 Surefire 报告，否则本地门禁会把未执行误判为漏跑。
+    excluded = set(args.exclude_module)
+    tests = [test for test in tests if test.module.relative_to(root).as_posix() not in excluded]
 
     if not tests:
         print("❌ 未发现 *ArchTest / *ConventionTest，治理测试路由可能已漂移。", file=sys.stderr)

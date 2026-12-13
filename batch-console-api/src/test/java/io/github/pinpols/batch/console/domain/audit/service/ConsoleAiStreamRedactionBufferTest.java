@@ -87,13 +87,13 @@ class ConsoleAiStreamRedactionBufferTest {
     @DisplayName("多行超长 PEM 私钥按任意分片切分时全程抑制正文，且保留前后安全文本")
     void shouldSuppressMultiLinePrivateKeyAcrossArbitraryChunksWithoutLeakingBody() {
         String prefix = "排查日志如下：";
-        String bodyLine1 = "SYNTHETIC_PEM_BODY_LINE_ONE_" + "AAAA".repeat(8);
-        String bodyLine2 = "SYNTHETIC_PEM_BODY_LINE_TWO_" + "BBBB".repeat(8) + "==";
-        String pemStart = String.join(" ", "-----BEGIN", "PRIVATE KEY-----");
+        String pemBegin = String.join(" ", "-----BEGIN", "PRIVATE KEY-----");
         String pemEnd = String.join(" ", "-----END", "PRIVATE KEY-----");
-        String keyBlock = pemStart + "\n" + (bodyLine1 + "\n").repeat(30) + bodyLine2 + "\n" + pemEnd;
+        String bodyLine1 = "synthetic-private-body-line-one-0001";
+        String bodyLine2 = "synthetic-private-body-line-two-0002";
+        String pemBlock = pemBegin + "\n" + (bodyLine1 + "\n").repeat(30) + bodyLine2 + "\n" + pemEnd;
         String suffix = "\n请尽快轮换该凭据。";
-        String full = prefix + keyBlock + suffix;
+        String full = prefix + pemBlock + suffix;
 
         ConsoleAiStreamRedactionBuffer buffer = new ConsoleAiStreamRedactionBuffer();
         StringBuilder combined = new StringBuilder();
@@ -123,20 +123,20 @@ class ConsoleAiStreamRedactionBufferTest {
     @Test
     @DisplayName("未闭合 PEM 私钥块在异常结束或 flush/discard 时丢弃正文不泄露")
     void shouldDropUnclosedPrivateKeyBodyOnFlushAndDiscard() {
-        String rsaPemStart = String.join(" ", "-----BEGIN", "RSA PRIVATE KEY-----");
-        String genericPemStart = String.join(" ", "-----BEGIN", "PRIVATE KEY-----");
+        String rsaBegin = String.join(" ", "-----BEGIN", "RSA PRIVATE KEY-----");
+        String pkcs8Begin = String.join(" ", "-----BEGIN", "PRIVATE KEY-----");
         ConsoleAiStreamRedactionBuffer flushBuffer = new ConsoleAiStreamRedactionBuffer();
-        String first = flushBuffer.append("前缀 " + rsaPemStart + "\n");
-        String second = flushBuffer.append("UnclosedSyntheticKeyBodyLineOne1234567890\n".repeat(10));
+        String first = flushBuffer.append("前缀 " + rsaBegin + "\n");
+        String second = flushBuffer.append("unclosed-synthetic-body-line-0001\n".repeat(10));
         String flushed = flushBuffer.flush();
 
         assertThat(first + second + flushed)
                 .contains("前缀 ")
                 .contains(ConsoleAiSensitiveDataRedactor.REDACTED_SECRET)
-                .doesNotContain("UnclosedSyntheticKeyBodyLineOne");
+                .doesNotContain("unclosed-synthetic-body-line-0001");
 
         ConsoleAiStreamRedactionBuffer cancelBuffer = new ConsoleAiStreamRedactionBuffer();
-        cancelBuffer.append(genericPemStart + "\nCancelledSecretBody999999");
+        cancelBuffer.append(pkcs8Begin + "\ncancelled-synthetic-body-0002");
         cancelBuffer.discard();
         assertThat(cancelBuffer.flush()).isEmpty();
     }

@@ -4,7 +4,7 @@
 > 前置条件：具备目标环境的配置变更与 `batch-console-api` 滚动发布权限、Prometheus 指标查询权限及应用日志查看权限；紧急阻断入口需具备网关/Ingress 变更权限。
 > 最后核查：2026-12-13（对齐 `ConsoleAiProperties`、`ConsoleAiDiagnosisConfiguration`、`ControlledDiagnosisOutboundGate`、`SpringAiDiagnosisRankingAdapter` 与 `ConsoleAiDiagnosisMetrics`）
 
-本文是 Console AI 诊断 Harness（只读入口 `GET /api/console/ops/job-instances/{instanceId}/diagnosis-harness`）的权威值班运维、可观测与紧急回退手册。
+本文是 Console AI 诊断 Harness 的权威值班运维、可观测与紧急回退手册。入口按副作用拆分：纯只读事实卡为 `GET /api/console/ops/job-instances/{instanceId}/diagnosis-harness`；可能触发模型外发与预算预占的候选排序固定为 CSRF 双提交保护且必填 `Idempotency-Key` 的 `POST /api/console/ops/job-instances/{instanceId}/diagnosis-harness/ranking`（缺失幂等键返回 `400`，同键重试复用首次结果，避免重复计费）。
 
 ---
 
@@ -14,7 +14,7 @@
 |---|---|
 | 默认运行态 | **纯确定性规则 + 内置本地知识库**（`batch.console.ai.diagnosis.ranking-enabled=false`）。启动期装配 `FailClosedDiagnosisOutboundGate` 与 `DisabledDiagnosisRankingAdapter`，**零外部模型客户端依赖、零外部模型调用**。 |
 | 与 AI 总开关的关系 | 诊断事实卡链路**独立于** `batch.console.ai.enabled` 与聊天用户/角色白名单（`allowed-users` / `allowed-authorities`）。任意具备作业实例只读权限的已认证 Console 角色（`ROLE_ADMIN`、`ROLE_AUDITOR`、`ROLE_TENANT_ADMIN`、`ROLE_TENANT_USER`、`ROLE_OPERATOR`）均可查看当前租户下的结构化事实卡；`CLUSTER_DEEP` 深度集群事实严格仅对 `ROLE_ADMIN` 开放。 |
-| 排序外发前提 | 仅当 `batch.console.ai.diagnosis.ranking-enabled=true` **且** 调用方显式传 `rankingRequested=true` **且** 可选检查项数量大于 1 **且** 存在可用 `ChatClient` Bean（来自 `ConsoleAiClients.primary()` 或容器内 `ChatClient`）时，才会发起最多 1 次只读排序调用；未配置可用 `ChatClient` 时自动回退为 `DisabledDiagnosisRankingAdapter`。 |
+| 排序外发前提 | 仅当 `batch.console.ai.diagnosis.ranking-enabled=true` **且** 调用方通过 `POST /api/console/ops/job-instances/{instanceId}/diagnosis-harness/ranking` 显式请求排序 **且** 可选检查项数量大于 1 **且** 存在可用 `ChatClient` Bean（来自 `ConsoleAiClients.primary()` 或容器内 `ChatClient`）时，才会发起最多 1 次只读排序调用；未配置可用 `ChatClient` 时自动回退为 `DisabledDiagnosisRankingAdapter`。 |
 | 业务主链隔离 | 诊断 Harness 严格限定在 `batch-console-api` 只读路径，**不接触** `batch-orchestrator`、`batch-trigger`、`batch-worker-*`、报表或出数主链，不写数据库，不启用工具调用、自动重试或跨模型提供方故障切换。 |
 | 数据暴露与回退保障 | 外发仅发送最小脱敏投影 `RedactedDiagnosisProjection`（不含业务表原始记录、原始日志或凭据）。任何门控拒绝、超时、模型异常或排序校验失败均**自动安全回退为服务端模板事实卡**，不阻断值班排查。 |
 
@@ -52,7 +52,7 @@
 2. 对 `batch-console-api` 执行滚动重启 / 滚动发布（Docker Compose 或 Kubernetes Deployment rollout）。
 3. 回退后核验：
    - 访问任意失败或卡住的作业实例诊断接口，确认服务端仍正常返回结构化事实卡与必看/可选检查项；
-   - 查询 Prometheus，确认 `increase(batch_console_ai_diagnosis_requests_total{outcome="MODEL_RANKED"}[5m]) == 0`，且带 `rankingRequested=true` 的请求仅记录 `reason="MODEL_RANKING_DISABLED"` 降级计数，不再产生外部模型调用。
+   - 查询 Prometheus，确认 `increase(batch_console_ai_diagnosis_requests_total{outcome="MODEL_RANKED"}[5m]) == 0`，且 `POST .../diagnosis-harness/ranking` 排序请求仅记录 `reason="MODEL_RANKING_DISABLED"` 降级计数，不再产生外部模型调用。
 
 ### 3.2 在途请求取消与延迟响应丢弃
 
@@ -77,7 +77,7 @@
 如出现疑似跨租户越权、角色分级异常（非 `ROLE_ADMIN` 看到 `CLUSTER_DEEP` 事实）、未授权外部模型调用或高敏合规事件，按以下顺序立即处置（同步遵循 [incident-response.md](./incident-response.md)）：
 
 1. **切断模型外发**：立即设置 `BATCH_CONSOLE_AI_DIAGNOSIS_RANKING_ENABLED=false` 并滚动重启 `batch-console-api`。若怀疑全站 AI 外发链路存在凭据泄露或异常转发，同时关闭 `BATCH_CONSOLE_AI_ENABLED=false` 并轮换模型 API Key。
-2. **阻断诊断只读入口（仅在怀疑入口鉴权/租户隔离缺陷时）**：在网关 / Ingress / WAF 层临时拦截 `GET /api/console/ops/job-instances/*/diagnosis-harness`（返回 `403` 或 `503`）。该阻断仅影响诊断卡片展示，**不影响**作业列表、实例详情与后台批量调度执行。
+2. **阻断诊断入口（仅在怀疑入口鉴权/租户隔离缺陷时）**：在网关 / Ingress / WAF 层临时拦截 `GET /api/console/ops/job-instances/*/diagnosis-harness` 与 `POST /api/console/ops/job-instances/*/diagnosis-harness/ranking`（返回 `403` 或 `503`）。该阻断仅影响诊断卡片展示与排序，**不影响**作业列表、实例详情与后台批量调度执行。
 3. **固定取证材料**：在回收旧 Pod / 容器前保留受影响时间窗内的：
    - `batch-console-api` 日志（含 `snapshotRef`、鉴权日志、排序降级 WARN 日志）；
    - 网关访问日志（请求路径、HTTP 状态码、操作主体与来源 IP）；
@@ -180,7 +180,7 @@ clamp_min(sum(rate(batch_console_ai_budget_prompt_deviation_abs_count[1h])), 1e-
 
 | 降级原因码（`reason`） | 含义与触发源 | 影响面 | 值班处置动作 |
 |---|---|---|---|
-| `MODEL_RANKING_DISABLED` | `ranking-enabled=false`（默认 fail-closed），但调用方携带 `rankingRequested=true` 请求排序。来源：`FailClosedDiagnosisOutboundGate` / `ControlledDiagnosisOutboundGate`。 | **无故障影响**；服务端直接返回确定性模板事实卡，零模型调用，不计入熔断失败。 | 若环境本来就保持关闭态，属于预期行为，无需处理；若确认已在试点环境开启却仍出现该码，核查环境变量拼写及是否已完成 `batch-console-api` 滚动重启。 |
+| `MODEL_RANKING_DISABLED` | `ranking-enabled=false`（默认 fail-closed），但调用方通过 `POST .../diagnosis-harness/ranking` 请求排序。来源：`FailClosedDiagnosisOutboundGate` / `ControlledDiagnosisOutboundGate`。 | **无故障影响**；服务端直接返回确定性模板事实卡，零模型调用，不计入熔断失败。 | 若环境本来就保持关闭态，属于预期行为，无需处理；若确认已在试点环境开启却仍出现该码，核查环境变量拼写及是否已完成 `batch-console-api` 滚动重启。 |
 | `RANKING_CONCURRENCY_LIMITED` | 单实例并发排序槽位（`max-concurrent-rankings`，默认 `2`）已被占满，非阻塞抢占立即拒绝。来源：`ControlledDiagnosisOutboundGate`。 | 当次请求立即回退模板事实卡，不阻塞请求线程，不计入熔断失败。 | 先查 `ranking_requested="true"` 耗时是否因上游变慢而拉长；若上游正常且并发确实合理增长，可按需逐步调高 `BATCH_CONSOLE_AI_DIAGNOSIS_MAX_CONCURRENT_RANKINGS`（上限 `16`）并滚动发布。 |
 | `RANKING_CIRCUIT_OPEN` | 连续失败达到 `circuit-breaker-failure-threshold`（默认 `3`），熔断器在 `circuit-breaker-open-duration`（默认 `60s`）窗口内快速拒绝。来源：`ControlledDiagnosisOutboundGate`。 | 冷却窗口内所有排序请求回退模板事实卡，零外部模型调用。 | 结合 `MODEL_RANKING_UNAVAILABLE` 与应用日志定位上游模型超时/报错原因；观察冷却窗口后是否自动恢复，若反复打开按 **3.1 节** 关闭 `ranking-enabled`。 |
 | `MODEL_RANKING_UNAVAILABLE` | 已放行外发但模型未返回有效结果：包含 `ChatClient` 缺失、`ranking-timeout` 硬超时取消、网络/SDK 异常、返回空内容或非法 JSON。来源：`DefaultConsoleAiDiagnosisOrchestrator` / `SpringAiDiagnosisRankingAdapter`。 | 当次请求回退模板事实卡；**计入连续失败次数**，连续达到阈值将触发 `RANKING_CIRCUIT_OPEN`。 | 检索 `batch-console-api` WARN 日志确认是超时、上游 4xx/5xx 还是非法 JSON；核查模型提供方连通性、配额、密钥及 `batch.console.ai.enabled` 是否就绪。 |

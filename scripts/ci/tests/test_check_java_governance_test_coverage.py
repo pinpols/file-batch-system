@@ -219,6 +219,28 @@ class JavaGovernanceTestCoverageCheckerTest(unittest.TestCase):
             os.utime(report, ns=(3_000_000_000, 3_000_000_000))
             self.assertEqual(0, self._run_main(root, "--verify-reports", "--reports-after-ns", "2000000000")[0])
 
+    def test_excluded_module_is_not_required_in_reports_or_module_selector(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._init_git(root)
+            self._write_test(root, "module-a", "example.arch", "BoundaryArchTest")
+            self._write_test(root, "module-e2e", "example.e2e", "E2eBoundaryArchTest")
+
+            exit_code, output, errors = self._run_main(
+                root, "--print-modules", "--exclude-module", "module-e2e"
+            )
+
+            self.assertEqual(0, exit_code, errors)
+            self.assertEqual("module-a\n", output)
+
+            excluded = self._run_main(root, "--verify-reports", "--exclude-module", "module-e2e")
+            self.assertEqual(1, excluded[0])
+            self.assertNotIn("E2eBoundaryArchTest", excluded[2])
+
+            included = self._run_main(root, "--verify-reports")
+            self.assertEqual(1, included[0])
+            self.assertIn("E2eBoundaryArchTest", included[2])
+
     @staticmethod
     def _run_main(root: Path, *arguments: str):
         output = io.StringIO()
