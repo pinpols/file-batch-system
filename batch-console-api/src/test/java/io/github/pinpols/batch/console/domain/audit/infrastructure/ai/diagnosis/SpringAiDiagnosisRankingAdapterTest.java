@@ -225,6 +225,20 @@ class SpringAiDiagnosisRankingAdapterTest {
         }
     }
 
+    @Test
+    @DisplayName("模型客户端本地请求构建阶段直接抛异常时回报 modelInvoked=false，避免未外发仍扣费")
+    void shouldMarkModelNotInvokedWhenLocalPromptSetupFailsBeforeRemoteCall() {
+        ChatClient chatClient = mock(ChatClient.class);
+        when(chatClient.prompt()).thenThrow(new IllegalStateException("local client misconfigured"));
+
+        try (SpringAiDiagnosisRankingAdapter adapter =
+                new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, Duration.ofSeconds(2), 1, "openai")) {
+            var outcome = adapter.rankWithOutcome(sampleProjection());
+            assertThat(outcome.modelInvoked()).isFalse();
+            assertThat(outcome.result()).isEmpty();
+        }
+    }
+
     private static ChatClient mockClientReturning(String content) {
         ChatClient chatClient = mock(ChatClient.class);
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);

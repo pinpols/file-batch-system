@@ -883,14 +883,21 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             return true;
         }
         if ("TENANT".equals(authScope)) {
-            if (EmptyValues.hasText(resourceType) && EmptyValues.hasText(resourceId)) {
-                ConsoleAiObjectContextResolver resolver = objectContextResolverProvider.getIfAvailable();
-                if (resolver != null) {
-                    AiPageContextRequest checkContext = new AiPageContextRequest();
-                    checkContext.setObjectType(resourceType);
-                    checkContext.setObjectId(resourceId);
-                    return resolver.resolve(tenantId, checkContext, null).isPresent();
+            boolean hasType = EmptyValues.hasText(resourceType);
+            boolean hasId = EmptyValues.hasText(resourceId);
+            if (hasType || hasId) {
+                if (!hasType || !hasId) {
+                    return false;
                 }
+                ConsoleAiObjectContextResolver resolver = objectContextResolverProvider.getIfAvailable();
+                if (resolver == null) {
+                    // 绑定了业务对象但对象授权解析器不可用时 fail-closed，拒绝展示。
+                    return false;
+                }
+                AiPageContextRequest checkContext = new AiPageContextRequest();
+                checkContext.setObjectType(resourceType);
+                checkContext.setObjectId(resourceId);
+                return resolver.resolve(tenantId, checkContext, null).isPresent();
             }
             return true;
         }

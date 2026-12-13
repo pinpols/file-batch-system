@@ -45,7 +45,9 @@ import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiObjectContextResolver;
+import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
 import io.github.pinpols.batch.console.application.contract.request.auth.AiChatRequest;
+import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.config.ConsoleAiClients;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiApplicationService;
@@ -58,6 +60,7 @@ import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiPromptGuard
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiSensitiveDataRedactor;
 import io.github.pinpols.batch.console.domain.audit.support.AiPromptGateResult;
 import io.github.pinpols.batch.console.domain.audit.support.ConsoleAiAuditService;
+import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleRoles;
 import io.github.pinpols.batch.console.shared.security.ConsoleLiveAuthorityResolver.LiveAccountAuthorities;
 import io.github.pinpols.batch.console.support.ratelimit.SlidingWindowRateLimiter;
@@ -329,6 +332,30 @@ class ConsoleAiChatShareSecurityMatrixTest {
                 .isInstanceOf(BizException.class)
                 .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
         verifyNoInteractions(attachmentService);
+
+        // 工具通道外发：getJobInstance 折叠真实内部标识且不暴露 resultSummary
+        ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
+        when(queryService.jobInstance("tenant-alpha", 1001L))
+                .thenReturn(ConsoleJobInstanceResponse.builder()
+                        .id(1001L)
+                        .tenantId("tenant-alpha")
+                        .jobCode("SYNTH_JOB")
+                        .instanceNo("SYNTH_INSTANCE")
+                        .instanceStatus("FAILED")
+                        .failureClass("CONFIG")
+                        .traceId("SYNTH_TRACE")
+                        .resultSummary("RAW_INTERNAL_SUMMARY")
+                        .build());
+        ConsoleAiTools aiTools = new ConsoleAiTools("tenant-alpha", queryService, null, 5, false);
+        String toolOut = aiTools.getJobInstance(1001L);
+        assertThat(toolOut)
+                .contains("objectRef=JOB_INST_REF")
+                .contains("status=FAILED")
+                .doesNotContain("1001")
+                .doesNotContain("SYNTH_JOB")
+                .doesNotContain("SYNTH_INSTANCE")
+                .doesNotContain("SYNTH_TRACE")
+                .doesNotContain("RAW_INTERNAL_SUMMARY");
     }
 
     private void authenticate(String username, String tenantId, String role) {

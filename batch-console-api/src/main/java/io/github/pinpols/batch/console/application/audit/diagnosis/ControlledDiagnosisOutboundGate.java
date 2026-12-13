@@ -6,9 +6,11 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -48,7 +50,7 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
     private final BiPredicate<String, Set<String>> aiAccessChecker;
     private final BudgetReservationPort budgetReservationPort;
     private final Clock clock;
-    private final Runnable settlementFailureCallback;
+    private final Consumer<PendingBudgetSettlement> settlementFailureHandler;
     private final Semaphore concurrencySemaphore;
     private final int circuitBreakerFailureThreshold;
     private final Duration circuitBreakerOpenDuration;
@@ -81,7 +83,8 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
             ConsoleAiAuthorizationService authorizationService,
             BudgetReservationPort budgetReservationPort,
             Clock clock) {
-        this(aiProperties, authorizationService, budgetReservationPort, clock, () -> {});
+        this(aiProperties, authorizationService, budgetReservationPort, clock, (Consumer<PendingBudgetSettlement>)
+                null);
     }
 
     public ControlledDiagnosisOutboundGate(
@@ -92,6 +95,20 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
             Runnable settlementFailureCallback) {
         this(
                 aiProperties,
+                authorizationService,
+                budgetReservationPort,
+                clock,
+                settlementFailureCallback == null ? null : pending -> settlementFailureCallback.run());
+    }
+
+    public ControlledDiagnosisOutboundGate(
+            ConsoleAiProperties aiProperties,
+            ConsoleAiAuthorizationService authorizationService,
+            BudgetReservationPort budgetReservationPort,
+            Clock clock,
+            Consumer<PendingBudgetSettlement> settlementFailureHandler) {
+        this(
+                aiProperties,
                 authorizationService == null
                         ? (userId, roles) -> false
                         : (userId, roles) -> authorizationService
@@ -99,7 +116,7 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
                                 .contains(ConsoleAiAuthorizationService.AI_ASSISTANT_USE),
                 budgetReservationPort,
                 clock,
-                settlementFailureCallback);
+                settlementFailureHandler);
     }
 
     public ControlledDiagnosisOutboundGate(
@@ -107,7 +124,7 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
             BiPredicate<String, Set<String>> aiAccessChecker,
             BudgetReservationPort budgetReservationPort,
             Clock clock) {
-        this(aiProperties, aiAccessChecker, budgetReservationPort, clock, () -> {});
+        this(aiProperties, aiAccessChecker, budgetReservationPort, clock, (Consumer<PendingBudgetSettlement>) null);
     }
 
     public ControlledDiagnosisOutboundGate(
@@ -115,7 +132,7 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
             BiPredicate<String, Set<String>> aiAccessChecker,
             BudgetReservationPort budgetReservationPort,
             Clock clock,
-            Runnable settlementFailureCallback) {
+            Consumer<PendingBudgetSettlement> settlementFailureHandler) {
         this.aiProperties = Objects.requireNonNull(aiProperties, "aiProperties must not be null");
         this.diagnosisProperties =
                 Objects.requireNonNull(aiProperties.getDiagnosis(), "diagnosisProperties must not be null");
@@ -123,7 +140,7 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
         this.budgetReservationPort =
                 budgetReservationPort == null ? BudgetReservationPort.ALLOW_ALL : budgetReservationPort;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
-        this.settlementFailureCallback = settlementFailureCallback == null ? () -> {} : settlementFailureCallback;
+        this.settlementFailureHandler = settlementFailureHandler == null ? pending -> {} : settlementFailureHandler;
         int maxConcurrent = diagnosisProperties.getMaxConcurrentRankings();
         if (maxConcurrent < 1) {
             throw new IllegalArgumentException("maxConcurrentRankings must be at least 1");
@@ -174,7 +191,9 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
                 return OutboundGateDecision.deny(REASON_BUDGET_EXCEEDED);
             }
             BudgetSettlement settlement = budgetHold.get();
-            ControlledOutboundPermit permit = new ControlledOutboundPermit(settlement);
+            String settlementId = UUID.randomUUID().toString();
+            ControlledOutboundPermit permit =
+                    new ControlledOutboundPermit(settlementId, request.tenantId(), request.actorUserId(), settlement);
             permitTransferred = true;
             return OutboundGateDecision.allow(permit);
         } catch (RuntimeException ex) {
@@ -279,17 +298,36 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
         void release();
     }
 
+    /** 预算结算异常时生成的幂等待补偿记录（用于持久化待对账流水，防丢账与防重复扣费）。 */
+    public record PendingBudgetSettlement(
+            String settlementId,
+            String tenantId,
+            String actorUserId,
+            String mode,
+            String provider,
+            Integer promptTokens,
+            Integer completionTokens,
+            String failureClass,
+            Instant occurredAt) {}
+
     private record MeasuredUsageRecord(String provider, int promptTokens, int completionTokens) {}
 
     private final class ControlledOutboundPermit implements OutboundPermit {
 
+        private final String settlementId;
+        private final String tenantId;
+        private final String actorUserId;
         private final BudgetSettlement budgetSettlement;
         private final AtomicBoolean released = new AtomicBoolean(false);
         private final AtomicBoolean outcomeRecorded = new AtomicBoolean(false);
         private volatile boolean modelInvoked;
         private volatile MeasuredUsageRecord measuredUsage;
 
-        private ControlledOutboundPermit(BudgetSettlement budgetSettlement) {
+        private ControlledOutboundPermit(
+                String settlementId, String tenantId, String actorUserId, BudgetSettlement budgetSettlement) {
+            this.settlementId = settlementId;
+            this.tenantId = tenantId;
+            this.actorUserId = actorUserId;
             this.budgetSettlement = Objects.requireNonNull(budgetSettlement, "budgetSettlement must not be null");
         }
 
@@ -331,13 +369,37 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
                 try {
                     settleBudget();
                 } catch (RuntimeException ex) {
-                    // 结算异常记日志与待补偿告警，绝不向外抛出破坏确定性事实卡降级返回。
-                    log.warn("Diagnosis ranking budget settlement failed; marked for reconciliation", ex);
-                    settlementFailureCallback.run();
+                    // 结算异常记日志、递增指标并投递幂等待补偿记录，绝不向外抛出破坏确定性事实卡降级返回。
+                    log.warn(
+                            "Diagnosis ranking budget settlement failed; settlementId={} marked for reconciliation",
+                            settlementId,
+                            ex);
+                    PendingBudgetSettlement pending = buildPendingSettlement(ex);
+                    try {
+                        settlementFailureHandler.accept(pending);
+                    } catch (RuntimeException handlerEx) {
+                        log.warn(
+                                "Failed to persist pending budget settlement settlementId={}", settlementId, handlerEx);
+                    }
                 } finally {
                     concurrencySemaphore.release();
                 }
             }
+        }
+
+        private PendingBudgetSettlement buildPendingSettlement(RuntimeException ex) {
+            MeasuredUsageRecord usage = this.measuredUsage;
+            String mode = usage != null ? "MEASURED" : (modelInvoked ? "RESERVED" : "RELEASE");
+            return new PendingBudgetSettlement(
+                    settlementId,
+                    tenantId,
+                    actorUserId,
+                    mode,
+                    usage == null ? null : usage.provider(),
+                    usage == null ? null : usage.promptTokens(),
+                    usage == null ? null : usage.completionTokens(),
+                    ex.getClass().getSimpleName(),
+                    Instant.now(clock));
         }
 
         private void settleBudget() {

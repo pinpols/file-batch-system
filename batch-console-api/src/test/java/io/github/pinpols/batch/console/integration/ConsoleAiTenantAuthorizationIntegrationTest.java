@@ -140,7 +140,10 @@ class ConsoleAiTenantAuthorizationIntegrationTest extends AbstractIntegrationTes
                 .isEmpty();
 
         ConsoleAiTools alphaTools = objectContextResolver.createTools(alphaTenant, queryService, null, 5, false);
-        assertThat(alphaTools.getJobInstance(alphaInstanceId)).contains("ALPHA_JOB_");
+        assertThat(alphaTools.getJobInstance(alphaInstanceId))
+                .contains("objectRef=JOB_INST_REF")
+                .contains("status=FAILED")
+                .doesNotContain("ALPHA_JOB_");
         assertThat(alphaTools.getClusterDiagnostics()).contains("仅管理员");
 
         ConsoleAiTools adminTools = objectContextResolver.createTools(alphaTenant, queryService, null, 5, true);
