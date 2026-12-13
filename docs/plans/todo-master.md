@@ -52,7 +52,7 @@
 | 编号 | 优先级 | 状态 | 退出条件 |
 |---|---|---|---|
 | AI-RAG-01 | P0 | 已落地（单测与预算对照已验） | 新增 `ConsoleAiRetrievalPolicy` 按场景跳过寒暄/纯实时对象态/纯列表查询（零 `EmbeddingModel` 向量请求），收紧单次工具输出上限（`tools.max-output-chars=2400`）与整轮输入总字符预算（`max-turn-input-chars=16000`）确定性裁剪降级，92 条单测覆盖零向量请求、单次出站与超限降级 |
-| AI-RAG-02 | P1 | 部分落地（预算遥测、Token 估算与 usage 偏差指标已验；配对评测未做） | 新增 `ConsoleAiTurnBudgetTelemetry` 分项估算字符与 Token，并仅在 provider 返回正数 prompt usage 时记录 `batch.console.ai.budget.prompt.ratio` 与 `batch.console.ai.budget.prompt.deviation.abs` 低基数 Summary；`DefaultConsoleAiApplicationService` 在普通与流式聊天完成后接入校准，缺失/归零 usage 不记零成本；48 条定向单测通过。剩余召回、误判、延迟及有效诊断成本的离线配对比较，不能据此关闭整项 |
+| AI-RAG-02 | P1 | 已落地离线配对与遥测基线（待真实模型盲评与成本校准） | 已落地 `ConsoleAiTurnBudgetTelemetry`、`batch.console.ai.budget.prompt.ratio`/`deviation.abs` 指标，以及 `ConsoleAiDiagnosisPairingBenchmarkTest`（46 例离线配对回归：模板 vs 重排 vs 恶意输出 vs 超时回退与实测结算闭环）；剩余获批真实 API Key 后的真实样本盲评与账单校准（见 `docs/runbook/console-ai-diagnosis-harness.md` §6.3） |
 
 来源（前端仓）：[AI 助手前后端设计与实现审查](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-12-12-ai-design-review.md) 与 [AI 助手前端设计（2026-12-12 基线）](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ai-frontend-design-2026-12-12.md)。本节只登记后端交付物；前端对应项见[前端 AI 台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md)。
 
@@ -76,19 +76,19 @@
 |---|---|---|---|
 | AI-SEC-01 | P0 | 已落地（Harness 与 Tools 权限齐平已验） | 诊断 Harness 与 `ConsoleAiTools`（`getClusterDiagnostics`/`diagnoseJobInstance`）均按 `ROLE_ADMIN` 分级门控，非管理员 fail-closed 拒绝且零调用 `diagnosticService`，覆盖 `AUDITOR` 与 `ADMIN` 差异单测 |
 | AI-SEC-02 | P0 | 已落地（真实 PostgreSQL + FORCE RLS 集成回归 4/4） | 新增 `ConsoleAiTenantAuthorizationIntegrationTest`：真实 PostgreSQL 下验证对象解析器与只读工具的跨租户/不存在对象统一拒绝、诊断授权按 `ADMIN`/`AUDITOR` 区分 `BASIC_INSTANCE`/`CLUSTER_DEEP` 字段范围、同租户无权角色拒绝；并以 `NOSUPERUSER NOBYPASSRLS` 普通角色验证 `console_ai_conversation` 在未绑定或绑定其他租户 `app.tenant_id` 时读不到行，且生产 `ConsoleAiConversationMapper` 必须显式 `setTenantContext` 才能读到本租户会话，关联 REV-5 |
-| AI-SEC-03 | P0 | 已落地（脱敏与外发白名单/代号已验，待全业务域白名单盘点） | 新增 `ConsoleAiSensitiveDataRedactor` 确定性清洗 L4 机密（含未闭合 PEM 私钥与截断引号凭据）与 L3 PII 并接入诊断工具日志、摘要、告警与死信上下文；`DiagnosisProjectionBuilder` 与 `ConsoleAiObjectContextResolver` 已将步骤编码/非白名单错误码及聊天对象快照收敛为请求内代号；剩余全业务域字段分级台账逐表盘点 |
+| AI-SEC-03 | P0 | ✅ 仓内已收敛（脱敏、代号映射与全业务域分级台账已齐） | 已落地 `ConsoleAiSensitiveDataRedactor`（含未闭合 PEM/引号凭据）、`DiagnosisProjectionBuilder`、`ConsoleAiObjectContextResolver` 代号收敛，并在 `console-ai-diagnostic-harness-2026-12-12.md` §4.5 完成全业务域 10 组实体表的 L1–L4 外发分级与守卫台账盘点 |
 | AI-SEC-04 | P0 | 已落地（入模日志与动态证据脱敏已验） | `ConsoleAiTools.renderLog`、`ConsoleAiObjectContextResolver.fetchRecentJobLogExcerpts` 与 `resolveDeadLetter` 在截断前统一脱敏，阻断凭据/连接串/敏感业务字段入模，关联 REV-1 |
 | AI-SEC-05 | P0 | 已落地（SSE 有状态长凭据/私钥抑制与取消路径已验） | `ConsoleAiStreamRedactionBuffer` 升级为有状态解析机（PEM 私钥 + 带引号/非引号长凭据 + Bearer/JWT/API Key 连续 Token）+ 64 字符 lookbehind 窗口接入 `DefaultConsoleAiApplicationService.streamResponse`，逐字符及全切分位置遍历均不提前泄露明文，取消路径不 flush；配对前端已完成路由白名单与受控降级兜底 |
 | AI-SEC-06 | P0 | 已落地（历史读出脱敏、租户/身份与降权拦截已验） | `conversations`/`turns`/`turnByClientId` 强制当前身份、租户与 `p1` 授权来源重验（已降权用户拒绝回放原管理员专属轮次，续问自动过滤无权历史），并对历史标题与正文执行兜底脱敏，关联 REV-6 |
 | AI-SEC-07 | P0 | 已落地（分享接收者实时权限重验与读出脱敏已验） | `sharedConversation` 校验当前主体 AI 使用权、租户一致性并逐轮重验 `p1` 授权来源（`p1:ADMIN*` 拒绝同租户非管理员、未标记历史旧轮次对非所有者非管理员 fail-closed 拒绝、公开帮助文档 `p1:PUBLIC` 允许分享），记录拒访审计 `operatorId` 并对分享正文执行兜底脱敏，撤销与过期立即失效，关联 REV-2 |
 | AI-SEC-08 | P0 | 已落地（异步上下文 fail-closed、实时撤权与并发隔离已验） | `ConsoleAiAuthorizationService` 补齐空白主体/未认证/匿名主体 fail-closed 防护并接入服务端账户表实时启用态与角色交集核验（即使异步线程持有旧 `SecurityContext` 快照，排队期间数据库撤权/禁用亦立即生效）；`ConsoleAiAsyncContextSecurityTest` 与授权单测覆盖撤权与双租户并发隔离 |
 | AI-SEC-09 | P0 | 已落地（附件归属与知识索引边界已验） | `ConsoleAiAttachmentService` 补齐跨租户/跨用户归属纵深校验（拒绝后零对象存储读写）；`ConsoleAiKnowledgeBaseTest` 补齐路径穿越/绝对路径/非 `.md` 拒绝、RAG 关闭/空查询零向量外发及仅受控 `classpath:` 索引回归 |
-| AI-SEC-10 | P0 | 已落地（Harness 诊断矩阵已验，待补全聊天通道） | 已新增 `ConsoleAiDiagnosisSecurityMatrixTest`（双租户 × `ADMIN`/`OPERATOR`/`AUDITOR`/跨租户与无权主体 + 合成 L3/L4 敏感标记零泄露 + 恶意排序拒收回归）；剩余历史普通聊天/分享通道全量矩阵留证 |
-| AI-SEC-11 | P1 | 已落地（低基数指标与零泄露约束已验） | 已落地 `ConsoleAiDiagnosisMetrics`（仅有限枚举标签 `requests`/`ranking.degradations`/`duration`，未知降级码归一 `OTHER`），严禁租户/实例/敏感文本进入指标与日志；剩余运维审计留存与删除巡检 |
-| AI-SEC-12 | P1 | 待验 | 平台核对供应商数据处理、留存、区域、出口白名单及备用路径，未批准禁止转发 |
+| AI-SEC-10 | P0 | ✅ 仓内已收敛（诊断与聊天/分享全通道安全矩阵均已验） | 已落地 `ConsoleAiDiagnosisSecurityMatrixTest`（诊断 Harness 双租户多角色矩阵）与 `ConsoleAiChatShareSecurityMatrixTest`（聊天/流式/历史/续问/分享全通道双租户多角色、降权历史 fail-closed、合成 L3/L4 零泄露与实时撤权矩阵回归） |
+| AI-SEC-11 | P1 | 已落地（低基数指标与零泄露约束已验） | 已落地 `ConsoleAiDiagnosisMetrics`（含 `requests`/`ranking.degradations`/`duration`/`budget.settlement.failures`），严禁租户/实例/敏感文本进入指标与日志；剩余运维审计留存与删除巡检 |
+| AI-SEC-12 | P1 | 仓内清单就绪（待安全/法务/运维人工签审） | 已在 `docs/runbook/console-ai-diagnosis-harness.md` §6.2 固化供应商零留存、区域合规、出口白名单与密钥轮换签审清单；未获签审前生产保持默认关闭且禁止跨 Provider 转发 |
 | AI-REL-01 | P0 | 已落地（诊断 Harness 独立可用与故障隔离已验） | 已新增 `ConsoleAiDiagnosisFaultIsolationTest` 验证 AI 关闭对照组独立可用及超时/异常/饱和/熔断下事实卡与必看项与对照组逐项一致、无信号量泄漏；剩余全链路调度/出数压测对照 |
-| AI-REL-02 | P0 | 已落地（预算结算闭环与异常许可回收已验，待压测对照） | 已落地 `ControlledDiagnosisOutboundGate` 非阻塞并发限流（`maxConcurrentRankings`、预算异常兜底释放信号量）+ 连续失败熔断器 + 硬超时（`rankingTimeout`）+ 按实际投影预留与 `release`/`settleMeasured`/`settleReserved` 完整结算生命周期，覆盖单测；剩余真实负载压测对照 |
-| AI-REL-03 | P0 | 待做 | 测试、值班与交付负责人按 §4.6 对照报表、文件、回执及 SLO，关闭解释并演练恢复，关联 H04 |
+| AI-REL-02 | P0 | 已落地（预算结算闭环与异常许可回收已验，待压测对照） | 已落地 `ControlledDiagnosisOutboundGate` 非阻塞并发限流（`maxConcurrentRankings`、预算预留/结算异常兜底释放信号量）+ 连续失败熔断器 + 硬超时（`rankingTimeout`）+ 零调用释放与 `settleMeasured`/`settleReserved` 完整结算生命周期，覆盖单测；剩余真实负载压测对照 |
+| AI-REL-03 | P0 | 压测手册与阈值就绪（待目标环境授权执行） | 已在 `docs/runbook/console-ai-diagnosis-harness.md` §6.1 固化 AI 关闭对照组 vs 故障注入实验组的调度/报表/文件/回执 SLO 门槛与回退演练步骤；待指定目标压测环境执行留证 |
 
 ### 诊断 Harness 交付顺序
 
@@ -101,7 +101,7 @@
 | AI-H01 | P0 | 已落地（待真实环境联测） | 已落地 `DefaultDiagnosisAuthorizationPort`（ADMIN/AUDITOR 深度诊断分级）、`DefaultDiagnosisFactCollector`（缺测不填零、权威 `job_instance.run_attempt` 与 `dedup_key`/`parent_instance_id` 精确重跑判定）、`FailClosedDiagnosisOutboundGate`，以及只读事实卡 `GET /api/console/ops/job-instances/{instanceId}/diagnosis-harness` 与 CSRF 保护的排序 `POST /api/console/ops/job-instances/{instanceId}/diagnosis-harness/ranking` 及单测；剩余真实双租户环境联测 |
 | AI-H02 | P0 | ✅ 已完成（#1576） | 已随 #1576 落地 `DefaultDiagnosisRuleEvaluator`、`BuiltInDiagnosisKnowledgeCatalog`（14 条）与 `test-data/ai-diagnosis/golden-cases-v1.json` 首批 46 例离线评测（51/51 + ArchUnit 4/4 PASS），并已装配至 `ConsoleAiDiagnosisConfiguration` |
 | AI-H03 | P1 | 已落地（默认关闭，待试点盲评） | 已落地 `ConsoleAiProperties.Diagnosis`（默认 `rankingEnabled=false`）、`ControlledDiagnosisOutboundGate`（并发信号量 + 连续失败熔断与冷却恢复）与 `SpringAiDiagnosisRankingAdapter`（仅传脱敏投影、硬超时、非法 JSON/异常自动回退模板），配对前端 PR #480 已接入可选「AI 辅助排序」与局部降级 |
-| AI-H04 | P1 | 待授权样本与预算 | 固定事实和知识版本盲评模板与模型排序，按取数、规则、知识匹配、模型排序追踪误判并补回归。结合并发对照、成本核对和回退演练决定是否启用 |
+| AI-H04 | P1 | 离线配对基线就绪（待授权真实样本与预算盲评） | 已通过 `ConsoleAiDiagnosisPairingBenchmarkTest` 固化 46 例离线配对基线，并在 `docs/runbook/console-ai-diagnosis-harness.md` §6.3 明确真实模型盲评与成本校准放行门槛；待获批脱敏样本与预算后执行 |
 | AI-H05 | P2 | 未立项 | 获批后按工作流、文件与 DQ 场景补足 60 例，后续场景按收益分别决策 |
 
 配对前端以[前端诊断验收矩阵](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md#ai-诊断-harness-验收矩阵)为唯一逐项进度来源。FE-AI-H01–H06（P0）与后端 H01–H03、SEC、REL 共同验证独立诊断、安全展示及故障隔离。FE-AI-H07–H09（P1）对应业务场景，FE-AI-H10–H11（P2）按试点决定反馈及授权聚合展示。11 项均属规划，未验收，不重复统计为后端任务。

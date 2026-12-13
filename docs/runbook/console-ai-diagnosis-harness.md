@@ -101,6 +101,7 @@
 | `batch.console.ai.diagnosis.requests` | Counter | `batch_console_ai_diagnosis_requests_total` | `scenario`：`JOB_FAILED`、`JOB_STUCK`、`WORKFLOW_RUN`、`UNKNOWN`<br>`outcome`：`TEMPLATE_ONLY`、`MODEL_RANKED`、`DEGRADED`、`UNAVAILABLE` |
 | `batch.console.ai.diagnosis.ranking.degradations` | Counter | `batch_console_ai_diagnosis_ranking_degradations_total` | `reason`：`MODEL_RANKING_DISABLED`、`RANKING_CONCURRENCY_LIMITED`、`RANKING_CIRCUIT_OPEN`、`MODEL_RANKING_UNAVAILABLE`、`RANKING_VALIDATION_FAILED`、`OTHER` |
 | `batch.console.ai.diagnosis.duration` | Timer | `batch_console_ai_diagnosis_duration_seconds_bucket` / `_count` / `_sum` / `_max` | `scenario`：`JOB_FAILED`、`JOB_STUCK`、`WORKFLOW_RUN`、`UNKNOWN`<br>`ranking_requested`：`"true"`、`"false"` |
+| `batch.console.ai.diagnosis.budget.settlement.failures` | Counter | `batch_console_ai_diagnosis_budget_settlement_failures_total` | 无动态标签（记录预算结算异常进入待补偿的次数，不阻断事实卡返回） |
 
 ### 4.2 常用 PromQL 查询
 
@@ -186,6 +187,38 @@ clamp_min(sum(rate(batch_console_ai_budget_prompt_deviation_abs_count[1h])), 1e-
 | `MODEL_RANKING_UNAVAILABLE` | 已放行外发但模型未返回有效结果：包含 `ChatClient` 缺失、`ranking-timeout` 硬超时取消、网络/SDK 异常、返回空内容或非法 JSON。来源：`DefaultConsoleAiDiagnosisOrchestrator` / `SpringAiDiagnosisRankingAdapter`。 | 当次请求回退模板事实卡；**计入连续失败次数**，连续达到阈值将触发 `RANKING_CIRCUIT_OPEN`。 | 检索 `batch-console-api` WARN 日志确认是超时、上游 4xx/5xx 还是非法 JSON；核查模型提供方连通性、配额、密钥及 `batch.console.ai.enabled` 是否就绪。 |
 | `RANKING_VALIDATION_FAILED` | 模型返回了结构化 JSON，但未通过 `DiagnosisRankingValidator` 先校验后展示门禁（归一化涵盖 `EMPTY_RANKING_RESULT`、`SNAPSHOT_REF_MISMATCH`、`DUPLICATE_CHECK_REF`、`UNKNOWN_CHECK_REF`、`UNKNOWN_SUPPORT_REF`、`MISSING_CHECK_PREREQUISITE`）。 | 模型输出被安全丢弃并回退模板事实卡，不会向前端展示伪造或缺失证据的检查项。 | 重点检查近期是否切换了模型版本、兼容端点或网关代理导致结构化输出质量下降；若持续出现，先关闭 `ranking-enabled=false` 并提交后端研发复核。 |
 | `OTHER`（指标兜底枚举） | 非上述 5 类排序降级原因的统一归类（例如采集期发生尝试冲突 `ATTEMPT_CONFLICT_REFRESH_REQUIRED` 或其他未登记内部码）。来源：`ConsoleAiDiagnosisMetrics.normalizeDegradationReason`。 | 返回当前快照模板事实卡或提示刷新重试，不触发模型调用。 | 若为 `ATTEMPT_CONFLICT_REFRESH_REQUIRED` 说明作业实例正在并发重试推进，引导用户刷新页面即可；若出现不明峰值，检索对应时间窗应用日志确认具体内部码。 |
+
+---
+
+## 6. 试点前门禁核查（压测对照、供应商合规签审与样本盲评）
+
+本节沉淀真实模型试点开启前的三类非纯编码门禁执行清单。在未完成目标环境实测与合规签审前，生产环境必须保持 `batch.console.ai.diagnosis.ranking-enabled=false`。
+
+### 6.1 AI 故障隔离压测对照（AI-REL-03）
+
+| 对照维度 | 对照组（AI 彻底关闭） | 实验组（AI 故障注入：超时 / 503 / 结算异常 / 并发饱和） | 放行门槛 |
+|---|---|---|---|
+| 核心调度与执行 | `batch.console.ai.enabled=false`、`ranking-enabled=false` | 上游模拟 10s 延迟（超过 8s 硬超时）与 50% 503 错误，持续 ≥ 15 分钟 | 作业/工作流按时完成率、分片派发延迟、Outbox 投递延迟与对照组差异 ≤ 5%，零误触发重试/告警压制 |
+| 报表与文件出数 | 同业务日正常导入/处理/导出 | 并发压测 `POST .../diagnosis-harness/ranking` 至饱和 | 报表导出、文件交付与 `.chk` 完整性 100% 达标，零事务超时 |
+| 事实卡独立可用 | `GET .../diagnosis-harness` P95 延迟 | 压测故障期间同步轮询 `GET .../diagnosis-harness` | 事实卡与必看项与对照组 100% 一致，P95 < 2s，故障恢复后并发槽位 100% 归还 |
+| 紧急回退演练 | — | 压测中切 `BATCH_CONSOLE_AI_DIAGNOSIS_RANKING_ENABLED=false` 滚动重启 | 5 分钟内 `increase(batch_console_ai_diagnosis_requests_total{outcome="MODEL_RANKED"}[5m]) == 0` |
+
+### 6.2 供应商数据留存、区域与出口白名单签审清单（AI-SEC-12）
+
+| 核查项 | 要求 | 代码/配置现状 | 签审责任方与结论 |
+|---|---|---|---|
+| 数据零留存与不训练 | 供应商合同/API 协议明确提示词与响应零留存、不用于模型训练 | 仓内默认关闭外发与跨 Provider 切换（`failover-enabled=false`） | ⬜ 待安全/法务签审 |
+| 区域与跨境合规 | 模型端点部署区域满足业务数据驻留要求 | 仅允许显式配置 `batch.console.ai.provider` / `openai-compatible.base-url` | ⬜ 待合规签审 |
+| 出口网络白名单 | 仅开放已批准模型端点域名与 HTTPS 443 出口（K8s NetworkPolicy / 出口网关） | 应用层不自动跟随未批准备用供应商 | ⬜ 待运维/网络签审 |
+| 密钥与预算护栏 | 独立受限 API Key 纳入密钥托管轮换；配置 `monthly-budget-usd` 与 `provider-rates` | 诊断排序与聊天统一走预留+实测/保守结算及 `settlement.failures` 告警 | ⬜ 待平台负责人签审 |
+
+### 6.3 真实样本盲评与成本校准放行标准（AI-H04 / AI-RAG-02）
+
+- **离线仓内基线（已固化）**：`ConsoleAiDiagnosisPairingBenchmarkTest` 对 `test-data/ai-diagnosis/golden-cases-v1.json` 全部 46 例执行配对回归，验证必看项 100% 保序、恶意输出 100% 拒收回退、故障降级 100% 与模板一致及实测预算结算闭环。
+- **真实模型盲评放行门槛（待获批真实 API Key 与脱敏样本后执行）**：
+  1. 固定事实快照与内置知识版本，对 ≥ 30 例脱敏真实故障样本盲评「纯模板 vs 模型排序」的首选命中率、误判率与排查耗时；
+  2. 核对 Prometheus `batch_console_ai_budget_prompt_ratio`（均值应稳定在 `0.7..1.3`）与 `console_ai_monthly_usage` 实测账单，单次有效诊断成本在获批预算上限内；
+  3. 仅当盲评收益显著且无新增安全/稳定性回归时，方可在试点租户开启 `ranking-enabled=true`。
 
 ---
 
