@@ -16,7 +16,7 @@ import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizati
 /**
  * 受控诊断排序外发门控（AI-REL-02 / AI-SEC-01）。
  *
- * <p>依次执行全局 AI 开关、AI 角色/用户授权、排序开关、租户预算预留、熔断器窗口判断与非阻塞并发槽位抢占：
+ * <p>依次执行全局 AI 开关、AI 角色/用户授权、排序开关、熔断器窗口判断、非阻塞并发槽位抢占与租户预算预留：
  *
  * <ol>
  *   <li>全局 {@code batch.console.ai.enabled=false} 时拒绝并返回 {@link #REASON_AI_DISABLED}；
@@ -24,8 +24,8 @@ import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizati
  *   <li>{@code rankingEnabled=false} 时拒绝并返回 {@link #REASON_MODEL_RANKING_DISABLED}；
  *   <li>熔断器处于打开窗口（{@code now < openUntil}）时拒绝并返回 {@link #REASON_CIRCUIT_OPEN}；
  *   <li>并发信号量饱和时立即失败返回 {@link #REASON_CONCURRENCY_LIMITED}，绝不阻塞请求线程；
- *   <li>租户月度预算超限时拒绝并返回 {@link #REASON_BUDGET_EXCEEDED}，并立即归还并发槽位；
- *   <li>许可对象的 {@link OutboundPermit#close()} 保证幂等释放并发槽位与预算预留，成功/失败回调联动更新熔断窗口。
+ *   <li>租户月度预算超限或预算服务异常时拒绝，并保证所有未移交所有权的路径均释放并发槽位；
+ *   <li>许可对象的 {@link OutboundPermit#close()} 保证幂等执行预算结算（未调用释放 / 有 usage 实测结算 / 无 usage 保守结算）并归还并发槽位。
  * </ol>
  */
 public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundGate {
@@ -37,11 +37,12 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
     public static final String REASON_CIRCUIT_OPEN = "RANKING_CIRCUIT_OPEN";
     public static final String REASON_CONCURRENCY_LIMITED = "RANKING_CONCURRENCY_LIMITED";
     public static final String REASON_BUDGET_EXCEEDED = "AI_MONTHLY_BUDGET_EXCEEDED";
+    public static final String REASON_BUDGET_UNAVAILABLE = "AI_BUDGET_UNAVAILABLE";
 
     private final ConsoleAiProperties aiProperties;
     private final ConsoleAiProperties.Diagnosis diagnosisProperties;
     private final BiPredicate<String, Set<String>> aiAccessChecker;
-    private final BudgetGuard budgetGuard;
+    private final BudgetReservationPort budgetReservationPort;
     private final Clock clock;
     private final Semaphore concurrencySemaphore;
     private final int circuitBreakerFailureThreshold;
@@ -53,14 +54,27 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
 
     /** 单测便捷构造器：仅检查诊断排序开关、熔断与并发（默认视全局 AI 已启用且身份已放行）。 */
     public ControlledDiagnosisOutboundGate(ConsoleAiProperties.Diagnosis diagnosisProperties, Clock clock) {
-        this(defaultEnabledProperties(diagnosisProperties), (userId, roles) -> true, BudgetGuard.ALLOW_ALL, clock);
+        this(
+                defaultEnabledProperties(diagnosisProperties),
+                (userId, roles) -> true,
+                BudgetReservationPort.ALLOW_ALL,
+                clock);
     }
 
-    /** 完整生产构造器：强制叠加全局 AI 开关、{@link ConsoleAiAuthorizationService} 授权与租户预算守卫。 */
+    /** 兼容旧版 {@link BudgetGuard} 的构造器。 */
     public ControlledDiagnosisOutboundGate(
             ConsoleAiProperties aiProperties,
             ConsoleAiAuthorizationService authorizationService,
             BudgetGuard budgetGuard,
+            Clock clock) {
+        this(aiProperties, authorizationService, adaptLegacyBudgetGuard(budgetGuard), clock);
+    }
+
+    /** 完整生产构造器：强制叠加全局 AI 开关、{@link ConsoleAiAuthorizationService} 授权与支持完整结算生命周期的租户预算端口。 */
+    public ControlledDiagnosisOutboundGate(
+            ConsoleAiProperties aiProperties,
+            ConsoleAiAuthorizationService authorizationService,
+            BudgetReservationPort budgetReservationPort,
             Clock clock) {
         this(
                 aiProperties,
@@ -69,20 +83,21 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
                         : (userId, roles) -> authorizationService
                                 .resolveCapabilities(userId, roles)
                                 .contains(ConsoleAiAuthorizationService.AI_ASSISTANT_USE),
-                budgetGuard,
+                budgetReservationPort,
                 clock);
     }
 
     public ControlledDiagnosisOutboundGate(
             ConsoleAiProperties aiProperties,
             BiPredicate<String, Set<String>> aiAccessChecker,
-            BudgetGuard budgetGuard,
+            BudgetReservationPort budgetReservationPort,
             Clock clock) {
         this.aiProperties = Objects.requireNonNull(aiProperties, "aiProperties must not be null");
         this.diagnosisProperties =
                 Objects.requireNonNull(aiProperties.getDiagnosis(), "diagnosisProperties must not be null");
         this.aiAccessChecker = Objects.requireNonNull(aiAccessChecker, "aiAccessChecker must not be null");
-        this.budgetGuard = budgetGuard == null ? BudgetGuard.ALLOW_ALL : budgetGuard;
+        this.budgetReservationPort =
+                budgetReservationPort == null ? BudgetReservationPort.ALLOW_ALL : budgetReservationPort;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         int maxConcurrent = diagnosisProperties.getMaxConcurrentRankings();
         if (maxConcurrent < 1) {
@@ -103,6 +118,11 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
 
     @Override
     public OutboundGateDecision acquire(DiagnosisRequest request) {
+        return acquire(request, "");
+    }
+
+    @Override
+    public OutboundGateDecision acquire(DiagnosisRequest request, String estimatedPromptPayload) {
         Objects.requireNonNull(request, "request must not be null");
         if (!aiProperties.isEnabled()) {
             return OutboundGateDecision.deny(REASON_AI_DISABLED);
@@ -120,14 +140,25 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
         if (!concurrencySemaphore.tryAcquire()) {
             return OutboundGateDecision.deny(REASON_CONCURRENCY_LIMITED);
         }
-        Optional<Runnable> budgetHold = budgetGuard.tryReserve(request.tenantId());
-        if (budgetHold.isEmpty()) { // empty-check: allow - Optional absence indicates budget rejected
-            concurrencySemaphore.release();
-            return OutboundGateDecision.deny(REASON_BUDGET_EXCEEDED);
+        boolean permitTransferred = false;
+        try {
+            Optional<BudgetSettlement> budgetHold =
+                    budgetReservationPort.tryReserve(request.tenantId(), estimatedPromptPayload);
+            if (budgetHold == null
+                    || budgetHold.isEmpty()) { // empty-check: allow - Optional absence indicates budget rejected
+                return OutboundGateDecision.deny(REASON_BUDGET_EXCEEDED);
+            }
+            BudgetSettlement settlement = budgetHold.get();
+            ControlledOutboundPermit permit = new ControlledOutboundPermit(settlement);
+            permitTransferred = true;
+            return OutboundGateDecision.allow(permit);
+        } catch (RuntimeException ex) {
+            return OutboundGateDecision.deny(REASON_BUDGET_UNAVAILABLE);
+        } finally {
+            if (!permitTransferred) {
+                concurrencySemaphore.release();
+            }
         }
-        Runnable budgetRelease = budgetHold.get();
-        ControlledOutboundPermit permit = new ControlledOutboundPermit(budgetRelease);
-        return OutboundGateDecision.allow(permit);
     }
 
     /** 记录一次模型排序成功：重置连续失败计数并关闭熔断窗口。 */
@@ -163,27 +194,99 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
         return properties;
     }
 
-    /** 租户月度预算预留守卫（由配置层桥接至 {@code ConsoleAiCostService}，避免编排层直连基础设施实现）。 */
+    private static BudgetReservationPort adaptLegacyBudgetGuard(BudgetGuard guard) {
+        if (guard == null) {
+            return BudgetReservationPort.ALLOW_ALL;
+        }
+        return (tenantId, estimatedPromptPayload) -> guard.tryReserve(tenantId)
+                .map(releaseAction -> new BudgetSettlement() {
+                    @Override
+                    public void settleMeasured(String provider, int promptTokens, int completionTokens) {
+                        releaseAction.run();
+                    }
+
+                    @Override
+                    public void settleReserved() {
+                        releaseAction.run();
+                    }
+
+                    @Override
+                    public void release() {
+                        releaseAction.run();
+                    }
+                });
+    }
+
+    /** 兼容旧版简单预算预留守卫。 */
     @FunctionalInterface
     public interface BudgetGuard {
         BudgetGuard ALLOW_ALL = tenantId -> Optional.of(() -> {});
 
-        /** 预留单次诊断排序预算；返回空表示预算不足或计费不可用，非空回调在 {@code close()} 时释放或结算。 */
         Optional<Runnable> tryReserve(String tenantId);
     }
 
+    /** 支持真实输入规模估算与完整结算生命周期的租户月度预算端口。 */
+    @FunctionalInterface
+    public interface BudgetReservationPort {
+        BudgetReservationPort ALLOW_ALL = (tenantId, estimatedPromptPayload) -> Optional.of(BudgetSettlement.NOOP);
+
+        /** 根据租户与实际待外发投影负载原子预留预算；返回空表示预算不足，抛异常由门控降级拒绝。 */
+        Optional<BudgetSettlement> tryReserve(String tenantId, String estimatedPromptPayload);
+    }
+
+    /** 单次受控模型调用的预算结算句柄。 */
+    public interface BudgetSettlement {
+        BudgetSettlement NOOP = new BudgetSettlement() {
+            @Override
+            public void settleMeasured(String provider, int promptTokens, int completionTokens) {}
+
+            @Override
+            public void settleReserved() {}
+
+            @Override
+            public void release() {}
+        };
+
+        void settleMeasured(String provider, int promptTokens, int completionTokens);
+
+        void settleReserved();
+
+        void release();
+    }
+
+    private record MeasuredUsageRecord(String provider, int promptTokens, int completionTokens) {}
+
     private final class ControlledOutboundPermit implements OutboundPermit {
 
-        private final Runnable budgetRelease;
+        private final BudgetSettlement budgetSettlement;
         private final AtomicBoolean released = new AtomicBoolean(false);
         private final AtomicBoolean outcomeRecorded = new AtomicBoolean(false);
+        private volatile boolean modelInvoked;
+        private volatile MeasuredUsageRecord measuredUsage;
 
-        private ControlledOutboundPermit(Runnable budgetRelease) {
-            this.budgetRelease = budgetRelease;
+        private ControlledOutboundPermit(BudgetSettlement budgetSettlement) {
+            this.budgetSettlement = Objects.requireNonNull(budgetSettlement, "budgetSettlement must not be null");
+        }
+
+        @Override
+        public void markModelInvoked() {
+            this.modelInvoked = true;
         }
 
         @Override
         public void recordSuccess() {
+            this.modelInvoked = true;
+            if (outcomeRecorded.compareAndSet(false, true)) {
+                ControlledDiagnosisOutboundGate.this.recordSuccess();
+            }
+        }
+
+        @Override
+        public void recordSuccess(String provider, Integer promptTokens, Integer completionTokens) {
+            this.modelInvoked = true;
+            if (provider != null && !provider.isBlank() && promptTokens != null && completionTokens != null) {
+                this.measuredUsage = new MeasuredUsageRecord(provider, promptTokens, completionTokens);
+            }
             if (outcomeRecorded.compareAndSet(false, true)) {
                 ControlledDiagnosisOutboundGate.this.recordSuccess();
             }
@@ -191,6 +294,7 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
 
         @Override
         public void recordFailure() {
+            this.modelInvoked = true;
             if (outcomeRecorded.compareAndSet(false, true)) {
                 ControlledDiagnosisOutboundGate.this.recordFailure();
             }
@@ -200,11 +304,24 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
         public void close() {
             if (released.compareAndSet(false, true)) {
                 try {
-                    budgetRelease.run();
+                    settleBudget();
                 } finally {
                     concurrencySemaphore.release();
                 }
             }
+        }
+
+        private void settleBudget() {
+            MeasuredUsageRecord usage = this.measuredUsage;
+            if (usage != null) {
+                budgetSettlement.settleMeasured(usage.provider(), usage.promptTokens(), usage.completionTokens());
+                return;
+            }
+            if (modelInvoked) {
+                budgetSettlement.settleReserved();
+                return;
+            }
+            budgetSettlement.release();
         }
     }
 }

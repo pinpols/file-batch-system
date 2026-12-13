@@ -148,22 +148,20 @@ public class ConsoleAiObjectContextResolver {
                 evidences,
                 actions);
 
-        String blockedText =
-                EmptyValues.isEmpty(classified.blockedLabels()) ? "-" : String.join(", ", classified.blockedLabels());
+        // 外发给模型的对象快照仅包含分类、计数与请求内代号，不暴露真实内部运行 ID 与业务节点名称。
+        int blockedNodeCount = EmptyValues.isEmpty(classified.blockedLabels())
+                ? 0
+                : classified.blockedLabels().size();
         String snapshot = """
-                objectType=WORKFLOW_RUN workflowRunId=%s workflowDefinitionId=%s bizDate=%s runStatus=%s collectedAt=%s
-                category=%s blockedNodes=%s impactedDownstreamCount=%s
-                confirmedReason=%s
+                objectType=WORKFLOW_RUN objectRef=WF_RUN_REF bizDate=%s runStatus=%s collectedAt=%s
+                category=%s blockedNodeCount=%s impactedDownstreamCount=%s
                 """.formatted(
-                progress.workflowRunId(),
-                progress.workflowDefinitionId(),
                 bizDate == null ? "-" : bizDate,
                 progress.runStatus(),
                 collectedAt,
                 classified.category(),
-                blockedText,
-                impactedCount,
-                classified.reason()).stripTrailing();
+                blockedNodeCount,
+                impactedCount).stripTrailing();
         return Optional.of(new ResolvedObjectContext(snapshot, diagnosis));
     }
 
@@ -241,22 +239,18 @@ public class ConsoleAiObjectContextResolver {
                 List.copyOf(evidences),
                 List.copyOf(actions));
 
+        // 外发给模型的对象快照使用请求内代号与脱敏日志摘录，不暴露真实实例 ID、作业编码、队列编码与 Trace ID。
         String recentLogs = fetchRecentJobLogExcerpts(queryService, tenantId, jobInstanceId);
         String snapshot = """
-                objectType=JOB_INSTANCE jobInstanceId=%s jobCode=%s bizDate=%s status=%s failureClass=%s queue=%s traceId=%s collectedAt=%s
-                category=%s confirmedReason=%s
+                objectType=JOB_INSTANCE objectRef=JOB_INST_REF bizDate=%s status=%s failureClass=%s collectedAt=%s
+                category=%s
                 recentLogs=%s
                 """.formatted(
-                instance.id(),
-                instance.jobCode(),
                 bizDate == null ? "-" : bizDate,
                 status,
                 EmptyValues.hasText(instance.failureClass()) ? instance.failureClass() : "-",
-                EmptyValues.hasText(instance.queueCode()) ? instance.queueCode() : "-",
-                EmptyValues.hasText(traceId) ? traceId : "-",
                 collectedAt,
                 category,
-                reason,
                 recentLogs).stripTrailing();
         return Optional.of(new ResolvedObjectContext(snapshot, diagnosis));
     }
@@ -329,17 +323,15 @@ public class ConsoleAiObjectContextResolver {
                 List.copyOf(evidences),
                 List.copyOf(actions));
 
+        // 外发给模型的死信快照使用请求内代号与脱敏原因，不暴露真实死信 ID、来源对象 ID 与 Trace ID。
         String snapshot = """
-                objectType=DEAD_LETTER deadLetterId=%s sourceType=%s sourceId=%s replayStatus=%s replayCount=%s errorClass=%s traceId=%s collectedAt=%s
+                objectType=DEAD_LETTER objectRef=DLQ_REF sourceType=%s replayStatus=%s replayCount=%s errorClass=%s collectedAt=%s
                 deadLetterReason=%s
                 """.formatted(
-                task.id(),
                 task.sourceType(),
-                task.sourceId(),
                 status,
                 task.replayCount() == null ? 0 : task.replayCount(),
                 errorClass,
-                EmptyValues.hasText(traceId) ? traceId : "-",
                 collectedAt,
                 deadLetterReason).stripTrailing();
         return Optional.of(new ResolvedObjectContext(snapshot, diagnosis));

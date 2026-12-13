@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -147,18 +148,11 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
     }
 
     private static StepFacts extractStepFacts(List<ConsoleJobStepInstanceResponse> steps) {
-        Integer maxAttemptNo = null;
         String failedStepCode = null;
         String errorCode = null;
         for (ConsoleJobStepInstanceResponse step : steps) {
             if (step == null) {
                 continue;
-            }
-            if (step.retryCount() != null) {
-                int candidateAttempt = step.retryCount() + 1;
-                if (maxAttemptNo == null || candidateAttempt > maxAttemptNo) {
-                    maxAttemptNo = candidateAttempt;
-                }
             }
             boolean isFailedStep =
                     (EmptyValues.hasText(step.stepStatus()) && FAILED_STEP_STATUSES.contains(step.stepStatus()))
@@ -172,7 +166,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
                 }
             }
         }
-        return new StepFacts(maxAttemptNo, failedStepCode, errorCode);
+        return new StepFacts(failedStepCode, errorCode);
     }
 
     private Boolean detectNewerAttempt(
@@ -180,11 +174,20 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
             DiagnosisRequest request,
             ConsoleJobInstanceResponse instance,
             Set<String> scopes) {
-        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE)
-                || queryService == null
-                || instance == null
-                || EmptyValues.isBlank(instance.jobCode())
-                || instance.bizDate() == null) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE) || queryService == null || instance == null) {
+            return null;
+        }
+        try {
+            Optional<Boolean> direct = queryService.hasNewerAttempt(
+                    request.tenantId(), request.targetId(), instance.dedupKey(), instance.runAttempt());
+            if (direct != null && direct.isPresent()) {
+                return direct.get();
+            }
+        } catch (RuntimeException ex) {
+            // 权威重跑关系查询异常按缺测处理，不默认判定为 false。
+            return null;
+        }
+        if (EmptyValues.isBlank(instance.jobCode()) || instance.bizDate() == null) {
             return null;
         }
         JobInstanceQueryRequest peerQuery = new JobInstanceQueryRequest();
@@ -203,12 +206,18 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
                 return Boolean.FALSE;
             }
             for (ConsoleJobInstanceResponse peer : peers) {
-                if (peer == null || !request.tenantId().equals(peer.tenantId())) {
+                if (peer == null
+                        || !request.tenantId().equals(peer.tenantId())
+                        || Objects.equals(peer.id(), request.targetId())) {
                     continue;
                 }
-                boolean isNewerId = peer.id() != null && peer.id() > request.targetId();
                 boolean isChildRetry = peer.parentInstanceId() != null && peer.parentInstanceId() == request.targetId();
-                if (isNewerId || isChildRetry) {
+                boolean isSameDedupNewerAttempt = EmptyValues.hasText(instance.dedupKey())
+                        && instance.dedupKey().equals(peer.dedupKey())
+                        && instance.runAttempt() != null
+                        && peer.runAttempt() != null
+                        && peer.runAttempt() > instance.runAttempt();
+                if (isChildRetry || isSameDedupNewerAttempt) {
                     return Boolean.TRUE;
                 }
             }
@@ -250,7 +259,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
             facts.addUnavailable(
                     DiagnosisFactCodes.INSTANCE_STATUS, FactAvailability.UNAUTHORIZED, SOURCE_JOB_INSTANCE);
             facts.addUnavailable(
-                    DiagnosisFactCodes.CURRENT_ATTEMPT_NO, FactAvailability.UNAUTHORIZED, SOURCE_JOB_STEP_INSTANCE);
+                    DiagnosisFactCodes.CURRENT_ATTEMPT_NO, FactAvailability.UNAUTHORIZED, SOURCE_JOB_INSTANCE);
             facts.addUnavailable(DiagnosisFactCodes.FAILURE_CLASS, FactAvailability.UNAUTHORIZED, SOURCE_JOB_INSTANCE);
             facts.addUnavailable(
                     DiagnosisFactCodes.ERROR_CODE, FactAvailability.UNAUTHORIZED, SOURCE_JOB_STEP_INSTANCE);
@@ -265,7 +274,9 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
                 instance == null ? null : instance.instanceStatus(),
                 SOURCE_JOB_INSTANCE);
         facts.addNumberOrMissing(
-                DiagnosisFactCodes.CURRENT_ATTEMPT_NO, stepFacts.currentAttemptNo(), SOURCE_JOB_STEP_INSTANCE);
+                DiagnosisFactCodes.CURRENT_ATTEMPT_NO,
+                instance == null ? null : instance.runAttempt(),
+                SOURCE_JOB_INSTANCE);
         facts.addTextOrMissing(
                 DiagnosisFactCodes.FAILURE_CLASS,
                 instance == null ? null : instance.failureClass(),
@@ -413,8 +424,8 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
                 && !basicStatus.equals(clusterStatus);
     }
 
-    private record StepFacts(Integer currentAttemptNo, String failedStepCode, String errorCode) {
-        private static final StepFacts EMPTY = new StepFacts(null, null, null);
+    private record StepFacts(String failedStepCode, String errorCode) {
+        private static final StepFacts EMPTY = new StepFacts(null, null);
     }
 
     private static final class FactAccumulator {

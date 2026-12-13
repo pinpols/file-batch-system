@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.application.observability;
 
 import java.util.List;
+import java.util.Optional;
 
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.console.application.contract.query.ApprovalCommandQueryRequest;
@@ -130,6 +131,14 @@ public interface ConsoleQueryApplicationService {
 
     /** 查询作业实例详情。 */
     ConsoleJobInstanceResponse jobInstance(String tenantId, Long id);
+
+    /**
+     * 基于权威父子重跑关系或同业务幂等键（dedup_key + run_attempt）判断是否存在更新的作业尝试。
+     * 返回 {@link Optional#empty()} 表示当前实现未提供该查询，调用方按权威字段回退。
+     */
+    default Optional<Boolean> hasNewerAttempt(String tenantId, Long instanceId, String dedupKey, Integer runAttempt) {
+        return Optional.empty();
+    }
 
     /** 查询任务级执行日志(job_execution_log)。 */
     PageResponse<ConsoleJobExecutionLogResponse> jobExecutionLogs(JobExecutionLogQueryRequest request);

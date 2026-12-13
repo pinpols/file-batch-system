@@ -108,6 +108,57 @@ class DiagnosisKernelSkeletonTest {
     }
 
     @Test
+    @DisplayName("外发投影白名单: 真实内部步骤编码折叠为 STEP_REF，非白名单业务错误码折叠为 REDACTED_CODE，平台标准错误码放行")
+    void shouldRedactInternalStepCodeAndCustomBusinessErrorCodeInProjection() {
+        EvidenceSnapshot snapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.JOB_FAILED,
+                "S-proj-test",
+                COLLECTED_AT,
+                VALID_UNTIL,
+                List.of(
+                        new EvidenceFact(
+                                "E1",
+                                DiagnosisFactCodes.FAILED_STEP_CODE,
+                                FactAvailability.KNOWN,
+                                "STEP_CORP_PAYROLL_SETTLE",
+                                "job_step_instance",
+                                COLLECTED_AT,
+                                COLLECTED_AT,
+                                VALID_UNTIL),
+                        new EvidenceFact(
+                                "E2",
+                                DiagnosisFactCodes.ERROR_CODE,
+                                FactAvailability.KNOWN,
+                                "ERR_CORP_PAYROLL_BIZ_RULE",
+                                "job_step_instance",
+                                COLLECTED_AT,
+                                COLLECTED_AT,
+                                VALID_UNTIL),
+                        new EvidenceFact(
+                                "E3",
+                                DiagnosisFactCodes.ERROR_CODE,
+                                FactAvailability.KNOWN,
+                                "TASK_TIMEOUT",
+                                "job_step_instance",
+                                COLLECTED_AT,
+                                COLLECTED_AT,
+                                VALID_UNTIL)),
+                List.of(),
+                List.of());
+
+        RedactedDiagnosisProjection projection = new DiagnosisProjectionBuilder().build(snapshot, List.of());
+
+        assertThat(projection.facts())
+                .extracting(
+                        RedactedDiagnosisProjection.ProjectedFact::id, RedactedDiagnosisProjection.ProjectedFact::value)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("E1", DiagnosisProjectionBuilder.REDACTED_STEP_REF),
+                        org.assertj.core.groups.Tuple.tuple("E2", DiagnosisProjectionBuilder.REDACTED_CODE),
+                        org.assertj.core.groups.Tuple.tuple("E3", "TASK_TIMEOUT"));
+    }
+
+    @Test
     @DisplayName("PARTIAL_FAILED 与 FAILED_DRY_RUN 均进入失败诊断而不误判为非失败态")
     void shouldDiagnosePartialFailedAndDryRunFailedAsFailureStatuses() {
         DefaultDiagnosisRuleEvaluator evaluator = new DefaultDiagnosisRuleEvaluator();

@@ -52,4 +52,10 @@ public class JobInstanceEntity {
 
     /** 工作流节点派发时根运行的触发类型；直接拉起的实例为空。只读投影，不落库。 */
     private String rootTriggerType;
+
+    /** 权威业务幂等键（job_instance.dedup_key）。 */
+    private String dedupKey;
+
+    /** 作业整体运行/重跑次数（job_instance.run_attempt）。 */
+    private Integer runAttempt;
 }

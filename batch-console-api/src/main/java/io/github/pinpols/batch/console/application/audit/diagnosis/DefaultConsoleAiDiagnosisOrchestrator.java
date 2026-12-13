@@ -176,7 +176,8 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
             return new DiagnosisOutcome(snapshot, matchedKnowledgeRefs, snapshot.allowedChecks(), false, null, false);
         }
 
-        DiagnosisOutboundGate.OutboundGateDecision gate = outboundGate.acquire(request);
+        RedactedDiagnosisProjection projection = projectionBuilder.build(snapshot, matchedKnowledgeRefs);
+        DiagnosisOutboundGate.OutboundGateDecision gate = outboundGate.acquire(request, projection.toString());
         if (!gate.permitted()) {
             return new DiagnosisOutcome(
                     snapshot, matchedKnowledgeRefs, snapshot.allowedChecks(), true, gate.reasonCode(), false);
@@ -184,11 +185,16 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
 
         Optional<ModelRankingResult> rawRanking;
         try (DiagnosisOutboundGate.OutboundPermit permit = gate.permit()) {
-            RedactedDiagnosisProjection projection = projectionBuilder.build(snapshot, matchedKnowledgeRefs);
+            permit.markModelInvoked();
             try {
                 rawRanking = rankingPort.rank(projection);
                 if (rawRanking.isPresent()) {
-                    permit.recordSuccess();
+                    ModelRankingResult.RankingUsage usage = rawRanking.get().usage();
+                    if (usage != null) {
+                        permit.recordSuccess(usage.provider(), usage.promptTokens(), usage.completionTokens());
+                    } else {
+                        permit.recordSuccess();
+                    }
                 } else {
                     permit.recordFailure();
                 }

@@ -33,6 +33,8 @@
         <result column="dry_run" property="dryRun"/>
         <result column="failure_class" property="failureClass"/>
         <result column="root_trigger_type" property="rootTriggerType"/>
+        <result column="dedup_key" property="dedupKey"/>
+        <result column="run_attempt" property="runAttempt"/>
     </resultMap>
 
     <select id="selectByQuery" resultMap="JobInstanceResultMap">
@@ -63,6 +65,8 @@
                finished_at,
                dry_run,
                failure_class,
+               dedup_key,
+               run_attempt,
                <!-- 工作流节点派发的子实例 trigger_type 固定为 EVENT；根运行的触发来源（MANUAL / SCHEDULED 等）供列表展示 -->
                (select root_request.trigger_type
                   from batch.trigger_request child_request
@@ -253,5 +257,20 @@
             #{no}
         </foreach>
         order by id desc
+    </select>
+
+    <select id="existsNewerAttempt" resultType="boolean">
+        select exists (
+            select 1
+            from batch.job_instance
+            where tenant_id = #{tenantId}
+              and id &lt;&gt; #{instanceId}
+              and (
+                  parent_instance_id = #{instanceId}
+                  <if test="dedupKey != null and dedupKey != '' and runAttempt != null">
+                      or (dedup_key = #{dedupKey} and run_attempt &gt; #{runAttempt})
+                  </if>
+              )
+        )
     </select>
 </mapper>

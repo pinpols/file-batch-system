@@ -131,7 +131,8 @@ class ConsoleAiTenantAuthorizationIntegrationTest extends AbstractIntegrationTes
 
         ConsoleAiObjectContextResolver.ResolvedObjectContext resolved =
                 objectContextResolver.resolve(alphaTenant, alphaContext, null).orElseThrow();
-        assertThat(resolved.promptSnapshot()).contains("ALPHA_JOB_");
+        assertThat(resolved.promptSnapshot()).contains("objectRef=JOB_INST_REF").doesNotContain("ALPHA_JOB_");
+        assertThat(resolved.diagnosis().blockedNodes()).anyMatch(node -> node.startsWith("ALPHA_JOB_"));
 
         assertThat(objectContextResolver.resolve(alphaTenant, betaContext, null))
                 .isEmpty();

@@ -418,7 +418,17 @@ public class ConsoleJobQueryService {
                 .dryRun(dryRun)
                 .failureClass(failureClass)
                 .rootTriggerType(display(entity.getRootTriggerType()))
+                .dedupKey(display(entity.getDedupKey()))
+                .runAttempt(entity.getRunAttempt())
                 .build();
+    }
+
+    public boolean hasNewerAttempt(String tenantId, Long instanceId, String dedupKey, Integer runAttempt) {
+        if (EmptyValues.isBlank(tenantId) || instanceId == null) {
+            return false;
+        }
+        String effectiveTenantId = resolveTenant(tenantGuard, tenantId);
+        return jobMappers.jobInstanceMapper.existsNewerAttempt(effectiveTenantId, instanceId, dedupKey, runAttempt);
     }
 
     private ConsoleJobStepInstanceResponse toJobStepInstanceResponse(JobStepInstanceView entity) {

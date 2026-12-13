@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
@@ -220,5 +222,43 @@ class ConsoleAiAuthorizationServiceTest {
                 .isInstanceOf(BizException.class)
                 .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
         assertThat(service.isImageUploadAllowed()).isFalse();
+    }
+
+    @Test
+    @DisplayName("服务端账户角色实时撤销或账号禁用时，即使持有旧 SecurityContext 快照也立即拒绝或降权")
+    void shouldEnforceLiveRoleRevocationAndAccountDisableEvenWithCapturedSecurityContext() {
+        ConsoleAiProperties properties = new ConsoleAiProperties();
+        properties.setEnabled(true);
+        properties.setAllowedAuthorities(List.of("ROLE_ADMIN"));
+
+        AtomicReference<ConsoleAiAuthorizationService.LiveAccountAuthorities> liveState = new AtomicReference<>(
+                new ConsoleAiAuthorizationService.LiveAccountAuthorities(true, Set.of("ROLE_ADMIN")));
+
+        ConsoleAiAuthorizationService service =
+                new ConsoleAiAuthorizationService(properties, username -> Optional.ofNullable(liveState.get()));
+
+        // 模拟请求阶段捕获的旧 SecurityContext（含 ROLE_ADMIN）
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        "admin-1", null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+
+        assertThatCode(service::assertAllowed).doesNotThrowAnyException();
+        assertThat(service.isCurrentUserAdmin()).isTrue();
+        assertThat(service.checkLiveAdminOverride()).contains(Boolean.TRUE);
+
+        // 排队期间数据库将 admin-1 降权为 ROLE_AUDITOR（未改 SecurityContext）
+        liveState.set(new ConsoleAiAuthorizationService.LiveAccountAuthorities(true, Set.of("ROLE_AUDITOR")));
+        assertThat(service.isCurrentUserAdmin()).isFalse();
+        assertThat(service.checkLiveAdminOverride()).contains(Boolean.FALSE);
+        assertThatThrownBy(service::assertAllowed)
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+
+        // 排队期间数据库禁用账号，同样立即拒绝
+        liveState.set(new ConsoleAiAuthorizationService.LiveAccountAuthorities(false, Set.of("ROLE_ADMIN")));
+        assertThat(service.isCurrentUserAdmin()).isFalse();
+        assertThatThrownBy(service::assertAllowed)
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
     }
 }

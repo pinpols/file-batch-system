@@ -12,6 +12,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -57,6 +58,8 @@ class DefaultDiagnosisFactCollectorTest {
                 .bizDate(LocalDate.of(2026, 12, 12))
                 .instanceStatus("FAILED")
                 .failureClass("DEPENDENCY")
+                .dedupKey("tenant-a:SETTLE_DAILY:2026-12-12:file-111")
+                .runAttempt(3)
                 .build();
         when(queryService.jobInstance("tenant-a", 1001L)).thenReturn(instance);
         when(queryService.jobStepInstances(any()))
@@ -205,6 +208,122 @@ class DefaultDiagnosisFactCollectorTest {
         assertFact(byCode, DiagnosisFactCodes.READY_TASK_COUNT, FactAvailability.NOT_COLLECTED, null);
         assertFact(byCode, DiagnosisFactCodes.TARGET_GROUP_ONLINE_WORKERS, FactAvailability.NOT_COLLECTED, null);
         assertFact(byCode, DiagnosisFactCodes.OUTBOX_PENDING_COUNT, FactAvailability.NOT_COLLECTED, null);
+    }
+
+    @Test
+    @DisplayName("同业务日不同业务幂等键的独立实例不被误判为更新重跑尝试，同幂等键更高 runAttempt 才标冲突")
+    void shouldNotTreatIndependentSameDayPeerAsNewerAttemptAndShouldUseDedupKeyAndRunAttempt() {
+        ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
+        ConsoleClusterDiagnosticService clusterService = mock(ConsoleClusterDiagnosticService.class);
+
+        ConsoleJobInstanceResponse file111 = ConsoleJobInstanceResponse.builder()
+                .id(1001L)
+                .tenantId("tenant-a")
+                .jobCode("SETTLE_DAILY")
+                .bizDate(LocalDate.of(2026, 12, 12))
+                .relatedFileId(111L)
+                .dedupKey("tenant-a:SETTLE_DAILY:file-111")
+                .runAttempt(1)
+                .instanceStatus("FAILED")
+                .failureClass("CONFIG")
+                .build();
+        ConsoleJobInstanceResponse independentFile222 = ConsoleJobInstanceResponse.builder()
+                .id(1002L)
+                .tenantId("tenant-a")
+                .jobCode("SETTLE_DAILY")
+                .bizDate(LocalDate.of(2026, 12, 12))
+                .relatedFileId(222L)
+                .dedupKey("tenant-a:SETTLE_DAILY:file-222")
+                .runAttempt(1)
+                .instanceStatus("SUCCESS")
+                .build();
+        when(queryService.jobInstance("tenant-a", 1001L)).thenReturn(file111);
+        when(queryService.jobStepInstances(any())).thenReturn(new PageResponse<>(0L, 1, 50, List.of()));
+        when(queryService.hasNewerAttempt("tenant-a", 1001L, "tenant-a:SETTLE_DAILY:file-111", 1))
+                .thenReturn(Optional.empty());
+        when(queryService.jobInstances(any()))
+                .thenReturn(new PageResponse<>(2L, 1, 20, List.of(file111, independentFile222)));
+
+        DefaultDiagnosisFactCollector collector =
+                new DefaultDiagnosisFactCollector(providerOf(queryService), providerOf(clusterService), FIXED_CLOCK);
+
+        DiagnosisFactCollectionResult independentResult = collector.collect(
+                sampleRequest(Set.of(ConsoleRoles.AUDITOR)), Set.of(DiagnosisFieldScopes.BASIC_INSTANCE));
+        assertThat(independentResult.attemptConflict()).isFalse();
+        assertFact(
+                indexByCode(independentResult.facts()),
+                DiagnosisFactCodes.HAS_NEWER_ATTEMPT,
+                FactAvailability.KNOWN,
+                "false");
+
+        // 同 dedupKey 且 runAttempt 更大时才确认存在更新重跑尝试
+        ConsoleJobInstanceResponse realRerun = ConsoleJobInstanceResponse.builder()
+                .id(1003L)
+                .tenantId("tenant-a")
+                .jobCode("SETTLE_DAILY")
+                .bizDate(LocalDate.of(2026, 12, 12))
+                .relatedFileId(111L)
+                .dedupKey("tenant-a:SETTLE_DAILY:file-111")
+                .runAttempt(2)
+                .instanceStatus("RUNNING")
+                .build();
+        when(queryService.jobInstances(any()))
+                .thenReturn(new PageResponse<>(3L, 1, 20, List.of(file111, independentFile222, realRerun)));
+
+        DiagnosisFactCollectionResult rerunResult = collector.collect(
+                sampleRequest(Set.of(ConsoleRoles.AUDITOR)), Set.of(DiagnosisFieldScopes.BASIC_INSTANCE));
+        assertThat(rerunResult.attemptConflict()).isTrue();
+        assertFact(
+                indexByCode(rerunResult.facts()), DiagnosisFactCodes.HAS_NEWER_ATTEMPT, FactAvailability.KNOWN, "true");
+    }
+
+    @Test
+    @DisplayName("已成功步骤的局部重试次数不跨层推导为作业整体运行次数 CURRENT_ATTEMPT_NO")
+    void shouldUseJobInstanceRunAttemptRatherThanStepRetryCountForCurrentAttemptNo() {
+        ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
+        ConsoleClusterDiagnosticService clusterService = mock(ConsoleClusterDiagnosticService.class);
+
+        ConsoleJobInstanceResponse instance = ConsoleJobInstanceResponse.builder()
+                .id(1001L)
+                .tenantId("tenant-a")
+                .jobCode("SETTLE_DAILY")
+                .bizDate(LocalDate.of(2026, 12, 12))
+                .dedupKey("tenant-a:SETTLE_DAILY:file-111")
+                .runAttempt(1)
+                .instanceStatus("FAILED")
+                .build();
+        when(queryService.jobInstance("tenant-a", 1001L)).thenReturn(instance);
+        when(queryService.hasNewerAttempt("tenant-a", 1001L, "tenant-a:SETTLE_DAILY:file-111", 1))
+                .thenReturn(Optional.of(Boolean.FALSE));
+        when(queryService.jobStepInstances(any()))
+                .thenReturn(new PageResponse<>(
+                        2L,
+                        1,
+                        50,
+                        List.of(
+                                ConsoleJobStepInstanceResponse.builder()
+                                        .id(10L)
+                                        .stepCode("STEP_A")
+                                        .stepStatus("SUCCESS")
+                                        .retryCount(2)
+                                        .build(),
+                                ConsoleJobStepInstanceResponse.builder()
+                                        .id(11L)
+                                        .stepCode("STEP_B")
+                                        .stepStatus("FAILED")
+                                        .retryCount(0)
+                                        .errorCode("ERR_SCHEMA")
+                                        .build())));
+
+        DefaultDiagnosisFactCollector collector =
+                new DefaultDiagnosisFactCollector(providerOf(queryService), providerOf(clusterService), FIXED_CLOCK);
+
+        DiagnosisFactCollectionResult result = collector.collect(
+                sampleRequest(Set.of(ConsoleRoles.AUDITOR)), Set.of(DiagnosisFieldScopes.BASIC_INSTANCE));
+        Map<String, EvidenceFact> byCode = indexByCode(result.facts());
+        assertFact(byCode, DiagnosisFactCodes.CURRENT_ATTEMPT_NO, FactAvailability.KNOWN, "1");
+        assertFact(byCode, DiagnosisFactCodes.FAILED_STEP_CODE, FactAvailability.KNOWN, "STEP_B");
+        assertFact(byCode, DiagnosisFactCodes.ERROR_CODE, FactAvailability.KNOWN, "ERR_SCHEMA");
     }
 
     private static DiagnosisRequest sampleRequest(Set<String> roles) {

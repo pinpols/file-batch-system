@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -1384,6 +1385,116 @@ class DefaultConsoleAiApplicationServiceTest {
                 .satisfies(
                         error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.INVALID_ARGUMENT));
         verifyNoInteractions(chatClient);
+    }
+
+    @Test
+    @DisplayName("同租户分享权限重验: 管理员专属会话拒绝 AUDITOR，未标记历史会话对非所有者非管理员 fail-closed，公开帮助文档允许分享")
+    void shouldRevalidateReceiverPrivilegesOnSharedConversationRead() {
+        Instant now = Instant.parse("2026-12-13T10:00:00Z");
+        OffsetDateTime expires = now.plusSeconds(3600).atOffset(ZoneOffset.UTC);
+
+        // 模拟同租户 AUDITOR 打开分享
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        "auditor-1", null, List.of(new SimpleGrantedAuthority("ROLE_AUDITOR"))));
+        when(requestMetadataResolver.current())
+                .thenReturn(new ConsoleRequestMetadata("req-sh", "trace-sh", "tenant-1", "auditor-1", null, null));
+
+        // 1. 管理员专属诊断会话（p1:ADMIN）-> 同租户 AUDITOR 拒绝
+        ConsoleAiConversationService.TurnView adminTurn = new ConsoleAiConversationService.TurnView(
+                1L,
+                null,
+                "p1:ADMIN",
+                "查询集群诊断",
+                "ADMIN_ONLY_SYNTHETIC onlineWorkers=42",
+                "COMPLETE",
+                "APPROVED",
+                "model",
+                10,
+                20,
+                BigDecimal.ZERO,
+                now,
+                now);
+        when(conversationService.getSharedConversation("tenant-1", "share-admin"))
+                .thenReturn(new ConsoleAiConversationService.SharedConversationView(
+                        "share-admin", "tenant-1", "集群诊断", "admin-1", now, expires, List.of(adminTurn)));
+        assertThatThrownBy(() -> service.sharedConversation("tenant-1", "share-admin"))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+
+        // 2. 历史未标记旧会话（v1）-> 同租户非所有者 AUDITOR 默认拒绝（fail-closed）
+        ConsoleAiConversationService.TurnView legacyTurn = new ConsoleAiConversationService.TurnView(
+                1L, null, "v1", "历史问题", "历史业务回答", "COMPLETE", "APPROVED", "model", 10, 20, BigDecimal.ZERO, now, now);
+        when(conversationService.getSharedConversation("tenant-1", "share-legacy"))
+                .thenReturn(new ConsoleAiConversationService.SharedConversationView(
+                        "share-legacy", "tenant-1", "旧会话", "admin-1", now, expires, List.of(legacyTurn)));
+        assertThatThrownBy(() -> service.sharedConversation("tenant-1", "share-legacy"))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
+
+        // 3. 普通公开帮助文档（p1:PUBLIC）-> 同租户 AUDITOR 允许读取
+        ConsoleAiConversationService.TurnView publicTurn = new ConsoleAiConversationService.TurnView(
+                1L,
+                null,
+                "p1:PUBLIC",
+                "什么是 SLA？",
+                "SLA 是服务等级协议。",
+                "COMPLETE",
+                "APPROVED",
+                "model",
+                10,
+                20,
+                BigDecimal.ZERO,
+                now,
+                now);
+        when(conversationService.getSharedConversation("tenant-1", "share-public"))
+                .thenReturn(new ConsoleAiConversationService.SharedConversationView(
+                        "share-public", "tenant-1", "SLA 帮助", "admin-1", now, expires, List.of(publicTurn)));
+        ConsoleAiApplicationService.SharedConversationDetail publicDetail =
+                service.sharedConversation("tenant-1", "share-public");
+        assertThat(publicDetail.turns()).hasSize(1);
+        assertThat(publicDetail.turns().get(0).response()).isEqualTo("SLA 是服务等级协议。");
+
+        // 4. 同租户另一位 ADMIN 打开 p1:ADMIN 分享 -> 允许读取
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        "admin-2", null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+        when(requestMetadataResolver.current())
+                .thenReturn(new ConsoleRequestMetadata("req-sh2", "trace-sh2", "tenant-1", "admin-2", null, null));
+        ConsoleAiApplicationService.SharedConversationDetail adminDetail =
+                service.sharedConversation("tenant-1", "share-admin");
+        assertThat(adminDetail.turns()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("已降权用户读取历史中的管理员专属轮次时被拒绝，防止权限收回后继续回放高权限内容")
+    void shouldRejectHistoryTurnsWhenUserLostAdminPrivilege() {
+        Instant now = Instant.parse("2026-12-13T10:00:00Z");
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken(
+                        "ex-admin", null, List.of(new SimpleGrantedAuthority("ROLE_AUDITOR"))));
+        when(requestMetadataResolver.current())
+                .thenReturn(new ConsoleRequestMetadata("req-hist", "trace-hist", "tenant-1", "ex-admin", null, null));
+        ConsoleAiConversationService.TurnView adminTurn = new ConsoleAiConversationService.TurnView(
+                1L,
+                null,
+                "p1:ADMIN:JOB",
+                "集群诊断",
+                "onlineWorkers=42",
+                "COMPLETE",
+                "APPROVED",
+                "model",
+                10,
+                20,
+                BigDecimal.ZERO,
+                now,
+                now);
+        when(conversationService.turns("tenant-1", "ex-admin", "conv-admin", null, 20))
+                .thenReturn(List.of(adminTurn));
+
+        assertThatThrownBy(() -> service.turns("tenant-1", "ex-admin", "conv-admin", null, 20))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getCode()).isEqualTo(ResultCode.FORBIDDEN));
     }
 
     private double tokenCount(String type) {

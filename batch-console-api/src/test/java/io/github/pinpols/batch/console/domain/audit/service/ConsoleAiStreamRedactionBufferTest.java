@@ -52,18 +52,25 @@ class ConsoleAiStreamRedactionBufferTest {
     }
 
     @Test
-    @DisplayName("敏感串跨 2 帧与 3 帧拆分且总长小于窗口时，append 期间不输出，flush 一次性脱敏")
+    @DisplayName("敏感串跨 2 帧与 3 帧拆分且总长小于窗口时，任何帧不泄露明文且完整脱敏")
     void shouldBufferShortSplitSecretUntilFlush() {
         ConsoleAiStreamRedactionBuffer twoFrame = new ConsoleAiStreamRedactionBuffer();
-        assertThat(twoFrame.append("Bearer sec")).isEmpty();
-        assertThat(twoFrame.append("ret_token_123456")).isEmpty();
-        assertThat(twoFrame.flush()).isEqualTo(ConsoleAiSensitiveDataRedactor.REDACTED_SECRET);
+        String firstTwo = twoFrame.append("Bearer sec");
+        String secondTwo = twoFrame.append("ret_token_123456");
+        String flushTwo = twoFrame.flush();
+        assertThat(firstTwo).isEmpty();
+        assertThat(secondTwo).doesNotContain("secret_token").doesNotContain("ret_token");
+        assertThat(firstTwo + secondTwo + flushTwo).isEqualTo(ConsoleAiSensitiveDataRedactor.REDACTED_SECRET);
 
         ConsoleAiStreamRedactionBuffer threeFrame = new ConsoleAiStreamRedactionBuffer();
-        assertThat(threeFrame.append("pass")).isEmpty();
-        assertThat(threeFrame.append("word=Top")).isEmpty();
-        assertThat(threeFrame.append("Secret!99")).isEmpty();
-        assertThat(threeFrame.flush()).isEqualTo("password=" + ConsoleAiSensitiveDataRedactor.REDACTED_SECRET);
+        String f1 = threeFrame.append("pass");
+        String f2 = threeFrame.append("word=Top");
+        String f3 = threeFrame.append("Secret!99");
+        String f4 = threeFrame.flush();
+        assertThat(f1).isEmpty();
+        assertThat(f2).doesNotContain("Top");
+        assertThat(f3).doesNotContain("Secret");
+        assertThat(f1 + f2 + f3 + f4).isEqualTo("password=" + ConsoleAiSensitiveDataRedactor.REDACTED_SECRET);
     }
 
     @Test
@@ -139,5 +146,71 @@ class ConsoleAiStreamRedactionBufferTest {
         cancelBuffer.append(pkcs8Begin + "\ncancelled-synthetic-body-0002");
         cancelBuffer.discard();
         assertThat(cancelBuffer.flush()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("超长带引号密码与连续 Token 逐字符及任意切分位置遍历时绝不提前泄露明文")
+    void shouldNeverLeakLongQuotedPasswordOrContinuousTokensAcrossAllSplitPositions() {
+        String longSecret = "SYNTHETIC_SECRET_VALUE_".repeat(8); // 184 chars > 64 window
+        String longQuoted = "prefix password=\"" + longSecret + "\" suffix";
+        String longEscapedQuoted = "prefix client_secret=\"SYNTHETIC_ESC_\\\"_" + "X".repeat(140) + "\" tail";
+        String longUnquoted = "prefix access_token=SYNTHETIC_UNQUOTED_" + "Y".repeat(160) + " tail";
+        String longBearer = "Authorization: Bearer SYNTHETIC_BEARER_" + "Z".repeat(160) + " end";
+        String longJwt =
+                "jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ" + "A".repeat(120) + "In0.SIG_" + "B".repeat(120) + " end";
+
+        for (String payload : List.of(longQuoted, longEscapedQuoted, longUnquoted, longBearer, longJwt)) {
+            String bulkRedacted = ConsoleAiSensitiveDataRedactor.redact(payload);
+            // 逐字符模拟最恶劣的 SSE 分片
+            String charByChar = streamWithChunkSize(payload, 1, "SYNTHETIC_");
+            assertThat(charByChar)
+                    .doesNotContain("SYNTHETIC_")
+                    .doesNotContain("AAAAAAAA")
+                    .doesNotContain("BBBBBBBB")
+                    .contains(ConsoleAiSensitiveDataRedactor.REDACTED_SECRET);
+            assertThat(charByChar).isEqualTo(bulkRedacted);
+        }
+
+        // 遍历任意两段切分位置，验证不会在任何切分边界发生泄露
+        for (int split = 1; split < longQuoted.length(); split++) {
+            ConsoleAiStreamRedactionBuffer buffer = new ConsoleAiStreamRedactionBuffer();
+            String p1 = buffer.append(longQuoted.substring(0, split));
+            String p2 = buffer.append(longQuoted.substring(split));
+            String tail = buffer.flush();
+            assertThat(p1).doesNotContain("SYNTHETIC_");
+            assertThat(p2).doesNotContain("SYNTHETIC_");
+            assertThat(tail).doesNotContain("SYNTHETIC_");
+            assertThat(p1 + p2 + tail).isEqualTo(ConsoleAiSensitiveDataRedactor.redact(longQuoted));
+        }
+    }
+
+    @Test
+    @DisplayName("未闭合超长带引号凭据流式输出与普通脱敏语义一致，不泄露正文且不影响后续换行安全内容")
+    void shouldSuppressUnclosedLongQuotedCredentialConsistentlyWithBulkRedaction() {
+        String payload = "err password=\"SYNTHETIC_UNCLOSED_" + "Q".repeat(150) + "\nnext_safe_line=ok";
+        String streamed = streamWithChunkSize(payload, 5, "SYNTHETIC_UNCLOSED");
+        String bulk = ConsoleAiSensitiveDataRedactor.redact(payload);
+
+        assertThat(streamed)
+                .doesNotContain("SYNTHETIC_UNCLOSED")
+                .doesNotContain("QQQQQQ")
+                .contains("password=\"" + ConsoleAiSensitiveDataRedactor.REDACTED_SECRET + "\"")
+                .endsWith("\nnext_safe_line=ok")
+                .isEqualTo(bulk);
+    }
+
+    private static String streamWithChunkSize(String input, int chunkSize, String forbiddenToken) {
+        ConsoleAiStreamRedactionBuffer buffer = new ConsoleAiStreamRedactionBuffer();
+        StringBuilder combined = new StringBuilder();
+        for (int i = 0; i < input.length(); i += chunkSize) {
+            String chunk = input.substring(i, Math.min(input.length(), i + chunkSize));
+            String emitted = buffer.append(chunk);
+            assertThat(emitted).doesNotContain(forbiddenToken);
+            combined.append(emitted);
+        }
+        String tail = buffer.flush();
+        assertThat(tail).doesNotContain(forbiddenToken);
+        combined.append(tail);
+        return combined.toString();
     }
 }
