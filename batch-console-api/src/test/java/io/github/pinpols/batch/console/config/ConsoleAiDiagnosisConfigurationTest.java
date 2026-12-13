@@ -2,11 +2,16 @@ package io.github.pinpols.batch.console.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
@@ -37,6 +42,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RedactedD
 import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.DiagnosisKnowledgeMatcher;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.port.DiagnosisRankingPort;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
+import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.ConsoleAiCostService;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
@@ -241,6 +247,56 @@ class ConsoleAiDiagnosisConfigurationTest {
                                 "false")
                         .count())
                 .isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("配置装配的诊断排序外发门控按实际投影负载预留，并按调用结果分别委托 release / settleMeasured / settleReserved")
+    void shouldDelegateBudgetReserveAndSettlementLifecycleToCostService() {
+        ConsoleAiProperties properties = new ConsoleAiProperties();
+        properties.setEnabled(true);
+        properties.setAllowedAuthorities(List.of("ROLE_ADMIN"));
+        properties.getDiagnosis().setRankingEnabled(true);
+        properties.getDiagnosis().setMaxConcurrentRankings(2);
+
+        ConsoleAiCostService costService = mock(ConsoleAiCostService.class);
+        ConsoleAiCostService.Reservation reservation =
+                new ConsoleAiCostService.Reservation("tenant-a", LocalDate.of(2026, 12, 1), BigDecimal.ONE, true);
+        when(costService.reserve(eq("tenant-a"), anyString(), anyString())).thenReturn(reservation);
+
+        ConsoleAiDiagnosisConfiguration configuration = new ConsoleAiDiagnosisConfiguration();
+        DiagnosisOutboundGate gate = configuration.diagnosisOutboundGate(
+                providerOf(properties),
+                providerOf(new ConsoleAiAuthorizationService(properties)),
+                providerOf(costService),
+                clockProviderOf(Clock.fixed(NOW, ZoneOffset.UTC)),
+                providerOf(ConsoleAiDiagnosisMetrics.NOOP));
+
+        DiagnosisRequest req = new DiagnosisRequest(
+                "tenant-a",
+                "admin-1",
+                Set.of("ROLE_ADMIN"),
+                DiagnosisScenario.JOB_STUCK,
+                DiagnosisTargetType.JOB_INSTANCE,
+                1001L,
+                NOW);
+
+        try (DiagnosisOutboundGate.OutboundPermit p1 =
+                gate.acquire(req, "proj-1").permit()) {
+            p1.markModelInvoked();
+            p1.recordSuccess("openai", 100, 20);
+        }
+        try (DiagnosisOutboundGate.OutboundPermit p2 =
+                gate.acquire(req, "proj-2").permit()) {
+            p2.markModelInvoked();
+            p2.recordSuccess();
+        }
+        try (DiagnosisOutboundGate.OutboundPermit p3 = gate.acquire(req, "").permit()) {
+            assertThat(p3).isNotNull();
+        }
+
+        verify(costService).settleMeasured(reservation, new ConsoleAiCostService.MeasuredUsage("openai", 100, 20));
+        verify(costService).settleReserved(reservation);
+        verify(costService).release(reservation);
     }
 
     @SuppressWarnings("unchecked")
