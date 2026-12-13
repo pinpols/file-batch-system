@@ -51,6 +51,8 @@ batch_configure_local_jvm_runtime_env
 source "$ROOT/scripts/lib/logging.sh"
 # shellcheck source=../lib/process.sh
 source "$ROOT/scripts/lib/process.sh"
+# shellcheck source=../lib/local-build-identity.sh
+source "$ROOT/scripts/lib/local-build-identity.sh"
 APP_NETWORK_NAME="${COMPOSE_PROJECT_NAME}_batch-network"
 PG_CONTAINER="${PG_CONTAINER:-$BATCH_DEFAULT_POSTGRES_CONTAINER}"
 PG_REPLICA_CONTAINER="${PG_REPLICA_CONTAINER:-batch-postgres-replica}"
@@ -214,6 +216,7 @@ start_java() {
   local pid=$!
   printf '%s\t%s\t%s\n' "$name" "$pid" "$jar" >>"$PID_FILE_NEW"
   echo "  已启动 ${name} pid=${pid} 运行包 build/runtime-jars/${name}.jar 日志 logs/current/app/${name}.log（兼容 logs/app/${name}.log）"
+  batch_record_lifecycle "$LOG_DIR" start "$name" "$pid" "$jar"
 }
 
 wait_postgres() {

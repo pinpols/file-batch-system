@@ -256,6 +256,7 @@ services:
       context: .
       dockerfile: deploy/docker/Dockerfile.app
       args:
+        BUILD_REVISION: ${BUILD_REVISION:-unknown}
         MODULE: batch-console-api
     container_name: ${CONSOLE_API_CONTAINER:-batch-console-api}
     restart: unless-stopped
@@ -354,6 +355,7 @@ services:
       context: .
       dockerfile: deploy/docker/Dockerfile.app
       args:
+        BUILD_REVISION: ${BUILD_REVISION:-unknown}
         MODULE: batch-trigger
     container_name: ${TRIGGER_CONTAINER:-batch-trigger}
     restart: unless-stopped
@@ -411,6 +413,7 @@ services:
       context: .
       dockerfile: deploy/docker/Dockerfile.app
       args:
+        BUILD_REVISION: ${BUILD_REVISION:-unknown}
         MODULE: batch-orchestrator
     container_name: ${ORCHESTRATOR_CONTAINER:-batch-orchestrator}
     restart: unless-stopped
@@ -477,6 +480,7 @@ services:
       context: .
       dockerfile: deploy/docker/Dockerfile.app
       args:
+        BUILD_REVISION: ${BUILD_REVISION:-unknown}
         MODULE: batch-worker-import
     container_name: ${WORKER_IMPORT_CONTAINER:-batch-worker-import}
     restart: unless-stopped
@@ -540,6 +544,7 @@ services:
       context: .
       dockerfile: deploy/docker/Dockerfile.app
       args:
+        BUILD_REVISION: ${BUILD_REVISION:-unknown}
         MODULE: batch-worker-export
     container_name: ${WORKER_EXPORT_CONTAINER:-batch-worker-export}
     restart: unless-stopped
@@ -601,6 +606,7 @@ services:
       context: .
       dockerfile: deploy/docker/Dockerfile.app
       args:
+        BUILD_REVISION: ${BUILD_REVISION:-unknown}
         MODULE: batch-worker-process
     container_name: ${WORKER_PROCESS_CONTAINER:-batch-worker-process}
     restart: unless-stopped
@@ -664,6 +670,7 @@ services:
       context: .
       dockerfile: deploy/docker/Dockerfile.app
       args:
+        BUILD_REVISION: ${BUILD_REVISION:-unknown}
         MODULE: batch-worker-dispatch
     container_name: ${WORKER_DISPATCH_CONTAINER:-batch-worker-dispatch}
     restart: unless-stopped
@@ -732,6 +739,7 @@ services:
       context: .
       dockerfile: deploy/docker/Dockerfile.app
       args:
+        BUILD_REVISION: ${BUILD_REVISION:-unknown}
         MODULE: batch-worker-atomic
     container_name: ${WORKER_ATOMIC_CONTAINER:-batch-worker-atomic}
     restart: unless-stopped

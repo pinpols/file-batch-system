@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import tempfile
 import unittest
 import zipfile
@@ -60,6 +61,40 @@ class ReportRuntimeStateTest(unittest.TestCase):
         row = MODULE.http_probe("http://127.0.0.1:1/actuator/health", timeout=0.2)
         self.assertIsNone(row["status"])
         self.assertIn("error", row)
+
+    def test_append_record_creates_monthly_jsonl_line(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp) / "runtime-state"
+            result = {
+                "observed_at": "2026-12-12T00:00:00+00:00",
+                "source_sha": "abc123",
+                "processes": [],
+            }
+            target = MODULE.append_record(result, directory)
+            self.assertRegex(target.name, r"^runtime-state-\d{4}-\d{2}\.jsonl$")
+            lines = target.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(1, len(lines))
+            self.assertEqual("abc123", json.loads(lines[0])["source_sha"])
+
+    def test_history_omits_private_process_and_probe_data(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = {
+                "processes": [{"pid": 17, "command": "private-arg", "health": [{"body": "private-body"}]}],
+                "frontend": {"root": "private-dir", "processes": [{"command": "private-command"}]},
+                "smoke": [{"url": "private-url", "error": "private-error", "status": 401}],
+            }
+            target = MODULE.append_record(result, Path(tmp))
+            record = target.read_text(encoding="utf-8")
+            self.assertNotIn("private-", record)
+            self.assertEqual(401, json.loads(record)["smoke"][0]["status"])
+            self.assertEqual("private-arg", result["processes"][0]["command"])
+
+    def test_append_record_keeps_history_across_invocations(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp) / "runtime-state"
+            MODULE.append_record({"observed_at": "t1"}, directory)
+            target = MODULE.append_record({"observed_at": "t2"}, directory)
+            self.assertEqual(2, len(target.read_text(encoding="utf-8").splitlines()))
 
 
 if __name__ == "__main__":

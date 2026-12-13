@@ -42,6 +42,9 @@
              默认 *-SNAPSHOT 表示开发分支；release 时用 `-Drevision=X.Y.Z` 覆盖发非 SNAPSHOT。
              发布流程详见 docs/runbook/releasing.md。 -->
         <revision>1.0.0</revision>
+        <!-- 构建来源版本。由 build-apps.sh / Dockerfile.app 注入实际 commit，
+             让运行包能自证来源；直接执行 mvnw package 时保留 unknown，不得据此冒充已验证版本。 -->
+        <build.revision>unknown</build.revision>
         <java.version>21</java.version>
         <maven.compiler.release>21</maven.compiler.release>
         <!-- Testcontainers 默认由 Ryuk 在测试 JVM 退出后清理；仅本地 profile 显式开启跨运行复用。 -->
@@ -474,6 +477,19 @@
                         <layers>
                             <enabled>true</enabled>
                         </layers>
+                    </configuration>
+                </plugin>
+                <!-- 运行包构建来源：写入 MANIFEST，供 scripts/local/report-runtime-state.py 与启动日志核对。
+                     仅写入源码版本，不写构建时间，保持 project.build.outputTimestamp 的可重现产物语义。 -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <configuration>
+                        <archive>
+                            <manifestEntries>
+                                <Implementation-Build-SHA>${build.revision}</Implementation-Build-SHA>
+                            </manifestEntries>
+                        </archive>
                     </configuration>
                 </plugin>
                 <plugin>

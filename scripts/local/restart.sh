@@ -50,6 +50,8 @@ source "$ROOT/scripts/local/maven-env.sh"
 source "$ROOT/scripts/lib/logging.sh"
 # shellcheck source=../lib/process.sh
 source "$ROOT/scripts/lib/process.sh"
+# shellcheck source=../lib/local-build-identity.sh
+source "$ROOT/scripts/lib/local-build-identity.sh"
 cd "$ROOT"
 
 COMPOSE_ENV_FILE="${COMPOSE_ENV_FILE:-.env.local}"
@@ -320,7 +322,8 @@ build_module() {
   echo "  构建 $mod ..."
   _MVN="$(batch_resolve_maven_command "$ROOT")"
   find "$dir/target" -maxdepth 1 -name "${mod}-*-exec.jar" -delete 2>/dev/null || true
-  "$_MVN" -pl "$dir" -am clean package -DskipTests -q
+  "$_MVN" -pl "$dir" -am clean package -DskipTests -q \
+    -Dbuild.revision="$(batch_build_revision "$ROOT")"
   jar="$(find "$dir/target" -maxdepth 1 -name "${mod}-*-exec.jar" 2>/dev/null | head -1 || true)"
   if [[ -z "$jar" || ! -f "$jar" ]]; then
     echo "ERROR: 未找到可执行 exec jar: $dir/target/${mod}-*-exec.jar" >&2
@@ -368,6 +371,7 @@ start_module() {
     >"$LOG_DIR/$name.log" 2>&1 &
   local pid=$!
   echo "  已启动 $name pid=$pid → logs/current/app/$name.log（兼容 logs/app/$name.log）"
+  batch_record_lifecycle "$LOG_DIR" start "$name" "$pid" "$jar" "$(port_for "$name")"
 
   # 更新 PID 文件（若存在）
   if [ -f "$PID_FILE" ]; then

@@ -70,12 +70,13 @@ RUN --mount=type=cache,target=/root/.m2,id=batch-mvn-cache,sharing=locked \
 FROM deps-all AS builder-all
 
 ARG MAVEN_BUILD_FLAGS
+ARG BUILD_REVISION=unknown
 
 COPY . .
 
 RUN --mount=type=cache,target=/root/.m2,id=batch-mvn-cache,sharing=locked \
     set -eux; \
-    mvn ${MAVEN_BUILD_FLAGS} -T 1C \
+    mvn ${MAVEN_BUILD_FLAGS} -Dbuild.revision="${BUILD_REVISION}" -T 1C \
       -pl '!batch-e2e-tests' package
 
 # ───── Stage 2B: 单服务及其依赖闭包 builder─────
@@ -83,13 +84,14 @@ FROM deps-module AS builder-module
 
 ARG MODULE
 ARG MAVEN_BUILD_FLAGS
+ARG BUILD_REVISION=unknown
 
 COPY . .
 
 RUN --mount=type=cache,target=/root/.m2,id=batch-mvn-cache,sharing=locked \
     set -eux; \
     test -n "${MODULE}"; \
-    mvn ${MAVEN_BUILD_FLAGS} -T 1C \
+    mvn ${MAVEN_BUILD_FLAGS} -Dbuild.revision="${BUILD_REVISION}" -T 1C \
       -pl ":${MODULE}" -am package
 
 # ───── Stage 3: 从所选 builder 中只提取当前服务 jar─────

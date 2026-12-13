@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# 用途：只读记录本地前后端运行态：源码 SHA、运行包、进程/端口、健康与可选 smoke。
-# 用法：python3 scripts/local/report-runtime-state.py [--json] [--smoke http://localhost:18082/actuator/health]。
+# 用途：只读记录本地前后端运行态：源码 SHA、运行包、进程/端口、健康、容器镜像与可选 smoke。
+# 用法：python3 scripts/local/report-runtime-state.py [--json] [--record [DIR]] [--smoke URL]。
 """回答“现在跑的是不是最新代码”；不启停服务，启停仍用 scripts/local/restart.sh。"""
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -21,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME_DIR = ROOT / "build/runtime-jars"
+DEFAULT_RECORD_DIR = ROOT / "build/runtime-state"
 
 
 def sh(command: list[str]) -> str:
@@ -205,6 +207,97 @@ def frontend_state(frontend: Path) -> dict[str, object]:
     return result
 
 
+def docker_inventory() -> dict[str, object]:
+    """只读列出本项目 Compose 容器及其镜像 revision 标签，Docker 不可用时明确返回原因。"""
+    if shutil.which("docker") is None:
+        return {"available": False, "reason": "docker not found on PATH", "containers": []}
+    project_name = os.environ.get("COMPOSE_PROJECT_NAME", "batch-platform")
+    try:
+        listed = subprocess.run(
+            ["docker", "ps", "--filter", f"label=com.docker.compose.project={project_name}", "--format", "{{.ID}}"],
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"available": False, "reason": f"docker ps failed: {exc}", "containers": []}
+    if listed.returncode != 0:
+        return {"available": False, "reason": (listed.stderr or "docker ps failed").strip(), "containers": []}
+    ids = [line.strip() for line in listed.stdout.splitlines() if line.strip()]
+    if not ids:
+        return {"available": True, "containers": []}
+    try:
+        inspected = subprocess.run(
+            ["docker", "inspect", *ids],
+            text=True,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"available": False, "reason": f"docker inspect failed: {exc}", "containers": []}
+    if inspected.returncode != 0:
+        return {"available": False, "reason": (inspected.stderr or "docker inspect failed").strip(), "containers": []}
+    try:
+        items = json.loads(inspected.stdout or "[]")
+    except json.JSONDecodeError as exc:
+        return {"available": False, "reason": f"docker inspect returned invalid JSON: {exc}", "containers": []}
+    containers = []
+    for item in items:
+        labels = (item.get("Config") or {}).get("Labels") or {}
+        state = item.get("State") or {}
+        image = (item.get("Config") or {}).get("Image") or ""
+        name = str(item.get("Name") or "").lstrip("/")
+        project = labels.get("com.docker.compose.project", "")
+        if project != project_name:
+            continue
+        containers.append(
+            {
+                "name": name,
+                "service": labels.get("com.docker.compose.service"),
+                "project": project,
+                "image": image,
+                "image_id": item.get("Image"),
+                "revision": labels.get("org.opencontainers.image.revision"),
+                "state": state.get("Status"),
+                "started_at": state.get("StartedAt"),
+                "health": (state.get("Health") or {}).get("Status"),
+            }
+        )
+    containers.sort(key=lambda row: str(row["name"]))
+    return {"available": True, "containers": containers}
+
+
+def record_target(directory: Path) -> Path:
+    """按 UTC 月份切分留痕文件，避免单文件无限增长。"""
+    stamp = datetime.now(tz=timezone.utc)
+    return directory / f"runtime-state-{stamp:%Y-%m}.jsonl"
+
+
+# 不持久化命令行、绝对路径、探测 URL、响应正文或可能包含连接信息的错误描述。
+_PRIVATE_FIELDS = frozenset({
+    "command", "cwd", "root", "open_jars", "application_jar", "url",
+    "body", "error", "reason", "record_file",
+})
+
+
+def history_fields(value: object) -> object:
+    if isinstance(value, dict):
+        return {key: history_fields(item) for key, item in value.items() if key not in _PRIVATE_FIELDS}
+    if isinstance(value, list):
+        return [history_fields(item) for item in value]
+    return value
+
+
+def append_record(result: dict[str, object], directory: Path) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    target = record_target(directory)
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(history_fields(result), ensure_ascii=False, sort_keys=True) + "\n")
+    return target
+
+
 def parse_start_epoch(text: str) -> float | None:
     try:
         # ps lstart 使用本地时区；按本地时区解释后再与文件 mtime 的 epoch 比较。
@@ -216,6 +309,13 @@ def parse_start_epoch(text: str) -> float | None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--record",
+        nargs="?",
+        const=str(DEFAULT_RECORD_DIR),
+        metavar="DIR",
+        help="追加一条运行态 JSONL 留痕；省略 DIR 时写入 build/runtime-state",
+    )
     parser.add_argument("--smoke", action="append", default=[], help="Additional URL to probe")
     args = parser.parse_args()
 
@@ -279,11 +379,20 @@ def main() -> int:
         "worktree_dirty": dirty,
         "artifacts": artifacts,
         "processes": processes,
+        "containers": docker_inventory(),
         "frontend": frontend_state(ROOT.parent / "batch-console"),
         "smoke": smoke,
         "observed_at": datetime.now(tz=timezone.utc).isoformat(),
         "policy": "只读；启停使用 scripts/local/restart.sh 并按现有授权执行",
     }
+    if args.record is not None:
+        record_dir = Path(args.record).expanduser()
+        if not record_dir.is_absolute():
+            record_dir = ROOT / record_dir
+        target = append_record(result, record_dir)
+        result["record_file"] = (
+            target.relative_to(ROOT).as_posix() if target.is_relative_to(ROOT) else str(target)
+        )
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
     else:
@@ -302,8 +411,19 @@ def main() -> int:
                 print(f"    health {probe['url']} status={probe.get('status')}")
         frontend = result["frontend"]
         print(f"frontend: exists={frontend['exists']} sha={str(frontend['source_sha'])[:9]} version={frontend['package_version']} processes={len(frontend['processes'])}")
+        containers = result["containers"]
+        print(f"containers: available={containers['available']} count={len(containers['containers'])}")
+        for item in containers["containers"]:
+            print(
+                f"  {item['name']} image={item['image']} revision={item['revision']} "
+                f"health={item['health']} started={item['started_at']}"
+            )
+        if not containers["available"]:
+            print(f"  reason: {containers['reason']}")
         for probe in smoke:
             print(f"  smoke {probe['url']} status={probe.get('status')} latency={probe.get('latency_ms')}ms")
+        if result.get("record_file"):
+            print(f"record: {result['record_file']}")
     return 0
 
 

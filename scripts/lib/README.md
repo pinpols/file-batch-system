@@ -4,6 +4,7 @@
 
 - `env-common.sh`：加载 `.env` / `.env.local` 并导出公共环境变量；裸 JVM 启动时将
   Compose 的 PostgreSQL、replica 和 Redis 服务地址映射为宿主机地址。
+- `local-build-identity.sh`：本地构建身份与进程生命周期留痕；生成 commit/`-dirty` 标记，并追加 JSONL，写入失败只告警，不影响启停结果。
 - `logging.sh`：日志目录、当前日志软链和 PID 文件辅助函数。
 - `process.sh`：进程探测、停止和 PID 文件辅助函数。
 - `sdk-e2e-common.sh`：SDK E2E 脚本共享函数。
@@ -24,6 +25,7 @@
 | [env-common.sh](env-common.sh) | 公共环境入口。只能被 source,不要直接执行。 |
 | [gate-result.sh](gate-result.sh) | 本地提交检查与 CI 门禁共用的分组、模式控制和结果输出格式。 |
 | [local-lifecycle-lock.sh](local-lifecycle-lock.sh) | 串行化本地构建、启停操作，避免端口探测和 PID 文件更新互相覆盖。 |
+| [local-build-identity.sh](local-build-identity.sh) | 供构建/启停脚本生成 commit 标记，并向 `logs/current/app/lifecycle.jsonl` 追加启动/停止事件（时间、模块、pid、JAR 摘要、源码 commit）。 |
 | [logging.sh](logging.sh) | 统一本地日志布局:。 |
 | [minio-mc.sh](minio-mc.sh) | 使用固定版本的 MinIO 客户端；不依赖 MinIO 服务镜像内置 mc。 |
 | [postgres-client.py](postgres-client.py) | 为运维和压测脚本提供一个最小的 psql 兼容执行入口。 |

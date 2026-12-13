@@ -39,6 +39,7 @@ logs/
 ## 命名规则
 
 - 常驻应用:`<component>.log`,例如 `orchestrator.log`、`worker-import.log`。
+- 生命周期留痕:`logs/current/app/lifecycle.jsonl`,由 start/restart/stop 脚本追加事件、时间、模块、pid、JAR 摘要和源码 commit；超过 5 MiB 时归档为 `lifecycle-<UTC时间戳>.jsonl`。应用自身的启动身份行（`build identity ...`）仍在 `<component>.log`。
 - 验收步骤:`<step>-<action>.log`,例如 `01-build-maven.log`、`03-test-integration.log`。
 - 测试结果:`<step>-test-<scope>-failed.log`,例如 `02-test-integration-failed.log`。
 - 4day 仿真:`00-run-4days.log`、`02-day0-2026-06-06.log`、`02-day0-2026-06-06-watch.log`。
