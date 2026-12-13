@@ -2,11 +2,14 @@ package io.github.pinpols.batch.console.domain.audit.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -140,8 +143,7 @@ class ConsoleAiDiagnosisControllerTest {
                 List.of(new AllowedCheck("C1", "CHECK_INSTANCE_TIMELINE", List.of("E1"), true)));
         DiagnosisOutcome outcome =
                 new DiagnosisOutcome(snapshot, List.of("KB-07-01"), snapshot.allowedChecks(), false, null, false);
-        when(orchestrator.diagnoseWithOptionalRanking(any(DiagnosisRequest.class), eq(false)))
-                .thenReturn(outcome);
+        when(orchestrator.diagnoseFacts(any(DiagnosisRequest.class))).thenReturn(outcome);
 
         mockMvc.perform(get("/api/console/ops/job-instances/42/diagnosis-harness")
                         .param("tenantId", "tenant-a")
@@ -165,7 +167,8 @@ class ConsoleAiDiagnosisControllerTest {
                 .andExpect(jsonPath("$.data.modelInvoked").value(false));
 
         ArgumentCaptor<DiagnosisRequest> captor = ArgumentCaptor.forClass(DiagnosisRequest.class);
-        verify(orchestrator).diagnoseWithOptionalRanking(captor.capture(), eq(false));
+        verify(orchestrator).diagnoseFacts(captor.capture());
+        verify(orchestrator, never()).diagnoseWithOptionalRanking(any(DiagnosisRequest.class), anyBoolean());
         assertThat(captor.getValue().tenantId()).isEqualTo("tenant-a");
         assertThat(captor.getValue().actorUserId()).isEqualTo("auditor-1");
         assertThat(captor.getValue().actorRoles()).containsExactly("ROLE_AUDITOR");
@@ -179,11 +182,10 @@ class ConsoleAiDiagnosisControllerTest {
         authenticate("tenant-user-1", "tenant-a", Set.of("ROLE_TENANT_USER"));
         when(tenantIdResolver.resolveTenant(null)).thenReturn("tenant-a");
         when(clockProvider.getIfAvailable(any())).thenReturn(FIXED_CLOCK);
-        when(orchestrator.diagnoseWithOptionalRanking(any(DiagnosisRequest.class), eq(true)))
+        when(orchestrator.diagnoseFacts(any(DiagnosisRequest.class)))
                 .thenReturn(DiagnosisOutcome.unavailable(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE));
 
-        mockMvc.perform(get("/api/console/ops/job-instances/99/diagnosis-harness")
-                        .param("rankingRequested", "true"))
+        mockMvc.perform(get("/api/console/ops/job-instances/99/diagnosis-harness"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.available").value(false))
@@ -193,8 +195,42 @@ class ConsoleAiDiagnosisControllerTest {
                 .andExpect(jsonPath("$.data.facts").isEmpty());
 
         ArgumentCaptor<DiagnosisRequest> captor = ArgumentCaptor.forClass(DiagnosisRequest.class);
-        verify(orchestrator).diagnoseWithOptionalRanking(captor.capture(), eq(true));
+        verify(orchestrator).diagnoseFacts(captor.capture());
         assertThat(captor.getValue().scenario()).isEqualTo(DiagnosisScenario.JOB_FAILED);
+    }
+
+    @Test
+    @DisplayName("排序固定走 POST 子路径并显式请求模型排序, GET 永不触发模型外发")
+    void shouldRequestRankingOnlyThroughCsrfProtectedPost() throws Exception {
+        authenticate("auditor-1", "tenant-a", Set.of("ROLE_AUDITOR"));
+        when(tenantIdResolver.resolveTenant("tenant-a")).thenReturn("tenant-a");
+        when(clockProvider.getIfAvailable(any())).thenReturn(FIXED_CLOCK);
+
+        EvidenceSnapshot snapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.JOB_FAILED,
+                "S-77-1",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of(new AllowedCheck("C1", "CHECK_ELIGIBLE_ROUTES", List.of(), false)));
+        DiagnosisOutcome ranked =
+                new DiagnosisOutcome(snapshot, List.of(), snapshot.allowedChecks(), false, null, true);
+        when(orchestrator.diagnoseWithOptionalRanking(any(DiagnosisRequest.class), eq(true)))
+                .thenReturn(ranked);
+
+        mockMvc.perform(post("/api/console/ops/job-instances/77/diagnosis-harness/ranking")
+                        .param("tenantId", "tenant-a")
+                        .param("scenario", "JOB_FAILED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.snapshotRef").value("S-77-1"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(true));
+
+        ArgumentCaptor<DiagnosisRequest> captor = ArgumentCaptor.forClass(DiagnosisRequest.class);
+        verify(orchestrator).diagnoseWithOptionalRanking(captor.capture(), eq(true));
+        assertThat(captor.getValue().targetId()).isEqualTo(77L);
+        assertThat(captor.getValue().actorUserId()).isEqualTo("auditor-1");
     }
 
     @Test
