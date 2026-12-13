@@ -188,8 +188,12 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
         try (DiagnosisOutboundGate.OutboundPermit permit = gate.permit()) {
             try {
                 DiagnosisRankingPort.RankingInvocationOutcome invocation = rankingPort.rankWithOutcome(projection);
-                modelActuallyInvoked = invocation != null && invocation.modelInvoked();
-                rawRanking = invocation == null ? Optional.empty() : invocation.result();
+                if (invocation == null) {
+                    Optional<ModelRankingResult> fallbackResult = rankingPort.rank(projection);
+                    invocation = DiagnosisRankingPort.RankingInvocationOutcome.invoked(fallbackResult);
+                }
+                modelActuallyInvoked = invocation.modelInvoked();
+                rawRanking = invocation.result();
                 if (modelActuallyInvoked) {
                     permit.markModelInvoked();
                     if (rawRanking.isPresent()) {
