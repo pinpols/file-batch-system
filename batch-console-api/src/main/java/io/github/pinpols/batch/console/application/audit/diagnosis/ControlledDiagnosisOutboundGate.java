@@ -4,31 +4,44 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiPredicate;
 
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 
 /**
- * 受控诊断排序外发门控（AI-REL-02）。
+ * 受控诊断排序外发门控（AI-REL-02 / AI-SEC-01）。
  *
- * <p>依次执行开关守卫、熔断器窗口判断与非阻塞并发槽位抢占：
+ * <p>依次执行全局 AI 开关、AI 角色/用户授权、排序开关、租户预算预留、熔断器窗口判断与非阻塞并发槽位抢占：
  *
  * <ol>
- *   <li>{@code rankingEnabled=false} 时直接拒绝并返回 {@link #REASON_MODEL_RANKING_DISABLED}；
- *   <li>熔断器处于打开窗口（{@code now < openUntil}）时直接拒绝并返回 {@link #REASON_CIRCUIT_OPEN}；
+ *   <li>全局 {@code batch.console.ai.enabled=false} 时拒绝并返回 {@link #REASON_AI_DISABLED}；
+ *   <li>主体不具备 {@code AI_ASSISTANT_USE} 授权时拒绝并返回 {@link #REASON_AI_ACCESS_DENIED}；
+ *   <li>{@code rankingEnabled=false} 时拒绝并返回 {@link #REASON_MODEL_RANKING_DISABLED}；
+ *   <li>熔断器处于打开窗口（{@code now < openUntil}）时拒绝并返回 {@link #REASON_CIRCUIT_OPEN}；
  *   <li>并发信号量饱和时立即失败返回 {@link #REASON_CONCURRENCY_LIMITED}，绝不阻塞请求线程；
- *   <li>许可对象的 {@link OutboundPermit#close()} 保证幂等释放并发槽位，成功/失败回调联动更新连续失败计数与熔断窗口。
+ *   <li>租户月度预算超限时拒绝并返回 {@link #REASON_BUDGET_EXCEEDED}，并立即归还并发槽位；
+ *   <li>许可对象的 {@link OutboundPermit#close()} 保证幂等释放并发槽位与预算预留，成功/失败回调联动更新熔断窗口。
  * </ol>
  */
 public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundGate {
 
+    public static final String REASON_AI_DISABLED = "AI_ASSISTANT_DISABLED";
+    public static final String REASON_AI_ACCESS_DENIED = "AI_ASSISTANT_ACCESS_NOT_GRANTED";
     public static final String REASON_MODEL_RANKING_DISABLED =
             FailClosedDiagnosisOutboundGate.REASON_MODEL_RANKING_DISABLED;
     public static final String REASON_CIRCUIT_OPEN = "RANKING_CIRCUIT_OPEN";
     public static final String REASON_CONCURRENCY_LIMITED = "RANKING_CONCURRENCY_LIMITED";
+    public static final String REASON_BUDGET_EXCEEDED = "AI_MONTHLY_BUDGET_EXCEEDED";
 
+    private final ConsoleAiProperties aiProperties;
     private final ConsoleAiProperties.Diagnosis diagnosisProperties;
+    private final BiPredicate<String, Set<String>> aiAccessChecker;
+    private final BudgetGuard budgetGuard;
     private final Clock clock;
     private final Semaphore concurrencySemaphore;
     private final int circuitBreakerFailureThreshold;
@@ -38,8 +51,38 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
     private int consecutiveFailures;
     private Instant openUntil;
 
+    /** 单测便捷构造器：仅检查诊断排序开关、熔断与并发（默认视全局 AI 已启用且身份已放行）。 */
     public ControlledDiagnosisOutboundGate(ConsoleAiProperties.Diagnosis diagnosisProperties, Clock clock) {
-        this.diagnosisProperties = Objects.requireNonNull(diagnosisProperties, "diagnosisProperties must not be null");
+        this(defaultEnabledProperties(diagnosisProperties), (userId, roles) -> true, BudgetGuard.ALLOW_ALL, clock);
+    }
+
+    /** 完整生产构造器：强制叠加全局 AI 开关、{@link ConsoleAiAuthorizationService} 授权与租户预算守卫。 */
+    public ControlledDiagnosisOutboundGate(
+            ConsoleAiProperties aiProperties,
+            ConsoleAiAuthorizationService authorizationService,
+            BudgetGuard budgetGuard,
+            Clock clock) {
+        this(
+                aiProperties,
+                authorizationService == null
+                        ? (userId, roles) -> false
+                        : (userId, roles) -> authorizationService
+                                .resolveCapabilities(userId, roles)
+                                .contains(ConsoleAiAuthorizationService.AI_ASSISTANT_USE),
+                budgetGuard,
+                clock);
+    }
+
+    public ControlledDiagnosisOutboundGate(
+            ConsoleAiProperties aiProperties,
+            BiPredicate<String, Set<String>> aiAccessChecker,
+            BudgetGuard budgetGuard,
+            Clock clock) {
+        this.aiProperties = Objects.requireNonNull(aiProperties, "aiProperties must not be null");
+        this.diagnosisProperties =
+                Objects.requireNonNull(aiProperties.getDiagnosis(), "diagnosisProperties must not be null");
+        this.aiAccessChecker = Objects.requireNonNull(aiAccessChecker, "aiAccessChecker must not be null");
+        this.budgetGuard = budgetGuard == null ? BudgetGuard.ALLOW_ALL : budgetGuard;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         int maxConcurrent = diagnosisProperties.getMaxConcurrentRankings();
         if (maxConcurrent < 1) {
@@ -61,8 +104,14 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
     @Override
     public OutboundGateDecision acquire(DiagnosisRequest request) {
         Objects.requireNonNull(request, "request must not be null");
+        if (!aiProperties.isEnabled()) {
+            return OutboundGateDecision.deny(REASON_AI_DISABLED);
+        }
         if (!diagnosisProperties.isRankingEnabled()) {
             return OutboundGateDecision.deny(REASON_MODEL_RANKING_DISABLED);
+        }
+        if (!aiAccessChecker.test(request.actorUserId(), request.actorRoles())) {
+            return OutboundGateDecision.deny(REASON_AI_ACCESS_DENIED);
         }
         Instant now = Instant.now(clock);
         if (isCircuitOpen(now)) {
@@ -71,7 +120,14 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
         if (!concurrencySemaphore.tryAcquire()) {
             return OutboundGateDecision.deny(REASON_CONCURRENCY_LIMITED);
         }
-        return OutboundGateDecision.allow(new ControlledOutboundPermit());
+        Optional<Runnable> budgetHold = budgetGuard.tryReserve(request.tenantId());
+        if (budgetHold.isEmpty()) { // empty-check: allow - Optional absence indicates budget rejected
+            concurrencySemaphore.release();
+            return OutboundGateDecision.deny(REASON_BUDGET_EXCEEDED);
+        }
+        Runnable budgetRelease = budgetHold.get();
+        OutboundPermit permit = new ControlledOutboundPermit(budgetRelease);
+        return OutboundGateDecision.allow(permit);
     }
 
     /** 记录一次模型排序成功：重置连续失败计数并关闭熔断窗口。 */
@@ -99,10 +155,32 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
         }
     }
 
+    private static ConsoleAiProperties defaultEnabledProperties(ConsoleAiProperties.Diagnosis diagnosisProperties) {
+        Objects.requireNonNull(diagnosisProperties, "diagnosisProperties must not be null");
+        ConsoleAiProperties properties = new ConsoleAiProperties();
+        properties.setEnabled(true);
+        properties.setDiagnosis(diagnosisProperties);
+        return properties;
+    }
+
+    /** 租户月度预算预留守卫（由配置层桥接至 {@code ConsoleAiCostService}，避免编排层直连基础设施实现）。 */
+    @FunctionalInterface
+    public interface BudgetGuard {
+        BudgetGuard ALLOW_ALL = tenantId -> Optional.of(() -> {});
+
+        /** 预留单次诊断排序预算；返回空表示预算不足或计费不可用，非空回调在 {@code close()} 时释放或结算。 */
+        Optional<Runnable> tryReserve(String tenantId);
+    }
+
     private final class ControlledOutboundPermit implements OutboundPermit {
 
+        private final Runnable budgetRelease;
         private final AtomicBoolean released = new AtomicBoolean(false);
         private final AtomicBoolean outcomeRecorded = new AtomicBoolean(false);
+
+        private ControlledOutboundPermit(Runnable budgetRelease) {
+            this.budgetRelease = budgetRelease;
+        }
 
         @Override
         public void recordSuccess() {
@@ -121,7 +199,11 @@ public final class ControlledDiagnosisOutboundGate implements DiagnosisOutboundG
         @Override
         public void close() {
             if (released.compareAndSet(false, true)) {
-                concurrencySemaphore.release();
+                try {
+                    budgetRelease.run();
+                } finally {
+                    concurrencySemaphore.release();
+                }
             }
         }
     }

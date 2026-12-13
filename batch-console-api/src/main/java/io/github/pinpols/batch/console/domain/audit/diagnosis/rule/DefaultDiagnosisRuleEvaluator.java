@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import io.github.pinpols.batch.common.enums.BatchLifecycleStatus;
+import io.github.pinpols.batch.common.enums.JobInstanceStatus;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.AllowedCheck;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFactCodes;
@@ -32,9 +34,33 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvail
  */
 public final class DefaultDiagnosisRuleEvaluator implements DiagnosisRuleEvaluator {
 
-    private static final String STATUS_FAILED = "FAILED";
-    private static final Set<String> TERMINAL_STATUSES =
-            Set.of("SUCCESS", STATUS_FAILED, "CANCELLED", "SKIPPED", "TERMINATED");
+    private static final Set<String> FAILED_STATUSES = Set.of(
+            JobInstanceStatus.FAILED.code(),
+            JobInstanceStatus.PARTIAL_FAILED.code(),
+            JobInstanceStatus.FAILED_DRY_RUN.code());
+    private static final Set<String> TERMINAL_STATUSES = buildTerminalStatuses();
+
+    private static Set<String> buildTerminalStatuses() {
+        Set<String> statuses = new LinkedHashSet<>(JobInstanceStatus.terminalCodes());
+        statuses.add("SKIPPED");
+        return Set.copyOf(statuses);
+    }
+
+    private static boolean isFailedStatus(String rawStatus) {
+        if (rawStatus == null) {
+            return false;
+        }
+        String normalized = rawStatus.trim().toUpperCase(Locale.ROOT);
+        if (FAILED_STATUSES.contains(normalized)) {
+            return true;
+        }
+        for (JobInstanceStatus status : JobInstanceStatus.values()) {
+            if (status.code().equals(normalized)) {
+                return status.lifecycle() == BatchLifecycleStatus.FAILED;
+            }
+        }
+        return false;
+    }
 
     @Override
     public RuleEvaluationOutcome evaluate(DiagnosisScenario scenario, List<EvidenceFact> facts, Instant now) {
@@ -97,7 +123,7 @@ public final class DefaultDiagnosisRuleEvaluator implements DiagnosisRuleEvaluat
             return;
         }
         EvidenceFact statusFact = ctx.fact(DiagnosisFactCodes.INSTANCE_STATUS);
-        if (ctx.isUsableKnown(statusFact) && !STATUS_FAILED.equalsIgnoreCase(statusFact.value())) {
+        if (ctx.isUsableKnown(statusFact) && !isFailedStatus(statusFact.value())) {
             String findingId =
                     ctx.addFinding(DiagnosisFindingCodes.INSTANCE_NOT_IN_FAILED_STATUS, List.of(statusFact.id()), true);
             ctx.addCheck(DiagnosisCheckCodes.VERIFY_CURRENT_INSTANCE_STATUS, List.of(findingId, statusFact.id()), true);

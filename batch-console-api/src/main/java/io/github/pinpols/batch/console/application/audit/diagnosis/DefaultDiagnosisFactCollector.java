@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -55,8 +56,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
     private static final Set<String> FAILED_TASK_STATUSES = Set.of("FAILED", "FAILED_DRY_RUN");
     private static final Set<String> PENDING_OUTBOX_STATUSES = Set.of("NEW", "PUBLISHING");
     private static final Set<String> FAILED_OUTBOX_STATUSES = Set.of("FAILED", "GIVE_UP");
-    private static final Set<String> EXPIRED_LEASE_REASON_CODES = Set.of(
-            "RUNNING_TASK_HEARTBEAT_STALE", "WORKER_NOT_REGISTERED", "WORKER_NOT_AVAILABLE", "TASK_LEASE_EXPIRED");
+    private static final Set<String> EXPIRED_LEASE_REASON_CODES = Set.of("TASK_LEASE_EXPIRED");
 
     private final ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider;
     private final ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider;
@@ -77,7 +77,9 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
         Set<String> effectiveScopes = allowedFieldScopes == null ? Set.of() : allowedFieldScopes;
         Instant collectedAt = Instant.now(clock);
         Instant validUntil = collectedAt.plus(DEFAULT_SNAPSHOT_TTL);
-        String snapshotRef = "S-" + request.targetId() + "-" + collectedAt.toEpochMilli();
+        // 使用不可反推业务对象 ID 的请求内随机快照引用（AI-SEC 脱敏投影契约）。
+        String snapshotRef =
+                "S-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
 
         FactAccumulator facts = new FactAccumulator(collectedAt, validUntil);
         ConsoleQueryApplicationService queryService =
@@ -304,15 +306,23 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
                     DiagnosisFactCodes.FAILED_TASK_COUNT, String.valueOf(failedCount), SOURCE_CLUSTER_DIAGNOSTIC);
         }
 
+        // ConsoleClusterDiagnosticMapper 未按租约到期时间做全量聚合且返回上限 20 条，不能将空列表或 Worker 异常误判为租约过期数。
         if (clusterDiag.findings() == null) {
             facts.addUnavailable(
                     DiagnosisFactCodes.EXPIRED_LEASE_COUNT, FactAvailability.NOT_COLLECTED, SOURCE_CLUSTER_DIAGNOSTIC);
         } else {
             long expiredLeaseCount = countExpiredLeaseFindings(clusterDiag.findings());
-            facts.addKnown(
-                    DiagnosisFactCodes.EXPIRED_LEASE_COUNT,
-                    String.valueOf(expiredLeaseCount),
-                    SOURCE_CLUSTER_DIAGNOSTIC);
+            if (expiredLeaseCount > 0) {
+                facts.addKnown(
+                        DiagnosisFactCodes.EXPIRED_LEASE_COUNT,
+                        String.valueOf(expiredLeaseCount),
+                        SOURCE_CLUSTER_DIAGNOSTIC);
+            } else {
+                facts.addUnavailable(
+                        DiagnosisFactCodes.EXPIRED_LEASE_COUNT,
+                        FactAvailability.NOT_COLLECTED,
+                        SOURCE_CLUSTER_DIAGNOSTIC);
+            }
         }
 
         List<OutboxStatusCount> outboxCounts = summary.outboxStatusCounts();
