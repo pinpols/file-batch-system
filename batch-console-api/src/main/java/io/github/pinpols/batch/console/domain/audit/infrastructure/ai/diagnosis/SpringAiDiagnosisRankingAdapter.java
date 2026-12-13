@@ -7,9 +7,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -53,6 +54,9 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
 
     private static final AtomicInteger THREAD_COUNTER = new AtomicInteger(1);
 
+    private static final int DEFAULT_MAX_CONCURRENT_RANKINGS = 2;
+    private static final long THREAD_KEEP_ALIVE_SECONDS = 60L;
+
     private final ChatClient chatClient;
     private final ObjectMapper objectMapper;
     private final ObjectReader payloadReader;
@@ -61,7 +65,12 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
     private final boolean ownsExecutor;
 
     public SpringAiDiagnosisRankingAdapter(ChatClient chatClient, ObjectMapper objectMapper, Duration rankingTimeout) {
-        this(chatClient, objectMapper, rankingTimeout, createDefaultExecutor(), true);
+        this(chatClient, objectMapper, rankingTimeout, DEFAULT_MAX_CONCURRENT_RANKINGS);
+    }
+
+    public SpringAiDiagnosisRankingAdapter(
+            ChatClient chatClient, ObjectMapper objectMapper, Duration rankingTimeout, int maxConcurrentRankings) {
+        this(chatClient, objectMapper, rankingTimeout, createBoundedExecutor(maxConcurrentRankings), true);
     }
 
     SpringAiDiagnosisRankingAdapter(
@@ -209,13 +218,26 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
         return normalized;
     }
 
-    private static ExecutorService createDefaultExecutor() {
+    private static ExecutorService createBoundedExecutor(int maxConcurrentRankings) {
+        if (maxConcurrentRankings < 1) {
+            throw new IllegalArgumentException("maxConcurrentRankings must be at least 1");
+        }
         ThreadFactory threadFactory = runnable -> {
             Thread thread = new Thread(runnable, "console-ai-diagnosis-ranking-" + THREAD_COUNTER.getAndIncrement());
             thread.setDaemon(true);
             return thread;
         };
-        return Executors.newCachedThreadPool(threadFactory);
+        // 有界执行器 + 零缓冲队列：即使超时调用忽略线程中断继续占用线程，物理并发也严格受限于 maxConcurrentRankings。
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                maxConcurrentRankings,
+                maxConcurrentRankings,
+                THREAD_KEEP_ALIVE_SECONDS,
+                TimeUnit.SECONDS,
+                new SynchronousQueue<>(),
+                threadFactory,
+                new ThreadPoolExecutor.AbortPolicy());
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
     }
 
     private record RankingPayload(List<RankedCheckPayload> rankedChecks) {}

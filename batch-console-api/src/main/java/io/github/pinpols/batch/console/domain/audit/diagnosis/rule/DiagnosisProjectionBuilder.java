@@ -1,8 +1,12 @@
 package io.github.pinpols.batch.console.domain.audit.diagnosis.rule;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFactCodes;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFact;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceSnapshot;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
@@ -15,16 +19,64 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RedactedD
  *
  * <ul>
  *   <li>直接省略 {@link FactAvailability#UNAUTHORIZED} 事实，防止通过缺失描述反推对象存在。
+ *   <li>仅允许白名单内的事实码外发；未知事实码默认拒绝。
+ *   <li>对事实取值实行白名单校验与脱敏，防止真实业务实例 ID、账号、流水号或自由文本经错误码/步骤编码外泄。
  *   <li>仅当 {@link FactAvailability#KNOWN} 时携带标量值；非 {@code KNOWN} 状态强制置空值，防止缺测填零。
- *   <li>剔除数据源细节与服务端时间戳，仅保留请求内证据编号、受控字典码与引用关系。
  * </ul>
  */
 public final class DiagnosisProjectionBuilder {
+
+    public static final String REDACTED_CODE = "REDACTED_CODE";
+
+    private static final Pattern SAFE_INT_PATTERN = Pattern.compile("^-?[0-9]{1,12}$");
+    private static final Pattern SAFE_ENUM_TOKEN = Pattern.compile("^[A-Z][A-Z0-9_]{0,39}$");
+    private static final Pattern SAFE_CODE_TOKEN = Pattern.compile("^[A-Z][A-Z0-9_.-]{0,47}$");
+    private static final Pattern LONG_DIGIT_RUN = Pattern.compile("[0-9]{6,}");
+
+    private static final Set<String> ALLOWED_FAILURE_CLASSES = Set.of(
+            "INFRASTRUCTURE",
+            "DATA_QUALITY",
+            "BUSINESS_RULE",
+            "CONFIG",
+            "UPSTREAM_DELAY",
+            "TIMEOUT",
+            "UNKNOWN",
+            "UNCLASSIFIED");
+
+    private static final Set<String> NUMERIC_FACT_CODES = Set.of(
+            DiagnosisFactCodes.CURRENT_ATTEMPT_NO,
+            DiagnosisFactCodes.READY_TASK_COUNT,
+            DiagnosisFactCodes.RUNNING_TASK_COUNT,
+            DiagnosisFactCodes.FAILED_TASK_COUNT,
+            DiagnosisFactCodes.EXPIRED_LEASE_COUNT,
+            DiagnosisFactCodes.OUTBOX_PENDING_COUNT,
+            DiagnosisFactCodes.OUTBOX_FAILED_COUNT,
+            DiagnosisFactCodes.TARGET_GROUP_ONLINE_WORKERS,
+            DiagnosisFactCodes.SHARED_POOL_FALLBACK_ONLINE_WORKERS,
+            DiagnosisFactCodes.UPSTREAM_UNMET_COUNT);
+
+    private static final Set<String> ALLOWED_FACT_CODES = Set.of(
+            DiagnosisFactCodes.INSTANCE_STATUS,
+            DiagnosisFactCodes.CURRENT_ATTEMPT_NO,
+            DiagnosisFactCodes.FAILURE_CLASS,
+            DiagnosisFactCodes.ERROR_CODE,
+            DiagnosisFactCodes.FAILED_STEP_CODE,
+            DiagnosisFactCodes.HAS_NEWER_ATTEMPT,
+            DiagnosisFactCodes.READY_TASK_COUNT,
+            DiagnosisFactCodes.RUNNING_TASK_COUNT,
+            DiagnosisFactCodes.FAILED_TASK_COUNT,
+            DiagnosisFactCodes.EXPIRED_LEASE_COUNT,
+            DiagnosisFactCodes.OUTBOX_PENDING_COUNT,
+            DiagnosisFactCodes.OUTBOX_FAILED_COUNT,
+            DiagnosisFactCodes.TARGET_GROUP_ONLINE_WORKERS,
+            DiagnosisFactCodes.SHARED_POOL_FALLBACK_ONLINE_WORKERS,
+            DiagnosisFactCodes.UPSTREAM_UNMET_COUNT);
 
     public RedactedDiagnosisProjection build(EvidenceSnapshot snapshot, List<String> matchedKnowledgeRefs) {
         Objects.requireNonNull(snapshot, "snapshot must not be null");
         List<RedactedDiagnosisProjection.ProjectedFact> projectedFacts = snapshot.facts().stream()
                 .filter(fact -> fact.availability() != FactAvailability.UNAUTHORIZED)
+                .filter(fact -> ALLOWED_FACT_CODES.contains(fact.code()))
                 .map(DiagnosisProjectionBuilder::toProjectedFact)
                 .toList();
         return new RedactedDiagnosisProjection(
@@ -38,7 +90,39 @@ public final class DiagnosisProjectionBuilder {
     }
 
     private static RedactedDiagnosisProjection.ProjectedFact toProjectedFact(EvidenceFact fact) {
-        String safeValue = fact.isKnown() ? fact.value() : null;
+        String safeValue = fact.isKnown() ? sanitizeKnownValue(fact.code(), fact.value()) : null;
         return new RedactedDiagnosisProjection.ProjectedFact(fact.id(), fact.code(), fact.availability(), safeValue);
+    }
+
+    private static String sanitizeKnownValue(String code, String rawValue) {
+        if (rawValue == null) {
+            return null;
+        }
+        String trimmed = rawValue.trim();
+        if (trimmed.isEmpty()) { // empty-check: allow - pure Java diagnosis kernel without EmptyValues dependency
+            return null;
+        }
+        if (NUMERIC_FACT_CODES.contains(code)) {
+            return SAFE_INT_PATTERN.matcher(trimmed).matches() ? trimmed : null;
+        }
+        if (DiagnosisFactCodes.HAS_NEWER_ATTEMPT.equals(code)) {
+            String lower = trimmed.toLowerCase(Locale.ROOT);
+            return ("true".equals(lower) || "false".equals(lower)) ? lower : null;
+        }
+        if (DiagnosisFactCodes.INSTANCE_STATUS.equals(code)) {
+            String upper = trimmed.toUpperCase(Locale.ROOT);
+            return SAFE_ENUM_TOKEN.matcher(upper).matches() ? upper : null;
+        }
+        if (DiagnosisFactCodes.FAILURE_CLASS.equals(code)) {
+            String upper = trimmed.toUpperCase(Locale.ROOT);
+            return ALLOWED_FAILURE_CLASSES.contains(upper) ? upper : REDACTED_CODE;
+        }
+        if (DiagnosisFactCodes.ERROR_CODE.equals(code) || DiagnosisFactCodes.FAILED_STEP_CODE.equals(code)) {
+            String upper = trimmed.toUpperCase(Locale.ROOT);
+            boolean safe = SAFE_CODE_TOKEN.matcher(upper).matches()
+                    && !LONG_DIGIT_RUN.matcher(upper).find();
+            return safe ? upper : REDACTED_CODE;
+        }
+        return null;
     }
 }

@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Fixed
+- 修复代码复核发现的 8 项后端 P1/P2 问题：Helm `configmap.yaml` 改用 `dig` 保留显式 `false` 布尔值（P1-01）；Compose `app.yml` 放行 `default-chain` 凭证模式免填静态 S3 AK/SK（P1-02）；AI 诊断排序门控接入全局开关、`AI_ASSISTANT_USE` 授权与租户月度预算守卫（P1-03）；诊断外发投影改用随机 `snapshotRef` 并启用事实码与取值白名单脱敏（P1-04）；`SpringAiDiagnosisRankingAdapter` 改用有界线程池避免超时忽略中断导致并发突破上限（P1-05）；`init-kafka-topics.sh` 支持 `--command-config`、有限总超时与错误脱敏（P2-01）；`DefaultDiagnosisFactCollector` 不再将 Worker 不可用/心跳陈旧误计为权威租约过期（P2-02）；`DefaultDiagnosisRuleEvaluator` 基于 `JobInstanceStatus` 将 `PARTIAL_FAILED` 与 `FAILED_DRY_RUN` 纳入失败诊断（P2-03）。
 - 修复 `Backend / Full CI gate` 中 `ScheduledOccurrenceMapperIntegrationTest#shouldConcurrentCalendarChangeRollbackPlannerAndNextPassRestoreCoverage` 对 MyBatis 接口 `default` 方法 `supersedeFuturePlanned` 做 Mockito spy stubbing 导致的 `UnfinishedStubbingException`，改为对紧邻的抽象方法 `lockTenantConfigurationRevision` 做一次性拦截并通过 `SqlSessionTemplate` 执行同事务真实查询。
 - 修复 AI 提示词安全守卫对排障附件中普通 `token`/`password` 日志词及控制台密码重置/Token 续期咨询的误杀（保留对明文凭据赋值、私钥块、索取凭据意图与 `system prompt` 的拦截），并补齐单测（F3）。
 - 修复 `WorkflowSensorApplicationContextRestartIntegrationTest` 中 `SETTLEMENT_FIRST` 与后台 `SensorPollScheduler` 竞态，以及 `JobSlaSchedulerRecoveryIntegrationTest` 清理顺序/删除触发器死锁重试与基线计数隔离；同步刷新代码量与可读性快照。

@@ -105,6 +105,7 @@ class DefaultDiagnosisFactCollectorTest {
 
         Map<String, EvidenceFact> byCode = indexByCode(result.facts());
         assertThat(byCode).hasSize(15);
+        assertThat(result.snapshotRef()).startsWith("S-").doesNotContain("1001");
         assertThat(result.attemptConflict()).isFalse();
         assertFact(byCode, DiagnosisFactCodes.INSTANCE_STATUS, FactAvailability.KNOWN, "FAILED");
         assertFact(byCode, DiagnosisFactCodes.CURRENT_ATTEMPT_NO, FactAvailability.KNOWN, "3");
@@ -115,7 +116,8 @@ class DefaultDiagnosisFactCollectorTest {
         assertFact(byCode, DiagnosisFactCodes.READY_TASK_COUNT, FactAvailability.KNOWN, "4");
         assertFact(byCode, DiagnosisFactCodes.RUNNING_TASK_COUNT, FactAvailability.KNOWN, "0");
         assertFact(byCode, DiagnosisFactCodes.FAILED_TASK_COUNT, FactAvailability.KNOWN, "1");
-        assertFact(byCode, DiagnosisFactCodes.EXPIRED_LEASE_COUNT, FactAvailability.KNOWN, "1");
+        // RUNNING_TASK_HEARTBEAT_STALE 等 Worker 异常不得误计为权威租约过期数
+        assertFact(byCode, DiagnosisFactCodes.EXPIRED_LEASE_COUNT, FactAvailability.NOT_COLLECTED, null);
         assertFact(byCode, DiagnosisFactCodes.OUTBOX_PENDING_COUNT, FactAvailability.KNOWN, "2");
         assertFact(byCode, DiagnosisFactCodes.OUTBOX_FAILED_COUNT, FactAvailability.KNOWN, "1");
         assertFact(byCode, DiagnosisFactCodes.TARGET_GROUP_ONLINE_WORKERS, FactAvailability.KNOWN, "0");

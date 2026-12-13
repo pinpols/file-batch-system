@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.AllowedCheck;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFactCodes;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisValidationResult;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFact;
@@ -21,7 +22,10 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RankedChe
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RedactedDiagnosisProjection;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.DefaultDiagnosisKnowledgeMatcher;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.KnowledgeApplicabilityEntry;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DefaultDiagnosisRuleEvaluator;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisFindingCodes;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisProjectionBuilder;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
 
 @DisplayName("纯 Java 诊断内核骨架测试: 投影脱敏、知识正反例匹配与排序引用校验")
@@ -42,7 +46,7 @@ class DiagnosisKernelSkeletonTest {
                 List.of(
                         new EvidenceFact(
                                 "E1",
-                                "GROUP_ONLINE",
+                                DiagnosisFactCodes.TARGET_GROUP_ONLINE_WORKERS,
                                 FactAvailability.KNOWN,
                                 "0",
                                 "worker_registry",
@@ -51,7 +55,7 @@ class DiagnosisKernelSkeletonTest {
                                 VALID_UNTIL),
                         new EvidenceFact(
                                 "E2",
-                                "SHARED_FALLBACK",
+                                DiagnosisFactCodes.SHARED_POOL_FALLBACK_ONLINE_WORKERS,
                                 FactAvailability.NOT_COLLECTED,
                                 "0",
                                 "worker_registry",
@@ -60,10 +64,28 @@ class DiagnosisKernelSkeletonTest {
                                 VALID_UNTIL),
                         new EvidenceFact(
                                 "E3",
-                                "ADMIN_ONLY_METRIC",
+                                DiagnosisFactCodes.EXPIRED_LEASE_COUNT,
                                 FactAvailability.UNAUTHORIZED,
                                 "secret",
                                 "admin_diag",
+                                COLLECTED_AT,
+                                COLLECTED_AT,
+                                VALID_UNTIL),
+                        new EvidenceFact(
+                                "E4",
+                                DiagnosisFactCodes.ERROR_CODE,
+                                FactAvailability.KNOWN,
+                                "ORDER_99887766_FAILED",
+                                "job_step_instance",
+                                COLLECTED_AT,
+                                COLLECTED_AT,
+                                VALID_UNTIL),
+                        new EvidenceFact(
+                                "E5",
+                                "UNREGISTERED_RAW_LOG",
+                                FactAvailability.KNOWN,
+                                "raw stack trace",
+                                "unknown",
                                 COLLECTED_AT,
                                 COLLECTED_AT,
                                 VALID_UNTIL)),
@@ -79,8 +101,43 @@ class DiagnosisKernelSkeletonTest {
                         RedactedDiagnosisProjection.ProjectedFact::value)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("E1", FactAvailability.KNOWN, "0"),
-                        org.assertj.core.groups.Tuple.tuple("E2", FactAvailability.NOT_COLLECTED, null));
+                        org.assertj.core.groups.Tuple.tuple("E2", FactAvailability.NOT_COLLECTED, null),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "E4", FactAvailability.KNOWN, DiagnosisProjectionBuilder.REDACTED_CODE));
         assertThat(projection.matchedKnowledgeRefs()).containsExactly("KB-07-01");
+    }
+
+    @Test
+    @DisplayName("PARTIAL_FAILED 与 FAILED_DRY_RUN 均进入失败诊断而不误判为非失败态")
+    void shouldDiagnosePartialFailedAndDryRunFailedAsFailureStatuses() {
+        DefaultDiagnosisRuleEvaluator evaluator = new DefaultDiagnosisRuleEvaluator();
+        for (String status : List.of("FAILED", "PARTIAL_FAILED", "FAILED_DRY_RUN")) {
+            List<EvidenceFact> facts = List.of(
+                    new EvidenceFact(
+                            "E1",
+                            DiagnosisFactCodes.INSTANCE_STATUS,
+                            FactAvailability.KNOWN,
+                            status,
+                            "job_instance",
+                            COLLECTED_AT,
+                            COLLECTED_AT,
+                            VALID_UNTIL),
+                    new EvidenceFact(
+                            "E2",
+                            DiagnosisFactCodes.FAILURE_CLASS,
+                            FactAvailability.KNOWN,
+                            "DATA_QUALITY",
+                            "job_instance",
+                            COLLECTED_AT,
+                            COLLECTED_AT,
+                            VALID_UNTIL));
+            DiagnosisRuleEvaluator.RuleEvaluationOutcome outcome =
+                    evaluator.evaluate(DiagnosisScenario.JOB_FAILED, facts, COLLECTED_AT);
+            assertThat(outcome.findings())
+                    .extracting(EvidenceFinding::code)
+                    .contains(DiagnosisFindingCodes.FAILURE_CLASS_DATA_QUALITY)
+                    .doesNotContain(DiagnosisFindingCodes.INSTANCE_NOT_IN_FAILED_STATUS);
+        }
     }
 
     @Test
