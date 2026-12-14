@@ -532,6 +532,10 @@ bash scripts/ci/run-flaky-quarantine.sh
 3. 禁止用 `@Disabled` 替代隔离，禁止在必需门禁命令行重新打开全局重跑。
 4. 根因修复后删除 `@FlakyTest`；`collect-flaky.sh` 仅汇总隔离执行产生的首次失败记录。
 
+### Kafka 测试容器启动时提示 Text file busy
+
+若最早的容器日志出现 `/tmp/testcontainers_start.sh: Text file busy` 和退出码 126，先检查共享工厂 `TestKafkaContainers`。Testcontainers 2.0.5 将脚本复制到容器内，工厂在复制返回后才写入就绪标记。升级依赖时核对启动脚本路径与回调顺序，用 `AlertmanagerDeliveryChainE2eIT` 和全量门禁 E2E 分片 20 复验。普通 broker 就绪超时需要单独诊断。
+
 ## 覆盖率、变异测试与趋势
 
 - PR / Full Gate 的 Java shard 使用 `check-diff-coverage.py` 校验本次变更的可执行行覆盖率，最低 80%；存量 Bundle 25% 和核心类 80% 棘轮继续保留。PR 的编排、调度、Worker 和 Console 运行已验证的集成场景，编排、Trigger/PROCESS/DISPATCH 和 Console 的并行片分别在 `unit-it-a`、`unit-it-b1` 和 `unit-it-b2` 合并覆盖率；Full Gate 执行完整集成测试。
