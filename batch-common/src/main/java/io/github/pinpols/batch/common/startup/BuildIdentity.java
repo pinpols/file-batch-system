@@ -9,6 +9,8 @@ import java.security.CodeSource;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
+import io.github.pinpols.batch.common.utils.EmptyValues;
+
 /**
  * 运行包的构建身份：应用名、Maven 版本和 MANIFEST 中的源码版本。
  *
@@ -103,10 +105,10 @@ public record BuildIdentity(String app, String version, String commit) {
             return null;
         }
         String value = manifest.getMainAttributes().getValue(name);
-        return value == null || value.isBlank() ? null : value;
+        return EmptyValues.isBlank(value) ? null : value;
     }
 
     private static String textOrUnknown(String value) {
-        return value == null || value.isBlank() ? UNKNOWN : value;
+        return EmptyValues.isBlank(value) ? UNKNOWN : value;
     }
 }

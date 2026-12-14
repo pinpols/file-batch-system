@@ -7,6 +7,7 @@ import org.springframework.core.env.Environment;
 import lombok.extern.slf4j.Slf4j;
 
 import io.github.pinpols.batch.common.config.ApplicationNameProvider;
+import io.github.pinpols.batch.common.utils.EmptyValues;
 
 /**
  * 应用就绪后输出一行构建身份，让本地与容器日志可直接回答“这次启动跑的是哪个版本”。
@@ -35,9 +36,9 @@ public final class BuildIdentityLogger implements ApplicationListener<Applicatio
 
     static String hostName() {
         String host = System.getenv("HOSTNAME");
-        if (host == null || host.isBlank()) {
+        if (EmptyValues.isBlank(host)) {
             host = System.getenv("COMPUTERNAME");
         }
-        return host == null || host.isBlank() ? BuildIdentity.UNKNOWN : host;
+        return EmptyValues.isBlank(host) ? BuildIdentity.UNKNOWN : host;
     }
 }
