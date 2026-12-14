@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.common.startup;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import java.net.URI;
 import java.nio.file.Path;
@@ -9,10 +10,16 @@ import java.util.jar.Manifest;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationListener;
+import org.springframework.mock.env.MockEnvironment;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 @DisplayName("构建身份:运行包版本与来源")
 class BuildIdentityTest {
@@ -92,8 +99,25 @@ class BuildIdentityTest {
     }
 
     @Test
-    @DisplayName("主机名缺失时使用未知占位而不是空值")
-    void shouldReportHostPlaceholder_whenEnvironmentHasNoHostName() {
-        assertThat(BuildIdentityLogger.hostName()).isNotBlank();
+    @DisplayName("应用就绪后输出含应用名、版本、来源、进程与主机的构建身份日志")
+    void shouldLogBuildIdentity_whenApplicationIsReady() {
+        Logger logger = (Logger) LoggerFactory.getLogger(BuildIdentityLogger.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            MockEnvironment environment = new MockEnvironment();
+            environment.setProperty("spring.application.name", "batch-orchestrator");
+            BuildIdentityLogger listener = new BuildIdentityLogger(environment);
+
+            listener.onApplicationEvent(mock(ApplicationReadyEvent.class));
+
+            assertThat(appender.list).hasSize(1);
+            assertThat(appender.list.get(0).getFormattedMessage())
+                    .matches("build identity app=batch-orchestrator version=\\S+ commit=\\S+ pid=\\d+ host=\\S+");
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 }

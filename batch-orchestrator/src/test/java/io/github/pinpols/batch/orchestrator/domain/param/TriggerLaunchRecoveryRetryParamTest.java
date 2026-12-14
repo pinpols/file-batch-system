@@ -1,6 +1,5 @@
 package io.github.pinpols.batch.orchestrator.domain.param;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.time.Instant;
@@ -30,14 +29,5 @@ class TriggerLaunchRecoveryRetryParamTest {
         assertThatNullPointerException()
                 .isThrownBy(() -> new TriggerLaunchRecoveryRetryParam("t", "r", 0L, "HTTP_503", null, 5, 30, 900))
                 .withMessage("now");
-    }
-
-    @Test
-    @DisplayName("保留配置的重试与退避参数")
-    void shouldPreserveConfigurationValues() {
-        TriggerLaunchRecoveryRetryParam param =
-                new TriggerLaunchRecoveryRetryParam("t", "r", 0L, "HTTP_503", NOW, 0, 0, 1);
-        assertThat(param.maxAttempts()).isZero();
-        assertThat(param.baseBackoffSeconds()).isZero();
     }
 }

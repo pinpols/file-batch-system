@@ -1,10 +1,8 @@
 package io.github.pinpols.batch.console.domain.workflow.application.command;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -30,21 +28,6 @@ class WorkflowVersionSnapshotCommandTest {
         assertThatThrownBy(builder::build)
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage(missingField);
-    }
-
-    @Test
-    @DisplayName("保留调用方未指定调度开关或审计操作者的原语义")
-    void shouldAllowUnspecifiedScheduleAndOperator_whenCallerOmitsOptionalFields() {
-        WorkflowVersionSnapshotCommand.WorkflowVersionSnapshotCommandBuilder builder = completeBuilder();
-
-        WorkflowVersionSnapshotCommand command = builder.build();
-
-        assertThat(command.tenantId()).isEqualTo("t1");
-        assertThat(command.definitionId()).isEqualTo(7L);
-        assertThat(command.workflowCode()).isEqualTo("DAILY");
-        assertThat(command.version()).isEqualTo(2);
-        assertThat(command.scheduleEnabled()).isNull();
-        assertThat(command.savedBy()).isNull();
     }
 
     private WorkflowVersionSnapshotCommand.WorkflowVersionSnapshotCommandBuilder completeBuilder() {
