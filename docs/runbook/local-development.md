@@ -88,8 +88,23 @@ docker compose logs -f redis
 ## 构建产物与临时验证资产
 
 - `scripts/local/build-apps.sh` 输出运行 JAR 到 `build/runtime-jars/`。本地应用进程直接使用这些文件；脚本以同目录暂存后原子替换，服务运行期间不要移动或清空该目录。
+- 运行 JAR 的 `META-INF/MANIFEST.MF` 写入 `Implementation-Build-SHA`（`build-apps.sh` 注入的 commit；工作区有未提交改动时带 `-dirty`）。应用就绪后输出 `build identity app=... version=... commit=... pid=... host=...`，可直接定位日志对应的代码版本。
 - `build/cds/` 是启动脚本使用的 CDS 缓存位置；`build/` 统一存放被忽略的生成物。Maven 和门禁使用的 PMD / SpotBugs 规则维护在 [config/quality/](../../config/quality/README.md)，不随构建目录清理。
 - 隔离验收源码副本放在被忽略的 `tmp/validation-snapshots/`，一次性 SQL/fixture 放在 `tmp/validation-assets/`，需要保留的构建恢复清单放在 `tmp/build-recovery/`。这些目录不属于 Maven 正常输出，也不应混入 `build/`。
+
+### 版本与启动留痕
+
+月度记录省略命令行、工作目录、探测 URL、响应正文与错误详情。即时 JSON 输出仍供本机排查使用，分享前请脱敏。
+
+```bash
+# 当前运行态：源码 SHA、JAR 摘要与构建 SHA、进程启动时间、容器镜像 revision、前端版本
+python3 scripts/local/report-runtime-state.py --record
+
+# 本地启动/停止历史（UTC 时间、模块、pid、JAR 摘要、源码 commit）
+tail -n 5 logs/current/app/lifecycle.jsonl
+```
+
+`--record` 默认追加到 `build/runtime-state/runtime-state-YYYY-MM.jsonl`；`start-all.sh` / `restart.sh` / `stop-all.sh` 追加到 `logs/current/app/lifecycle.jsonl`。直接执行 `mvnw package` 得到的 JAR 未注入 commit，启动日志与报告会显示 `unknown`，不能作为版本证据；本地运行包请统一由 `build-apps.sh` 或镜像标准构建入口产出。
 
 ## 连接信息
 

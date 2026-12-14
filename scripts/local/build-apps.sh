@@ -30,6 +30,8 @@ mkdir -p "$RUNTIME_JAR_DIR"
 
 # shellcheck source=maven-env.sh
 source "$ROOT/scripts/local/maven-env.sh"
+# shellcheck source=../lib/local-build-identity.sh
+source "$ROOT/scripts/lib/local-build-identity.sh"
 MVN="$(batch_resolve_maven_command "$ROOT")"
 
 # CLEAN=1 强制清理；否则增量构建（实测未改动场景 40s → 9s）
@@ -40,6 +42,11 @@ else
   _CLEAN_GOAL=""
     echo "==> Maven 打包应用模块（增量 package -Dmaven.test.skip=true；强制清理用 CLEAN=1）..."
 fi
+
+# 运行包构建来源：写入 MANIFEST（Implementation-Build-SHA），供运行态报告核对。
+# 工作区有未提交改动时追加 -dirty，报告会判定为无法对应到具体 commit；不要把脏树包当已验证版本。
+BUILD_REVISION="${BATCH_BUILD_REVISION:-$(batch_build_revision "$ROOT")}"
+echo "==> 运行包源码版本: ${BUILD_REVISION}"
 
 # 共享测试基础设施已独立为 batch-test-support 主 artifact，生产打包无需编译任何测试源码。
 # -T 2C：M 系列多核机器加倍 thread/core，实测 -16%
@@ -55,6 +62,7 @@ for i in "${!MODULES[@]}"; do
 done
 
 "$MVN" -q -ntp -Dmaven.test.skip=true \
+  -Dbuild.revision="$BUILD_REVISION" \
   -DskipITs=true \
   -Dspotless.check.skip=true \
   -Dpmd.skip=true \

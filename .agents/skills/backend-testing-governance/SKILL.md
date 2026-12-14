@@ -17,6 +17,7 @@ description: 新增、重构或审查 file-batch-system 的 Java 测试类、共
 2. 复用现有模块模式和 `batch-test-support`。不要为了减少几行重复建立万能基类、Fixture 或工厂；只有多个测试共享稳定准备/清理责任时才抽取，并保持测试数据的场景含义可见。
 3. 测试类/方法名称、中文 `@DisplayName`、Mockito strictness、AssertJ、Testcontainers 和请求 DTO 构造遵守 `docs/coding-conventions.md` §14。不要在新测试中复制已经禁止的存量写法。
 4. 契约测试保留独立预期值；不能让被测实现和断言引用同一常量来掩盖漂移。Mapper SQL 的共享生命周期分类要对照领域枚举；SLA、失败筛选等专属业务口径单独测试。
+5. `record`、`entity` / `entities` 包和 JPA 实体等数据载体的差异覆盖率按 `docs/coding-conventions.md` §14.9 豁免，不要求为 getter 或数据装配补测试；装配配置类、监听器和普通业务类仍按行为验证，装配条件优先用 `ApplicationContextRunner`。
 
 ## Fixture 与真实副作用
 

@@ -26,7 +26,10 @@ trap batch_local_lifecycle_lock_release EXIT
 source "$ROOT/scripts/lib/logging.sh"
 # shellcheck source=../lib/process.sh
 source "$ROOT/scripts/lib/process.sh"
+# shellcheck source=../lib/local-build-identity.sh
+source "$ROOT/scripts/lib/local-build-identity.sh"
 PID_FILE="$(log_pid_file "$ROOT" start-all.pids)"
+LOG_DIR="$(log_current_dir "$ROOT" app app)"
 RUNTIME_JAR_DIR="$ROOT/build/runtime-jars"
 DEFAULT_STOP_WAIT_SEC=30
 
@@ -75,9 +78,12 @@ kill_pid() {
   done
   if kill -0 "$pid" 2>/dev/null; then
     echo "  kill $label (pid=$pid)"
-    kill "$pid" 2>/dev/null || true
+    kill "$pid" 2>/dev/null || return 0
     already_killed+=("$pid")
     ((killed += 1)) || true
+    local jar="$RUNTIME_JAR_DIR/${label}.jar"
+    [[ -f "$jar" ]] || jar=""
+    batch_record_lifecycle "$LOG_DIR" stop "$label" "$pid" "$jar"
   fi
 }
 
@@ -176,7 +182,8 @@ _force_kill_names() {
       [[ -z "$pid" ]] && continue
       process_pid_uses_jar "$pid" "$abs_jar" || continue
       echo "  force terminate pid=$pid ($n)"
-      kill -9 "$pid" 2>/dev/null || true
+      kill -9 "$pid" 2>/dev/null || continue
+      batch_record_lifecycle "$LOG_DIR" stop "$n" "$pid" "$abs_jar"
     done < <(_pids_cmd_contains "$abs_jar")
     mod="$(_legacy_module_for_runtime "$n")"
     [[ -n "$mod" ]] || continue

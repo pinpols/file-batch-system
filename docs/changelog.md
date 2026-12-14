@@ -1,5 +1,15 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-14 版本与启动留痕
+
+- 应用运行包写入 `Implementation-Build-SHA`：`scripts/local/build-apps.sh` 注入当前 commit（脏树追加 `-dirty`），`deploy/docker/Dockerfile.app` 把 `BUILD_REVISION` 透传给 Maven；未注入时保持 `unknown`，不得作为版本证据。
+- `batch-common` 在应用就绪后输出一行 `build identity app=... version=... commit=... pid=... host=...`，本地与容器日志均可直接核对运行版本。
+- `scripts/local/report-runtime-state.py` 新增 `--record`，按月追加 `build/runtime-state/runtime-state-YYYY-MM.jsonl`，包含观测时间、源码、进程启动时间、JAR 摘要、本地 Compose 镜像 revision 和前端版本。
+- `start-all.sh` / `restart.sh` / `stop-all.sh` 通过 `scripts/lib/local-build-identity.sh` 追加 `logs/current/app/lifecycle.jsonl` 启停历史（UTC 时间、模块、pid、JAR 摘要、源码 commit、脏标记）；`restart.sh --build` 同样注入构建 SHA。
+- 前端本地构建与 dev server 默认从当前仓库读取 commit，dev 模式提供 `/version.json`；CI 仍以 `VITE_GIT_SHA` 为准。
+- 差异覆盖率检查器自动豁免顶层 `record`、`entity` / `entities` 包和 JPA 实体等数据载体并输出豁免清单；装配配置类、监听器和普通业务类仍按变更行计算。测试口径见 [编码规约 §14.9](coding-conventions.md#149-数据载体的覆盖豁免)。
+- 说明分别见 [本地开发](runbook/local-development.md)、[本地日志布局](runbook/local-log-layout.md) 与 [工程流程验证](runbook/engineering-flow-harness.md)。
+
 ## 2026-12-12 Console AI 诊断设计与实施边界
 
 - 补充[诊断内部组件依赖图](plans/console-ai-diagnostic-harness-2026-12-12.md#诊断内部组件依赖图)，对齐目录、部署、时序和数据流向对默认禁用适配器、排序条件、证据引用与授权失效的说明。

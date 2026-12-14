@@ -200,7 +200,9 @@ fi
 # 所有读取源码/工作树的静态检查在待推提交的隔离快照中执行，避免“当前工作树通过、待推提交失败”
 # 或反之。Maven 构建随后复用独立的构建工作树。
 cleanup_snapshot_worktree() {
+  # 必须先保留检查结果，释放锁成功不能覆盖失败退出码。
   local status=$?
+  cleanup_maven_cache_lock
   cd "$ROOT" || exit 2
   if [[ -n "${SNAPSHOT_WORKTREE:-}" ]] && ! git worktree remove --force "$SNAPSHOT_WORKTREE"; then
     printf '无法移除本次待推快照：%s\n' "$SNAPSHOT_WORKTREE" >&2
@@ -220,7 +222,7 @@ else
   fi
   BATCH_GATE_STATS_FILE="$SNAPSHOT_WORKTREE/.pre-push-stats.tsv"
   export BATCH_GATE_STATS_FILE
-  trap 'cleanup_maven_cache_lock; cleanup_snapshot_worktree' EXIT
+  trap cleanup_snapshot_worktree EXIT
   trap 'cleanup_maven_cache_lock; exit 130' INT
   trap 'cleanup_maven_cache_lock; exit 143' TERM
   info "静态检查快照: $HEAD_COMMIT"

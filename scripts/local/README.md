@@ -29,7 +29,7 @@
 - `watchdog.sh`：长时间联调时挂在另一 tab 自动拉起被系统回收的 worker 进程
 （macOS 闲置数小时会回收 JVM；docker-compose 模式不需要本脚本，靠 docker
 自带 `restart: unless-stopped` 回退）
-- `build-apps.sh`：Maven 打包 8 个应用模块（`-Dmaven.test.skip=true`，不编译测试源码）
+- `build-apps.sh`：Maven 打包 8 个应用模块（`-Dmaven.test.skip=true`，不编译测试源码）；注入 `-Dbuild.revision`（当前 commit，脏树追加 `-dirty`）写入运行包 `Implementation-Build-SHA`
 - `sim-harness.sh all`：按 preflight、停止运行态写入、reset、前置装配、真实数据检查、完整 SIM 顺序执行；`sim` 保持全量 04–30 零跳过。
   - 前置真实数据路由校验创建的 shard-1 使用当前 Compose project 的 SIM 所有权标签；`verify-data` 完成或失败、`all` 任意退出时都会清理该容器及匿名数据卷。未知同名容器拒绝复用；中断后下次启动只清理带当前 project 双标签的残留，保留其它 project 和 Compose 命名卷。
   - 全量 SIM 后若需清理本轮 SFTP/MinIO 入站 fixture，先停止全部 8 个应用，再执行 `bash scripts/local/sim-harness.sh cleanup-inputs`；命令会检查所有应用端口空闲，只删除 ta/tb/tc 的 SIM 命名输入和 Stage 25/26 命名对象，并复核为空。其它输入和对象保留。
@@ -158,7 +158,7 @@ Full CI / Staging 将恢复 E2E 类按方法分片，其中包含 Spark 场景�
 | [repair-local-flyway-history.sh](repair-local-flyway-history.sh) | 本地开发库 Flyway history 修复工具。 |
 | [replay-forensic-bundle.sh](replay-forensic-bundle.sh) | 拉 forensic 证据包 → 本地 sim 回放 → SQL 比对。 |
 | [restart.sh](restart.sh) | 按模块重启当前工作树的本地 Java 服务。 |
-| [report-runtime-state.py](report-runtime-state.py) | 只读记录源码 SHA、运行 jar 摘要、进程/端口、健康检查和可选 smoke，回答“现在跑的是不是最新代码”。 |
+| [report-runtime-state.py](report-runtime-state.py) | 只读记录源码 SHA、运行 jar 摘要与构建 SHA、进程/端口、健康检查、容器镜像 revision、前端版本和可选 smoke；`--record` 追加 JSONL 历史，回答“现在跑的是不是最新代码”。 |
 | [run-business-acceptance.py](run-business-acceptance.py) | 复用 Maven 测试入口执行固定批量调度验收场景（失租恢复、重复回报、跨租户拒绝），输出独立测试报告和证据。 |
 | [restore-script-execute-bits.sh](restore-script-execute-bits.sh) | 恢复登记脚本在 Git 索引中的可执行权限。 |
 | [run-tests.sh](run-tests.sh) | 本地统一测试入口。 |
@@ -279,8 +279,8 @@ Full CI / Staging 将恢复 E2E 类按方法分片，其中包含 Spark 场景�
 | [sql/validate-seed-upsert-dispatch-fixture.sql](sql/validate-seed-upsert-dispatch-fixture.sql) | 供 [validate-seed-scenarios.sh](validate-seed-scenarios.sh) 使用的配套 SQL。 |
 | [sql/validate-seed-upsert-settlement-batch.sql](sql/validate-seed-upsert-settlement-batch.sql) | 供 [validate-seed-scenarios.sh](validate-seed-scenarios.sh) 使用的配套 SQL。 |
 | [sql/validate-seed-upsert-strict-workflow.sql](sql/validate-seed-upsert-strict-workflow.sql) | 供 [validate-seed-scenarios.sh](validate-seed-scenarios.sh) 使用的配套 SQL。 |
-| [start-all.sh](start-all.sh) | 启动当前工作树的本地 Java 服务并管理运行记录。 |
-| [stop-all.sh](stop-all.sh) | 按进程归属停止当前工作树的本地 Java 服务。 |
+| [start-all.sh](start-all.sh) | 启动当前工作树的本地 Java 服务并管理运行记录；启动事件追加到 `logs/current/app/lifecycle.jsonl`。 |
+| [stop-all.sh](stop-all.sh) | 按进程归属停止当前工作树的本地 Java 服务；停止事件追加到 `logs/current/app/lifecycle.jsonl`。 |
 | [strict-verify.sh](strict-verify.sh) | 在线 strict 验证。 |
 | [sync-env-topics.sh](sync-env-topics.sh) | — 把 .env.example 的 KAFKA_TOPICS 同步到本地 gitignored 的 .env.prod / .env.local。 |
 | [validate-seed-scenarios.sh](validate-seed-scenarios.sh) | 标准化种子数据 + ADR-010 全链路 + 多租隔离 + 异常路径验证脚本。 |

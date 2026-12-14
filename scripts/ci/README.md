@@ -405,7 +405,7 @@ bash scripts/ci/run-staging-live-smoke.sh
 
 必需门禁不再全局重跑失败测试。确认的 flaky 用例使用 `@FlakyTest` 填写 Issue、责任人和到期日，默认测试排除，定时任务通过 `run-flaky-quarantine.sh` 单独执行。`collect-flaky.sh` 仍用于识别隔离执行中的首次失败记录。
 
-PR / Full Gate 的各 Java shard 在现有测试后生成 JaCoCo XML，并由 `check-diff-coverage.py` 校验本 shard 变更可执行行覆盖率不低于 80%。PR 的编排、Trigger、PROCESS、DISPATCH、IMPORT、EXPORT 和 Console API 分片通过 `run-pr-coverage-integration.sh` 追加经验证的真实业务集成场景；Console API 分片也运行配置包和配置定义的定向 Testcontainers 集成测试。Full Gate 仍执行各模块完整单测与集成测试。这样保留覆盖率门槛，同时避免将所有慢速集成测试重复塞入 PR。每周或手动 Full Gate 通过 `run-critical-mutation.sh` 对文件状态机和生命周期映射器运行 PIT，不扩展到全仓。
+PR / Full Gate 的各 Java shard 在现有测试后生成 JaCoCo XML，并由 `check-diff-coverage.py` 校验本 shard 变更可执行行覆盖率不低于 80%。检查器自动豁免顶层 `record`、`entity` / `entities` 包和 JPA 实体等数据载体，并输出豁免文件、原因与变更行数；装配配置类、监听器和普通业务类仍按变更行计算。PR 的编排、Trigger、PROCESS、DISPATCH、IMPORT、EXPORT 和 Console API 分片通过 `run-pr-coverage-integration.sh` 追加经验证的真实业务集成场景；Console API 分片也运行配置包和配置定义的定向 Testcontainers 集成测试。Full Gate 仍执行各模块完整单测与集成测试。这样保留覆盖率门槛，同时避免将所有慢速集成测试重复塞入 PR。每周或手动 Full Gate 通过 `run-critical-mutation.sh` 对文件状态机和生命周期映射器运行 PIT，不扩展到全仓。
 
 PR 的编排集成场景拆为 `a` / `a-extra`；`JobNodeDispatchIntegrationTest` 独立运行在 `a-extra`，CompensationFailureRecovery 与 BatchDayWaitingLaunchReference 集成类也分配到该片，以减轻主片长尾，Console 拆为 `b2-console` / `b2-console-extra` 并行执行；`unit-it-a` 和 `unit-it-b2` 分别要求两片成功并按行合并 JaCoCo 覆盖率，报告缺失即失败。`check-diff-coverage.py --extra-report MODULE=XML` 只接受已选择模块的现存报告，不改变 80% 门槛。拆分耗时以远端实际运行结果为准。PR 的 Trigger 与 PROCESS/DISPATCH 测试也拆为单测及集成两片，由 `unit-it-b1` 汇合两片状态与覆盖率。Full CI 将编排耗时类按 `scripts/ci/test-shards/full-orchestrator-heavy.txt` 拆出，合并两片 JaCoCo 执行数据后保留完整覆盖率门槛；业务提交恢复场景也按方法拆片。实际总耗时仍受 runner 排队影响。
 
@@ -1014,7 +1014,7 @@ Stage 5b 只启用具有专属名称 `[SIM:dispatch-stage5b]` 的 `tb/tb_api_fai
 | [check-dependency-boundaries.py](check-dependency-boundaries.py) | 模块依赖边界。 |
 | [check-dependency-licenses.sh](check-dependency-licenses.sh) | 第三方依赖许可证审查。 |
 | [check-destructive-ops-governance.py](check-destructive-ops-governance.py) | 高风险操作清单。 |
-| [check-diff-coverage.py](check-diff-coverage.py) | 使用 JaCoCo XML 校验本次变更新增/修改的可执行 Java 行覆盖率。 |
+| [check-diff-coverage.py](check-diff-coverage.py) | 使用 JaCoCo XML 校验本次变更新增/修改的可执行 Java 行覆盖率；自动豁免 record、entity 包和 JPA 实体等数据载体并输出豁免清单。 |
 | [run-pr-coverage-integration.sh](run-pr-coverage-integration.sh) | 按 PR 分片运行业务集成场景并追加 JaCoCo 数据。 |
 | [check-direct-client-boundaries.py](check-direct-client-boundaries.py) | 业务层直连客户端边界。 |
 | [check-direct-config-key-access.py](check-direct-config-key-access.py) | 直接配置 Key 读取快照。 |

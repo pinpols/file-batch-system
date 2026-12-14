@@ -63,10 +63,17 @@ python3 scripts/ci/check-generated-contract-drift.py --check --json
 
 ```bash
 python3 scripts/local/report-runtime-state.py --json
+python3 scripts/local/report-runtime-state.py --record
 python3 scripts/local/report-runtime-state.py --smoke http://127.0.0.1:18082/actuator/health
 ```
 
-记录源码 SHA、工作区状态、`build/runtime-jars` 的 SHA-256、应用 JAR 的构建 SHA、Actuator 健康和显式 smoke。应用 JAR 由 Java 的 `-jar` 参数与 `lsof` 的打开记录共同确认。读取 manifest 时核对 inode，文件已替换或构建 SHA 缺失时保留 `source_sha_verified=false`。前端记录配对仓库 SHA、包版本、dist 修改时间和 Node 进程。
+记录源码 SHA、工作区状态、`build/runtime-jars` 的 SHA-256、应用 JAR 的构建 SHA、Actuator 健康、本地 Compose 容器镜像 revision 与显式 smoke。应用 JAR 由 Java 的 `-jar` 参数与 `lsof` 的打开记录共同确认。读取 manifest 时核对 inode，文件已替换或构建 SHA 缺失时保留 `source_sha_verified=false`。前端记录配对仓库 SHA、包版本、dist 修改时间和 Node 进程。
+
+`--record` 追加一条带 `observed_at` 的 JSONL 到 `build/runtime-state/runtime-state-YYYY-MM.jsonl`，保留每次查询时的源码、进程启动时间、JAR 摘要、容器镜像和前端版本，用于回答“某个时间跑的是哪个版本”。该目录只做本地留痕，不进入版本控制。
+
+后端构建 SHA 由 `scripts/local/build-apps.sh` 注入 `Implementation-Build-SHA`，工作区有未提交改动时标记 `-dirty`；直接执行 `mvnw package` 或手工镜像构建未传 `BUILD_REVISION` 时为 `unknown`。应用就绪后会输出一行 `build identity app=... version=... commit=... pid=... host=...`，可直接在 `logs/current/app/<module>.log` 与容器日志中检索。
+
+`scripts/local/start-all.sh`、`restart.sh`、`stop-all.sh` 还把每次启动/停止追加到 `logs/current/app/lifecycle.jsonl`（UTC 时间、模块、pid、JAR 摘要、源码 commit、脏标记），用于还原本地启动历史。
 
 ## 5. PR 收尾
 

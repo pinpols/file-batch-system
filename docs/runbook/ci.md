@@ -303,6 +303,7 @@ Shell 可移植性守卫（`check-shell-portability.py`，Bash 3.2 + Linux 一�
 此过滤不改变兼容规则或未跟踪文件覆盖，回归入口见 [CI 脚本说明](../../scripts/ci/README.md)。合并后的守卫额外覆盖无扩展名的 `.githooks/pre-commit` 和 `.githooks/pre-push`。
 
 - `pre-commit` 的 Mapper 状态守卫在 `git write-tree` 生成的独立临时 worktree 中执行，覆盖 `src/main/resources/mapper/**` 共享片段，并要求生成本次 Surefire 测试报告。提交路由读取索引，删除与改名两侧都参与分域。Java 文件存在同路径未暂存修改时中止，可用 `git add` 或 `git stash push --keep-index` 处理。Spotless 只格式化并重新暂存本次暂存的 Java 文件。CI 仍保留全量扫描。
+- 推送检查先保留原始退出码，再释放 Maven 锁和临时工作树。检查失败必须阻止推送，清理成功不能覆盖检查结果。
 - `pre-push` 在待推 SHA 的独立临时 worktree 检查，配置注解触发对照待推树与基线。可读性清单只有在当前 worktree 已检出同一提交且清单没有暂存或未暂存改动时写回。已有远端分支以远端 tip 为基线，新分支以 `origin/main` 共同祖先为基线，同一 SHA/基线只检查一次。检查器接受显式 `--head` 与 `PRE_PUSH_HEAD/PRE_PUSH_BASE`。无法读取基线或基线不是祖先时中止。
 - pre-push 的 Java 全限定类型检查使用提交版源码识别实际代码，注释、普通字符串和文本块不视为类型引用；扫描失败按门禁失败处理。
 - 两个 hook 复用 `detect-change-scope.py`：pre-commit 使用 `--staged`，pre-push 使用 `--base/--head`；相同 scope 名称作为按需路由依据，不再独立维护第二套域分类。
@@ -532,9 +533,13 @@ bash scripts/ci/run-flaky-quarantine.sh
 3. 禁止用 `@Disabled` 替代隔离，禁止在必需门禁命令行重新打开全局重跑。
 4. 根因修复后删除 `@FlakyTest`；`collect-flaky.sh` 仅汇总隔离执行产生的首次失败记录。
 
+### Kafka 测试容器启动时提示 Text file busy
+
+若最早的容器日志出现 `/tmp/testcontainers_start.sh: Text file busy` 和退出码 126，先检查共享工厂 `TestKafkaContainers`。Testcontainers 2.0.5 将脚本复制到容器内，工厂在复制返回后才写入就绪标记。升级依赖时核对启动脚本路径与回调顺序，用 `AlertmanagerDeliveryChainE2eIT` 和全量门禁 E2E 分片 20 复验。普通 broker 就绪超时需要单独诊断。
+
 ## 覆盖率、变异测试与趋势
 
-- PR / Full Gate 的 Java shard 使用 `check-diff-coverage.py` 校验本次变更的可执行行覆盖率，最低 80%；存量 Bundle 25% 和核心类 80% 棘轮继续保留。PR 的编排、调度、Worker 和 Console 运行已验证的集成场景，编排、Trigger/PROCESS/DISPATCH 和 Console 的并行片分别在 `unit-it-a`、`unit-it-b1` 和 `unit-it-b2` 合并覆盖率；Full Gate 执行完整集成测试。
+- PR / Full Gate 的 Java shard 使用 `check-diff-coverage.py` 校验本次变更的可执行行覆盖率，最低 80%；存量 Bundle 25% 和核心类 80% 棘轮继续保留。检查器自动豁免顶层 `record`、`entity` / `entities` 包和 JPA 实体等数据载体，输出豁免文件、原因与变更行数；装配配置类、监听器和普通业务类仍按变更行计算。PR 的编排、调度、Worker 和 Console 运行已验证的集成场景，编排、Trigger/PROCESS/DISPATCH 和 Console 的并行片分别在 `unit-it-a`、`unit-it-b1` 和 `unit-it-b2` 合并覆盖率；Full Gate 执行完整集成测试。
 - 每周及手动 Full Gate 使用 `run-critical-mutation.sh` 对 `FileStateMachine` 和 `DefaultLifecycleEventMapper` 运行 PIT，阈值为变异杀死率 70%、覆盖率 80%。范围保持小而稳定，不做全仓变异测试。
 - PR 和手动 Staging Gate 在各测试任务结束后汇总当前 Surefire/Failsafe XML、任务状态和分片结果，产物保留 14 天；Full Gate 的 `quality-trend` 同样汇总并读取最近 30 次运行的成功率和已完成运行的平均耗时，产物保留 90 天。成功任务缺少规定报告时汇总失败；失败或跳过的任务显示原状态，不把缺失报告当成成功。E2E matrix 成功时逐片核对报告。报告按分片列出测试累计耗时；该耗时不是作业墙钟或 runner 排队时间。Java XML 汇总不包含单独工作流中的多语言 SDK、前端 Vitest/Playwright 或 Python/Shell 门禁测试，不能作为这些测试的通过证明。
 - `sdk-contract-parity` 的 `SDK tests / consolidated report` 单独汇总 Java、Python、TypeScript、Go、Rust 各版本的契约测试，以及作为独立执行项的五语言真实传输门禁；原始日志和真实退出码随各自 artifact 保存 14 天。测试任务成功却缺少日志会使汇总失败；未运行和跳过不会记为成功。此汇总记录执行项状态，不声称已统计每个语言的测试用例数量；真实传输与静态契约结果分列。

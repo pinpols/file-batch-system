@@ -1,6 +1,5 @@
 package io.github.pinpols.batch.console.domain.notification.param;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.DisplayName;
@@ -39,14 +38,6 @@ class NotificationDeliveryLogInsertParamTest {
                         new NotificationDeliveryLogInsertParam(null, 0L, "ops", "TEST", null, "{}", "SUCCESS", null, 1))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("tenantId");
-    }
-
-    @Test
-    @DisplayName("可空告警ID与错误摘要仍可省略")
-    void shouldAcceptOptionalFields_whenBuildingValidRecord() {
-        NotificationDeliveryLogInsertParam param = validBuilder().build();
-        assertThat(param.alertEventId()).isNull();
-        assertThat(param.errorMessage()).isNull();
     }
 
     private static NotificationDeliveryLogInsertParam.NotificationDeliveryLogInsertParamBuilder validBuilder() {

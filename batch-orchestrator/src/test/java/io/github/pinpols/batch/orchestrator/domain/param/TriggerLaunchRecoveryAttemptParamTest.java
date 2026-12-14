@@ -1,6 +1,5 @@
 package io.github.pinpols.batch.orchestrator.domain.param;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import org.junit.jupiter.api.DisplayName;
@@ -23,14 +22,5 @@ class TriggerLaunchRecoveryAttemptParamTest {
         assertThatNullPointerException()
                 .isThrownBy(() -> new TriggerLaunchRecoveryAttemptParam("t", "r", 0L, null, null, null))
                 .withMessage("status");
-    }
-
-    @Test
-    @DisplayName("允许可选时间和错误字段为空")
-    void shouldAllowOptionalTimeAndError() {
-        TriggerLaunchRecoveryAttemptParam param =
-                new TriggerLaunchRecoveryAttemptParam("t", "r", 0L, "REJECTED", null, null);
-        assertThat(param.nextAttemptAt()).isNull();
-        assertThat(param.errorCode()).isNull();
     }
 }

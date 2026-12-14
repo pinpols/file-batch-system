@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 # 用途：使用 JaCoCo XML 校验本次变更新增/修改的可执行 Java 行覆盖率。
 # 用法：python3 scripts/ci/check-diff-coverage.py --base <基线引用> --path <JaCoCo XML 路径>。
-"""使用 JaCoCo XML 校验本次变更新增/修改的可执行 Java 行覆盖率。"""
+"""使用 JaCoCo XML 校验本次变更新增/修改的可执行 Java 行覆盖率。
+
+record、entity 包和 JPA 实体等数据载体不要求行为测试，按源文件整体豁免；
+装配配置类、监听器和普通业务类仍按变更行计算。
+"""
 
 from __future__ import annotations
 
@@ -15,6 +19,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+TOP_LEVEL_TYPE = re.compile(
+    r"(?m)^(?:public\s+|protected\s+|private\s+|static\s+|final\s+|sealed\s+|non-sealed\s+|strictfp\s+|abstract\s+)*"
+    r"(?:class|interface|enum|record|@interface)\s+[\w$]+"
+)
+ENTITY_ANNOTATION = re.compile(r"(?m)^[ \t]*@(?:[\w.]+\.)?(?:Entity|Embeddable|MappedSuperclass)\b")
 
 
 def changed_lines(base: str, paths: list[str], root: Path = ROOT) -> dict[Path, set[int]]:
@@ -57,6 +66,46 @@ def unchanged_ignoring_whitespace(base: str, path: Path, root: Path) -> bool:
     except (OSError, subprocess.CalledProcessError):
         return False
     return re.sub(r"\s+", "", old) == re.sub(r"\s+", "", head)
+
+
+def data_carrier_reason(path: Path, root: Path = ROOT) -> str | None:
+    """返回数据载体的豁免原因；普通业务类返回 None。
+
+    只豁免整体为数据载体的文件：
+    - ``entity`` / ``entities`` 包；
+    - 顶层声明带 JPA ``@Entity`` / ``@Embeddable`` / ``@MappedSuperclass``；
+    - 顶层只有 record 声明的源文件。
+    文件同时包含 record 和普通类时不豁免，避免把普通类的逻辑一起跳过。
+    """
+    posix = path.as_posix()
+    if "src/main/java" not in posix:
+        return None
+    if "/entity/" in posix or "/entities/" in posix:
+        return "entity package"
+    try:
+        source = (root / path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    if ENTITY_ANNOTATION.search(source):
+        return "JPA entity"
+    declarations = TOP_LEVEL_TYPE.findall(source)
+    if declarations and all(re.search(r"\brecord\b", declaration) for declaration in declarations):
+        return "record"
+    return None
+
+
+def exempt_data_carriers(
+    changed: dict[Path, set[int]], root: Path = ROOT
+) -> tuple[dict[Path, set[int]], dict[Path, tuple[set[int], str]]]:
+    kept: dict[Path, set[int]] = {}
+    exempted: dict[Path, tuple[set[int], str]] = {}
+    for path, lines in changed.items():
+        reason = data_carrier_reason(path, root)
+        if reason is None:
+            kept[path] = lines
+        else:
+            exempted[path] = (lines, reason)
+    return kept, exempted
 
 
 def jacoco_lines(report: Path, root: Path = ROOT, module: Path | None = None) -> dict[Path, dict[int, bool]]:
@@ -117,6 +166,9 @@ def main() -> int:
     args = parser.parse_args()
 
     changed = changed_lines(args.base, args.paths)
+    changed, exempted = exempt_data_carriers(changed)
+    for path, (lines, reason) in sorted(exempted.items()):
+        print(f"差异覆盖率豁免数据载体：{path}（{reason}，{len(lines)} 行变更）")
     reports = [report for path in args.paths for report in (ROOT / path).glob("target/site/jacoco/jacoco.xml")]
     changed_java = [path for path, lines in changed.items() if lines and "src/main/java" in path.as_posix()]
     if changed_java and not reports:

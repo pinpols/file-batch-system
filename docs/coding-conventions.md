@@ -1221,6 +1221,12 @@ assertThatThrownBy(() -> service.doSth()).isInstanceOf(BizException.class);
 - `scripts/ci/check-test-conventions.py` 拦截以文本块作为 SQL 首参的调用，覆盖显式声明的 `JdbcTemplate`、`JdbcOperations` 变量及仓内基类公开给子类的同类型字段。基类按显式导入、全限定名或同包关系定位。具名 SQL 与注释、文档示例可通过。动态 SQL 的拼接、求值时机和断言语义继续由评审核对。
 - JDBC 查询结果和写入行数也应先用准确类型的具名局部变量承接，再进行断言。`untilAsserted`、事务和异常回调中的查询应保留在原回调内；不得为了提取变量而提前执行查询、缓存轮询结果或改变异常时机。需要固定数据库会话身份、显式事务或锁竞争窗口的故障探针保留其专用连接生命周期，普通场景准备与状态回读仍使用 `JdbcTemplate`。
 
+### 14.9 数据载体的覆盖豁免
+
+- `record`（源文件顶层只有 record 声明）、`entity` / `entities` 包，以及带 `@Entity` / `@Embeddable` / `@MappedSuperclass` 的实体类属于数据载体，不要求为 getter、构造或数据装配写行为测试。`scripts/ci/check-diff-coverage.py` 会按源文件整体豁免，并在输出中列出豁免文件、原因和变更行数。
+- 文件同时包含 record 和普通类、`@Configuration` / `@AutoConfiguration` 等装配配置类、`@ConfigurationProperties` 校验、`ApplicationListener` 和普通业务类不在自动豁免范围。装配条件用 `ApplicationContextRunner` 验证；启动日志等可观察行为用日志 appender 或真实调用验证。
+- 豁免只影响差异覆盖率门禁，不改变模块 BUNDLE 覆盖率和核心类棘轮；不得为过门禁扩大豁免范围、删除有效测试或把业务逻辑塞进 record/实体文件规避检查。
+
 ---
 
 ## 15. 命名规范
