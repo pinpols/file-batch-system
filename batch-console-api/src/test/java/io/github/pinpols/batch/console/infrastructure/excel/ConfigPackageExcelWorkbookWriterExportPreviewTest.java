@@ -71,13 +71,21 @@ class ConfigPackageExcelWorkbookWriterExportPreviewTest {
     @Test
     @DisplayName("导出工作簿:表头取自列定义,公式注入内容被转义为文本")
     void shouldWriteHeadersAndEscapeFormulas_whenBuildingExportWorkbook() throws Exception {
-        List<Map<String, Object>> jobRows =
-                List.of(row("job_code", "JOB_IMPORT_CUSTOMER", "job_name", "导入客户", "default_params", "=1+1"));
+        List<Map<String, Object>> jobRows = List.of(
+                row("job_code", "JOB_IMPORT_CUSTOMER", "job_name", "导入客户", "default_params", "=1+1"),
+                row("job_code", "0002"));
         List<List<Map<String, Object>>> sheetData = emptyExportData();
         sheetData.set(3, jobRows);
 
         try (XSSFWorkbook wb = read(workbookWriter().buildExportWorkbook(sheetData))) {
             Sheet jobSheet = wb.getSheet(ConfigPackageExcelValidator.JOB_SHEET);
+            assertThat(wb.getSheet(ConfigPackageExcelValidator.JOB_SHEET).getTabColor())
+                    .isNotNull();
+            assertThat(jobSheet.getRow(2).getCell(1).getStringCellValue()).isEqualTo("0002");
+            assertThat(jobSheet.getRow(2).getCell(1).getCellStyle().getDataFormatString())
+                    .isEqualTo("@");
+            assertThat(jobSheet.getRow(2).getCell(1).getCellStyle().getFillPattern())
+                    .isNotEqualTo(jobSheet.getRow(1).getCell(1).getCellStyle().getFillPattern());
             // 表头 = schema 列
             assertThat(jobSheet.getRow(0).getCell(0).getStringCellValue())
                     .isEqualTo(ConfigPackageExcelValidator.COL_TENANT_ID);
@@ -191,6 +199,8 @@ class ConfigPackageExcelWorkbookWriterExportPreviewTest {
             assertThat(jobSheet.getRow(1).getCell(1).getStringCellValue()).isEqualTo("JOB_MISSING_QUEUE");
             Comment comment = jobSheet.getRow(1).getCell(5).getCellComment();
             assertThat(comment).isNotNull();
+            assertThat(jobSheet.getRow(1).getCell(5).getCellStyle().getFillForegroundColorColor())
+                    .isNotNull();
             assertThat(comment.getString().getString()).contains("no-such-queue");
 
             Sheet validationSheet = wb.getSheet(ConsoleExcelStyles.SHEET_NAME_VALIDATION);

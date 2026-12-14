@@ -16,7 +16,7 @@
 | `@SuppressWarnings` | 235 |
 | 含 suppression 的源文件 | 173 |
 | `@Configuration` 类 | 55 |
-| 大于等于 700 行的源文件 | 36 |
+| 大于等于 700 行的源文件 | 37 |
 | `PMD.ExcessiveParameterList` 显式例外 | 29 |
 
 ## 控制流（近似计数，仅作趋势）
@@ -26,8 +26,8 @@
 | `try` 语句 | 1556 |
 | `catch` 子句 | 1459 |
 | `catch (Exception/Throwable)` | 328 |
-| `else` 分支 | 444 |
-| `else if` 分支 | 145 |
+| `else` 分支 | 448 |
+| `else if` 分支 | 146 |
 
 ## 模块源文件
 
@@ -81,6 +81,7 @@
 | `batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/workflow/WorkflowRunExecutionSnapshot.java` | 761 |
 | `batch-worker/core/src/main/java/io/github/pinpols/batch/worker/core/infrastructure/DefaultTaskExecutionWrapper.java` | 743 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/diagnosis/rule/DefaultDiagnosisRuleEvaluator.java` | 734 |
+| `batch-console-api/src/main/java/io/github/pinpols/batch/console/support/excel/ConsoleExcelStyles.java` | 731 |
 | `batch-worker/export/src/main/java/io/github/pinpols/batch/worker/exports/stage/format/AbstractExportFormat.java` | 728 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/application/observability/DefaultConsoleQueryApplicationService.java` | 720 |
 | `batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/ConsoleAiConversationService.java` | 715 |
