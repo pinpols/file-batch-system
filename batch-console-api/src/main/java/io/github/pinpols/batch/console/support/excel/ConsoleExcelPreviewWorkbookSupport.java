@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.CreationHelper;
 import org.apache.poi.ss.usermodel.Drawing;
 import org.apache.poi.ss.usermodel.Row;
@@ -91,6 +92,7 @@ public final class ConsoleExcelPreviewWorkbookSupport {
 
         CreationHelper creationHelper = sheet.getWorkbook().getCreationHelper();
         Drawing<?> drawing = sheet.createDrawingPatriarch();
+        CellStyle errorStyle = ConsoleExcelStyles.createErrorCellStyle(sheet.getWorkbook());
         for (Map.Entry<String, List<String>> entry : messagesByCell.entrySet()) {
             String[] coordinates = entry.getKey().split(":");
             int rowIndex = Integer.parseInt(coordinates[0]);
@@ -105,6 +107,7 @@ public final class ConsoleExcelPreviewWorkbookSupport {
             }
             LinkedHashSet<String> uniqueMessages = new LinkedHashSet<>(entry.getValue());
             String commentText = String.join("\n", uniqueMessages);
+            cell.setCellStyle(errorStyle);
             ConsoleExcelStyles.attachStandardComment(cell, commentText, creationHelper, drawing);
         }
     }

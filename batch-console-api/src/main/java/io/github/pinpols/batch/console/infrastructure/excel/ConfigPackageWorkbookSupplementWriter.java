@@ -141,6 +141,7 @@ class ConfigPackageWorkbookSupplementWriter {
 
     void createFocusedReadmeSheet(Workbook wb, Locale locale, List<ConfigPackageSheetSpecs.SheetDef> sheetDefs) {
         Sheet sheet = wb.createSheet(ConsoleExcelStyles.SHEET_NAME_README);
+        ConsoleExcelStyles.applySheetTabColor(sheet, ConsoleExcelStyles.TAB_COLOR_GUIDE);
         sheet.setColumnWidth(0, 28000);
         CellStyle title = createReadmeTitleStyle(wb);
         String[] keys = {
@@ -173,12 +174,14 @@ class ConfigPackageWorkbookSupplementWriter {
 
     void createFillOrderSheet(Workbook wb, List<ConfigPackageSheetSpecs.SheetDef> sheetDefs) {
         Sheet sheet = wb.createSheet(SHEET_NAME_FILL_ORDER);
+        ConsoleExcelStyles.applySheetTabColor(sheet, ConsoleExcelStyles.TAB_COLOR_GUIDE);
         int index = wb.getSheetIndex(sheet);
         wb.setActiveSheet(index);
         wb.setSelectedTab(index);
         CreationHelper creationHelper = wb.getCreationHelper();
         Row hintRow = sheet.createRow(0);
         hintRow.createCell(0).setCellValue("建议先按本 sheet 从上到下填写；只读说明 sheet 不参与导入解析与 apply。");
+        hintRow.getCell(0).setCellStyle(ConsoleExcelStyles.createHintBannerStyle(wb));
         CellStyle headerStyle = ConsoleExcelStyles.createHeaderStyle(wb);
         CellStyle bodyStyle = ConsoleExcelStyles.createDataStyle(wb);
         bodyStyle.setWrapText(true);
@@ -203,11 +206,13 @@ class ConfigPackageWorkbookSupplementWriter {
             jobIndex++;
         }
         ordered.addAll(jobIndex, fileDefinitions);
+        CellStyle linkStyle = ConsoleExcelStyles.createLinkStyle(wb);
         int rowIdx = 2;
         for (int i = 0; i < ordered.size(); i++) {
             ConfigPackageSheetSpecs.SheetDef def = ordered.get(i);
             Row row = sheet.createRow(rowIdx++);
             writeFillOrderRow(row, i + 1, def, creationHelper, bodyStyle);
+            row.getCell(1).setCellStyle(linkStyle);
         }
         sheet.createFreezePane(0, 2);
         int lastFilterRowIndex = Math.max(1, rowIdx - 1);
@@ -278,8 +283,11 @@ class ConfigPackageWorkbookSupplementWriter {
     private void createReadOnlyTableSheet(
             Workbook wb, String sheetName, String[] headers, List<String[]> rows, String hint) {
         Sheet sheet = wb.createSheet(sheetName);
+        ConsoleExcelStyles.applySheetTabColor(sheet, ConsoleExcelStyles.TAB_COLOR_GUIDE);
         Row hintRow = sheet.createRow(0);
         hintRow.createCell(0).setCellValue(hint);
+        hintRow.getCell(0).setCellStyle(ConsoleExcelStyles.createHintBannerStyle(wb));
+        CellStyle alternateStyle = ConsoleExcelStyles.createZebraDataStyle(wb);
         CellStyle headerStyle = ConsoleExcelStyles.createHeaderStyle(wb);
         CellStyle bodyStyle = ConsoleExcelStyles.createDataStyle(wb);
         bodyStyle.setWrapText(true);
@@ -295,7 +303,7 @@ class ConfigPackageWorkbookSupplementWriter {
             for (int c = 0; c < headers.length; c++) {
                 Cell cell = row.createCell(c);
                 cell.setCellValue(c < data.length && data[c] != null ? data[c] : EMPTY);
-                cell.setCellStyle(bodyStyle);
+                cell.setCellStyle(row.getRowNum() % 2 == 0 ? bodyStyle : alternateStyle);
             }
         }
         sheet.createFreezePane(0, 2);
