@@ -303,6 +303,7 @@ Shell 可移植性守卫（`check-shell-portability.py`，Bash 3.2 + Linux 一�
 此过滤不改变兼容规则或未跟踪文件覆盖，回归入口见 [CI 脚本说明](../../scripts/ci/README.md)。合并后的守卫额外覆盖无扩展名的 `.githooks/pre-commit` 和 `.githooks/pre-push`。
 
 - `pre-commit` 的 Mapper 状态守卫在 `git write-tree` 生成的独立临时 worktree 中执行，覆盖 `src/main/resources/mapper/**` 共享片段，并要求生成本次 Surefire 测试报告。提交路由读取索引，删除与改名两侧都参与分域。Java 文件存在同路径未暂存修改时中止，可用 `git add` 或 `git stash push --keep-index` 处理。Spotless 只格式化并重新暂存本次暂存的 Java 文件。CI 仍保留全量扫描。
+- 推送检查先保留原始退出码，再释放 Maven 锁和临时工作树。检查失败必须阻止推送，清理成功不能覆盖检查结果。
 - `pre-push` 在待推 SHA 的独立临时 worktree 检查，配置注解触发对照待推树与基线。可读性清单只有在当前 worktree 已检出同一提交且清单没有暂存或未暂存改动时写回。已有远端分支以远端 tip 为基线，新分支以 `origin/main` 共同祖先为基线，同一 SHA/基线只检查一次。检查器接受显式 `--head` 与 `PRE_PUSH_HEAD/PRE_PUSH_BASE`。无法读取基线或基线不是祖先时中止。
 - pre-push 的 Java 全限定类型检查使用提交版源码识别实际代码，注释、普通字符串和文本块不视为类型引用；扫描失败按门禁失败处理。
 - 两个 hook 复用 `detect-change-scope.py`：pre-commit 使用 `--staged`，pre-push 使用 `--base/--head`；相同 scope 名称作为按需路由依据，不再独立维护第二套域分类。

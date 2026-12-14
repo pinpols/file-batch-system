@@ -312,6 +312,10 @@ class PreCommitSnapshotTest(unittest.TestCase):
         run(["git", "rm", str(java)], self.repo)
         run(["git", "commit", "-qm", "delete config", "--", str(java)], self.repo)
         deleted = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
+        guard = "scripts/ci/check-empty-checks.py"
+        (self.repo / guard).write_text("raise SystemExit(1)\n", encoding="utf-8")
+        run(["git", "commit", "-qm", "failing guard", "--", guard], self.repo)
+        failed = run(["git", "rev-parse", "HEAD"], self.repo).stdout.strip()
         worktrees_before = run(["git", "worktree", "list", "--porcelain"], self.repo).stdout
 
         def push(pair: tuple[str, str]) -> subprocess.CompletedProcess[str]:
@@ -327,6 +331,10 @@ class PreCommitSnapshotTest(unittest.TestCase):
         for result in results:
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             self.assertIn("独立快照静态检查已执行", result.stdout)
+        # 检查失败后即使锁和临时工作树都清理成功，也必须保留失败退出码。
+        rejected = push((deleted, failed))
+        self.assertIn("EmptyChecks diff 门禁失败", rejected.stdout + rejected.stderr)
+        self.assertEqual(1, rejected.returncode)
         self.assertEqual(worktrees_before, run(["git", "worktree", "list", "--porcelain"], self.repo).stdout)
 
 
