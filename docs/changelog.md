@@ -7,6 +7,7 @@
 - `scripts/local/report-runtime-state.py` 新增 `--record`，按月追加 `build/runtime-state/runtime-state-YYYY-MM.jsonl`，包含观测时间、源码、进程启动时间、JAR 摘要、本地 Compose 镜像 revision 和前端版本。
 - `start-all.sh` / `restart.sh` / `stop-all.sh` 通过 `scripts/lib/local-build-identity.sh` 追加 `logs/current/app/lifecycle.jsonl` 启停历史（UTC 时间、模块、pid、JAR 摘要、源码 commit、脏标记）；`restart.sh --build` 同样注入构建 SHA。
 - 前端本地构建与 dev server 默认从当前仓库读取 commit，dev 模式提供 `/version.json`；CI 仍以 `VITE_GIT_SHA` 为准。
+- 差异覆盖率检查器自动豁免顶层 `record`、`entity` / `entities` 包和 JPA 实体等数据载体并输出豁免清单；装配配置类、监听器和普通业务类仍按变更行计算。测试口径见 [编码规约 §14.9](coding-conventions.md#149-数据载体的覆盖豁免)。
 - 说明分别见 [本地开发](runbook/local-development.md)、[本地日志布局](runbook/local-log-layout.md) 与 [工程流程验证](runbook/engineering-flow-harness.md)。
 
 ## 2026-12-12 Console AI 诊断设计与实施边界

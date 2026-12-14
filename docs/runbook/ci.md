@@ -539,7 +539,7 @@ bash scripts/ci/run-flaky-quarantine.sh
 
 ## 覆盖率、变异测试与趋势
 
-- PR / Full Gate 的 Java shard 使用 `check-diff-coverage.py` 校验本次变更的可执行行覆盖率，最低 80%；存量 Bundle 25% 和核心类 80% 棘轮继续保留。PR 的编排、调度、Worker 和 Console 运行已验证的集成场景，编排、Trigger/PROCESS/DISPATCH 和 Console 的并行片分别在 `unit-it-a`、`unit-it-b1` 和 `unit-it-b2` 合并覆盖率；Full Gate 执行完整集成测试。
+- PR / Full Gate 的 Java shard 使用 `check-diff-coverage.py` 校验本次变更的可执行行覆盖率，最低 80%；存量 Bundle 25% 和核心类 80% 棘轮继续保留。检查器自动豁免顶层 `record`、`entity` / `entities` 包和 JPA 实体等数据载体，输出豁免文件、原因与变更行数；装配配置类、监听器和普通业务类仍按变更行计算。PR 的编排、调度、Worker 和 Console 运行已验证的集成场景，编排、Trigger/PROCESS/DISPATCH 和 Console 的并行片分别在 `unit-it-a`、`unit-it-b1` 和 `unit-it-b2` 合并覆盖率；Full Gate 执行完整集成测试。
 - 每周及手动 Full Gate 使用 `run-critical-mutation.sh` 对 `FileStateMachine` 和 `DefaultLifecycleEventMapper` 运行 PIT，阈值为变异杀死率 70%、覆盖率 80%。范围保持小而稳定，不做全仓变异测试。
 - PR 和手动 Staging Gate 在各测试任务结束后汇总当前 Surefire/Failsafe XML、任务状态和分片结果，产物保留 14 天；Full Gate 的 `quality-trend` 同样汇总并读取最近 30 次运行的成功率和已完成运行的平均耗时，产物保留 90 天。成功任务缺少规定报告时汇总失败；失败或跳过的任务显示原状态，不把缺失报告当成成功。E2E matrix 成功时逐片核对报告。报告按分片列出测试累计耗时；该耗时不是作业墙钟或 runner 排队时间。Java XML 汇总不包含单独工作流中的多语言 SDK、前端 Vitest/Playwright 或 Python/Shell 门禁测试，不能作为这些测试的通过证明。
 - `sdk-contract-parity` 的 `SDK tests / consolidated report` 单独汇总 Java、Python、TypeScript、Go、Rust 各版本的契约测试，以及作为独立执行项的五语言真实传输门禁；原始日志和真实退出码随各自 artifact 保存 14 天。测试任务成功却缺少日志会使汇总失败；未运行和跳过不会记为成功。此汇总记录执行项状态，不声称已统计每个语言的测试用例数量；真实传输与静态契约结果分列。
