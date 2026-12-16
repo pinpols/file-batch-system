@@ -102,6 +102,21 @@ class MeteredObjectStoreTest {
         assertThat(registry.find(TIMER).timers()).isEmpty();
     }
 
+    @Test
+    @DisplayName("bucketExists 委托底层并记录操作耗时")
+    void shouldDelegateAndTimeBucketExists() {
+        when(delegate.bucketExists(BUCKET)).thenReturn(true);
+
+        assertThat(metered.bucketExists(BUCKET)).isTrue();
+        verify(delegate).bucketExists(BUCKET);
+        Timer t = registry.find(TIMER)
+                .tag("operation", "bucketExists")
+                .tag("outcome", "success")
+                .timer();
+        assertThat(t).isNotNull();
+        assertThat(t.count()).isEqualTo(1);
+    }
+
     @BeforeEach
     void initializeSubject() {
         metered = new MeteredObjectStore(delegate, registry);

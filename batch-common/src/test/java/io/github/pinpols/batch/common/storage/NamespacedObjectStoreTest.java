@@ -96,4 +96,17 @@ class NamespacedObjectStoreTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("namespace");
     }
+
+    @DisplayName("bucketExists 委托底层且接口默认实现返回 true")
+    @Test
+    void shouldDelegateBucketExistsAndVerifyDefaultMethod() {
+        BatchObjectStore delegate = mock(BatchObjectStore.class);
+        when(delegate.bucketExists("bucket")).thenReturn(false);
+        when(delegate.bucketExists("default-check")).thenCallRealMethod();
+
+        NamespacedObjectStore store = new NamespacedObjectStore(delegate, "blue");
+
+        assertThat(store.bucketExists("bucket")).isFalse();
+        assertThat(delegate.bucketExists("default-check")).isTrue();
+    }
 }

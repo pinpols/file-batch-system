@@ -372,6 +372,17 @@ class FilesystemObjectStoreTest {
         assertThat(remainingSeconds).isBetween(115L, 120L);
     }
 
+    @Test
+    @DisplayName("bucketExists 区分已创建目录与缺失目录")
+    void shouldCheckBucketDirectoryExistence(@TempDir Path root) {
+        FilesystemObjectStore store = new FilesystemObjectStore(root.toString(), DOWNLOAD_BASE_URL, SECRET);
+        assertThat(store.bucketExists("missing-bucket")).isFalse();
+
+        byte[] payload = "ok".getBytes(StandardCharsets.UTF_8);
+        store.put(BUCKET, "probe.txt", new ByteArrayInputStream(payload), payload.length, "text/plain");
+        assertThat(store.bucketExists(BUCKET)).isTrue();
+    }
+
     private static String extractParam(String url, String name) {
         int q = url.indexOf('?');
         String query = url.substring(q + 1);

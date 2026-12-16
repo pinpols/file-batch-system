@@ -31,7 +31,10 @@ import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
+import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Error;
 import software.amazon.awssdk.services.s3.model.S3Exception;
@@ -204,6 +207,58 @@ class S3ObjectStoreExceptionMappingTest {
                 .isInstanceOf(ObjectStoreException.class)
                 .isNotInstanceOf(ObjectStoreAccessException.class)
                 .hasMessageContaining("InternalError");
+    }
+
+    @Test
+    @DisplayName("bucketExists 覆盖存在、缺失(NoSuchBucket/404)、鉴权失败与网络异常分支")
+    void shouldHandleBucketExistsOutcomes() {
+        when(s3Client.headBucket(any(HeadBucketRequest.class)))
+                .thenReturn(HeadBucketResponse.builder().build());
+        assertThat(store.bucketExists("bucket")).isTrue();
+
+        when(s3Client.headBucket(any(HeadBucketRequest.class)))
+                .thenThrow(NoSuchBucketException.builder()
+                        .message("missing")
+                        .statusCode(404)
+                        .build());
+        assertThat(store.bucketExists("bucket")).isFalse();
+
+        S3Exception notFound = (S3Exception)
+                S3Exception.builder().message("404").statusCode(404).build();
+        when(s3Client.headBucket(any(HeadBucketRequest.class))).thenThrow(notFound);
+        assertThat(store.bucketExists("bucket")).isFalse();
+
+        S3Exception denied = (S3Exception) S3Exception.builder()
+                .awsErrorDetails(
+                        AwsErrorDetails.builder().errorCode("AccessDenied").build())
+                .message("denied")
+                .statusCode(403)
+                .build();
+        when(s3Client.headBucket(any(HeadBucketRequest.class))).thenThrow(denied);
+        assertThatThrownBy(() -> store.bucketExists("bucket")).isInstanceOf(ObjectStoreAccessException.class);
+
+        when(s3Client.headBucket(any(HeadBucketRequest.class))).thenThrow(new RuntimeException("io"));
+        assertThatThrownBy(() -> store.bucketExists("bucket")).isInstanceOf(ObjectStoreException.class);
+    }
+
+    @Test
+    @DisplayName("exists 与 mapException 正确将 NoSuchBucket 归类为缺失而非通用异常")
+    void shouldMapNoSuchBucketToNotFound() {
+        when(s3Client.headObject(any(HeadObjectRequest.class)))
+                .thenThrow(NoSuchBucketException.builder()
+                        .message("missing")
+                        .statusCode(404)
+                        .build());
+        assertThat(store.exists("bucket", "k")).isFalse();
+
+        S3Exception codeOnly = (S3Exception) S3Exception.builder()
+                .awsErrorDetails(
+                        AwsErrorDetails.builder().errorCode("NoSuchBucket").build())
+                .message("missing")
+                .statusCode(400)
+                .build();
+        when(s3Client.headObject(any(HeadObjectRequest.class))).thenThrow(codeOnly);
+        assertThatThrownBy(() -> store.statSize("bucket", "k")).isInstanceOf(ObjectNotFoundException.class);
     }
 
     private void stubHeadThrows(String code) {
