@@ -5,5 +5,7 @@ public enum DiagnosisTargetType {
     JOB_INSTANCE,
     WORKFLOW_RUN,
     DEAD_LETTER,
-    FILE_RECORD
+    FILE_RECORD,
+    CONFIG_RELEASE,
+    DAILY_REPORT
 }

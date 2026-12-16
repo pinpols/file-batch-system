@@ -1,5 +1,8 @@
 package io.github.pinpols.batch.console.application.audit.diagnosis;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -9,6 +12,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.utils.EmptyValues;
+import io.github.pinpols.batch.console.application.config.ConsoleConfigApplicationService;
+import io.github.pinpols.batch.console.application.contract.response.config.ConsoleConfigReleaseResponse;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
@@ -46,10 +51,22 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
             ConsoleRoles.TENANT_USER,
             ROLE_OPERATOR);
 
+    private static final DateTimeFormatter BIZ_DATE_ID_FORMATTER = DateTimeFormatter.BASIC_ISO_DATE;
+    private static final Set<String> CONFIG_READ_ROLES =
+            Set.of(ConsoleRoles.ADMIN, ConsoleRoles.TENANT_ADMIN, ConsoleRoles.AUDITOR);
+
     private final ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider;
+    private final ObjectProvider<ConsoleConfigApplicationService> configServiceProvider;
 
     public DefaultDiagnosisAuthorizationPort(ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider) {
+        this(queryServiceProvider, null);
+    }
+
+    public DefaultDiagnosisAuthorizationPort(
+            ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
+            ObjectProvider<ConsoleConfigApplicationService> configServiceProvider) {
         this.queryServiceProvider = queryServiceProvider;
+        this.configServiceProvider = configServiceProvider;
     }
 
     @Override
@@ -57,7 +74,7 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
         if (!isRequestEligible(request)) {
             return DiagnosisAuthorizationDecision.deny();
         }
-        Set<String> allowedFieldScopes = resolveAllowedFieldScopes(request.actorRoles());
+        Set<String> allowedFieldScopes = resolveAllowedFieldScopes(request.targetType(), request.actorRoles());
         if (EmptyValues.isEmpty(allowedFieldScopes)) {
             return DiagnosisAuthorizationDecision.deny();
         }
@@ -89,12 +106,42 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
         if (request.targetType() == DiagnosisTargetType.FILE_RECORD) {
             return request.scenario() == DiagnosisScenario.FILE_PIPELINE;
         }
+        if (request.targetType() == DiagnosisTargetType.CONFIG_RELEASE) {
+            if (request.scenario() != DiagnosisScenario.CONFIG_RELEASE_DIFF) {
+                return false;
+            }
+            Long compareId = request.secondaryTargetId();
+            return compareId == null || compareId > 0L;
+        }
+        if (request.targetType() == DiagnosisTargetType.DAILY_REPORT) {
+            return request.scenario() == DiagnosisScenario.DAILY_HANDOVER && isValidBizDateId(request.targetId());
+        }
         return false;
     }
 
-    private static Set<String> resolveAllowedFieldScopes(Set<String> actorRoles) {
+    private static boolean isValidBizDateId(long targetId) {
+        String digits = String.valueOf(targetId);
+        if (digits.length() != 8) {
+            return false;
+        }
+        try {
+            LocalDate.parse(digits, BIZ_DATE_ID_FORMATTER);
+            return true;
+        } catch (DateTimeParseException ex) {
+            return false;
+        }
+    }
+
+    private static Set<String> resolveAllowedFieldScopes(DiagnosisTargetType targetType, Set<String> actorRoles) {
         if (EmptyValues.isEmpty(actorRoles)) {
             return Set.of();
+        }
+        if (targetType == DiagnosisTargetType.CONFIG_RELEASE) {
+            boolean hasConfigReadRole = actorRoles.stream().anyMatch(CONFIG_READ_ROLES::contains);
+            if (!hasConfigReadRole) {
+                return Set.of();
+            }
+            return Set.of(DiagnosisFieldScopes.BASIC_INSTANCE);
         }
         boolean hasBasicReadRole = actorRoles.stream().anyMatch(BASIC_INSTANCE_READ_ROLES::contains);
         if (!hasBasicReadRole) {
@@ -109,6 +156,12 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
     }
 
     private boolean isTargetVisibleInTenant(DiagnosisRequest request) {
+        if (request.targetType() == DiagnosisTargetType.DAILY_REPORT) {
+            return true;
+        }
+        if (request.targetType() == DiagnosisTargetType.CONFIG_RELEASE) {
+            return isConfigReleaseVisibleInTenant(request);
+        }
         ConsoleQueryApplicationService queryService =
                 queryServiceProvider == null ? null : queryServiceProvider.getIfAvailable();
         if (queryService == null) {
@@ -124,6 +177,33 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
             return isFileRecordVisibleInTenant(queryService, request.tenantId(), request.targetId());
         }
         return isJobInstanceVisibleInTenant(queryService, request.tenantId(), request.targetId());
+    }
+
+    private boolean isConfigReleaseVisibleInTenant(DiagnosisRequest request) {
+        ConsoleConfigApplicationService configService =
+                configServiceProvider == null ? null : configServiceProvider.getIfAvailable();
+        if (configService == null) {
+            return false;
+        }
+        if (!isSingleConfigReleaseVisible(configService, request.tenantId(), request.targetId())) {
+            return false;
+        }
+        Long compareReleaseId = request.secondaryTargetId();
+        if (compareReleaseId != null) {
+            return isSingleConfigReleaseVisible(configService, request.tenantId(), compareReleaseId);
+        }
+        return true;
+    }
+
+    private static boolean isSingleConfigReleaseVisible(
+            ConsoleConfigApplicationService configService, String tenantId, long releaseId) {
+        ConsoleConfigReleaseResponse detail;
+        try {
+            detail = configService.configReleaseDetail(tenantId, releaseId);
+        } catch (BizException ex) {
+            return false;
+        }
+        return detail != null && tenantId.equals(detail.tenantId());
     }
 
     private static boolean isDeadLetterVisibleInTenant(

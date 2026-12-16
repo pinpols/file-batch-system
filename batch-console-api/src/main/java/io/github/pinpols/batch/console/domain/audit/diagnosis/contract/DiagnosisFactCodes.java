@@ -47,5 +47,27 @@ public final class DiagnosisFactCodes {
     public static final String FILE_DQ_REJECTED_COUNT = "FILE_DQ_REJECTED_COUNT";
     public static final String FILE_QUARANTINE_REASON_CODE = "FILE_QUARANTINE_REASON_CODE";
 
+    public static final String CONFIG_RELEASE_STATUS = "CONFIG_RELEASE_STATUS";
+    public static final String CONFIG_TYPE = "CONFIG_TYPE";
+    public static final String CONFIG_VERSION_NO = "CONFIG_VERSION_NO";
+    public static final String CONFIG_ACTIVATION_MODE = "CONFIG_ACTIVATION_MODE";
+    public static final String CONFIG_RESTART_REQUIRED = "CONFIG_RESTART_REQUIRED";
+    public static final String CONFIG_APPLY_CONFIRMATION_STATUS = "CONFIG_APPLY_CONFIRMATION_STATUS";
+    public static final String CONFIG_PAYLOAD_CHANGED = "CONFIG_PAYLOAD_CHANGED";
+    public static final String CONFIG_GRAY_SCOPE_CHANGED = "CONFIG_GRAY_SCOPE_CHANGED";
+    public static final String CONFIG_STATUS_CHANGED = "CONFIG_STATUS_CHANGED";
+    public static final String CONFIG_DRY_RUN_VALIDATION_PASSED = "CONFIG_DRY_RUN_VALIDATION_PASSED";
+
+    public static final String DAILY_SCHEDULED_DEFINITIONS = "DAILY_SCHEDULED_DEFINITIONS";
+    public static final String DAILY_UNCOVERED_DEFINITIONS = "DAILY_UNCOVERED_DEFINITIONS";
+    public static final String DAILY_FAILED_JOBS = "DAILY_FAILED_JOBS";
+    public static final String DAILY_RUNNING_JOBS = "DAILY_RUNNING_JOBS";
+    public static final String DAILY_SLA_BREACHES = "DAILY_SLA_BREACHES";
+    public static final String DAILY_OPEN_ALERTS = "DAILY_OPEN_ALERTS";
+    public static final String DAILY_CRITICAL_ALERTS = "DAILY_CRITICAL_ALERTS";
+    public static final String DAILY_PENDING_APPROVALS = "DAILY_PENDING_APPROVALS";
+    public static final String DAILY_OFFLINE_WORKERS = "DAILY_OFFLINE_WORKERS";
+    public static final String DAILY_OUTBOX_FAILURES = "DAILY_OUTBOX_FAILURES";
+
     private DiagnosisFactCodes() {}
 }

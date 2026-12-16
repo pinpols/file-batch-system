@@ -112,6 +112,28 @@
         </if>
     </select>
 
+    <resultMap id="AuditDecisionCountMap" type="io.github.pinpols.batch.console.domain.audit.view.ConsoleAiAuditDecisionCountView">
+        <constructor>
+            <arg column="prompt_decision" javaType="java.lang.String"/>
+            <arg column="decision_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <select id="setTenantContext" resultType="string">
+        SELECT set_config('app.tenant_id', #{tenantId}, true)
+    </select>
+
+    <select id="selectMonthlyDecisionCounts" resultMap="AuditDecisionCountMap">
+        SELECT prompt_decision,
+               COUNT(1) AS decision_count
+          FROM batch.console_ai_audit_log
+         WHERE tenant_id = #{tenantId}
+           AND created_at &gt;= #{fromTime}
+           AND created_at &lt; #{toTime}
+         GROUP BY prompt_decision
+         ORDER BY decision_count DESC, prompt_decision ASC
+    </select>
+
     <delete id="deleteBefore">
         delete from batch.console_ai_audit_log
          where created_at &lt; #{cutoff}

@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -24,8 +25,11 @@ import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisAuth
 import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisFactCollector;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisOutboundGate;
 import io.github.pinpols.batch.console.application.audit.diagnosis.FailClosedDiagnosisOutboundGate;
+import io.github.pinpols.batch.console.application.config.ConfigReleaseApplyService;
+import io.github.pinpols.batch.console.application.config.ConsoleConfigApplicationService;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
+import io.github.pinpols.batch.console.application.ops.ConsoleOpsSummaryPort;
 import io.github.pinpols.batch.console.domain.audit.command.AiAuditCommand;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.BuiltInDiagnosisKnowledgeCatalog;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.DefaultDiagnosisKnowledgeMatcher;
@@ -40,6 +44,7 @@ import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.github.pinpols.batch.console.domain.audit.support.ConsoleAiAuditService;
+import io.github.pinpols.batch.console.domain.observability.application.progress.DailyProgressQueryService;
 import io.micrometer.core.instrument.MeterRegistry;
 
 /**
@@ -97,21 +102,45 @@ public class ConsoleAiDiagnosisConfiguration {
         return new DefaultDiagnosisKnowledgeMatcher(BuiltInDiagnosisKnowledgeCatalog.entries());
     }
 
-    @Bean
-    @ConditionalOnMissingBean(DiagnosisAuthorizationPort.class)
-    public DiagnosisAuthorizationPort diagnosisAuthorizationPort(
+    DiagnosisAuthorizationPort diagnosisAuthorizationPort(
             ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider) {
-        return new DefaultDiagnosisAuthorizationPort(queryServiceProvider);
+        return diagnosisAuthorizationPort(queryServiceProvider, null);
     }
 
     @Bean
-    @ConditionalOnMissingBean(DiagnosisFactCollector.class)
-    public DiagnosisFactCollector diagnosisFactCollector(
+    @ConditionalOnMissingBean(DiagnosisAuthorizationPort.class)
+    public DiagnosisAuthorizationPort diagnosisAuthorizationPort(
+            ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
+            ObjectProvider<ConsoleConfigApplicationService> configServiceProvider) {
+        return new DefaultDiagnosisAuthorizationPort(queryServiceProvider, configServiceProvider);
+    }
+
+    DiagnosisFactCollector diagnosisFactCollector(
             ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
             ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider,
             ObjectProvider<Clock> clockProvider) {
         return new DefaultDiagnosisFactCollector(
-                queryServiceProvider, clusterDiagnosticServiceProvider, clockProvider.getIfAvailable(Clock::systemUTC));
+                queryServiceProvider,
+                clusterDiagnosticServiceProvider,
+                null,
+                null,
+                null,
+                null,
+                clockProvider.getIfAvailable(Clock::systemUTC));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(DiagnosisFactCollector.class)
+    public DiagnosisFactCollector diagnosisFactCollector(ApplicationContext applicationContext) {
+        Clock clock = applicationContext.getBeanProvider(Clock.class).getIfAvailable(Clock::systemUTC);
+        return new DefaultDiagnosisFactCollector(
+                applicationContext.getBeanProvider(ConsoleQueryApplicationService.class),
+                applicationContext.getBeanProvider(ConsoleClusterDiagnosticService.class),
+                applicationContext.getBeanProvider(ConsoleConfigApplicationService.class),
+                applicationContext.getBeanProvider(ConfigReleaseApplyService.class),
+                applicationContext.getBeanProvider(DailyProgressQueryService.class),
+                applicationContext.getBeanProvider(ConsoleOpsSummaryPort.class),
+                clock);
     }
 
     DiagnosisOutboundGate diagnosisOutboundGate(

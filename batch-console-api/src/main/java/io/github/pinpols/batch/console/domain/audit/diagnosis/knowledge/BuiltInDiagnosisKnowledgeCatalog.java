@@ -45,6 +45,15 @@ public final class BuiltInDiagnosisKnowledgeCatalog {
     public static final String KB_10_FILE_DQ_VIOLATION = "KB-10-FILE-DQ-VIOLATION";
     public static final String KB_10_FILE_QUARANTINED = "KB-10-FILE-QUARANTINED";
 
+    public static final String KB_11_CONFIG_DRY_RUN_FAILED = "KB-11-CONFIG-DRY-RUN-FAILED";
+    public static final String KB_11_CONFIG_RESTART_WINDOW = "KB-11-CONFIG-RESTART-WINDOW";
+    public static final String KB_11_CONFIG_GRAY_SCOPE = "KB-11-CONFIG-GRAY-SCOPE";
+
+    public static final String KB_12_DAILY_CRITICAL_ALERTS = "KB-12-DAILY-CRITICAL-ALERTS";
+    public static final String KB_12_DAILY_FAILED_AND_SLA = "KB-12-DAILY-FAILED-AND-SLA";
+    public static final String KB_12_DAILY_UNCOVERED_SCHEDULE = "KB-12-DAILY-UNCOVERED-SCHEDULE";
+    public static final String KB_12_DAILY_OUTBOX_AND_WORKERS = "KB-12-DAILY-OUTBOX-AND-WORKERS";
+
     private static final Set<String> FAILED_ANTI_EXAMPLES = Set.of(
             DiagnosisFindingCodes.NEWER_ATTEMPT_EXISTS,
             DiagnosisFindingCodes.INSTANCE_NOT_IN_FAILED_STATUS,
@@ -271,7 +280,75 @@ public final class BuiltInDiagnosisKnowledgeCatalog {
                     Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
                     List.of(
                             DiagnosisCheckCodes.INSPECT_FILE_DQ_VIOLATIONS,
-                            DiagnosisCheckCodes.VERIFY_FILE_CHECKSUM_AND_ARRIVAL)));
+                            DiagnosisCheckCodes.VERIFY_FILE_CHECKSUM_AND_ARRIVAL)),
+            new KnowledgeApplicabilityEntry(
+                    KB_11_CONFIG_DRY_RUN_FAILED,
+                    VERSION_V1,
+                    "11-config-release-diff.md#dry-run-failed",
+                    DiagnosisScenario.CONFIG_RELEASE_DIFF,
+                    Set.of(DiagnosisFindingCodes.CONFIG_DRY_RUN_VALIDATION_FAILED),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.INSPECT_CONFIG_DRY_RUN_VALIDATION,
+                            DiagnosisCheckCodes.REVIEW_CONFIG_PAYLOAD_DIFF)),
+            new KnowledgeApplicabilityEntry(
+                    KB_11_CONFIG_RESTART_WINDOW,
+                    VERSION_V1,
+                    "11-config-release-diff.md#restart-window",
+                    DiagnosisScenario.CONFIG_RELEASE_DIFF,
+                    Set.of(DiagnosisFindingCodes.CONFIG_RESTART_WINDOW_REQUIRED),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.VERIFY_CONFIG_RESTART_WINDOW,
+                            DiagnosisCheckCodes.VERIFY_CONFIG_APPLY_CONFIRMATION)),
+            new KnowledgeApplicabilityEntry(
+                    KB_11_CONFIG_GRAY_SCOPE,
+                    VERSION_V1,
+                    "11-config-release-diff.md#gray-scope",
+                    DiagnosisScenario.CONFIG_RELEASE_DIFF,
+                    Set.of(DiagnosisFindingCodes.CONFIG_GRAY_SCOPE_CHANGED),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.REVIEW_CONFIG_GRAY_SCOPE,
+                            DiagnosisCheckCodes.REVIEW_CONFIG_PAYLOAD_DIFF)),
+            new KnowledgeApplicabilityEntry(
+                    KB_12_DAILY_CRITICAL_ALERTS,
+                    VERSION_V1,
+                    "12-daily-handover.md#critical-alerts",
+                    DiagnosisScenario.DAILY_HANDOVER,
+                    Set.of(DiagnosisFindingCodes.DAILY_CRITICAL_ALERTS_OPEN),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.TRIAGE_DAILY_CRITICAL_ALERTS,
+                            DiagnosisCheckCodes.INSPECT_DAILY_FAILED_JOBS)),
+            new KnowledgeApplicabilityEntry(
+                    KB_12_DAILY_FAILED_AND_SLA,
+                    VERSION_V1,
+                    "12-daily-handover.md#failed-and-sla",
+                    DiagnosisScenario.DAILY_HANDOVER,
+                    Set.of(DiagnosisFindingCodes.DAILY_FAILED_JOBS_PRESENT),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.INSPECT_DAILY_FAILED_JOBS,
+                            DiagnosisCheckCodes.VERIFY_DAILY_SLA_DEADLINES)),
+            new KnowledgeApplicabilityEntry(
+                    KB_12_DAILY_UNCOVERED_SCHEDULE,
+                    VERSION_V1,
+                    "12-daily-handover.md#uncovered-schedule",
+                    DiagnosisScenario.DAILY_HANDOVER,
+                    Set.of(DiagnosisFindingCodes.DAILY_UNCOVERED_DEFINITIONS_PRESENT),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(DiagnosisCheckCodes.CHECK_DAILY_UNCOVERED_SCHEDULE)),
+            new KnowledgeApplicabilityEntry(
+                    KB_12_DAILY_OUTBOX_AND_WORKERS,
+                    VERSION_V1,
+                    "12-daily-handover.md#outbox-workers",
+                    DiagnosisScenario.DAILY_HANDOVER,
+                    Set.of(DiagnosisFindingCodes.DAILY_OUTBOX_FAILURES_PRESENT),
+                    Set.of(DiagnosisFindingCodes.FACT_CONFLICT_DETECTED),
+                    List.of(
+                            DiagnosisCheckCodes.CHECK_DAILY_OUTBOX_FAILURES,
+                            DiagnosisCheckCodes.CHECK_DAILY_WORKER_AVAILABILITY)));
 
     private BuiltInDiagnosisKnowledgeCatalog() {}
 

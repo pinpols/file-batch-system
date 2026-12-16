@@ -79,6 +79,10 @@ public final class DefaultDiagnosisRuleEvaluator implements DiagnosisRuleEvaluat
             evaluateDeadLetter(ctx);
         } else if (scenario == DiagnosisScenario.FILE_PIPELINE) {
             evaluateFilePipeline(ctx);
+        } else if (scenario == DiagnosisScenario.CONFIG_RELEASE_DIFF) {
+            evaluateConfigReleaseDiff(ctx);
+        } else if (scenario == DiagnosisScenario.DAILY_HANDOVER) {
+            evaluateDailyHandover(ctx);
         } else if (scenario == DiagnosisScenario.JOB_FAILED) {
             evaluateJobFailed(ctx);
         } else {
@@ -602,6 +606,129 @@ public final class DefaultDiagnosisRuleEvaluator implements DiagnosisRuleEvaluat
             String findingId =
                     ctx.addFinding(DiagnosisFindingCodes.FILE_STILL_PROCESSING, List.of(fileStatusFact.id()), false);
             ctx.addCheck(DiagnosisCheckCodes.VERIFY_FILE_RECORD_STATUS, List.of(findingId, fileStatusFact.id()), true);
+        }
+    }
+
+    private void evaluateConfigReleaseDiff(EvaluationContext ctx) {
+        EvidenceFact dryRunFact = ctx.fact(DiagnosisFactCodes.CONFIG_DRY_RUN_VALIDATION_PASSED);
+        Boolean dryRunPassed = ctx.parseBoolean(dryRunFact);
+        if (Boolean.FALSE.equals(dryRunPassed)) {
+            String findingId = ctx.addFinding(
+                    DiagnosisFindingCodes.CONFIG_DRY_RUN_VALIDATION_FAILED, List.of(dryRunFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.INSPECT_CONFIG_DRY_RUN_VALIDATION, List.of(findingId, dryRunFact.id()), true);
+        }
+
+        EvidenceFact restartFact = ctx.fact(DiagnosisFactCodes.CONFIG_RESTART_REQUIRED);
+        Boolean restartRequired = ctx.parseBoolean(restartFact);
+        if (Boolean.TRUE.equals(restartRequired)) {
+            String findingId = ctx.addFinding(
+                    DiagnosisFindingCodes.CONFIG_RESTART_WINDOW_REQUIRED, List.of(restartFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.VERIFY_CONFIG_RESTART_WINDOW, List.of(findingId, restartFact.id()), true);
+        }
+
+        EvidenceFact grayScopeFact = ctx.fact(DiagnosisFactCodes.CONFIG_GRAY_SCOPE_CHANGED);
+        Boolean grayScopeChanged = ctx.parseBoolean(grayScopeFact);
+        if (Boolean.TRUE.equals(grayScopeChanged)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.CONFIG_GRAY_SCOPE_CHANGED, List.of(grayScopeFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.REVIEW_CONFIG_GRAY_SCOPE, List.of(findingId, grayScopeFact.id()), false);
+        }
+
+        EvidenceFact payloadFact = ctx.fact(DiagnosisFactCodes.CONFIG_PAYLOAD_CHANGED);
+        Boolean payloadChanged = ctx.parseBoolean(payloadFact);
+        if (Boolean.TRUE.equals(payloadChanged)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.CONFIG_PAYLOAD_MODIFIED, List.of(payloadFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.REVIEW_CONFIG_PAYLOAD_DIFF, List.of(findingId, payloadFact.id()), false);
+        }
+
+        EvidenceFact confirmFact = ctx.fact(DiagnosisFactCodes.CONFIG_APPLY_CONFIRMATION_STATUS);
+        String confirmStatus =
+                ctx.isUsableKnown(confirmFact) ? confirmFact.value().trim().toUpperCase(Locale.ROOT) : "";
+        if ("PENDING".equals(confirmStatus) || "FAILED".equals(confirmStatus) || "UNCONFIRMED".equals(confirmStatus)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.CONFIG_APPLY_UNCONFIRMED, List.of(confirmFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.VERIFY_CONFIG_APPLY_CONFIRMATION, List.of(findingId, confirmFact.id()), false);
+        }
+
+        EvidenceFact statusFact = ctx.fact(DiagnosisFactCodes.CONFIG_RELEASE_STATUS);
+        if (EmptyValues.isEmpty(ctx.findings) && ctx.isUsableKnown(statusFact)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.CONFIG_READY_FOR_REVIEW, List.of(statusFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.VERIFY_CONFIG_RELEASE_VERSION, List.of(findingId, statusFact.id()), true);
+        }
+    }
+
+    private void evaluateDailyHandover(EvaluationContext ctx) {
+        EvidenceFact criticalFact = ctx.fact(DiagnosisFactCodes.DAILY_CRITICAL_ALERTS);
+        Long criticalAlerts = ctx.parseLong(criticalFact);
+        if (criticalAlerts != null && criticalAlerts > 0L) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.DAILY_CRITICAL_ALERTS_OPEN, List.of(criticalFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.TRIAGE_DAILY_CRITICAL_ALERTS, List.of(findingId, criticalFact.id()), true);
+        }
+
+        EvidenceFact failedJobsFact = ctx.fact(DiagnosisFactCodes.DAILY_FAILED_JOBS);
+        Long failedJobs = ctx.parseLong(failedJobsFact);
+        if (failedJobs != null && failedJobs > 0L) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.DAILY_FAILED_JOBS_PRESENT, List.of(failedJobsFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.INSPECT_DAILY_FAILED_JOBS, List.of(findingId, failedJobsFact.id()), true);
+        }
+
+        EvidenceFact slaFact = ctx.fact(DiagnosisFactCodes.DAILY_SLA_BREACHES);
+        Long slaBreaches = ctx.parseLong(slaFact);
+        if (slaBreaches != null && slaBreaches > 0L) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.DAILY_SLA_BREACHES_PRESENT, List.of(slaFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.VERIFY_DAILY_SLA_DEADLINES, List.of(findingId, slaFact.id()), true);
+        }
+
+        EvidenceFact uncoveredFact = ctx.fact(DiagnosisFactCodes.DAILY_UNCOVERED_DEFINITIONS);
+        Long uncovered = ctx.parseLong(uncoveredFact);
+        if (uncovered != null && uncovered > 0L) {
+            String findingId = ctx.addFinding(
+                    DiagnosisFindingCodes.DAILY_UNCOVERED_DEFINITIONS_PRESENT, List.of(uncoveredFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.CHECK_DAILY_UNCOVERED_SCHEDULE, List.of(findingId, uncoveredFact.id()), false);
+        }
+
+        EvidenceFact outboxFact = ctx.fact(DiagnosisFactCodes.DAILY_OUTBOX_FAILURES);
+        Long outboxFailures = ctx.parseLong(outboxFact);
+        if (outboxFailures != null && outboxFailures > 0L) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.DAILY_OUTBOX_FAILURES_PRESENT, List.of(outboxFact.id()), true);
+            ctx.addCheck(DiagnosisCheckCodes.CHECK_DAILY_OUTBOX_FAILURES, List.of(findingId, outboxFact.id()), false);
+        }
+
+        EvidenceFact approvalFact = ctx.fact(DiagnosisFactCodes.DAILY_PENDING_APPROVALS);
+        Long pendingApprovals = ctx.parseLong(approvalFact);
+        if (pendingApprovals != null && pendingApprovals > 0L) {
+            String findingId = ctx.addFinding(
+                    DiagnosisFindingCodes.DAILY_PENDING_APPROVALS_PRESENT, List.of(approvalFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.REVIEW_DAILY_PENDING_APPROVALS, List.of(findingId, approvalFact.id()), false);
+        }
+
+        EvidenceFact offlineWorkersFact = ctx.fact(DiagnosisFactCodes.DAILY_OFFLINE_WORKERS);
+        Long offlineWorkers = ctx.parseLong(offlineWorkersFact);
+        if (offlineWorkers != null && offlineWorkers > 0L) {
+            String findingId = ctx.addFinding(
+                    DiagnosisFindingCodes.DAILY_OFFLINE_WORKERS_PRESENT, List.of(offlineWorkersFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.CHECK_DAILY_WORKER_AVAILABILITY,
+                    List.of(findingId, offlineWorkersFact.id()),
+                    false);
+        }
+
+        EvidenceFact scheduledFact = ctx.fact(DiagnosisFactCodes.DAILY_SCHEDULED_DEFINITIONS);
+        if (EmptyValues.isEmpty(ctx.findings) && ctx.isUsableKnown(scheduledFact)) {
+            String findingId =
+                    ctx.addFinding(DiagnosisFindingCodes.DAILY_HANDOVER_NOMINAL, List.of(scheduledFact.id()), true);
+            ctx.addCheck(
+                    DiagnosisCheckCodes.CONFIRM_DAILY_HANDOVER_SUMMARY, List.of(findingId, scheduledFact.id()), true);
         }
     }
 

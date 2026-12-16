@@ -13,8 +13,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
@@ -28,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -40,8 +43,14 @@ import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisAuthorizationDecision;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisRequest;
+import io.github.pinpols.batch.console.domain.audit.application.ConsoleAiDiagnosisGovernanceUseCase;
+import io.github.pinpols.batch.console.domain.audit.application.contract.request.ConsoleAiDiagnosisFeedbackRequest;
+import io.github.pinpols.batch.console.domain.audit.application.contract.response.ConsoleAiDiagnosisFeedbackResponse;
+import io.github.pinpols.batch.console.domain.audit.application.contract.response.ConsoleAiDiagnosisSummaryResponse;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.AllowedCheck;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFactCodes;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFeedbackRating;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFeedbackReasonCode;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisOutcome;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
@@ -74,6 +83,12 @@ class ConsoleAiDiagnosisControllerTest {
     @Mock
     private ObjectProvider<Clock> clockProvider;
 
+    @Mock
+    private ObjectProvider<ConsoleAiDiagnosisGovernanceUseCase> governanceServiceProvider;
+
+    @Mock
+    private ConsoleAiDiagnosisGovernanceUseCase governanceUseCase;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -87,7 +102,7 @@ class ConsoleAiDiagnosisControllerTest {
         validator.afterPropertiesSet();
 
         mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleAiDiagnosisController(
-                        orchestrator, tenantIdResolver, responseFactory, clockProvider))
+                        orchestrator, tenantIdResolver, responseFactory, clockProvider, governanceServiceProvider))
                 .setControllerAdvice(exceptionHandler)
                 .setValidator(validator)
                 .build();
@@ -352,6 +367,140 @@ class ConsoleAiDiagnosisControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.scenario").value("FILE_PIPELINE"))
                 .andExpect(jsonPath("$.data.modelInvoked").value(true));
+
+        EvidenceSnapshot configSnapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.CONFIG_RELEASE_DIFF,
+                "S-abcdef012345",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of(new AllowedCheck("C1", "INSPECT_CONFIG_DRY_RUN_VALIDATION", List.of(), true)));
+        DiagnosisOutcome configFacts = new DiagnosisOutcome(
+                configSnapshot,
+                List.of("KB-11-CONFIG-DRY-RUN-FAILED"),
+                configSnapshot.allowedChecks(),
+                false,
+                null,
+                false);
+        when(orchestrator.diagnoseFacts(any(DiagnosisRequest.class))).thenReturn(configFacts);
+        mockMvc.perform(get("/api/console/ops/config-releases/202/diagnosis-harness")
+                        .param("tenantId", "ta")
+                        .param("compareReleaseId", "201"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scenario").value("CONFIG_RELEASE_DIFF"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(false));
+
+        EvidenceSnapshot dailySnapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.DAILY_HANDOVER,
+                "S-123456abcdef",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of(new AllowedCheck("C1", "TRIAGE_DAILY_CRITICAL_ALERTS", List.of(), true)));
+        DiagnosisOutcome dailyFacts = new DiagnosisOutcome(
+                dailySnapshot,
+                List.of("KB-12-DAILY-CRITICAL-ALERTS"),
+                dailySnapshot.allowedChecks(),
+                false,
+                null,
+                false);
+        when(orchestrator.diagnoseFacts(any(DiagnosisRequest.class))).thenReturn(dailyFacts);
+        mockMvc.perform(get("/api/console/ops/daily-handover/diagnosis-harness")
+                        .param("tenantId", "ta")
+                        .param("bizDate", "2026-12-16"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scenario").value("DAILY_HANDOVER"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(false));
+    }
+
+    @Test
+    @DisplayName("H08/H09 排序 POST、默认/非法 bizDate 及 H10/H11 反馈与治理汇总端点契约")
+    void shouldRouteH08ToH11RankingFeedbackSummaryAndValidateDateParams() throws Exception {
+        authenticate("admin-1", "ta", Set.of("ROLE_ADMIN"));
+        when(tenantIdResolver.resolveTenant("ta")).thenReturn("ta");
+        when(clockProvider.getIfAvailable(any())).thenReturn(FIXED_CLOCK);
+
+        EvidenceSnapshot configSnapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.CONFIG_RELEASE_DIFF,
+                "S-abcdef012345",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of(new AllowedCheck("C1", "INSPECT_CONFIG_DRY_RUN_VALIDATION", List.of(), true)));
+        when(orchestrator.diagnoseWithOptionalRanking(any(DiagnosisRequest.class), eq(true)))
+                .thenReturn(new DiagnosisOutcome(
+                        configSnapshot, List.of(), configSnapshot.allowedChecks(), false, null, true));
+
+        mockMvc.perform(post("/api/console/ops/config-releases/202/diagnosis-harness/ranking")
+                        .param("tenantId", "ta")
+                        .param("compareReleaseId", "201"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.modelInvoked").value(true));
+
+        mockMvc.perform(post("/api/console/ops/daily-handover/diagnosis-harness/ranking")
+                        .param("tenantId", "ta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.modelInvoked").value(true));
+
+        mockMvc.perform(get("/api/console/ops/daily-handover/diagnosis-harness")
+                        .param("tenantId", "ta")
+                        .param("bizDate", "not-a-date"))
+                .andExpect(status().isBadRequest());
+
+        when(governanceServiceProvider.getIfAvailable()).thenReturn(governanceUseCase);
+        when(governanceUseCase.recordFeedback(
+                        eq("ta"),
+                        eq("admin-1"),
+                        eq(Set.of("ROLE_ADMIN")),
+                        any(ConsoleAiDiagnosisFeedbackRequest.class)))
+                .thenReturn(new ConsoleAiDiagnosisFeedbackResponse(
+                        true,
+                        "S-abcdef012345",
+                        DiagnosisFeedbackRating.HELPFUL,
+                        DiagnosisFeedbackReasonCode.ACCURATE_ROOT_CAUSE,
+                        NOW));
+        mockMvc.perform(post("/api/console/ops/diagnosis-harness/feedback")
+                        .param("tenantId", "ta")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scenario":"CONFIG_RELEASE_DIFF","targetType":"CONFIG_RELEASE","snapshotRef":"S-abcdef012345","rating":"HELPFUL","reasonCode":"ACCURATE_ROOT_CAUSE","modelInvoked":true,"degraded":false}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recorded").value(true))
+                .andExpect(jsonPath("$.data.snapshotRef").value("S-abcdef012345"));
+
+        ConsoleAiDiagnosisSummaryResponse summaryResp = new ConsoleAiDiagnosisSummaryResponse(
+                "2026-12",
+                new ConsoleAiDiagnosisSummaryResponse.CostOverview(
+                        "2026-12",
+                        1L,
+                        100L,
+                        50L,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        BigDecimal.TEN,
+                        ConsoleAiDiagnosisSummaryResponse.CostOverview.COST_BASIS_ESTIMATED),
+                new ConsoleAiDiagnosisSummaryResponse.FeedbackQualityOverview(
+                        1L, 1L, 0L, 1.0, 1L, 0L, List.of(), List.of()),
+                new ConsoleAiDiagnosisSummaryResponse.AuditDecisionOverview(1L, 1L, 0L, 0L, List.of()));
+        when(governanceUseCase.summarizeGovernance("ta", YearMonth.of(2026, 12)))
+                .thenReturn(summaryResp);
+        mockMvc.perform(get("/api/console/ops/diagnosis-harness/summary")
+                        .param("tenantId", "ta")
+                        .param("month", "2026-12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.month").value("2026-12"));
+
+        mockMvc.perform(get("/api/console/ops/diagnosis-harness/summary")
+                        .param("tenantId", "ta")
+                        .param("month", "bad-month"))
+                .andExpect(status().isBadRequest());
     }
 
     private static void authenticate(String username, String tenantId, Set<String> roles) {
