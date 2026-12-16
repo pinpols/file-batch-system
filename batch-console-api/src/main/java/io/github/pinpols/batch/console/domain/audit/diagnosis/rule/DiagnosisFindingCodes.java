@@ -59,5 +59,21 @@ public final class DiagnosisFindingCodes {
     public static final String FILE_QUARANTINED = "FILE_QUARANTINED";
     public static final String FILE_STILL_PROCESSING = "FILE_STILL_PROCESSING";
 
+    public static final String CONFIG_DRY_RUN_VALIDATION_FAILED = "CONFIG_DRY_RUN_VALIDATION_FAILED";
+    public static final String CONFIG_RESTART_WINDOW_REQUIRED = "CONFIG_RESTART_WINDOW_REQUIRED";
+    public static final String CONFIG_GRAY_SCOPE_CHANGED = "CONFIG_GRAY_SCOPE_CHANGED";
+    public static final String CONFIG_PAYLOAD_MODIFIED = "CONFIG_PAYLOAD_MODIFIED";
+    public static final String CONFIG_APPLY_UNCONFIRMED = "CONFIG_APPLY_UNCONFIRMED";
+    public static final String CONFIG_READY_FOR_REVIEW = "CONFIG_READY_FOR_REVIEW";
+
+    public static final String DAILY_CRITICAL_ALERTS_OPEN = "DAILY_CRITICAL_ALERTS_OPEN";
+    public static final String DAILY_FAILED_JOBS_PRESENT = "DAILY_FAILED_JOBS_PRESENT";
+    public static final String DAILY_SLA_BREACHES_PRESENT = "DAILY_SLA_BREACHES_PRESENT";
+    public static final String DAILY_UNCOVERED_DEFINITIONS_PRESENT = "DAILY_UNCOVERED_DEFINITIONS_PRESENT";
+    public static final String DAILY_OUTBOX_FAILURES_PRESENT = "DAILY_OUTBOX_FAILURES_PRESENT";
+    public static final String DAILY_PENDING_APPROVALS_PRESENT = "DAILY_PENDING_APPROVALS_PRESENT";
+    public static final String DAILY_OFFLINE_WORKERS_PRESENT = "DAILY_OFFLINE_WORKERS_PRESENT";
+    public static final String DAILY_HANDOVER_NOMINAL = "DAILY_HANDOVER_NOMINAL";
+
     private DiagnosisFindingCodes() {}
 }

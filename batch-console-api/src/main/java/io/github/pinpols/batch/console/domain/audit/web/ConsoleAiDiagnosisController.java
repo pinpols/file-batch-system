@@ -2,11 +2,16 @@ package io.github.pinpols.batch.console.domain.audit.web;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Collection;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -16,18 +21,23 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import lombok.RequiredArgsConstructor;
-
 import io.github.pinpols.batch.common.dto.CommonResponse;
+import io.github.pinpols.batch.common.enums.ResultCode;
+import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisAuthorizationDecision;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DiagnosisRequest;
+import io.github.pinpols.batch.console.domain.audit.application.ConsoleAiDiagnosisGovernanceUseCase;
+import io.github.pinpols.batch.console.domain.audit.application.contract.request.ConsoleAiDiagnosisFeedbackRequest;
+import io.github.pinpols.batch.console.domain.audit.application.contract.response.ConsoleAiDiagnosisFeedbackResponse;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.ConsoleAiDiagnosisHarnessResponse;
+import io.github.pinpols.batch.console.domain.audit.application.contract.response.ConsoleAiDiagnosisSummaryResponse;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisOutcome;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
@@ -37,6 +47,7 @@ import io.github.pinpols.batch.console.shared.security.ConsolePrincipal;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 import io.github.pinpols.batch.console.support.web.Idempotent;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 
 /**
@@ -51,13 +62,37 @@ import jakarta.validation.constraints.Positive;
 @Validated
 @RequestMapping("/api/console/ops")
 @PreAuthorize(ConsoleSecurityExpressions.ANY_CONSOLE_ROLE)
-@RequiredArgsConstructor
 public class ConsoleAiDiagnosisController {
+
+    private static final DateTimeFormatter BIZ_DATE_ID_FORMATTER = DateTimeFormatter.BASIC_ISO_DATE;
 
     private final ConsoleAiDiagnosisOrchestrator orchestrator;
     private final TenantIdResolver tenantIdResolver;
     private final ConsoleResponseFactory responseFactory;
     private final ObjectProvider<Clock> clockProvider;
+    private final ObjectProvider<ConsoleAiDiagnosisGovernanceUseCase> governanceServiceProvider;
+
+    public ConsoleAiDiagnosisController(
+            ConsoleAiDiagnosisOrchestrator orchestrator,
+            TenantIdResolver tenantIdResolver,
+            ConsoleResponseFactory responseFactory,
+            ObjectProvider<Clock> clockProvider) {
+        this(orchestrator, tenantIdResolver, responseFactory, clockProvider, null);
+    }
+
+    @Autowired
+    public ConsoleAiDiagnosisController(
+            ConsoleAiDiagnosisOrchestrator orchestrator,
+            TenantIdResolver tenantIdResolver,
+            ConsoleResponseFactory responseFactory,
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ConsoleAiDiagnosisGovernanceUseCase> governanceServiceProvider) {
+        this.orchestrator = orchestrator;
+        this.tenantIdResolver = tenantIdResolver;
+        this.responseFactory = responseFactory;
+        this.clockProvider = clockProvider;
+        this.governanceServiceProvider = governanceServiceProvider;
+    }
 
     @GetMapping("/job-instances/{instanceId}/diagnosis-harness")
     public CommonResponse<ConsoleAiDiagnosisHarnessResponse> diagnoseJobInstance(
@@ -178,6 +213,113 @@ public class ConsoleAiDiagnosisController {
         return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
     }
 
+    @GetMapping("/config-releases/{releaseId}/diagnosis-harness")
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> diagnoseConfigRelease(
+            @PathVariable("releaseId") @Positive long releaseId,
+            @RequestParam(value = "tenantId", required = false) String tenantId,
+            @RequestParam(value = "compareReleaseId", required = false) @Positive Long compareReleaseId) {
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        DiagnosisRequest request = buildRequest(
+                actor,
+                DiagnosisTargetType.CONFIG_RELEASE,
+                releaseId,
+                tenantId,
+                DiagnosisScenario.CONFIG_RELEASE_DIFF,
+                compareReleaseId);
+        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(request);
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
+    @Idempotent
+    @PostMapping("/config-releases/{releaseId}/diagnosis-harness/ranking")
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> rankConfigReleaseDiagnosis(
+            @PathVariable("releaseId") @Positive long releaseId,
+            @RequestParam(value = "tenantId", required = false) String tenantId,
+            @RequestParam(value = "compareReleaseId", required = false) @Positive Long compareReleaseId) {
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        DiagnosisRequest request = buildRequest(
+                actor,
+                DiagnosisTargetType.CONFIG_RELEASE,
+                releaseId,
+                tenantId,
+                DiagnosisScenario.CONFIG_RELEASE_DIFF,
+                compareReleaseId);
+        DiagnosisOutcome outcome = orchestrator.diagnoseWithOptionalRanking(request, true);
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
+    @GetMapping("/daily-handover/diagnosis-harness")
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> diagnoseDailyHandover(
+            @RequestParam(value = "tenantId", required = false) String tenantId,
+            @RequestParam(value = "bizDate", required = false) String bizDate) {
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        long bizDateId = resolveBizDateTargetId(bizDate);
+        DiagnosisRequest request = buildRequest(
+                actor, DiagnosisTargetType.DAILY_REPORT, bizDateId, tenantId, DiagnosisScenario.DAILY_HANDOVER, null);
+        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(request);
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
+    @Idempotent
+    @PostMapping("/daily-handover/diagnosis-harness/ranking")
+    public CommonResponse<ConsoleAiDiagnosisHarnessResponse> rankDailyHandoverDiagnosis(
+            @RequestParam(value = "tenantId", required = false) String tenantId,
+            @RequestParam(value = "bizDate", required = false) String bizDate) {
+        ActorContext actor = resolveActorContext();
+        if (actor == null) {
+            return unavailableResponse();
+        }
+        long bizDateId = resolveBizDateTargetId(bizDate);
+        DiagnosisRequest request = buildRequest(
+                actor, DiagnosisTargetType.DAILY_REPORT, bizDateId, tenantId, DiagnosisScenario.DAILY_HANDOVER, null);
+        DiagnosisOutcome outcome = orchestrator.diagnoseWithOptionalRanking(request, true);
+        return responseFactory.success(ConsoleAiDiagnosisHarnessResponse.fromOutcome(outcome));
+    }
+
+    @Idempotent
+    @PostMapping("/diagnosis-harness/feedback")
+    public CommonResponse<ConsoleAiDiagnosisFeedbackResponse> submitDiagnosisFeedback(
+            @RequestParam(value = "tenantId", required = false) String tenantId,
+            @Valid @RequestBody ConsoleAiDiagnosisFeedbackRequest request) {
+        ActorContext actor = resolveActorContext();
+        ConsoleAiDiagnosisGovernanceUseCase governanceService =
+                governanceServiceProvider == null ? null : governanceServiceProvider.getIfAvailable();
+        if (actor == null || governanceService == null) {
+            throw BizException.of(ResultCode.SERVICE_UNAVAILABLE, "error.common.service_unavailable");
+        }
+        String resolvedTenant = tenantIdResolver.resolveTenant(tenantId);
+        ConsoleAiDiagnosisFeedbackResponse response =
+                governanceService.recordFeedback(resolvedTenant, actor.userId(), actor.roles(), request);
+        return responseFactory.success(response);
+    }
+
+    @GetMapping("/diagnosis-harness/summary")
+    @PreAuthorize(ConsoleSecurityExpressions.ADMIN_OR_TENANT_ADMIN_OR_AUDITOR)
+    public CommonResponse<ConsoleAiDiagnosisSummaryResponse> diagnosisSummary(
+            @RequestParam(value = "tenantId", required = false) String tenantId,
+            @RequestParam(value = "month", required = false) String month) {
+        ConsoleAiDiagnosisGovernanceUseCase governanceService =
+                governanceServiceProvider == null ? null : governanceServiceProvider.getIfAvailable();
+        if (governanceService == null) {
+            throw BizException.of(ResultCode.SERVICE_UNAVAILABLE, "error.common.service_unavailable");
+        }
+        String resolvedTenant = tenantIdResolver.resolveTenant(tenantId);
+        YearMonth parsedMonth = parseOptionalMonth(month);
+        ConsoleAiDiagnosisSummaryResponse response = governanceService.summarizeGovernance(resolvedTenant, parsedMonth);
+        return responseFactory.success(response);
+    }
+
     private CommonResponse<ConsoleAiDiagnosisHarnessResponse> unavailableResponse() {
         DiagnosisOutcome unavailableOutcome =
                 DiagnosisOutcome.unavailable(DiagnosisAuthorizationDecision.DENY_UNAVAILABLE);
@@ -190,6 +332,16 @@ public class ConsoleAiDiagnosisController {
             long targetId,
             String tenantId,
             DiagnosisScenario scenario) {
+        return buildRequest(actor, targetType, targetId, tenantId, scenario, null);
+    }
+
+    private DiagnosisRequest buildRequest(
+            ActorContext actor,
+            DiagnosisTargetType targetType,
+            long targetId,
+            String tenantId,
+            DiagnosisScenario scenario,
+            Long secondaryTargetId) {
         Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemUTC);
         DiagnosisScenario resolvedScenario = scenario != null
                 ? scenario
@@ -203,7 +355,34 @@ public class ConsoleAiDiagnosisController {
                 resolvedScenario,
                 targetType,
                 targetId,
-                Instant.now(effectiveClock));
+                Instant.now(effectiveClock),
+                secondaryTargetId);
+    }
+
+    private long resolveBizDateTargetId(String bizDate) {
+        Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemDefaultZone);
+        LocalDate resolved;
+        if (EmptyValues.isBlank(bizDate)) {
+            resolved = LocalDate.now(effectiveClock);
+        } else {
+            try {
+                resolved = LocalDate.parse(bizDate.trim());
+            } catch (DateTimeParseException ex) {
+                throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.common.invalid_argument");
+            }
+        }
+        return Long.parseLong(resolved.format(BIZ_DATE_ID_FORMATTER));
+    }
+
+    private static YearMonth parseOptionalMonth(String month) {
+        if (EmptyValues.isBlank(month)) {
+            return null;
+        }
+        try {
+            return YearMonth.parse(month.trim());
+        } catch (DateTimeParseException ex) {
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.common.invalid_argument");
+        }
     }
 
     private static ActorContext resolveActorContext() {

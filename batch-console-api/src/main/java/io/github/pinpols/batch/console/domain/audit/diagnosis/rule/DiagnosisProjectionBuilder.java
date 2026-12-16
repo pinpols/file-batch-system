@@ -83,12 +83,28 @@ public final class DiagnosisProjectionBuilder {
             DiagnosisFactCodes.WORKFLOW_WAITING_NODE_COUNT,
             DiagnosisFactCodes.WORKFLOW_SKIPPED_NODE_COUNT,
             DiagnosisFactCodes.DLQ_REPLAY_COUNT,
-            DiagnosisFactCodes.FILE_DQ_REJECTED_COUNT);
+            DiagnosisFactCodes.FILE_DQ_REJECTED_COUNT,
+            DiagnosisFactCodes.CONFIG_VERSION_NO,
+            DiagnosisFactCodes.DAILY_SCHEDULED_DEFINITIONS,
+            DiagnosisFactCodes.DAILY_UNCOVERED_DEFINITIONS,
+            DiagnosisFactCodes.DAILY_FAILED_JOBS,
+            DiagnosisFactCodes.DAILY_RUNNING_JOBS,
+            DiagnosisFactCodes.DAILY_SLA_BREACHES,
+            DiagnosisFactCodes.DAILY_OPEN_ALERTS,
+            DiagnosisFactCodes.DAILY_CRITICAL_ALERTS,
+            DiagnosisFactCodes.DAILY_PENDING_APPROVALS,
+            DiagnosisFactCodes.DAILY_OFFLINE_WORKERS,
+            DiagnosisFactCodes.DAILY_OUTBOX_FAILURES);
 
     private static final Set<String> BOOLEAN_FACT_CODES = Set.of(
             DiagnosisFactCodes.HAS_NEWER_ATTEMPT,
             DiagnosisFactCodes.DLQ_HAS_LAST_REPLAY_RESULT,
-            DiagnosisFactCodes.DLQ_PAYLOAD_AVAILABLE);
+            DiagnosisFactCodes.DLQ_PAYLOAD_AVAILABLE,
+            DiagnosisFactCodes.CONFIG_RESTART_REQUIRED,
+            DiagnosisFactCodes.CONFIG_PAYLOAD_CHANGED,
+            DiagnosisFactCodes.CONFIG_GRAY_SCOPE_CHANGED,
+            DiagnosisFactCodes.CONFIG_STATUS_CHANGED,
+            DiagnosisFactCodes.CONFIG_DRY_RUN_VALIDATION_PASSED);
 
     private static final Set<String> ENUM_TOKEN_FACT_CODES = Set.of(
             DiagnosisFactCodes.INSTANCE_STATUS,
@@ -97,7 +113,11 @@ public final class DiagnosisProjectionBuilder {
             DiagnosisFactCodes.DLQ_REPLAY_STATUS,
             DiagnosisFactCodes.FILE_STATUS,
             DiagnosisFactCodes.FILE_STORAGE_TYPE,
-            DiagnosisFactCodes.FILE_CHECKSUM_STATUS);
+            DiagnosisFactCodes.FILE_CHECKSUM_STATUS,
+            DiagnosisFactCodes.CONFIG_RELEASE_STATUS,
+            DiagnosisFactCodes.CONFIG_TYPE,
+            DiagnosisFactCodes.CONFIG_ACTIVATION_MODE,
+            DiagnosisFactCodes.CONFIG_APPLY_CONFIRMATION_STATUS);
 
     private static final Set<String> ALLOWED_FACT_CODES = Set.of(
             DiagnosisFactCodes.INSTANCE_STATUS,
@@ -135,7 +155,27 @@ public final class DiagnosisProjectionBuilder {
             DiagnosisFactCodes.FILE_BIZ_TYPE,
             DiagnosisFactCodes.FILE_CHECKSUM_STATUS,
             DiagnosisFactCodes.FILE_DQ_REJECTED_COUNT,
-            DiagnosisFactCodes.FILE_QUARANTINE_REASON_CODE);
+            DiagnosisFactCodes.FILE_QUARANTINE_REASON_CODE,
+            DiagnosisFactCodes.CONFIG_RELEASE_STATUS,
+            DiagnosisFactCodes.CONFIG_TYPE,
+            DiagnosisFactCodes.CONFIG_VERSION_NO,
+            DiagnosisFactCodes.CONFIG_ACTIVATION_MODE,
+            DiagnosisFactCodes.CONFIG_RESTART_REQUIRED,
+            DiagnosisFactCodes.CONFIG_APPLY_CONFIRMATION_STATUS,
+            DiagnosisFactCodes.CONFIG_PAYLOAD_CHANGED,
+            DiagnosisFactCodes.CONFIG_GRAY_SCOPE_CHANGED,
+            DiagnosisFactCodes.CONFIG_STATUS_CHANGED,
+            DiagnosisFactCodes.CONFIG_DRY_RUN_VALIDATION_PASSED,
+            DiagnosisFactCodes.DAILY_SCHEDULED_DEFINITIONS,
+            DiagnosisFactCodes.DAILY_UNCOVERED_DEFINITIONS,
+            DiagnosisFactCodes.DAILY_FAILED_JOBS,
+            DiagnosisFactCodes.DAILY_RUNNING_JOBS,
+            DiagnosisFactCodes.DAILY_SLA_BREACHES,
+            DiagnosisFactCodes.DAILY_OPEN_ALERTS,
+            DiagnosisFactCodes.DAILY_CRITICAL_ALERTS,
+            DiagnosisFactCodes.DAILY_PENDING_APPROVALS,
+            DiagnosisFactCodes.DAILY_OFFLINE_WORKERS,
+            DiagnosisFactCodes.DAILY_OUTBOX_FAILURES);
 
     public RedactedDiagnosisProjection build(EvidenceSnapshot snapshot, List<String> matchedKnowledgeRefs) {
         Objects.requireNonNull(snapshot, "snapshot must not be null");

@@ -19,7 +19,19 @@ public record DiagnosisRequest(
         DiagnosisScenario scenario,
         DiagnosisTargetType targetType,
         long targetId,
-        Instant requestTime) {
+        Instant requestTime,
+        Long secondaryTargetId) {
+
+    public DiagnosisRequest(
+            String tenantId,
+            String actorUserId,
+            Set<String> actorRoles,
+            DiagnosisScenario scenario,
+            DiagnosisTargetType targetType,
+            long targetId,
+            Instant requestTime) {
+        this(tenantId, actorUserId, actorRoles, scenario, targetType, targetId, requestTime, null);
+    }
 
     public DiagnosisRequest {
         Objects.requireNonNull(tenantId, "tenantId must not be null");

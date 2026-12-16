@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiDiagnosisFeedbackMapper">
+    <resultMap id="ScenarioStatMap" type="io.github.pinpols.batch.console.domain.audit.view.ConsoleAiDiagnosisFeedbackScenarioStatView">
+        <constructor>
+            <arg column="scenario" javaType="java.lang.String"/>
+            <arg column="total_feedback" javaType="_long"/>
+            <arg column="helpful_count" javaType="_long"/>
+            <arg column="not_helpful_count" javaType="_long"/>
+            <arg column="model_invoked_count" javaType="_long"/>
+            <arg column="degraded_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="ReasonStatMap" type="io.github.pinpols.batch.console.domain.audit.view.ConsoleAiDiagnosisFeedbackReasonStatView">
+        <constructor>
+            <arg column="reason_code" javaType="java.lang.String"/>
+            <arg column="reason_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <select id="setTenantContext" resultType="string">
+        SELECT set_config('app.tenant_id', #{tenantId}, true)
+    </select>
+
+    <insert id="upsert" parameterType="io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiDiagnosisFeedbackEntity">
+        INSERT INTO batch.console_ai_diagnosis_feedback (
+            tenant_id, operator_id, scenario, target_type, snapshot_ref,
+            rating, reason_code, model_invoked, degraded
+        ) VALUES (
+            #{tenantId}, #{operatorId}, #{scenario}, #{targetType}, #{snapshotRef},
+            #{rating}, #{reasonCode}, #{modelInvoked}, #{degraded}
+        )
+        ON CONFLICT (tenant_id, operator_id, snapshot_ref) DO UPDATE
+           SET rating = EXCLUDED.rating,
+               reason_code = EXCLUDED.reason_code,
+               model_invoked = EXCLUDED.model_invoked,
+               degraded = EXCLUDED.degraded,
+               updated_at = CURRENT_TIMESTAMP
+    </insert>
+
+    <select id="selectScenarioStats" resultMap="ScenarioStatMap">
+        SELECT scenario,
+               COUNT(1) AS total_feedback,
+               COUNT(1) FILTER (WHERE rating = 'HELPFUL') AS helpful_count,
+               COUNT(1) FILTER (WHERE rating = 'NOT_HELPFUL') AS not_helpful_count,
+               COUNT(1) FILTER (WHERE model_invoked IS TRUE) AS model_invoked_count,
+               COUNT(1) FILTER (WHERE degraded IS TRUE) AS degraded_count
+          FROM batch.console_ai_diagnosis_feedback
+         WHERE tenant_id = #{tenantId}
+           AND created_at &gt;= #{fromTime}
+           AND created_at &lt; #{toTime}
+         GROUP BY scenario
+         ORDER BY total_feedback DESC, scenario ASC
+    </select>
+
+    <select id="selectReasonStats" resultMap="ReasonStatMap">
+        SELECT reason_code,
+               COUNT(1) AS reason_count
+          FROM batch.console_ai_diagnosis_feedback
+         WHERE tenant_id = #{tenantId}
+           AND created_at &gt;= #{fromTime}
+           AND created_at &lt; #{toTime}
+         GROUP BY reason_code
+         ORDER BY reason_count DESC, reason_code ASC
+    </select>
+</mapper>

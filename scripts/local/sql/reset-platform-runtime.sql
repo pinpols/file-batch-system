@@ -24,7 +24,7 @@ BEGIN
                    'trigger_request', 'trigger_misfire_pending', 'workflow_launch_wait',
                    'event_delivery_log', 'file_dispatch_record', 'file_audit_log',
                    'custom_task_type_registry', 'worker_registry', 'process_staging',
-                   'console_operation_audit', 'console_ai_audit_log',
+                   'console_operation_audit', 'console_ai_audit_log', 'console_ai_diagnosis_feedback',
                    'batch_day_operation_audit', 'batch_day_instance', 'batch_day_waiting_launch',
                    'batch_day_replay_session', 'batch_day_replay_entry', 'batch_day_replay_preview_token',
                    'batch_day_open_cursor', 'batch_day_catchup_control_event',

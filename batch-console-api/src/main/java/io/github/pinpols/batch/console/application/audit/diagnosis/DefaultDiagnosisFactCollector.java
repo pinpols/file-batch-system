@@ -3,6 +3,9 @@ package io.github.pinpols.batch.console.application.audit.diagnosis;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -15,9 +18,14 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.utils.EmptyValues;
+import io.github.pinpols.batch.console.application.config.ConfigReleaseApplyService;
+import io.github.pinpols.batch.console.application.config.ConsoleConfigApplicationService;
 import io.github.pinpols.batch.console.application.contract.query.FileChainQueryRequest;
+import io.github.pinpols.batch.console.application.contract.response.config.ConfigReleaseDiffResponse;
+import io.github.pinpols.batch.console.application.contract.response.config.ConsoleConfigReleaseResponse;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
+import io.github.pinpols.batch.console.application.ops.ConsoleOpsSummaryPort;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFactCodes;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceFact;
@@ -30,6 +38,8 @@ import io.github.pinpols.batch.console.domain.job.application.contract.query.Job
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobStepInstanceQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobStepInstanceResponse;
+import io.github.pinpols.batch.console.domain.observability.application.progress.DailyProgressQueryService;
+import io.github.pinpols.batch.console.domain.observability.application.progress.DailyProgressResponse;
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse;
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse.DiagnosisSummary;
 import io.github.pinpols.batch.console.domain.ops.application.contract.response.ConsoleInstanceDiagnosisResponse.Finding;
@@ -38,6 +48,7 @@ import io.github.pinpols.batch.console.domain.ops.application.contract.response.
 import io.github.pinpols.batch.console.domain.workflow.application.contract.query.WorkflowNodeRunQueryRequest;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.ConsoleWorkflowNodeRunResponse;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.ConsoleWorkflowRunResponse;
+import io.github.pinpols.batch.console.shared.view.ConsoleOpsSummaryResponse;
 
 /**
  * 默认单实例只读事实采集器（AI-H01）。
@@ -63,6 +74,10 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
     private static final String SOURCE_WORKFLOW_NODE_RUN = "workflow_node_run";
     private static final String SOURCE_DEAD_LETTER = "dead_letter_task";
     private static final String SOURCE_FILE_RECORD = "file_record";
+    private static final String SOURCE_CONFIG_RELEASE = "config_release";
+    private static final String SOURCE_DAILY_PROGRESS = "daily_progress";
+    private static final String SOURCE_OPS_SUMMARY = "ops_summary";
+    private static final DateTimeFormatter BIZ_DATE_ID_FORMATTER = DateTimeFormatter.BASIC_ISO_DATE;
 
     private static final int STEP_QUERY_LIMIT = 50;
     private static final int WORKFLOW_NODE_QUERY_LIMIT = 200;
@@ -82,14 +97,33 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
 
     private final ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider;
     private final ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider;
+    private final ObjectProvider<ConsoleConfigApplicationService> configServiceProvider;
+    private final ObjectProvider<ConfigReleaseApplyService> configApplyServiceProvider;
+    private final ObjectProvider<DailyProgressQueryService> dailyProgressServiceProvider;
+    private final ObjectProvider<ConsoleOpsSummaryPort> opsSummaryPortProvider;
     private final Clock clock;
 
     public DefaultDiagnosisFactCollector(
             ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
             ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider,
             Clock clock) {
+        this(queryServiceProvider, clusterDiagnosticServiceProvider, null, null, null, null, clock);
+    }
+
+    public DefaultDiagnosisFactCollector(
+            ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
+            ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider,
+            ObjectProvider<ConsoleConfigApplicationService> configServiceProvider,
+            ObjectProvider<ConfigReleaseApplyService> configApplyServiceProvider,
+            ObjectProvider<DailyProgressQueryService> dailyProgressServiceProvider,
+            ObjectProvider<ConsoleOpsSummaryPort> opsSummaryPortProvider,
+            Clock clock) {
         this.queryServiceProvider = queryServiceProvider;
         this.clusterDiagnosticServiceProvider = clusterDiagnosticServiceProvider;
+        this.configServiceProvider = configServiceProvider;
+        this.configApplyServiceProvider = configApplyServiceProvider;
+        this.dailyProgressServiceProvider = dailyProgressServiceProvider;
+        this.opsSummaryPortProvider = opsSummaryPortProvider;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -119,6 +153,14 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
             collectFileRecordFacts(queryService, request, effectiveScopes, facts);
             return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), false);
         }
+        if (request.targetType() == DiagnosisTargetType.CONFIG_RELEASE) {
+            collectConfigReleaseFacts(request, effectiveScopes, facts);
+            return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), false);
+        }
+        if (request.targetType() == DiagnosisTargetType.DAILY_REPORT) {
+            collectDailyHandoverFacts(request, effectiveScopes, facts);
+            return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), false);
+        }
 
         ConsoleJobInstanceResponse instance = fetchJobInstance(queryService, request, effectiveScopes);
         ConsoleQueryApplicationService.JobInstanceAttemptFact attemptFact =
@@ -142,6 +184,272 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
 
         boolean attemptConflict = isAttemptConflict(instance, hasNewerAttempt, clusterDiag);
         return new DiagnosisFactCollectionResult(snapshotRef, collectedAt, validUntil, facts.build(), attemptConflict);
+    }
+
+    private void collectConfigReleaseFacts(DiagnosisRequest request, Set<String> scopes, FactAccumulator facts) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE)) {
+            appendAllConfigFactsWithStatus(facts, FactAvailability.UNAUTHORIZED);
+            return;
+        }
+        ConsoleConfigApplicationService configService =
+                configServiceProvider == null ? null : configServiceProvider.getIfAvailable();
+        if (configService == null) {
+            appendAllConfigFactsWithStatus(facts, FactAvailability.NOT_COLLECTED);
+            return;
+        }
+        ConsoleConfigReleaseResponse release =
+                fetchConfigRelease(configService, request.tenantId(), request.targetId());
+        if (release == null) {
+            appendAllConfigFactsWithStatus(facts, FactAvailability.NOT_COLLECTED);
+            return;
+        }
+        facts.addTextOrMissing(DiagnosisFactCodes.CONFIG_RELEASE_STATUS, release.configStatus(), SOURCE_CONFIG_RELEASE);
+        facts.addTextOrMissing(DiagnosisFactCodes.CONFIG_TYPE, release.configType(), SOURCE_CONFIG_RELEASE);
+        facts.addNumberOrMissing(DiagnosisFactCodes.CONFIG_VERSION_NO, release.versionNo(), SOURCE_CONFIG_RELEASE);
+        facts.addTextOrMissing(
+                DiagnosisFactCodes.CONFIG_ACTIVATION_MODE, release.activationMode(), SOURCE_CONFIG_RELEASE);
+        facts.addKnown(
+                DiagnosisFactCodes.CONFIG_RESTART_REQUIRED,
+                String.valueOf(release.restartRequired()),
+                SOURCE_CONFIG_RELEASE);
+        facts.addTextOrMissing(
+                DiagnosisFactCodes.CONFIG_APPLY_CONFIRMATION_STATUS,
+                release.applyConfirmationStatus(),
+                SOURCE_CONFIG_RELEASE);
+
+        Long compareId = request.secondaryTargetId();
+        ConfigReleaseDiffResponse diff = compareId != null
+                ? fetchConfigDiff(configService, request.tenantId(), compareId, request.targetId())
+                : null;
+        if (diff != null) {
+            facts.addKnown(
+                    DiagnosisFactCodes.CONFIG_PAYLOAD_CHANGED,
+                    String.valueOf(diff.payloadChanged()),
+                    SOURCE_CONFIG_RELEASE);
+            facts.addKnown(
+                    DiagnosisFactCodes.CONFIG_GRAY_SCOPE_CHANGED,
+                    String.valueOf(diff.grayScopeChanged()),
+                    SOURCE_CONFIG_RELEASE);
+            facts.addKnown(
+                    DiagnosisFactCodes.CONFIG_STATUS_CHANGED,
+                    String.valueOf(diff.statusChanged()),
+                    SOURCE_CONFIG_RELEASE);
+        } else {
+            facts.addUnavailable(
+                    DiagnosisFactCodes.CONFIG_PAYLOAD_CHANGED, FactAvailability.NOT_COLLECTED, SOURCE_CONFIG_RELEASE);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.CONFIG_GRAY_SCOPE_CHANGED,
+                    FactAvailability.NOT_COLLECTED,
+                    SOURCE_CONFIG_RELEASE);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.CONFIG_STATUS_CHANGED, FactAvailability.NOT_COLLECTED, SOURCE_CONFIG_RELEASE);
+        }
+
+        Boolean dryRunPassed = evaluateConfigDryRunValidation(release);
+        facts.addBooleanOrMissing(
+                DiagnosisFactCodes.CONFIG_DRY_RUN_VALIDATION_PASSED, dryRunPassed, SOURCE_CONFIG_RELEASE);
+    }
+
+    private static void appendAllConfigFactsWithStatus(FactAccumulator facts, FactAvailability availability) {
+        facts.addUnavailable(DiagnosisFactCodes.CONFIG_RELEASE_STATUS, availability, SOURCE_CONFIG_RELEASE);
+        facts.addUnavailable(DiagnosisFactCodes.CONFIG_TYPE, availability, SOURCE_CONFIG_RELEASE);
+        facts.addUnavailable(DiagnosisFactCodes.CONFIG_VERSION_NO, availability, SOURCE_CONFIG_RELEASE);
+        facts.addUnavailable(DiagnosisFactCodes.CONFIG_ACTIVATION_MODE, availability, SOURCE_CONFIG_RELEASE);
+        facts.addUnavailable(DiagnosisFactCodes.CONFIG_RESTART_REQUIRED, availability, SOURCE_CONFIG_RELEASE);
+        facts.addUnavailable(DiagnosisFactCodes.CONFIG_APPLY_CONFIRMATION_STATUS, availability, SOURCE_CONFIG_RELEASE);
+        facts.addUnavailable(DiagnosisFactCodes.CONFIG_PAYLOAD_CHANGED, availability, SOURCE_CONFIG_RELEASE);
+        facts.addUnavailable(DiagnosisFactCodes.CONFIG_GRAY_SCOPE_CHANGED, availability, SOURCE_CONFIG_RELEASE);
+        facts.addUnavailable(DiagnosisFactCodes.CONFIG_STATUS_CHANGED, availability, SOURCE_CONFIG_RELEASE);
+        facts.addUnavailable(DiagnosisFactCodes.CONFIG_DRY_RUN_VALIDATION_PASSED, availability, SOURCE_CONFIG_RELEASE);
+    }
+
+    private static ConsoleConfigReleaseResponse fetchConfigRelease(
+            ConsoleConfigApplicationService configService, String tenantId, long releaseId) {
+        try {
+            ConsoleConfigReleaseResponse detail = configService.configReleaseDetail(tenantId, releaseId);
+            if (detail != null && tenantId.equals(detail.tenantId())) {
+                return detail;
+            }
+            return null;
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private static ConfigReleaseDiffResponse fetchConfigDiff(
+            ConsoleConfigApplicationService configService, String tenantId, long releaseIdA, long releaseIdB) {
+        try {
+            return configService.diffConfigReleases(tenantId, releaseIdA, releaseIdB);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private Boolean evaluateConfigDryRunValidation(ConsoleConfigReleaseResponse release) {
+        ConfigReleaseApplyService applyService =
+                configApplyServiceProvider == null ? null : configApplyServiceProvider.getIfAvailable();
+        if (applyService == null
+                || EmptyValues.isBlank(release.configType())
+                || EmptyValues.isBlank(release.configKey())) {
+            return null;
+        }
+        try {
+            applyService.validate(release.configType(), release.configKey(), release.configPayloadJson());
+            return Boolean.TRUE;
+        } catch (RuntimeException ex) {
+            return Boolean.FALSE;
+        }
+    }
+
+    private void collectDailyHandoverFacts(DiagnosisRequest request, Set<String> scopes, FactAccumulator facts) {
+        if (!scopes.contains(DiagnosisFieldScopes.BASIC_INSTANCE)) {
+            appendAllDailyFactsWithStatus(facts, FactAvailability.UNAUTHORIZED);
+            return;
+        }
+        LocalDate bizDate = parseBizDateFromTargetId(request.targetId());
+        DailyProgressResponse progress = bizDate != null ? fetchDailyProgress(request.tenantId(), bizDate) : null;
+        if (progress != null && progress.coverage() != null) {
+            DailyProgressResponse.Coverage coverage = progress.coverage();
+            facts.addNumberOrMissing(
+                    DiagnosisFactCodes.DAILY_SCHEDULED_DEFINITIONS,
+                    coverage.scheduledDefinitions(),
+                    SOURCE_DAILY_PROGRESS);
+            facts.addNumberOrMissing(
+                    DiagnosisFactCodes.DAILY_UNCOVERED_DEFINITIONS,
+                    coverage.uncoveredDefinitions(),
+                    SOURCE_DAILY_PROGRESS);
+        } else {
+            facts.addUnavailable(
+                    DiagnosisFactCodes.DAILY_SCHEDULED_DEFINITIONS,
+                    FactAvailability.NOT_COLLECTED,
+                    SOURCE_DAILY_PROGRESS);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.DAILY_UNCOVERED_DEFINITIONS,
+                    FactAvailability.NOT_COLLECTED,
+                    SOURCE_DAILY_PROGRESS);
+        }
+
+        if (progress != null) {
+            long dailyFailedJobs = sumDailyJobInstanceCounts(progress.counts(), Set.of("FAILED", "PARTIAL_FAILED"));
+            long dailyRunningJobs = sumDailyJobInstanceCounts(progress.counts(), Set.of("RUNNING"));
+            facts.addKnown(
+                    DiagnosisFactCodes.DAILY_FAILED_JOBS, String.valueOf(dailyFailedJobs), SOURCE_DAILY_PROGRESS);
+            facts.addKnown(
+                    DiagnosisFactCodes.DAILY_RUNNING_JOBS, String.valueOf(dailyRunningJobs), SOURCE_DAILY_PROGRESS);
+        } else {
+            facts.addUnavailable(
+                    DiagnosisFactCodes.DAILY_FAILED_JOBS, FactAvailability.NOT_COLLECTED, SOURCE_DAILY_PROGRESS);
+            facts.addUnavailable(
+                    DiagnosisFactCodes.DAILY_RUNNING_JOBS, FactAvailability.NOT_COLLECTED, SOURCE_DAILY_PROGRESS);
+        }
+
+        boolean isCurrentBizDate = bizDate != null && bizDate.equals(LocalDate.now(clock));
+        if (!isCurrentBizDate) {
+            appendRealtimeOpsSummaryFactsUnavailable(facts, FactAvailability.NOT_COLLECTED);
+            return;
+        }
+
+        ConsoleOpsSummaryResponse summary = fetchOpsSummary(request.tenantId());
+        if (summary != null) {
+            facts.addKnown(
+                    DiagnosisFactCodes.DAILY_SLA_BREACHES, String.valueOf(summary.slaBreaches()), SOURCE_OPS_SUMMARY);
+            facts.addKnown(
+                    DiagnosisFactCodes.DAILY_OPEN_ALERTS, String.valueOf(summary.openAlerts()), SOURCE_OPS_SUMMARY);
+            facts.addKnown(
+                    DiagnosisFactCodes.DAILY_CRITICAL_ALERTS,
+                    String.valueOf(summary.criticalAlerts()),
+                    SOURCE_OPS_SUMMARY);
+            facts.addKnown(
+                    DiagnosisFactCodes.DAILY_PENDING_APPROVALS,
+                    String.valueOf(summary.pendingApprovals()),
+                    SOURCE_OPS_SUMMARY);
+            facts.addKnown(
+                    DiagnosisFactCodes.DAILY_OFFLINE_WORKERS,
+                    String.valueOf(summary.offlineWorkers()),
+                    SOURCE_OPS_SUMMARY);
+            facts.addKnown(
+                    DiagnosisFactCodes.DAILY_OUTBOX_FAILURES,
+                    String.valueOf(summary.outboxDeliveryFailures()),
+                    SOURCE_OPS_SUMMARY);
+        } else {
+            appendRealtimeOpsSummaryFactsUnavailable(facts, FactAvailability.NOT_COLLECTED);
+        }
+    }
+
+    private static long sumDailyJobInstanceCounts(
+            List<DailyProgressResponse.StatusCount> counts, Set<String> statuses) {
+        if (EmptyValues.isEmpty(counts)) {
+            return 0L;
+        }
+        long total = 0L;
+        for (DailyProgressResponse.StatusCount row : counts) {
+            if (row != null
+                    && "JOB_INSTANCE".equals(row.scope())
+                    && statuses.contains(row.status())
+                    && row.count() != null) {
+                total += row.count();
+            }
+        }
+        return total;
+    }
+
+    private static void appendRealtimeOpsSummaryFactsUnavailable(FactAccumulator facts, FactAvailability availability) {
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_SLA_BREACHES, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_OPEN_ALERTS, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_CRITICAL_ALERTS, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_PENDING_APPROVALS, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_OFFLINE_WORKERS, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_OUTBOX_FAILURES, availability, SOURCE_OPS_SUMMARY);
+    }
+
+    private static void appendAllDailyFactsWithStatus(FactAccumulator facts, FactAvailability availability) {
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_SCHEDULED_DEFINITIONS, availability, SOURCE_DAILY_PROGRESS);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_UNCOVERED_DEFINITIONS, availability, SOURCE_DAILY_PROGRESS);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_FAILED_JOBS, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_RUNNING_JOBS, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_SLA_BREACHES, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_OPEN_ALERTS, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_CRITICAL_ALERTS, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_PENDING_APPROVALS, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_OFFLINE_WORKERS, availability, SOURCE_OPS_SUMMARY);
+        facts.addUnavailable(DiagnosisFactCodes.DAILY_OUTBOX_FAILURES, availability, SOURCE_OPS_SUMMARY);
+    }
+
+    private static LocalDate parseBizDateFromTargetId(long targetId) {
+        String digits = String.valueOf(targetId);
+        if (digits.length() != 8) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(digits, BIZ_DATE_ID_FORMATTER);
+        } catch (DateTimeParseException ex) {
+            return null;
+        }
+    }
+
+    private DailyProgressResponse fetchDailyProgress(String tenantId, LocalDate bizDate) {
+        DailyProgressQueryService service =
+                dailyProgressServiceProvider == null ? null : dailyProgressServiceProvider.getIfAvailable();
+        if (service == null) {
+            return null;
+        }
+        try {
+            return service.queryAuthorized(tenantId, bizDate);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private ConsoleOpsSummaryResponse fetchOpsSummary(String tenantId) {
+        ConsoleOpsSummaryPort port = opsSummaryPortProvider == null ? null : opsSummaryPortProvider.getIfAvailable();
+        if (port == null) {
+            return null;
+        }
+        try {
+            return port.summary(tenantId);
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     private void collectDeadLetterFacts(

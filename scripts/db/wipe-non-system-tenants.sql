@@ -135,7 +135,8 @@ DELETE FROM batch.tenant_scheduler_snapshot WHERE tenant_id IN (SELECT tenant_id
 DELETE FROM batch.alert_event               WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
 DELETE FROM batch.notification_delivery_log WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
 DELETE FROM batch.job_execution_log         WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
-DELETE FROM batch.console_ai_audit_log      WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
+DELETE FROM batch.console_ai_diagnosis_feedback WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
+DELETE FROM batch.console_ai_audit_log          WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
 DELETE FROM batch.webhook_delivery_log      WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);
 -- 回执删除在两个接收方表清理之后执行（V328 的 NO ACTION 引用）。
 DELETE FROM batch.console_push_job_delivery WHERE tenant_id IN (SELECT tenant_id FROM wipe_target_tenants);

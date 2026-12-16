@@ -10738,6 +10738,156 @@ paths:
                       degraded: { type: boolean }
                       degradationReason: { type: string, nullable: true }
                       modelInvoked: { type: boolean }
+  /api/console/ops/config-releases/{releaseId}/diagnosis-harness:
+    get:
+      tags: [Ops]
+      summary: Config release diff and dry-run read-only diagnosis harness
+      description: >
+        针对配置发布单及其可选对比版本返回确定性只读事实卡、dry-run 校验发现与核查清单（零模型调用、不修改审批或发布判定）。
+      operationId: getConfigReleaseDiagnosisHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - in: path
+          name: releaseId
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - in: query
+          name: compareReleaseId
+          required: false
+          schema: { type: integer, format: int64 }
+          description: 可选基准发布单 ID；传入时对比 payload/灰度范围/状态变更。
+      responses:
+        '200':
+          description: Config release diagnosis harness outcome
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleAiDiagnosisHarness'
+  /api/console/ops/config-releases/{releaseId}/diagnosis-harness/ranking:
+    post:
+      tags: [Ops]
+      summary: Config release diagnosis candidate ranking
+      description: >
+        在配置发布单事实卡基础上触发受门控的候选检查项排序（CSRF 双提交保护 + 必填 `Idempotency-Key`）；解释失败不影响审批与发布判定。
+      operationId: rankConfigReleaseDiagnosisHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - in: path
+          name: releaseId
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - in: query
+          name: compareReleaseId
+          required: false
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: Config release diagnosis harness outcome with optional ranking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleAiDiagnosisHarness'
+  /api/console/ops/daily-handover/diagnosis-harness:
+    get:
+      tags: [Ops]
+      summary: Daily run report and handover read-only diagnosis harness
+      description: >
+        聚合当前租户指定业务日的排班覆盖、失败/SLA/告警/审批/Worker/Outbox 确定性事实卡与值班交接核查清单（零模型调用、独立于报表交付文件）。
+      operationId: getDailyHandoverDiagnosisHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - in: query
+          name: bizDate
+          required: false
+          schema: { type: string, format: date }
+          description: 业务日（YYYY-MM-DD，默认当天 UTC）。
+      responses:
+        '200':
+          description: Daily handover diagnosis harness outcome
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleAiDiagnosisHarness'
+  /api/console/ops/daily-handover/diagnosis-harness/ranking:
+    post:
+      tags: [Ops]
+      summary: Daily handover diagnosis candidate ranking
+      description: >
+        在运行日报交接事实卡基础上触发受门控的候选检查项排序（CSRF 双提交保护 + 必填 `Idempotency-Key`）；不写入任何报表导出文件。
+      operationId: rankDailyHandoverDiagnosisHarness
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - in: query
+          name: bizDate
+          required: false
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: Daily handover diagnosis harness outcome with optional ranking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleAiDiagnosisHarness'
+  /api/console/ops/diagnosis-harness/feedback:
+    post:
+      tags: [Ops]
+      summary: Submit structured diagnosis feedback
+      description: >
+        提交诊断有效性反馈（仅接受受控评级、有限原因码与脱敏 `snapshotRef`，不采集任何自由文本或业务原文；按租户与操作员幂等 upsert）。
+      operationId: submitDiagnosisHarnessFeedback
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleAiDiagnosisFeedbackRequest'
+      responses:
+        '200':
+          description: Feedback recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleAiDiagnosisFeedback'
+  /api/console/ops/diagnosis-harness/summary:
+    get:
+      tags: [Ops]
+      summary: Tenant-scoped AI cost, diagnosis quality and degradation summary
+      description: >
+        仅对管理员/租户管理员/审计员开放的单租户月度聚合视图：展示估算费用与预算、诊断反馈有效率、场景分布与审计决策计数；区分估算与供应商实际账单，不含提示正文、技能路由或跨租户数据。
+      operationId: getDiagnosisHarnessSummary
+      security:
+        - consoleCookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdQuery'
+        - in: query
+          name: month
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+          description: UTC 账期月份（YYYY-MM，默认当前 UTC 月）。
+      responses:
+        '200':
+          description: Tenant-scoped AI diagnosis governance summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleAiDiagnosisSummary'
   /api/console/tenants:
     get:
       tags: [Tenants]
@@ -15278,6 +15428,27 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/ConsoleAiSharedConversation'
+    CommonResponseConsoleAiDiagnosisHarness:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ConsoleAiDiagnosisHarnessResponse'
+    CommonResponseConsoleAiDiagnosisFeedback:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ConsoleAiDiagnosisFeedbackResponse'
+    CommonResponseConsoleAiDiagnosisSummary:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ConsoleAiDiagnosisSummaryResponse'
     CommonResponseFileArrivalGroupList:
       allOf:
         - $ref: '#/components/schemas/CommonResponseBase'
@@ -16753,6 +16924,130 @@ components:
           type: number
           format: double
       required: [month, requestCount, promptTokens, completionTokens, estimatedCostUsd, reservedCostUsd, monthlyBudgetUsd]
+    ConsoleAiDiagnosisHarnessResponse:
+      type: object
+      properties:
+        available: { type: boolean }
+        schemaVersion: { type: string, nullable: true }
+        scenario: { type: string, nullable: true }
+        snapshotRef: { type: string, nullable: true }
+        collectedAt: { type: string, format: date-time, nullable: true }
+        validUntil: { type: string, format: date-time, nullable: true }
+        facts:
+          type: array
+          items: { type: object }
+        findings:
+          type: array
+          items: { type: object }
+        orderedChecks:
+          type: array
+          items: { type: object }
+        matchedKnowledgeRefs:
+          type: array
+          items: { type: string }
+        degraded: { type: boolean }
+        degradationReason: { type: string, nullable: true }
+        modelInvoked: { type: boolean }
+      required: [available, facts, findings, orderedChecks, matchedKnowledgeRefs, degraded, modelInvoked]
+    ConsoleAiDiagnosisFeedbackRequest:
+      type: object
+      properties:
+        scenario:
+          type: string
+          enum: [JOB_FAILED, JOB_STUCK, WORKFLOW_RUN, DEAD_LETTER, FILE_PIPELINE, CONFIG_RELEASE_DIFF, DAILY_HANDOVER]
+        targetType:
+          type: string
+          enum: [JOB_INSTANCE, WORKFLOW_RUN, DEAD_LETTER, FILE_RECORD, CONFIG_RELEASE, DAILY_REPORT]
+        snapshotRef:
+          type: string
+          pattern: '^S-[0-9a-f]{12}$'
+        rating:
+          type: string
+          enum: [HELPFUL, NOT_HELPFUL]
+        reasonCode:
+          type: string
+          enum: [ACCURATE_ROOT_CAUSE, USEFUL_CHECK_ORDER, MISSED_EVIDENCE, INCORRECT_RANKING, STALE_SNAPSHOT, OTHER]
+        modelInvoked: { type: boolean }
+        degraded: { type: boolean }
+      required: [scenario, targetType, snapshotRef, rating, reasonCode, modelInvoked, degraded]
+    ConsoleAiDiagnosisFeedbackResponse:
+      type: object
+      properties:
+        recorded: { type: boolean }
+        snapshotRef: { type: string }
+        rating:
+          type: string
+          enum: [HELPFUL, NOT_HELPFUL]
+        reasonCode:
+          type: string
+          enum: [ACCURATE_ROOT_CAUSE, USEFUL_CHECK_ORDER, MISSED_EVIDENCE, INCORRECT_RANKING, STALE_SNAPSHOT, OTHER]
+        recordedAt: { type: string, format: date-time }
+      required: [recorded, snapshotRef, rating, reasonCode, recordedAt]
+    ConsoleAiDiagnosisSummaryResponse:
+      type: object
+      properties:
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+        cost:
+          type: object
+          properties:
+            month: { type: string }
+            requestCount: { type: integer, format: int64 }
+            promptTokens: { type: integer, format: int64 }
+            completionTokens: { type: integer, format: int64 }
+            estimatedCostUsd: { type: number, format: double }
+            reservedCostUsd: { type: number, format: double }
+            monthlyBudgetUsd: { type: number, format: double }
+            costBasis: { type: string }
+          required: [month, requestCount, promptTokens, completionTokens, estimatedCostUsd, reservedCostUsd, monthlyBudgetUsd, costBasis]
+        feedback:
+          type: object
+          properties:
+            totalFeedback: { type: integer, format: int64 }
+            helpfulCount: { type: integer, format: int64 }
+            notHelpfulCount: { type: integer, format: int64 }
+            helpfulRate: { type: number, format: double, nullable: true }
+            modelInvokedCount: { type: integer, format: int64 }
+            degradedCount: { type: integer, format: int64 }
+            byScenario:
+              type: array
+              items:
+                type: object
+                properties:
+                  scenario: { type: string }
+                  totalFeedback: { type: integer, format: int64 }
+                  helpfulCount: { type: integer, format: int64 }
+                  notHelpfulCount: { type: integer, format: int64 }
+                  modelInvokedCount: { type: integer, format: int64 }
+                  degradedCount: { type: integer, format: int64 }
+                required: [scenario, totalFeedback, helpfulCount, notHelpfulCount, modelInvokedCount, degradedCount]
+            topReasons:
+              type: array
+              items:
+                type: object
+                properties:
+                  reasonCode: { type: string }
+                  count: { type: integer, format: int64 }
+                required: [reasonCode, count]
+          required: [totalFeedback, helpfulCount, notHelpfulCount, modelInvokedCount, degradedCount, byScenario, topReasons]
+        audit:
+          type: object
+          properties:
+            totalEvents: { type: integer, format: int64 }
+            approvedCount: { type: integer, format: int64 }
+            rejectedCount: { type: integer, format: int64 }
+            failedCount: { type: integer, format: int64 }
+            byDecision:
+              type: array
+              items:
+                type: object
+                properties:
+                  decision: { type: string }
+                  count: { type: integer, format: int64 }
+                required: [decision, count]
+          required: [totalEvents, approvedCount, rejectedCount, failedCount, byDecision]
+      required: [month, cost, feedback, audit]
     ConsoleAiKnowledgeDocument:
       type: object
       properties:

@@ -352,6 +352,54 @@ class ConsoleAiDiagnosisControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.scenario").value("FILE_PIPELINE"))
                 .andExpect(jsonPath("$.data.modelInvoked").value(true));
+
+        EvidenceSnapshot configSnapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.CONFIG_RELEASE_DIFF,
+                "S-abcdef012345",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of(new AllowedCheck("C1", "INSPECT_CONFIG_DRY_RUN_VALIDATION", List.of(), true)));
+        DiagnosisOutcome configFacts = new DiagnosisOutcome(
+                configSnapshot,
+                List.of("KB-11-CONFIG-DRY-RUN-FAILED"),
+                configSnapshot.allowedChecks(),
+                false,
+                null,
+                false);
+        when(orchestrator.diagnoseFacts(any(DiagnosisRequest.class))).thenReturn(configFacts);
+        mockMvc.perform(get("/api/console/ops/config-releases/202/diagnosis-harness")
+                        .param("tenantId", "ta")
+                        .param("compareReleaseId", "201"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scenario").value("CONFIG_RELEASE_DIFF"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(false));
+
+        EvidenceSnapshot dailySnapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.DAILY_HANDOVER,
+                "S-123456abcdef",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of(new AllowedCheck("C1", "TRIAGE_DAILY_CRITICAL_ALERTS", List.of(), true)));
+        DiagnosisOutcome dailyFacts = new DiagnosisOutcome(
+                dailySnapshot,
+                List.of("KB-12-DAILY-CRITICAL-ALERTS"),
+                dailySnapshot.allowedChecks(),
+                false,
+                null,
+                false);
+        when(orchestrator.diagnoseFacts(any(DiagnosisRequest.class))).thenReturn(dailyFacts);
+        mockMvc.perform(get("/api/console/ops/daily-handover/diagnosis-harness")
+                        .param("tenantId", "ta")
+                        .param("bizDate", "2026-12-16"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scenario").value("DAILY_HANDOVER"))
+                .andExpect(jsonPath("$.data.modelInvoked").value(false));
     }
 
     private static void authenticate(String username, String tenantId, Set<String> roles) {

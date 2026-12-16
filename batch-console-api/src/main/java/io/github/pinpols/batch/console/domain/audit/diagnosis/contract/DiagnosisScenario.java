@@ -15,5 +15,9 @@ public enum DiagnosisScenario {
     /** 死信任务归因与重放前置核查。 */
     DEAD_LETTER,
     /** 文件流水线与数据质量异常诊断。 */
-    FILE_PIPELINE
+    FILE_PIPELINE,
+    /** 配置发布差异与 dry-run 风险解读（H08）。 */
+    CONFIG_RELEASE_DIFF,
+    /** 租户运行日报与值班交接摘要诊断（H09）。 */
+    DAILY_HANDOVER
 }
