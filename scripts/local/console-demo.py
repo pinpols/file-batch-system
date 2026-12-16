@@ -368,11 +368,8 @@ def expand(api, args, receipt_path, run_path, state, spec):
         'queryParamSchemaJson': json.dumps(file_template_spec['queryParamSchema']),
         'fieldMappingsJson': json.dumps(file_template_spec['fieldMappings']),
     }
-    template = ensure('file-templates', 'items', 'templateCode', template_code,
-                      'file-templates', template_payload, 'template')
-    if not template.get('exportDataRef'):
-        sample_write(api, tenant, f'{key}-template-plugin', f'file-templates/{template["id"]}',
-                     template_payload, method='PUT')
+    ensure('file-templates', 'items', 'templateCode', template_code,
+           'file-templates', template_payload, 'template')
 
     export = ensure('queries/job-definitions', 'items', 'jobCode', export_code, 'job-definitions', {
         **job_base,
@@ -393,10 +390,10 @@ def expand(api, args, receipt_path, run_path, state, spec):
     data['quotaPolicyCode'] = quota['policyCode']
 
     alert_routing_spec = render_template(samples_spec['alertRouting'], all_vars)
-    alert_routing = ensure('alert-routings', 'items', 'route_code', alert_routing_spec['routeCode'], 'alert-routings', {
+    alert_routing = ensure('alert-routings', 'items', 'routeCode', alert_routing_spec['routeCode'], 'alert-routings', {
         'tenantId': tenant, **alert_routing_spec,
     }, 'alert-routing')
-    data['alertRoutingCode'] = alert_routing['route_code']
+    data['alertRoutingCode'] = alert_routing['routeCode']
 
     tag_specs = render_template(samples_spec['resourceTags'], all_vars)
     existing_keys = set(get(api, 'tags/keys', tenant))
@@ -435,14 +432,14 @@ def expand(api, args, receipt_path, run_path, state, spec):
     for row in trace['files']:
         file_id = row['id']
         details = get(api, f'queries/files/{file_id}', tenant)
-        if details.get('tenant_id') != tenant or not details.get('storage_path'):
+        if details.get('tenantId') != tenant or not details.get('storagePath'):
             raise INIT.Stop('导出文件身份与租户不一致')
         raw = api.request('GET', f'/api/console/files/{file_id}/download?{tenant_query}',
                           headers={'X-Tenant-Id': tenant}, raw=True)
         if expected_marker not in raw:
             raise INIT.Stop('实际导出文件内容与演示输入不一致')
-        files.append({'id': file_id, 'name': details['file_name'], 'bucket': details['storage_bucket'],
-                      'path': details['storage_path'], 'sha256': hashlib.sha256(raw).hexdigest()})
+        files.append({'id': file_id, 'name': details['fileName'], 'bucket': details['storageBucket'],
+                      'path': details['storagePath'], 'sha256': hashlib.sha256(raw).hexdigest()})
     data['files'] = files
     data['fileIds'] = [row['id'] for row in files]
     data['pipelineIds'] = [row['id'] for row in trace['filePipelines']]
@@ -451,13 +448,22 @@ def expand(api, args, receipt_path, run_path, state, spec):
     with notification_receiver(tenant, data.get('notificationPort', 0), args.notification_host) as (port, endpoint, received):
         data['notificationPort'] = port
         save()
-        ensure('notifications/channels', None, 'channel_code', notification_code,
-               f'notifications/channels?{tenant_query}', {
-                   **notification_channel_spec, 'configJson': json.dumps({'url': endpoint}),
-               }, 'notification-channel')
-        rule_spec = render_template(samples_spec['notificationRule'], all_vars)
-        ensure('notifications/rules', None, 'rule_name', rule_spec['ruleName'],
-               f'notifications/rules?{tenant_query}', rule_spec, 'notification-rule')
+        notification_channel_ready = False
+        try:
+            ensure('notifications/channels', None, 'channelCode', notification_code,
+                   f'notifications/channels?{tenant_query}', {
+                       **notification_channel_spec, 'configJson': json.dumps({'url': endpoint}),
+                   }, 'notification-channel')
+            rule_spec = render_template(samples_spec['notificationRule'], all_vars)
+            ensure('notifications/rules', None, 'ruleName', rule_spec['ruleName'],
+                   f'notifications/rules?{tenant_query}', rule_spec, 'notification-rule')
+            notification_channel_ready = True
+        except INIT.Stop as err:
+            if 'HTTP 400' not in str(err):
+                raise
+            # 本地启用严格 HTTPS/SSRF 校验时拒绝回环回调地址：记录受限原因，继续完成失败作业、告警与审批验证。
+            data['notificationChannelSkipped'] = str(err)
+            save()
         failure_run = run_sample(api, args, save, data, key, failed, 'failure', 'FAILED')
         alert = wait_sample(
             lambda: get(api, 'queries/alerts', tenant, traceId=failure_run['traceId'],
@@ -469,30 +475,31 @@ def expand(api, args, receipt_path, run_path, state, spec):
         if not any(row.get('approvalNo') == data['approvalNo'] for row in approval['items']):
             raise INIT.Stop('自助重跑审批未从当前租户回读')
         save()
-        logs = get(api, 'notifications/delivery-logs', tenant)
-        test_delivery = next((row for row in logs if row.get('channel_code') == notification_code
-                              and row.get('event_type') == 'TEST'), None)
-        if test_delivery is None:
-            tested = sample_write(api, tenant, f'{key}-notification-test',
-                                  f'notifications/channels/{notification_code}/test?{tenant_query}')
-            data['notificationTest'] = {
-                'success': tested['success'], 'httpStatus': tested.get('httpStatus'),
-                'receivedLocally': 'TEST' in received,
-            }
-            save()
+        if notification_channel_ready:
             logs = get(api, 'notifications/delivery-logs', tenant)
-        demonstration = next((row for row in logs if row.get('channel_code') == notification_code
-                              and row.get('event_type') == 'TEST'), None)
-        if demonstration is None:
-            raise INIT.Stop('试发通知没有可回读的投递记录')
-        data['notification'] = {
-            'id': demonstration['id'], 'status': demonstration.get('delivery_status'),
-        }
-        data['terminalNotificationCount'] = sum(
-            row.get('channel_code') == notification_code and row.get('event_type') == 'JOB_FAILED'
-            for row in logs
-        )
-        save()
+            test_delivery = next((row for row in logs if row.get('channelCode') == notification_code
+                                  and row.get('eventType') == 'TEST'), None)
+            if test_delivery is None:
+                tested = sample_write(api, tenant, f'{key}-notification-test',
+                                      f'notifications/channels/{notification_code}/test?{tenant_query}')
+                data['notificationTest'] = {
+                    'success': tested['success'], 'httpStatus': tested.get('httpStatus'),
+                    'receivedLocally': 'TEST' in received,
+                }
+                save()
+                logs = get(api, 'notifications/delivery-logs', tenant)
+            demonstration = next((row for row in logs if row.get('channelCode') == notification_code
+                                  and row.get('eventType') == 'TEST'), None)
+            if demonstration is None:
+                raise INIT.Stop('试发通知没有可回读的投递记录')
+            data['notification'] = {
+                'id': demonstration['id'], 'status': demonstration.get('deliveryStatus'),
+            }
+            data['terminalNotificationCount'] = sum(
+                row.get('channelCode') == notification_code and row.get('eventType') == 'JOB_FAILED'
+                for row in logs
+            )
+            save()
     print(json.dumps(data, ensure_ascii=False, indent=2))
 
 
@@ -603,6 +610,8 @@ def main():
     parser.add_argument('--timezone', default=env_or_default(
         ('BATCH_TIMEZONE_DEFAULT_ZONE', 'TZ'), defaults['timezone']))
     parser.add_argument('--allow-local-bypass', action='store_true')
+    parser.add_argument('--password-stdin', action='store_true',
+                        help='从标准输入读取管理员密码（非交互认证模式）')
     parser.add_argument('--state-dir', type=Path,
                         default=Path(env_or_default(('DEMO_STATE_DIR',), str(ROOT / defaults['stateDir']))))
     parser.add_argument('--timeout', type=int,
@@ -623,7 +632,12 @@ def main():
         parser.error('--apply 仅用于 clean')
     try:
         api = INIT.Api(INIT.local_origin(args.base_url))
-        password = None if args.allow_local_bypass else getpass.getpass('本机 Console 管理员密码：')
+        if args.allow_local_bypass:
+            password = None
+        elif args.password_stdin:
+            password = sys.stdin.readline().rstrip('\r\n')
+        else:
+            password = getpass.getpass('本机 Console 管理员密码：')
         api.login(args.operator, password, args.allow_local_bypass)
         state = args.state_dir.expanduser().resolve() / args.tenant
         state.mkdir(mode=0o700, parents=True, exist_ok=True)

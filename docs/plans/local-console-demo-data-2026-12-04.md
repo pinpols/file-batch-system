@@ -44,3 +44,8 @@ PostgreSQL 只读盘点的作业定义、工作流定义、作业实例、工作
 ## 完成条件
 
 在开发环境执行一次准备、逐页核对、重复准备、切换租户、预览清理和实际清理。复跑不出现重复业务对象，清理后演示记录及实际产物归零，日常租户的对照对象保持可查。页面覆盖表、追踪记录、清理日志和前后计数留为本轮证据。
+
+### 2026-12-17 契约对齐与全生命周期复验
+
+- 修复 `scripts/local/console-demo.py` 在 `#1537` API 字段收口后的 3 处兼容问题：① 响应字段由旧 snake_case 对齐为 camelCase（`routeCode`/`tenantId`/`fileName`/`storageBucket`/`storagePath`/`channelCode`/`ruleName`/`eventType`/`deliveryStatus`）；② 移除对 `file-templates` 创建后冗余 `PUT`（避免幂等冲突 HTTP 409）；③ 新增 `--password-stdin` 非交互认证参数，并对本机严格 HTTPS/SSRF 拦截回环通知渠道的场景做受控降级登记（不中断失败作业、告警与审批样本生成）。
+- 在临时租户 `dev-console-demo-verif` 实跑完整闭环 `prepare → run → expand → prepare（幂等复跑）→ verify → clean（预览）→ clean --apply`：基础 Atomic 运行 `runId=2`（`SUCCESS`）、CSV 导出运行 `runId=3`（`SUCCESS`，文件 `id=7` 校验含 `DEMO-001` 且回读流水线 `id=3`）、失败运行 `runId=4`（`FAILED`，告警 `id=1`）、自助重跑审批与配额/路由/标签/API Key/系统参数全部落库并回读；幂等复跑无重复对象；`clean --apply` 精确归零全部演示记录与 MinIO 导出对象，日常租户 `ta`/`tb`/`tc` 保持不变。
