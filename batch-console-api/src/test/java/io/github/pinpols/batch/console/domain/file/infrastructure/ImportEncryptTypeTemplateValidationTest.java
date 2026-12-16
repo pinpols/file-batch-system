@@ -57,7 +57,7 @@ class ImportEncryptTypeTemplateValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"PGP", "CUSTOM", "pgp"})
+    @ValueSource(strings = {"CUSTOM", "custom"})
     @DisplayName("创建启用的导入模板时拒绝运行时不支持的加密类型")
     void shouldRejectUnsupportedEncryptType_whenCreatingEnabledImportTemplate(String encryptType) {
         FileTemplateCreateRequest request = createRequest("IMPORT", true, encryptType);
@@ -66,8 +66,8 @@ class ImportEncryptTypeTemplateValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"NONE", "AES"})
-    @DisplayName("创建启用的导入模板时允许 NONE 与 AES，且不查询流水线")
+    @ValueSource(strings = {"NONE", "AES", "PGP", "pgp"})
+    @DisplayName("创建启用的导入模板时允许 NONE、AES 与 PGP，且不查询流水线")
     void shouldAllowImplicitlySupportedEncryptType(String encryptType) {
         service.create(createRequest("IMPORT", true, encryptType));
         verify(mapper).upsertFileTemplateConfig(any());
@@ -92,8 +92,8 @@ class ImportEncryptTypeTemplateValidationTest {
     @Test
     @DisplayName("已配置显式预处理流水线的导入模板允许更新")
     void shouldAllowUpdate_whenExplicitPipelineExists() {
-        when(mapper.selectByIdForUpdate("t1", 1L)).thenReturn(existing(true, "PGP"));
-        when(mapper.selectById("t1", 1L)).thenReturn(existing(true, "PGP"));
+        when(mapper.selectByIdForUpdate("t1", 1L)).thenReturn(existing(true, "CUSTOM"));
+        when(mapper.selectById("t1", 1L)).thenReturn(existing(true, "CUSTOM"));
         when(mapper.hasPreprocessPipeline("t1", "test", 1)).thenReturn(true);
         FileTemplateUpdateRequest request = new FileTemplateUpdateRequest();
         request.setTenantId("t1");
@@ -103,20 +103,20 @@ class ImportEncryptTypeTemplateValidationTest {
     }
 
     @Test
-    @DisplayName("没有显式流水线时更新为 PGP 被拒绝")
-    void shouldRejectUpdate_whenSwitchingToPgpWithoutPipeline() {
+    @DisplayName("没有显式流水线时更新为 CUSTOM 被拒绝")
+    void shouldRejectUpdate_whenSwitchingToCustomWithoutPipeline() {
         when(mapper.selectByIdForUpdate("t1", 1L)).thenReturn(existing(true, "NONE"));
         FileTemplateUpdateRequest request = new FileTemplateUpdateRequest();
         request.setTenantId("t1");
-        request.setEncryptType("PGP");
+        request.setEncryptType("CUSTOM");
         assertThatThrownBy(() -> service.update(1L, request)).isInstanceOf(BizException.class);
         verify(mapper, never()).upsertFileTemplateConfig(any());
     }
 
     @Test
-    @DisplayName("启用没有显式流水线的 PGP 导入模板被拒绝")
-    void shouldRejectEnable_whenPgpWithoutPipeline() {
-        when(mapper.selectById("t1", 1L)).thenReturn(existing(false, "PGP"));
+    @DisplayName("启用没有显式流水线的 CUSTOM 导入模板被拒绝")
+    void shouldRejectEnable_whenCustomWithoutPipeline() {
+        when(mapper.selectById("t1", 1L)).thenReturn(existing(false, "CUSTOM"));
         assertThatThrownBy(() -> service.toggle(1L, "t1", true)).isInstanceOf(BizException.class);
         verify(mapper, never()).toggleEnabledIfUnchanged(any());
     }
