@@ -64,4 +64,30 @@ class ConsoleAiMetricsTest {
                         .summary())
                 .isNull();
     }
+
+    @Test
+    @DisplayName("按模式分别记录低基数 mode 标签（plain/tools_attached/tools_invoked），且保持旧指标无标签")
+    void shouldRecordModeTaggedBudgetCalibrationWithoutPollutingLegacyMetrics() {
+        metrics.recordBudgetCalibration(new ConsoleAiTurnBudgetTelemetry.Calibration(
+                11231, 925, 120.0d, 1.01d, ConsoleAiTurnBudgetTelemetry.BudgetMode.TOOLS_INVOKED));
+
+        DistributionSummary legacyRatio =
+                meterRegistry.find(ConsoleAiMetrics.BUDGET_PROMPT_RATIO_METRIC).summary();
+        DistributionSummary modeRatio = meterRegistry
+                .find(ConsoleAiMetrics.BUDGET_PROMPT_RATIO_BY_MODE_METRIC)
+                .tag("mode", "tools_invoked")
+                .summary();
+        DistributionSummary modeDev = meterRegistry
+                .find(ConsoleAiMetrics.BUDGET_PROMPT_DEVIATION_BY_MODE_METRIC)
+                .tag("mode", "tools_invoked")
+                .summary();
+
+        assertThat(legacyRatio).isNotNull();
+        assertThat(legacyRatio.getId().getTags()).isEmpty();
+        assertThat(modeRatio).isNotNull();
+        assertThat(modeRatio.count()).isEqualTo(1);
+        assertThat(modeRatio.totalAmount()).isEqualTo(1.01d);
+        assertThat(modeDev).isNotNull();
+        assertThat(modeDev.totalAmount()).isEqualTo(120.0d);
+    }
 }
