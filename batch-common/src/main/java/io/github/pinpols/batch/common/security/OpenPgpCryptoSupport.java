@@ -87,7 +87,7 @@ public final class OpenPgpCryptoSupport {
 
     /** 使用 OpenPGP 私钥（ASCII Armor）及可选口令解密字节数组（自动识别二进制或 ASCII Armor）。 */
     public static byte[] decrypt(byte[] ciphertext, String armoredPrivateKey, char[] passphrase) {
-        if (ciphertext == null || ciphertext.length == 0) {
+        if (EmptyValues.isEmpty(ciphertext)) {
             throw new IllegalArgumentException("ciphertext must not be empty");
         }
         if (!EmptyValues.hasText(armoredPrivateKey)) {
