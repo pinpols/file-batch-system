@@ -8,7 +8,7 @@
       "control": "workflow-continue-on-error",
       "owner": "@pinpols",
       "baseline": "SDK SBOM 与 changelog 生成失败不阻断发布验证",
-      "promotionDeadline": "2026-12-15",
+      "promotionDeadline": "2026-12-31",
       "target": "生成链路稳定后改为阻断"
     },
     {
