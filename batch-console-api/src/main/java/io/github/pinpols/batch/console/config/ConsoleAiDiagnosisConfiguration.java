@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -118,28 +119,28 @@ public class ConsoleAiDiagnosisConfiguration {
             ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
             ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider,
             ObjectProvider<Clock> clockProvider) {
-        return diagnosisFactCollector(
-                queryServiceProvider, clusterDiagnosticServiceProvider, null, null, null, null, clockProvider);
+        return new DefaultDiagnosisFactCollector(
+                queryServiceProvider,
+                clusterDiagnosticServiceProvider,
+                null,
+                null,
+                null,
+                null,
+                clockProvider.getIfAvailable(Clock::systemUTC));
     }
 
     @Bean
     @ConditionalOnMissingBean(DiagnosisFactCollector.class)
-    public DiagnosisFactCollector diagnosisFactCollector(
-            ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
-            ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider,
-            ObjectProvider<ConsoleConfigApplicationService> configServiceProvider,
-            ObjectProvider<ConfigReleaseApplyService> configApplyServiceProvider,
-            ObjectProvider<DailyProgressQueryService> dailyProgressServiceProvider,
-            ObjectProvider<ConsoleOpsSummaryPort> opsSummaryPortProvider,
-            ObjectProvider<Clock> clockProvider) {
+    public DiagnosisFactCollector diagnosisFactCollector(ApplicationContext applicationContext) {
+        Clock clock = applicationContext.getBeanProvider(Clock.class).getIfAvailable(Clock::systemUTC);
         return new DefaultDiagnosisFactCollector(
-                queryServiceProvider,
-                clusterDiagnosticServiceProvider,
-                configServiceProvider,
-                configApplyServiceProvider,
-                dailyProgressServiceProvider,
-                opsSummaryPortProvider,
-                clockProvider.getIfAvailable(Clock::systemUTC));
+                applicationContext.getBeanProvider(ConsoleQueryApplicationService.class),
+                applicationContext.getBeanProvider(ConsoleClusterDiagnosticService.class),
+                applicationContext.getBeanProvider(ConsoleConfigApplicationService.class),
+                applicationContext.getBeanProvider(ConfigReleaseApplyService.class),
+                applicationContext.getBeanProvider(DailyProgressQueryService.class),
+                applicationContext.getBeanProvider(ConsoleOpsSummaryPort.class),
+                clock);
     }
 
     DiagnosisOutboundGate diagnosisOutboundGate(
