@@ -7,6 +7,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
+
 @DisplayName("Console AI 轮次预算估算")
 class ConsoleAiTurnBudgetTelemetryTest {
 
@@ -71,5 +73,45 @@ class ConsoleAiTurnBudgetTelemetryTest {
         assertThat(japaneseTokens).isEqualTo(4);
         assertThat(latinTokens).isEqualTo(1);
         assertThat(punctuationTokens).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("注册工具未触发调用时计入 Schema 开销并归类为 TOOLS_ATTACHED")
+    void shouldIncludeToolSchemaTokens_whenToolsAttachedWithoutInvocation() {
+        String schema = ConsoleAiTools.declaredToolSchemaDescriptor();
+        assertThat(schema).contains("getClusterDiagnostics").contains("getJobInstance");
+
+        ConsoleAiTurnBudgetTelemetry.Estimate plain = telemetry.estimate("系统提示", "查询状态", List.of());
+        ConsoleAiTurnBudgetTelemetry.Estimate withTools = telemetry.estimate(
+                "系统提示",
+                "查询状态",
+                List.of(),
+                new ConsoleAiTurnBudgetTelemetry.ToolUsageContext(true, schema, 0, List.of()));
+
+        assertThat(withTools.mode()).isEqualTo(ConsoleAiTurnBudgetTelemetry.BudgetMode.TOOLS_ATTACHED);
+        assertThat(withTools.toolSchemaTokens()).isGreaterThan(300);
+        assertThat(withTools.estimatedPromptTokens())
+                .isEqualTo(plain.estimatedPromptTokens() + withTools.toolSchemaTokens());
+    }
+
+    @Test
+    @DisplayName("触发 1 次工具调用回环时累计重放基础提示与工具输出，使 2026-12-16 实测载荷比值落在 0.7..1.3")
+    void shouldCalibrateToolInvokedTurnIntoTargetRatioBand() {
+        String schema = ConsoleAiTools.declaredToolSchemaDescriptor();
+        // 复现 2026-12-16 DeepSeek 实测：单轮纯文本约 4498 tokens，附带工具并触发 1 次 getClusterDiagnostics 后实际 prompt=11231
+        String simulatedPromptPayload = "中".repeat(4498);
+        String simulatedToolResult = "clusterHealthy=false onlineWorkers=0 offlineWorkers=4 pendingEvents=0 ".repeat(8);
+
+        ConsoleAiTurnBudgetTelemetry.Estimate estimate = telemetry.estimate(
+                "",
+                simulatedPromptPayload,
+                List.of(),
+                new ConsoleAiTurnBudgetTelemetry.ToolUsageContext(true, schema, 1, List.of(simulatedToolResult)));
+        ConsoleAiTurnBudgetTelemetry.Calibration calibration = telemetry.compare(estimate, 11231, 925);
+
+        assertThat(estimate.mode()).isEqualTo(ConsoleAiTurnBudgetTelemetry.BudgetMode.TOOLS_INVOKED);
+        assertThat(calibration.mode()).isEqualTo(ConsoleAiTurnBudgetTelemetry.BudgetMode.TOOLS_INVOKED);
+        assertThat(calibration.measured()).isTrue();
+        assertThat(calibration.promptTokenRatio()).isBetween(0.7d, 1.3d);
     }
 }

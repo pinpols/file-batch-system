@@ -497,6 +497,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                 .diagnosis(prepared.diagnosis())
                 .promptPayload(prepared.promptPayload())
                 .systemPrompt(prepared.systemPrompt())
+                .tools(prepared.tools())
                 .build();
         return completeApprovedChat(execution);
     }
@@ -1014,8 +1015,16 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         }
         aiMetrics.recordTokens(promptTokens, completionTokens);
         // promptPayload 已包含历史、页面上下文和知识片段；历史入参留空避免重复估算。
-        ConsoleAiTurnBudgetTelemetry.Estimate budgetEstimate =
-                turnBudgetTelemetry.estimate(execution.systemPrompt(), execution.promptPayload(), List.of());
+        // 注册了只读工具时额外纳入工具 Schema 与实际工具回环次数/返回摘要，避免多轮工具调用导致 ratio 虚高。
+        ConsoleAiTurnBudgetTelemetry.ToolUsageContext toolUsageContext = execution.tools() == null
+                ? ConsoleAiTurnBudgetTelemetry.ToolUsageContext.none()
+                : new ConsoleAiTurnBudgetTelemetry.ToolUsageContext(
+                        true,
+                        ConsoleAiTools.declaredToolSchemaDescriptor(),
+                        execution.tools().invokedToolCount(),
+                        execution.tools().recordedToolOutputs());
+        ConsoleAiTurnBudgetTelemetry.Estimate budgetEstimate = turnBudgetTelemetry.estimate(
+                execution.systemPrompt(), execution.promptPayload(), List.of(), toolUsageContext);
         aiMetrics.recordBudgetCalibration(turnBudgetTelemetry.compare(budgetEstimate, promptTokens, completionTokens));
         aiMetrics.recordDecision(ConsoleAiMetrics.DECISION_APPROVED);
 
@@ -1326,7 +1335,8 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             ConsoleAiConversationService.StartedTurn persistedTurn,
             AiDiagnosisSummaryResponse diagnosis,
             String promptPayload,
-            String systemPrompt) {
+            String systemPrompt,
+            ConsoleAiTools tools) {
 
         @Override
         public String toString() {

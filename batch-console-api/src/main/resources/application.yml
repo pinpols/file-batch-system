@@ -268,6 +268,8 @@ batch:
           openai:
             input-usd-per-million-tokens: ${BATCH_CONSOLE_AI_COST_OPENAI_INPUT_USD_PER_MILLION_TOKENS:0}
             output-usd-per-million-tokens: ${BATCH_CONSOLE_AI_COST_OPENAI_OUTPUT_USD_PER_MILLION_TOKENS:0}
+          # 自定义 openai-compatible.provider-name（如 deepseek / qwen）会自动回落复用此处费率；
+          # 费率均为 0 时审计标记 cost_status=UNPRICED 且不写入 console_ai_monthly_usage 结算
           openai-compatible:
             input-usd-per-million-tokens: ${BATCH_CONSOLE_AI_COST_OPENAI_COMPATIBLE_INPUT_USD_PER_MILLION_TOKENS:0}
             output-usd-per-million-tokens: ${BATCH_CONSOLE_AI_COST_OPENAI_COMPATIBLE_OUTPUT_USD_PER_MILLION_TOKENS:0}

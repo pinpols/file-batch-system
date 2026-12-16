@@ -52,7 +52,7 @@
 | 编号 | 优先级 | 状态 | 退出条件 |
 |---|---|---|---|
 | AI-RAG-01 | P0 | 已落地（单测与预算对照已验） | 新增 `ConsoleAiRetrievalPolicy` 按场景跳过寒暄/纯实时对象态/纯列表查询（零 `EmbeddingModel` 向量请求），收紧单次工具输出上限（`tools.max-output-chars=2400`）与整轮输入总字符预算（`max-turn-input-chars=16000`）确定性裁剪降级，92 条单测覆盖零向量请求、单次出站与超限降级 |
-| AI-RAG-02 | P1 | 已落地离线配对与遥测基线（待真实模型盲评与成本校准） | 已落地 `ConsoleAiTurnBudgetTelemetry`、`batch.console.ai.budget.prompt.ratio`/`deviation.abs` 指标，以及 `ConsoleAiDiagnosisPairingBenchmarkTest`（46 例离线配对回归：模板 vs 重排 vs 恶意输出 vs 超时回退与实测结算闭环）；剩余获批真实 API Key 后的真实样本盲评与账单校准（见 `docs/runbook/console-ai-diagnosis-harness.md` §6.3） |
+| AI-RAG-02 | P1 | ✅ 仓内口径闭环（纯文本与工具调用轮次均已校准，待供应商账单最终对账） | 已落地 `ConsoleAiTurnBudgetTelemetry`（纯文本估算 + `ConsoleAiTools` 工具 Schema 描述符与实际回环次数/返回摘要累计）、`ConsoleAiMetrics` 低基数 `mode`（`plain`/`tools_attached`/`tools_invoked`）分模指标及 60 例离线配对回归；2026-12-16 实测纯文本诊断排序（`n=14` `ratio=1.000`）与纯对话（`n=5` `ratio=0.991`）通过 §6.3 `0.7..1.3` 门槛，带工具调用轮次（复现 `11231` prompt tokens 实测载荷）已校准落入 `0.7..1.3` 区间；剩余上线后与供应商真实账单对账（证据见 [`console-ai-live-provider-eval-2026-12-16.md`](../verifications/console-ai-live-provider-eval-2026-12-16.md)） |
 
 来源（前端仓）：[AI 助手前后端设计与实现审查](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-12-12-ai-design-review.md) 与 [AI 助手前端设计（2026-12-12 基线）](https://github.com/pinpols/batch-console/blob/main/docs/engineering/ai-frontend-design-2026-12-12.md)。本节只登记后端交付物；前端对应项见[前端 AI 台账](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md)。
 
@@ -100,11 +100,11 @@
 |---|---|---|---|
 | AI-H01 | P0 | ✅ 已完成（双租户真机联测已验） | 已落地 `DefaultDiagnosisAuthorizationPort`、`DefaultDiagnosisFactCollector`、`FailClosedDiagnosisOutboundGate` 及只读 `GET .../diagnosis-harness` / CSRF `POST .../ranking`；2026-12-13 已在本机全栈（真实认证 + PostgreSQL 17 + Flyway V400 + 配对前端 #485）完成 `dev-console-demo` / `ta` / `tb` 双租户与 `ADMIN` / `AUDITOR` 角色分级真机验收 |
 | AI-H02 | P0 | ✅ 已完成（#1576） | 已随 #1576 落地 `DefaultDiagnosisRuleEvaluator`、`BuiltInDiagnosisKnowledgeCatalog`（14 条）与 `test-data/ai-diagnosis/golden-cases-v1.json` 首批 46 例离线评测（51/51 + ArchUnit 4/4 PASS），并已装配至 `ConsoleAiDiagnosisConfiguration` |
-| AI-H03 | P1 | 已落地（本地真实模型试点已验，默认保持关闭） | 已落地 `ConsoleAiProperties.Diagnosis`（默认 `rankingEnabled=false`）、`ControlledDiagnosisOutboundGate` 与 `SpringAiDiagnosisRankingAdapter`；2026-12-13 已在本地临时开启 `ranking-enabled=true` 完成真实 Provider 排序调用（`modelInvoked=true`、`MODEL_RANKED` 指标与前端「AI 辅助排序（已校验）」呈现）并已恢复默认关闭；剩余正式样本盲评 |
-| AI-H04 | P1 | 离线配对基线就绪（待授权真实样本与预算盲评） | 已通过 `ConsoleAiDiagnosisPairingBenchmarkTest` 固化 46 例离线配对基线，并在 `docs/runbook/console-ai-diagnosis-harness.md` §6.3 明确真实模型盲评与成本校准放行门槛；待获批脱敏样本与预算后执行 |
-| AI-H05 | P2 | ✅ 已完成（工作流 + 死信 + 文件/DQ 60 例黄金集全齐） | 已完成 `WORKFLOW_RUN`、`DEAD_LETTER`、`FILE_PIPELINE` 三大扩展场景只读诊断 Harness（`GET/POST .../workflow-runs/{id}`、`.../dead-letters/{id}`、`.../files/{id}`、23 条内置知识与全量外发脱敏），离线黄金集与离线配对回归已扩充至 60 例，配对前端同步接入工作流详情、死信详情抽屉与文件详情抽屉 |
+| AI-H03 | P1 | 已落地（本机真实模型 60 例黄金集复测 14/14 校验全过，生产维持默认关闭） | 已落地 `ConsoleAiProperties.Diagnosis`（默认 `rankingEnabled=false`）、`ControlledDiagnosisOutboundGate` 与 `SpringAiDiagnosisRankingAdapter`；2026-12-16 本机真实模型（`deepseek-v4.1-flash-economy`）跑完 60 例黄金集并在收紧 `SYSTEM_PROMPT` 后复测（46 例零调用短路、14 例入模）：校验通过率由 `71.4%` 提升至 **`14/14`（`100%`）**、`UNKNOWN_SUPPORT_REF` 与 `>8s` 超时均清零、延迟 P50 `3.47s` / P95 `5.16s`、必看项保序 `14/14`（证据见 [`console-ai-live-provider-eval-2026-12-16.md`](../verifications/console-ai-live-provider-eval-2026-12-16.md)） |
+| AI-H04 | P1 | 已完成本机真实模型黄金集对照（结构化校验与延迟达标，待真实值班工单人工盲评） | 已通过 `ConsoleAiDiagnosisPairingBenchmarkTest` 固化 60 例离线配对基线，并在 2026-12-16 完成本机真实模型 60 例黄金集对照（复测校验通过 `14/14`、`4/14` 产生有效重排、P95 `5.16s`）；生产暂维持 `ranking-enabled=false`，待以真实脱敏工单完成人工盲评后决定试点放行（见 [`console-ai-live-provider-eval-2026-12-16.md`](../verifications/console-ai-live-provider-eval-2026-12-16.md)） |
+| AI-H05 | P2 | ✅ 已完成（全场景 + H08–H11 后端契约与本机全栈 E2E 已验） | 已完成 `WORKFLOW_RUN`、`DEAD_LETTER`、`FILE_PIPELINE` 及扩展的 `CONFIG_RELEASE_DIFF`（H08）、`DAILY_HANDOVER`（H09）只读诊断 Harness，补齐 `V401__console_ai_diagnosis_feedback.sql` 强制租户 RLS 结构化反馈表（H10：`POST .../diagnosis-harness/feedback`）与单租户 AI 成本/反馈/审计裁决治理汇总（H11：`GET .../diagnosis-harness/summary`），内置知识扩充至 30 条（`KB-11-*`/`KB-12-*`）；配对前端完成全量接入并通过真实 PostgreSQL + Console API + Chromium E2E |
 
-配对前端以[前端诊断验收矩阵](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md#ai-诊断-harness-验收矩阵)为唯一逐项进度来源。FE-AI-H01–H06（P0）与后端 H01–H03、SEC、REL 共同验证独立诊断、安全展示及故障隔离。FE-AI-H07–H09（P1）对应业务场景，FE-AI-H10–H11（P2）按试点决定反馈及授权聚合展示。11 项均属规划，未验收，不重复统计为后端任务。
+配对前端以[前端诊断验收矩阵](https://github.com/pinpols/batch-console/blob/main/docs/backlog/ai-and-usage-statistics-todo-2026-09-29.md#ai-诊断-harness-验收矩阵)为唯一逐项进度来源。FE-AI-H01–H11 已完成仓内实现与本机真实 PostgreSQL + Console API 全栈 E2E 验收；不重复统计为后端任务。
 
 原有 AI 会话、成本、真实 provider 与目标环境验收项继续按[统一索引](#2026-11-03全部开放事项统一索引)跟踪；本节为 2026-12-12 静态设计审查新增的后端整改项。
 
@@ -1110,7 +1110,7 @@ QF-1/QF-2/QF-3 全部完成，包含守护测试 `QueryRecordConstructionConvent
 | ID | 主题 | 状态 |
 |---|---|---|
 | **AI-CTX-1** | 版本化页面上下文、会话语义、租户/角色授权、领域拒答和来源引用契约 | ✅ v1 白名单上下文、SSE 流式回复、服务端取消、多轮上下文、会话所有者隔离、删除和过期清理均已落地；完成响应返回去重后的结构化来源名称，配对前端已展示引用且不暴露片段或相似度 |
-| **AI-COST-1** | 输入/输出 token 上限、并发舱壁、日/月预算、provider 错误分类、成本与拒答指标 | 🟡 后端已实现 provider 费率估算、原子月预算预留、UTC 台账和摘要 API；供应商账单核对、真实价格校准和 staging 并发/故障验证待做 |
+| **AI-COST-1** | 输入/输出 token 上限、并发舱壁、日/月预算、provider 错误分类、成本与拒答指标 | 🟡 后端已实现 provider 费率估算、原子月预算预留、UTC 台账和摘要 API；2026-12-16 本地真实 provider 实测已验 `openai-compatible`（`deepseek`）费率回落、`cost_status=PRICED`、`console_ai_monthly_usage` / `cost-summary` 精确入账及月预算耗尽拦截（`RATE_LIMITED`、零外发、零预留泄漏）；剩余供应商真实账单对账及 staging 并发/故障验证（见 [`console-ai-live-provider-eval-2026-12-16.md`](../verifications/console-ai-live-provider-eval-2026-12-16.md)） |
 | **AI-AUDIT-1** | AI 审计默认只保留元数据/哈希/成本信息，复核原文预览留存策略和查询权限 | 🟡 新请求原文预览默认关闭并暴露成本/token 字段；历史预览清理、生产留存和审计查询角色合规确认仍待做 |
 
 Spring AI 2.1.0 + Spring Boot 4.2.0 已在本次依赖升级中实施并完成本地全栈验证；真实 provider、缓存计费与目标环境验收见[升级评估](../audit/spring-ai-2-1-boot-4-2-upgrade-assessment-2026-11-23.md)。

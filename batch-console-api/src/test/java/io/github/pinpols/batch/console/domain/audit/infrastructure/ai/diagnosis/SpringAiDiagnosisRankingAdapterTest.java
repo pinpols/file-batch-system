@@ -83,6 +83,16 @@ class SpringAiDiagnosisRankingAdapterTest {
     }
 
     @Test
+    @DisplayName("系统提示词显式约束 evidenceRefs 仅限 facts[].id / findings[].id 且禁止写入知识或检查项 ID")
+    void shouldConstrainEvidenceRefsToSnapshotFactAndFindingIdsInSystemPrompt() {
+        assertThat(SpringAiDiagnosisRankingAdapter.SYSTEM_PROMPT)
+                .contains("facts[].id")
+                .contains("findings[].id")
+                .contains("requiredRefs")
+                .contains("NEVER put matchedKnowledgeRefs");
+    }
+
+    @Test
     @DisplayName("模型返回非法 JSON 或空排序列表时安全返回 empty 且不抛异常")
     void shouldReturnEmptyWhenModelReturnsInvalidJsonOrEmptyList() {
         ChatClient invalidJsonClient = mockClientReturning("not a json payload");

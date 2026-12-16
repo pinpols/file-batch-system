@@ -28,6 +28,8 @@ public class ConsoleAiMetrics {
     static final String REQUESTS_METRIC = "batch.console.ai.requests.total";
     static final String BUDGET_PROMPT_DEVIATION_METRIC = "batch.console.ai.budget.prompt.deviation.abs";
     static final String BUDGET_PROMPT_RATIO_METRIC = "batch.console.ai.budget.prompt.ratio";
+    static final String BUDGET_PROMPT_DEVIATION_BY_MODE_METRIC = "batch.console.ai.budget.prompt.deviation.abs.by_mode";
+    static final String BUDGET_PROMPT_RATIO_BY_MODE_METRIC = "batch.console.ai.budget.prompt.ratio.by_mode";
 
     /** 门禁放行 + 模型成功应答。 */
     public static final String DECISION_APPROVED = "approved";
@@ -67,13 +69,20 @@ public class ConsoleAiMetrics {
         if (calibration == null || !calibration.measured()) {
             return;
         }
+        String modeTag = calibration.mode().tagValue();
         double deviation = Math.abs(calibration.promptTokenDeviation());
         if (Double.isFinite(deviation)) {
             meterRegistry.summary(BUDGET_PROMPT_DEVIATION_METRIC).record(deviation);
+            meterRegistry
+                    .summary(BUDGET_PROMPT_DEVIATION_BY_MODE_METRIC, "mode", modeTag)
+                    .record(deviation);
         }
         double ratio = calibration.promptTokenRatio();
         if (Double.isFinite(ratio)) {
             meterRegistry.summary(BUDGET_PROMPT_RATIO_METRIC).record(ratio);
+            meterRegistry
+                    .summary(BUDGET_PROMPT_RATIO_BY_MODE_METRIC, "mode", modeTag)
+                    .record(ratio);
         }
     }
 

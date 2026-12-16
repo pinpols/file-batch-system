@@ -1,8 +1,15 @@
 package io.github.pinpols.batch.console.application.audit;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -69,6 +76,12 @@ public class ConsoleAiTools {
     private static final int DEFAULT_MAX_OUTPUT_CHARS = 2400;
     private static final String ADMIN_DIAGNOSTIC_DENIED_MESSAGE = "无权访问集群或实例深度诊断工具：仅管理员（ROLE_ADMIN）可调用该能力。";
 
+    /**
+     * 按类内所有 {@link Tool} 与 {@link ToolParam} 声明自动生成的 JSON Schema 近似文本，
+     * 供预算遥测统一估算注册工具定义带来的基础 prompt Token 开销，随工具增减自动同步。
+     */
+    private static final String DECLARED_TOOL_SCHEMA_DESCRIPTOR = buildDeclaredToolSchemaDescriptor();
+
     private final String tenantId;
     private final ConsoleQueryApplicationService queryService;
     private final ConsoleClusterDiagnosticService diagnosticService;
@@ -76,6 +89,8 @@ public class ConsoleAiTools {
     private final int maxRows;
     private final boolean adminAuthorized;
     private final AtomicInteger maxOutputChars;
+    private final AtomicInteger invokedToolCount = new AtomicInteger();
+    private final Queue<String> recordedToolOutputs = new ConcurrentLinkedQueue<>();
     private final AtomicReference<Consumer<ConsoleAiApplicationService.StreamStatus>> statusListener =
             new AtomicReference<>();
 
@@ -151,8 +166,64 @@ public class ConsoleAiTools {
         this.maxOutputChars.set(Math.max(maxOutputChars, 1));
     }
 
+    /** 返回全部已声明只读工具的 JSON Schema 描述近似文本（供 Token 预算遥测使用）。 */
+    public static String declaredToolSchemaDescriptor() {
+        return DECLARED_TOOL_SCHEMA_DESCRIPTOR;
+    }
+
+    /** 本次请求期间模型实际触发的只读工具次数。 */
+    public int invokedToolCount() {
+        return invokedToolCount.get();
+    }
+
+    /** 本次请求期间返回给模型的脱敏/截断后工具结果快照（仅用于估算回环输入 Token，不落日志）。 */
+    public List<String> recordedToolOutputs() {
+        return List.copyOf(recordedToolOutputs);
+    }
+
     private String boundOutput(String output) {
-        return ConsoleAiRetrievalPolicy.boundToolSummary(output, maxOutputChars.get());
+        String bounded = ConsoleAiRetrievalPolicy.boundToolSummary(output, maxOutputChars.get());
+        invokedToolCount.incrementAndGet();
+        if (bounded != null) {
+            recordedToolOutputs.add(bounded);
+        }
+        return bounded;
+    }
+
+    private static String buildDeclaredToolSchemaDescriptor() {
+        List<Method> toolMethods = new ArrayList<>();
+        for (Method method : ConsoleAiTools.class.getDeclaredMethods()) {
+            if (method.isAnnotationPresent(Tool.class)) {
+                toolMethods.add(method);
+            }
+        }
+        toolMethods.sort(Comparator.comparing(Method::getName));
+        StringBuilder schema = new StringBuilder();
+        for (Method method : toolMethods) {
+            Tool tool = method.getAnnotation(Tool.class);
+            schema.append("{\"type\":\"function\",\"function\":{\"name\":\"")
+                    .append(method.getName())
+                    .append("\",\"description\":\"")
+                    .append(tool.description())
+                    .append("\",\"parameters\":{\"type\":\"object\",\"properties\":{");
+            Parameter[] params = method.getParameters();
+            for (int i = 0; i < params.length; i++) {
+                Parameter param = params[i];
+                ToolParam toolParam = param.getAnnotation(ToolParam.class);
+                if (i > 0) {
+                    schema.append(',');
+                }
+                schema.append('"')
+                        .append(param.getName())
+                        .append("\":{\"type\":\"")
+                        .append(param.getType().getSimpleName().toLowerCase(Locale.ROOT))
+                        .append("\",\"description\":\"")
+                        .append(toolParam == null ? "" : toolParam.description())
+                        .append("\"}");
+            }
+            schema.append("}}}}\n");
+        }
+        return schema.toString();
     }
 
     /** 绑定流式阶段监听器，工具被模型触发时实时上报查询阶段供前端可视化展示。 */

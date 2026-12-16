@@ -172,8 +172,9 @@ sum(rate(batch_console_ai_budget_prompt_deviation_abs_sum[1h]))
 clamp_min(sum(rate(batch_console_ai_budget_prompt_deviation_abs_count[1h])), 1e-9)
 ```
 
-字符估算不覆盖工具定义、图片和 provider 内部分词差异，指标只用于校准 `max-turn-input-chars` 与知识片段预算，
-不能替代 `console_ai_monthly_usage` 或供应商账单。
+字符估算不覆盖工具定义（`ConsoleAiTools` schema）、工具调用触发的多轮回环累计 `promptTokens`、图片和 provider 内部分词差异，指标只用于校准单轮文本的 `max-turn-input-chars` 与知识片段预算，不能替代 `console_ai_monthly_usage` 或供应商账单。
+
+> **口径提示（2026-12-16 实测）**：无工具调用的单轮文本对话与诊断排序中，`batch.console.ai.budget.prompt.ratio` 实测均值约 `0.99..1.02`（落在 `0.7..1.3` 内）；而触发 `ConsoleAiTools`（如 `getClusterDiagnostics`）的流式聊天因附带工具 schema 及多轮工具回环，实测 `ratio` 可放大至约 `2.5x`。评估字符预算系数时应区分「无工具单轮」与「带工具多轮」口径；月度成本封顶仍须以 `batch.console.ai.cost.provider-rates.*`（自定义 `openai-compatible.provider-name` 如 `deepseek` 自动复用 `openai-compatible` 费率）与 `monthly-budget-usd` 实测结算为准。
 
 ---
 
