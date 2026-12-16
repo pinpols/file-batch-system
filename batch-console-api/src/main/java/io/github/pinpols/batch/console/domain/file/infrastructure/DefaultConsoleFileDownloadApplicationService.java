@@ -30,8 +30,6 @@ import io.github.pinpols.batch.console.shared.approval.OrchestratorApprovalClien
 import io.github.pinpols.batch.console.shared.approval.OrchestratorApprovalClient.ApprovalTargetBinding;
 import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
 
-import software.amazon.awssdk.services.s3.model.S3Exception;
-
 /**
  * 文件下载端点：console 侧代理对象存储下载，承担审批门控 + 按需解密，对应 {@code DefaultConsoleFileGovernanceService}
  * 里加密文件"不直接 presign S3，走 console 代理 URL"的安全路径。
@@ -112,14 +110,10 @@ public class DefaultConsoleFileDownloadApplicationService implements ConsoleFile
                     batchSecurityProperties.isBypassMode() ? inputStream : cryptoService.decryptIfNeeded(inputStream);
             return new FileDownloadArtifact(payload, fileName == null ? objectName : fileName, contentType, true);
         } catch (ObjectNotFoundException exception) {
-            // 存储中对象不存在(NoSuchKey,常见于 ingress 导入文件处理后已被消费)→ 404 优雅提示,
-            // 不是 500 系统错误(操作员点下载得到的应是"内容已失效"而非崩溃)。
+            // 存储中对象或桶不存在(NoSuchKey / NoSuchBucket, 由 BatchObjectStore 统一翻译为 ObjectNotFoundException)
+            // → 404 优雅提示, 不是 500 系统错误(操作员点下载得到的应是"内容已失效"而非崩溃)。
             throw BizException.of(ResultCode.NOT_FOUND, "error.file.content_not_found");
         } catch (Exception exception) {
-            // bucket 整体缺失(NoSuchBucket)同样视作"内容已失效"→ 404；其余存储异常按系统错误抛。
-            if (isNoSuchBucket(exception)) {
-                throw BizException.of(ResultCode.NOT_FOUND, "error.file.content_not_found");
-            }
             throw new IllegalStateException("failed to open download stream", exception);
         }
     }
@@ -167,27 +161,6 @@ public class DefaultConsoleFileDownloadApplicationService implements ConsoleFile
             return "\"" + value.replace("\"", "\"\"") + "\"";
         }
         return value;
-    }
-
-    /**
-     * 透过 {@link BatchObjectStore} 包装后的异常链识别底层 {@code NoSuchBucket}（保留旧的桶缺失→404 语义）。
-     *
-     * <p>{@code S3ObjectStore} 把 NoSuchBucket 归入默认分支 {@code ObjectStoreException}，原始 {@link
-     * S3Exception} 作为 cause 保留；这里 unwrap 到 {@link S3Exception} 后按 {@code
-     * awsErrorDetails().errorCode()} 含 "NoSuch" 或 HTTP 404 判定。
-     */
-    private static boolean isNoSuchBucket(Throwable exception) {
-        Throwable current = exception;
-        while (current != null) {
-            if (current instanceof S3Exception s3) {
-                String code = s3.awsErrorDetails() == null
-                        ? null
-                        : s3.awsErrorDetails().errorCode();
-                return s3.statusCode() == 404 || (code != null && code.contains("NoSuch"));
-            }
-            current = current.getCause();
-        }
-        return false;
     }
 
     private boolean requiresDownloadApproval(FileTemplateSecurityFlagsView security) {

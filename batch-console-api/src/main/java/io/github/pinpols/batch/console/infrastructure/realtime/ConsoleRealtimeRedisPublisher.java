@@ -2,6 +2,7 @@ package io.github.pinpols.batch.console.infrastructure.realtime;
 
 import java.time.Instant;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +23,7 @@ import io.github.pinpols.batch.console.domain.observability.realtime.RealtimeRep
  * <p>它把事件写入共享频道，由各个 console-api 实例的 Redis subscriber 再转发到本机 SSE 连接。
  */
 @Service
+@ConditionalOnProperty(name = "batch.console.realtime.bus", havingValue = "redis", matchIfMissing = true)
 @RequiredArgsConstructor
 public class ConsoleRealtimeRedisPublisher implements RealtimeEventBus {
 

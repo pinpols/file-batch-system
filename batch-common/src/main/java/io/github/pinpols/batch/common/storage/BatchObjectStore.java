@@ -69,6 +69,13 @@ public interface BatchObjectStore {
     boolean exists(String bucket, String key);
 
     /**
+     * 存储桶（或文件系统后端对应的根目录）是否存在。用于 dry-run / 健康探测等无需直连底层 SDK 的场景。
+     */
+    default boolean bucketExists(String bucket) {
+        return true;
+    }
+
+    /**
      * 分页惰性列举。从 {@code afterMarker}（不含）起，前缀匹配 {@code prefix}，最多取 {@code maxKeys} 条； {@link
      * ObjectListing#nextMarker()} 为 {@code null} 表示末页。
      */

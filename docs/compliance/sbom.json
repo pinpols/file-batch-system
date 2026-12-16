@@ -26221,7 +26221,8 @@
         "pkg:maven/org.springframework.boot/spring-boot-starter-opentelemetry@4.2.0?type=jar",
         "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-logback-appender-1.0@2.34.0-alpha?type=jar",
         "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar"
+        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
+        "pkg:maven/org.apache.kafka/kafka-clients@4.4.0?type=jar"
       ]
     },
     {

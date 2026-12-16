@@ -1,45 +1,15 @@
 package io.github.pinpols.batch.worker.core.infrastructure;
 
-import java.nio.charset.StandardCharsets;
-import java.util.concurrent.CompletableFuture;
-
-import org.apache.kafka.clients.producer.ProducerRecord;
-import org.apache.kafka.clients.producer.RecordMetadata;
-import org.apache.kafka.common.header.internals.RecordHeader;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.SendResult;
 import org.springframework.stereotype.Component;
 
-import io.github.pinpols.batch.common.mq.MqMessage;
-import io.github.pinpols.batch.common.mq.MqMessagePublisher;
-import io.github.pinpols.batch.common.mq.MqPublishResult;
+import io.github.pinpols.batch.common.kafka.SpringKafkaMqMessagePublisher;
 
-/** Worker MQ 发布适配器；DLQ 等业务组件不直接依赖 KafkaTemplate。 */
+/** Worker MQ 发布适配器，复用 {@link SpringKafkaMqMessagePublisher} 共享实现。 */
 @Component("workerMqMessagePublisher")
-public class KafkaMqMessagePublisher implements MqMessagePublisher {
-
-    private final KafkaTemplate<String, String> kafkaTemplate;
+public class KafkaMqMessagePublisher extends SpringKafkaMqMessagePublisher {
 
     public KafkaMqMessagePublisher(KafkaTemplate<String, String> kafkaTemplate) {
-        this.kafkaTemplate = kafkaTemplate;
-    }
-
-    @Override
-    public CompletableFuture<MqPublishResult> publish(MqMessage message) {
-        ProducerRecord<String, String> producerRecord =
-                new ProducerRecord<>(message.topic(), message.key(), message.payload());
-        message.headers().forEach((name, value) -> {
-            if (value != null) {
-                byte[] encodedHeaderValue = value.getBytes(StandardCharsets.UTF_8);
-                RecordHeader recordHeader = new RecordHeader(name, encodedHeaderValue);
-                producerRecord.headers().add(recordHeader);
-            }
-        });
-        CompletableFuture<SendResult<String, String>> sendFuture =
-                kafkaTemplate.send(producerRecord).toCompletableFuture();
-        return sendFuture.thenApply(result -> {
-            RecordMetadata metadata = result.getRecordMetadata();
-            return new MqPublishResult(metadata.partition(), metadata.offset());
-        });
+        super(kafkaTemplate);
     }
 }

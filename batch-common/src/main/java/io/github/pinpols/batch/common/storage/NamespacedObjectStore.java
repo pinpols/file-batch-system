@@ -78,6 +78,11 @@ public final class NamespacedObjectStore implements BatchObjectStore {
     }
 
     @Override
+    public boolean bucketExists(String bucket) {
+        return delegate.bucketExists(bucket);
+    }
+
+    @Override
     public ObjectListing list(String bucket, String keyPrefix, String afterMarker, int maxKeys) {
         ObjectListing listing = delegate.list(
                 bucket, keyPrefix == null ? prefix : physicalKey(keyPrefix), physicalMarker(afterMarker), maxKeys);
