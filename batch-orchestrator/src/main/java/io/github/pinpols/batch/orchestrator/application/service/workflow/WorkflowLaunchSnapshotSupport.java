@@ -35,18 +35,21 @@ final class WorkflowLaunchSnapshotSupport {
         return JsonUtils.toJson(launchParams);
     }
 
-    static String buildExecutionSnapshot(
-            LaunchRequest request,
+    record SnapshotGraph(
             WorkflowDefinitionView definition,
             List<DagNodeResolution> initialNodes,
             List<WorkflowNodeEntity> nodes,
-            List<WorkflowEdgeEntity> edges,
+            List<WorkflowEdgeEntity> edges) {}
+
+    static String buildExecutionSnapshot(
+            LaunchRequest request,
+            SnapshotGraph graph,
             OrchestratorConfigCacheService configCacheService,
             RerunJobDefinitionResolver rerunJobDefinitionResolver,
             Runnable onMissingJobDefinition,
             BiConsumer<WorkflowNodeEntity, JobDefinitionView> bundleValidator) {
         Map<String, Object> jobVersions = new LinkedHashMap<>();
-        for (WorkflowNodeEntity node : nodes) {
+        for (WorkflowNodeEntity node : graph.nodes()) {
             if (!WorkflowNodeType.JOB.code().equals(node.getNodeType()) || node.getRelatedJobCode() == null) {
                 continue;
             }
@@ -72,17 +75,17 @@ final class WorkflowLaunchSnapshotSupport {
         }
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("schemaVersion", 2);
-        snapshot.put("workflowDefinitionId", definition.id());
-        snapshot.put("workflowVersion", definition.version());
-        snapshot.put("workflowCalendarCode", definition.calendarCode());
+        snapshot.put("workflowDefinitionId", graph.definition().id());
+        snapshot.put("workflowVersion", graph.definition().version());
+        snapshot.put("workflowCalendarCode", graph.definition().calendarCode());
         snapshot.put("triggerRequestId", request.requestId());
         snapshot.put("replaySessionId", request.replaySessionId());
-        snapshot.put("nodes", nodes);
-        snapshot.put("edges", edges);
+        snapshot.put("nodes", graph.nodes());
+        snapshot.put("edges", graph.edges());
         snapshot.put("jobDefinitions", jobVersions);
         snapshot.put(
                 "initialNodes",
-                initialNodes.stream()
+                graph.initialNodes().stream()
                         .map(node -> Map.of("nodeCode", node.nodeCode(), "nodeType", node.nodeType()))
                         .toList());
         return JsonUtils.toJson(snapshot);

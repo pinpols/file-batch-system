@@ -731,10 +731,7 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
                 : workflowEdgeMapper.selectAllByWorkflowDefinitionId(definition.id());
         return WorkflowLaunchSnapshotSupport.buildExecutionSnapshot(
                 request,
-                definition,
-                initialNodes,
-                nodes,
-                edges,
+                new WorkflowLaunchSnapshotSupport.SnapshotGraph(definition, initialNodes, nodes, edges),
                 configCacheService,
                 rerunJobDefinitionResolver,
                 () -> reject(request),
