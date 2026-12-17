@@ -247,6 +247,11 @@ public class FilesystemObjectStore implements BatchObjectStore {
     }
 
     @Override
+    public boolean bucketExists(String bucket) {
+        return Files.isDirectory(resolveBucketRoot(bucket));
+    }
+
+    @Override
     public ObjectListing list(String bucket, String prefix, String afterMarker, int maxKeys) {
         if (maxKeys <= 0) {
             return new ObjectListing(List.of(), null);

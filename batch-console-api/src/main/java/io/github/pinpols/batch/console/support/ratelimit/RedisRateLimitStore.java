@@ -2,6 +2,7 @@ package io.github.pinpols.batch.console.support.ratelimit;
 
 import java.util.List;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -10,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 
 /** Redis Sorted Set 版限流窗口存储。 */
 @Component
+@ConditionalOnProperty(name = "batch.console.rate-limit.store", havingValue = "redis", matchIfMissing = true)
 @RequiredArgsConstructor
 public class RedisRateLimitStore implements RateLimitStore {
 

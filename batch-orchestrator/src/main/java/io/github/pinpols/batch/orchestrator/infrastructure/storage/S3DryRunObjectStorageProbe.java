@@ -8,27 +8,25 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import io.github.pinpols.batch.common.config.S3StorageProperties;
+import io.github.pinpols.batch.common.storage.BatchObjectStore;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.orchestrator.application.service.dryrun.DryRunFinding;
 import io.github.pinpols.batch.orchestrator.application.service.dryrun.DryRunObjectStorageProbe;
 
-import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
-import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
-
-/** S3 兼容对象存储 dry-run 探测适配器，负责 bucket 命名校验和存在性检查。 */
+/** 对象存储 dry-run 探测适配器，经统一 {@link BatchObjectStore} 端口负责 bucket 命名校验和存在性检查。 */
 @Component
 public final class S3DryRunObjectStorageProbe implements DryRunObjectStorageProbe {
 
     private static final String SCOPE_EXECUTION = "execution";
     private static final Pattern S3_BUCKET_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$");
 
-    private final ObjectProvider<S3Client> s3ClientProvider;
+    private final ObjectProvider<BatchObjectStore> objectStoreProvider;
     private final ObjectProvider<S3StorageProperties> s3PropertiesProvider;
 
     public S3DryRunObjectStorageProbe(
-            ObjectProvider<S3Client> s3ClientProvider, ObjectProvider<S3StorageProperties> s3PropertiesProvider) {
-        this.s3ClientProvider = s3ClientProvider;
+            ObjectProvider<BatchObjectStore> objectStoreProvider,
+            ObjectProvider<S3StorageProperties> s3PropertiesProvider) {
+        this.objectStoreProvider = objectStoreProvider;
         this.s3PropertiesProvider = s3PropertiesProvider;
     }
 
@@ -52,28 +50,22 @@ public final class S3DryRunObjectStorageProbe implements DryRunObjectStorageProb
                     bucket));
             return 1;
         }
-        S3Client client = s3ClientProvider.getIfAvailable();
-        if (client == null) {
+        BatchObjectStore objectStore = objectStoreProvider.getIfAvailable();
+        if (objectStore == null) {
             findings.add(DryRunFinding.warn(
                     "EXEC_S3_CLIENT_UNAVAILABLE",
                     SCOPE_EXECUTION,
-                    "S3Client bean unavailable; bucket name passed regex only",
+                    "BatchObjectStore bean unavailable; bucket name passed regex only",
                     bucket));
             return 1;
         }
-        probeBucket(client, bucket, findings);
+        probeBucket(objectStore, bucket, findings);
         return 1;
     }
 
-    private void probeBucket(S3Client client, String bucket, List<DryRunFinding> findings) {
+    private void probeBucket(BatchObjectStore objectStore, String bucket, List<DryRunFinding> findings) {
         try {
-            boolean exists;
-            try {
-                client.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
-                exists = true;
-            } catch (NoSuchBucketException notFound) {
-                exists = false;
-            }
+            boolean exists = objectStore.bucketExists(bucket);
             if (exists) {
                 findings.add(DryRunFinding.pass("EXEC_S3_BUCKET_OK", SCOPE_EXECUTION, "s3 bucket exists: " + bucket));
             } else {

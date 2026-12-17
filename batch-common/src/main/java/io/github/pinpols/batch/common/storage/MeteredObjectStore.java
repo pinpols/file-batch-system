@@ -98,6 +98,11 @@ public class MeteredObjectStore implements BatchObjectStore {
     }
 
     @Override
+    public boolean bucketExists(String bucket) {
+        return timed("bucketExists", () -> delegate.bucketExists(bucket));
+    }
+
+    @Override
     public ObjectListing list(String bucket, String prefix, String afterMarker, int maxKeys) {
         return timed("list", () -> delegate.list(bucket, prefix, afterMarker, maxKeys));
     }

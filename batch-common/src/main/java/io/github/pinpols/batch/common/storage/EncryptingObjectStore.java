@@ -144,6 +144,11 @@ public class EncryptingObjectStore implements BatchObjectStore {
     }
 
     @Override
+    public boolean bucketExists(String bucket) {
+        return delegate.bucketExists(bucket);
+    }
+
+    @Override
     public ObjectListing list(String bucket, String prefix, String afterMarker, int maxKeys) {
         return delegate.list(bucket, prefix, afterMarker, maxKeys);
     }

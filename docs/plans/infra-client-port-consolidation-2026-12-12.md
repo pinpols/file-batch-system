@@ -2,7 +2,7 @@
 
 > 评估日期：2026-12-12
 > 代码基线：`main` @ `29f9e064a`（2026-12-11）
-> 状态：评估完成；C1（Kafka 客户端统一、MQ-R9）已合入 #1565，C0/PG-R5 已包含在本地基线（#1566/#1567 及后续加固）。C2–C5 在 `feature/infra-switch-c2-c5` 完成代码与文档实施，本地定向验证见 §17；C4 cluster 分支因目标环境未确定 cluster 而未实施，C6 目标环境验证与运维演练待执行。
+> 状态：评估完成；C1（Kafka 客户端统一、MQ-R9）已合入 #1565，C0/PG-R5 已包含在本地基线（#1566/#1567 及后续加固）。C2–C5 在 `feature/infra-switch-c2-c5` 完成代码与文档实施，本地定向验证见 §17；C4 cluster 分支因目标环境未确定 cluster 而未实施，C6 目标环境验证与运维演练待执行。2026-12-17（分支 `feat/todo-9-batch-20261217`）已完成端口收敛批次 **B0–B3**：B0 新增 `ObjectStoreSdkBoundaryGuardTest`（含反例）并复验 `JdbcTemplateBoundaryGuardTest`；B1 新增 `BatchObjectStore#bucketExists`、`S3ObjectStore` 统一翻译 `NoSuchBucket` 为 `ObjectNotFoundException`，收口 `DefaultConsoleFileDownloadApplicationService` 与 `S3DryRunObjectStorageProbe` 两处 AWS SDK 越界直连；B2 为 `RateLimitStore` 与 `RealtimeEventBus` 补齐默认关闭的进程内实现（`InMemoryRateLimitStore` / `InMemoryRealtimeEventBus`，分别由 `batch.console.rate-limit.store=memory`、`batch.console.realtime.bus=memory` 显式启用，默认保持 `redis`）；B3 在 `batch-common` 收敛共享 `SpringKafkaMqMessagePublisher`，orchestrator/trigger/worker-core 三份重复适配器改为薄装配子类。定向单测与守卫全部通过（`batch-common` 23/23、`batch-orchestrator` 3/3、`batch-console-api` 10/10）。
 > 范围：对象存储（S3 兼容 / MinIO）、消息队列（Kafka）、缓存与协调（Redis）、关系库（PostgreSQL）四类基础设施——①客户端调用口径盘点与端口化守卫；②换同协议产品的风险台账与整改方案
 > 排除项：支持第二种数据库引擎、跨 MQ 协议迁移、为每张 Redis 结构单独造接口；具体产品选型由目标环境决定，本文只给判定与整改
 

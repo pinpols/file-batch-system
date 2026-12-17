@@ -27,10 +27,12 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
@@ -213,7 +215,7 @@ public class S3ObjectStore implements BatchObjectStore {
             s3Client.headObject(
                     HeadObjectRequest.builder().bucket(bucket).key(key).build());
             return true;
-        } catch (NoSuchKeyException ex) {
+        } catch (NoSuchKeyException | NoSuchBucketException ex) {
             return false;
         } catch (S3Exception ex) {
             if (ex.statusCode() == 404) {
@@ -222,6 +224,23 @@ public class S3ObjectStore implements BatchObjectStore {
             throw mapException("exists", bucket, key, ex);
         } catch (Exception ex) {
             throw mapException("exists", bucket, key, ex);
+        }
+    }
+
+    @Override
+    public boolean bucketExists(String bucket) {
+        try {
+            s3Client.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
+            return true;
+        } catch (NoSuchBucketException ex) {
+            return false;
+        } catch (S3Exception ex) {
+            if (ex.statusCode() == 404) {
+                return false;
+            }
+            throw mapException("bucketExists", bucket, "", ex);
+        } catch (Exception ex) {
+            throw mapException("bucketExists", bucket, "", ex);
         }
     }
 
@@ -390,11 +409,11 @@ public class S3ObjectStore implements BatchObjectStore {
             String message = message(operation, bucket, key);
             // HEAD 操作（headObject/headBucket）响应无 body，SDK 拿不到 errorCode；只能靠 statusCode 或
             // 类型化的 NoSuchKeyException 识别"对象不存在"。否则 statSize/getFrom 对缺失对象会退化成通用异常。
-            if (ex instanceof NoSuchKeyException || s3.statusCode() == 404) {
+            if (ex instanceof NoSuchKeyException || ex instanceof NoSuchBucketException || s3.statusCode() == 404) {
                 return new ObjectNotFoundException(message, ex);
             }
             return switch (code == null ? "" : code) {
-                case "NoSuchKey", "NoSuchObject" -> new ObjectNotFoundException(message, ex);
+                case "NoSuchKey", "NoSuchObject", "NoSuchBucket" -> new ObjectNotFoundException(message, ex);
                 case "AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch" ->
                     new ObjectStoreAccessException(message, ex);
                 default -> new ObjectStoreException(message, ex);

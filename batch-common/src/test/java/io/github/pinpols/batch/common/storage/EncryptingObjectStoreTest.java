@@ -194,6 +194,7 @@ class EncryptingObjectStoreTest {
 
         byte[] payload = "x".getBytes(StandardCharsets.UTF_8);
         store.put(BUCKET, "a", new ByteArrayInputStream(payload), payload.length, "x");
+        assertThat(store.bucketExists(BUCKET)).isTrue();
         assertThat(store.exists(BUCKET, "a")).isTrue();
         assertThat(store.statSize(BUCKET, "a")).isEqualTo(1);
         store.copy(BUCKET, "a", "b");
