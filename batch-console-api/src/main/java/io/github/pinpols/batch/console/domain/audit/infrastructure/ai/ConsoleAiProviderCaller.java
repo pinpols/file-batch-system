@@ -86,7 +86,7 @@ final class ConsoleAiProviderCaller {
                     .deadlineNanos(effectivePrimaryDeadlineNanos)
                     .build();
             return callProvider(providerInvocation);
-        } catch (Exception primaryFailure) {
+        } catch (InterruptedException | ExecutionException | TimeoutException | RuntimeException primaryFailure) {
             if (!shouldFallback(providers, images, observer, primaryFailure, deadlineNanos)) {
                 throw primaryFailure;
             }
@@ -104,7 +104,7 @@ final class ConsoleAiProviderCaller {
                         .deadlineNanos(deadlineNanos)
                         .build();
                 return callProvider(providerInvocation);
-            } catch (Exception fallbackFailure) {
+            } catch (InterruptedException | ExecutionException | TimeoutException | RuntimeException fallbackFailure) {
                 fallbackFailure.addSuppressed(primaryFailure);
                 throw fallbackFailure;
             }

@@ -234,7 +234,7 @@ final class ImportIngressManifestSupport {
     static BatchManifest matchBatchManifest(List<BatchManifest> manifests, String tenantId, String fileName) {
         for (BatchManifest m : manifests) {
             boolean manifestFileGroupIsIncomplete =
-                    m.requiredFiles() == null || m.requiredFiles().isEmpty() || !EmptyValues.hasText(m.fileGroupCode());
+                    EmptyValues.isEmpty(m.requiredFiles()) || !EmptyValues.hasText(m.fileGroupCode());
             if (manifestFileGroupIsIncomplete) {
                 continue;
             }
