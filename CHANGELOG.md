@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Changed
+- 后端边界解耦与超大服务拆解（`BE-1`～`BE-6`）：从 `DefaultConsoleAiApplicationService` 拆出 `ConsoleAiPromptAssembler` 与 `ConsoleAiProviderCaller`；从 `ImportIngressScanner` 拆出 `ImportIngressManifestSupport`；从 `DefaultWorkflowRunLaunchService` 拆出 `WorkflowLaunchSnapshotSupport`；从 `BatchDayReplayService` 拆出 `BatchDayReplayCommandValidator`；将 `OutboxCleanupProxyResponse` / `OutboxRepublishProxyResponse` 从 `domain.ops.infrastructure` 迁移至 `application.ops` 消除跨层反向依赖，并新增 `ConsoleApplicationOpsBoundaryGuardTest` 防退化守卫及配套单测。
 - 差异覆盖率门禁自动豁免数据载体：顶层只含 `record` 的源文件、`entity` / `entities` 包和 JPA 实体不再要求 getter 或数据装配测试；装配配置类、监听器和普通业务类仍按变更行计算，检查器输出豁免文件、原因与行数。同步更新 `docs/coding-conventions.md` §14.9、脚本说明、测试技能与自测。
 
 ### Fixed

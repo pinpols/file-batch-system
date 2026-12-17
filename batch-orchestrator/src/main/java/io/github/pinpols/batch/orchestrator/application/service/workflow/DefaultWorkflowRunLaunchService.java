@@ -1,7 +1,6 @@
 package io.github.pinpols.batch.orchestrator.application.service.workflow;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,8 +14,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-
 import lombok.RequiredArgsConstructor;
 
 import io.github.pinpols.batch.common.dto.LaunchRequest;
@@ -26,7 +23,6 @@ import io.github.pinpols.batch.common.enums.JobType;
 import io.github.pinpols.batch.common.enums.ReplayOperationStatus;
 import io.github.pinpols.batch.common.enums.ReplayOperationType;
 import io.github.pinpols.batch.common.enums.ResultCode;
-import io.github.pinpols.batch.common.enums.SystemPipelineCatalog;
 import io.github.pinpols.batch.common.enums.TriggerRequestStatus;
 import io.github.pinpols.batch.common.enums.TriggerType;
 import io.github.pinpols.batch.common.enums.WorkflowNodeCode;
@@ -719,8 +715,7 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
     }
 
     private String serializeLaunchParams(LaunchRequest request) {
-        Map<String, Object> launchParams = request.params() == null ? Map.of() : request.params();
-        return JsonUtils.toJson(launchParams);
+        return WorkflowLaunchSnapshotSupport.serializeLaunchParams(request);
     }
 
     private String buildExecutionSnapshot(
@@ -734,68 +729,17 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
         List<WorkflowEdgeEntity> edges = liveGraph != null
                 ? liveGraph.edges()
                 : workflowEdgeMapper.selectAllByWorkflowDefinitionId(definition.id());
-        Map<String, Object> jobVersions = new LinkedHashMap<>();
-        for (WorkflowNodeEntity node : nodes) {
-            if (!WorkflowNodeType.JOB.code().equals(node.getNodeType()) || node.getRelatedJobCode() == null) {
-                continue;
-            }
-            JobDefinitionView job =
-                    configCacheService.findEnabledJobDefinition(request.tenantId(), node.getRelatedJobCode());
-            if (job == null) {
-                reject(request);
-                throw BizException.of(ResultCode.NOT_FOUND, "error.job.definition_not_found");
-            }
-            job = rerunJobDefinitionResolver.resolve(request, node.getRelatedJobCode(), job);
-            validateBundleFileReferences(request, node, job);
-            Map<String, Object> identity = new LinkedHashMap<>();
-            identity.put("jobDefinitionId", job.id());
-            identity.put("jobCode", job.jobCode());
-            identity.put("jobType", job.jobType());
-            identity.put("jobDefinitionVersion", job.version());
-            SystemPipelineCatalog.forJobType(job.jobType()).ifPresent(pipeline -> {
-                identity.put("systemPipelineCode", pipeline.code());
-                identity.put("systemPipelineVersion", pipeline.semanticVersion());
-            });
-            identity.put("executionDefinition", job);
-            jobVersions.put(node.getNodeCode(), identity);
-        }
-        Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("schemaVersion", 2);
-        snapshot.put("workflowDefinitionId", definition.id());
-        snapshot.put("workflowVersion", definition.version());
-        snapshot.put("workflowCalendarCode", definition.calendarCode());
-        snapshot.put("triggerRequestId", request.requestId());
-        snapshot.put("replaySessionId", request.replaySessionId());
-        snapshot.put("nodes", nodes);
-        snapshot.put("edges", edges);
-        snapshot.put("jobDefinitions", jobVersions);
-        snapshot.put(
-                "initialNodes",
-                initialNodes.stream()
-                        .map(node -> Map.of("nodeCode", node.nodeCode(), "nodeType", node.nodeType()))
-                        .toList());
-        return JsonUtils.toJson(snapshot);
+        return WorkflowLaunchSnapshotSupport.buildExecutionSnapshot(
+                request,
+                new WorkflowLaunchSnapshotSupport.SnapshotGraph(definition, initialNodes, nodes, edges),
+                configCacheService,
+                rerunJobDefinitionResolver,
+                () -> reject(request),
+                (node, job) -> validateBundleFileReferences(request, node, job));
     }
 
     private List<DagNodeResolution> initialNodesFromSnapshot(String executionSnapshot) {
-        Map<String, Object> snapshot =
-                JsonUtils.fromJson(executionSnapshot, new TypeReference<Map<String, Object>>() {});
-        Object rawInitialNodes = snapshot.get("initialNodes");
-        if (!(rawInitialNodes instanceof List<?> items)) {
-            return List.of();
-        }
-        List<DagNodeResolution> nodes = new ArrayList<>(items.size());
-        for (Object item : items) {
-            if (!(item instanceof Map<?, ?> node)) {
-                continue;
-            }
-            Object code = node.get("nodeCode");
-            Object type = node.get("nodeType");
-            if (code instanceof String nodeCode && type instanceof String nodeType) {
-                nodes.add(new DagNodeResolution(nodeCode, nodeType));
-            }
-        }
-        return List.copyOf(nodes);
+        return WorkflowLaunchSnapshotSupport.initialNodesFromSnapshot(executionSnapshot);
     }
 
     private void validateRequest(LaunchRequest request) {

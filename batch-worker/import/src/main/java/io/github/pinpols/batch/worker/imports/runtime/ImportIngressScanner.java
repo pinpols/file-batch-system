@@ -1,21 +1,15 @@
 package io.github.pinpols.batch.worker.imports.runtime;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -23,14 +17,10 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -42,10 +32,8 @@ import io.github.pinpols.batch.common.config.S3StorageProperties;
 import io.github.pinpols.batch.common.enums.FileAuditOperationType;
 import io.github.pinpols.batch.common.enums.FileIntegrityState;
 import io.github.pinpols.batch.common.enums.FileStatus;
-import io.github.pinpols.batch.common.enums.FileTemplateFormat;
 import io.github.pinpols.batch.common.enums.OperationResult;
 import io.github.pinpols.batch.common.logging.AuditLogConstants;
-import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.storage.BatchObjectStore;
 import io.github.pinpols.batch.common.storage.ObjectListing;
 import io.github.pinpols.batch.common.storage.ObjectSummary;
@@ -106,6 +94,12 @@ public class ImportIngressScanner {
 
     private static final long MAX_MANIFEST_BYTES = 64L * 1024;
     private final AtomicBoolean ownershipInactiveLogged = new AtomicBoolean();
+
+    private ImportIngressManifestSupport manifestSupport() {
+        return new ImportIngressManifestSupport(
+                scannerProperties, s3StorageProperties, objectStore, objectMapper, scanRepository, MAX_MANIFEST_BYTES);
+    }
+
     private long pendingCountInSweep;
     private Instant oldestPendingInSweep;
 
@@ -284,7 +278,8 @@ public class ImportIngressScanner {
             boolean shouldRead =
                     sameVersion(observed, latest) && stable(observed) && scannerProperties.isBatchManifestEnabled();
             if (shouldRead) {
-                ManifestRead result = readBatchManifest(observed.key());
+                ImportIngressManifestSupport.ManifestRead result =
+                        manifestSupport().readBatchManifest(observed.key());
                 readFailure = result.reason();
                 manifest =
                         result.manifest() == null ? null : normalizeManifest(result.manifest(), observed.key(), null);
@@ -601,7 +596,7 @@ public class ImportIngressScanner {
                 && (!previous.isPresent() || !sameVersion(previous.get(), latest) || !stable(previous.get()))) {
             return new ManifestResolution(null, "MANIFEST_UNSTABLE", key, latest, previousId);
         }
-        ManifestRead result = readBatchManifest(key);
+        ImportIngressManifestSupport.ManifestRead result = manifestSupport().readBatchManifest(key);
         if (result.manifest() == null) {
             return new ManifestResolution(null, result.reason(), key, latest, previousId);
         }
@@ -1247,192 +1242,19 @@ public class ImportIngressScanner {
     }
 
     private LocalDate resolveScannerBizDate(String objectName) {
-        LocalDate fileNameBizDate = parseBizDateFromObjectName(objectName);
-        if (fileNameBizDate != null) {
-            return fileNameBizDate;
-        }
-        // 未匹配、文件日期无法解析或配置正则非法时，沿用统一的默认业务日。
-        String defaultBizDate = scannerProperties.getDefaultBizDate();
-        if (!EmptyValues.hasText(defaultBizDate)) {
-            log.warn(
-                    "import ingress scanner skipped object without bizDatePattern match and no"
-                            + " defaultBizDate: objectName={}, bizDatePattern={}",
-                    objectName,
-                    scannerProperties.getBizDatePattern());
-            return null;
-        }
-        try {
-            String normalizedDefaultBizDate = defaultBizDate.trim();
-            return LocalDate.parse(normalizedDefaultBizDate);
-        } catch (DateTimeParseException invalid) {
-            SwallowedExceptionLogger.warn(ImportIngressScanner.class, "catch:Exception", invalid);
-            log.warn(
-                    "import ingress scanner skipped object with invalid defaultBizDate: objectName={},"
-                            + " defaultBizDate={}",
-                    objectName,
-                    defaultBizDate);
-            return null;
-        }
+        return manifestSupport().resolveScannerBizDate(objectName);
     }
 
-    private LocalDate parseBizDateFromObjectName(String objectName) {
-        String pattern = scannerProperties.getBizDatePattern();
-        if (!EmptyValues.hasText(pattern) || objectName == null) {
-            return null;
-        }
-        try {
-            Matcher matcher = Pattern.compile(pattern.trim()).matcher(objectName);
-            if (!matcher.find()) {
-                return null;
-            }
-            String token = extractBizDateToken(matcher);
-            if (EmptyValues.isBlank(token)) {
-                return null;
-            }
-            return LocalDate.parse(token, DateTimeFormatter.BASIC_ISO_DATE);
-        } catch (PatternSyntaxException invalidPattern) {
-            SwallowedExceptionLogger.warn(ImportIngressScanner.class, "catch:PatternSyntaxException", invalidPattern);
-            log.warn(
-                    "import ingress scanner bizDatePattern is not valid regex: pattern={}, objectName={}",
-                    pattern,
-                    objectName);
-            return null;
-        } catch (DateTimeParseException invalid) {
-            SwallowedExceptionLogger.warn(ImportIngressScanner.class, "catch:Exception", invalid);
-            log.warn(
-                    "import ingress scanner failed to parse bizDate from objectName: pattern={}," + " objectName={}",
-                    pattern,
-                    objectName);
-            return null;
-        }
-    }
-
-    private String extractBizDateToken(Matcher matcher) {
-        try {
-            String named = matcher.group("bizDate");
-            if (named != null) {
-                return named;
-            }
-        } catch (IllegalArgumentException namedGroupAbsent) {
-            SwallowedExceptionLogger.info(
-                    ImportIngressScanner.class, "catch:IllegalArgumentException", namedGroupAbsent);
-        }
-        return matcher.groupCount() >= 1 ? matcher.group(1) : matcher.group();
-    }
-
-    /** 标记名:APPEND_FULL_NAME=全名+后缀;REPLACE_EXTENSION=去末段扩展名+后缀。 */
     private String resolveDoneMarker(String objectName) {
-        String suffix = scannerProperties.getDoneFileSuffix();
-        if (!"REPLACE_EXTENSION".equalsIgnoreCase(scannerProperties.getDoneFileNaming())) {
-            return objectName + suffix;
-        }
-        int dotIndex = objectName.lastIndexOf('.');
-        if (dotIndex > objectName.lastIndexOf('/')) {
-            return objectName.substring(0, dotIndex) + suffix;
-        }
-        return objectName + suffix;
+        return manifestSupport().resolveDoneMarker(objectName);
     }
 
     private boolean isManifestMode() {
         return scannerProperties.getDoneFileFormat().isManifest();
     }
 
-    /** 读 .chk JSON manifest 并验证原始对象字节;失败/不符返回 null。 */
     private SidecarManifest readAndVerifyManifest(String markerName, ObjectSnapshot snapshot, Lease lease) {
-        try (InputStream in = objectStore.get(s3StorageProperties.getBucket(), markerName)) {
-            byte[] bytes = in.readNBytes((int) MAX_MANIFEST_BYTES + 1);
-            if (bytes.length > MAX_MANIFEST_BYTES) {
-                log.warn("sidecar manifest too large, skip register: marker={}", markerName);
-                return null;
-            }
-            SidecarManifest manifest = objectMapper.readValue(bytes, SidecarManifest.class);
-            if (!isSupportedManifest(manifest, snapshot)) {
-                log.warn("sidecar manifest fields invalid, skip register: marker={}", markerName);
-                return null;
-            }
-            if (manifest.sizeBytes() != snapshot.size()) {
-                log.warn(
-                        "manifest size mismatch, skip register: object={}, manifestSize={}, actualSize={}",
-                        snapshot.objectName(),
-                        manifest.sizeBytes(),
-                        snapshot.size());
-                return null;
-            }
-            if (!verifyObjectChecksum(snapshot, manifest.checksumValue(), lease)) {
-                log.warn("manifest checksum mismatch, skip register: object={}", snapshot.objectName());
-                return null;
-            }
-            return manifest;
-        } catch (Exception ex) {
-            log.warn(
-                    "failed to read/parse sidecar manifest, skip register: marker={}, error={}",
-                    markerName,
-                    SwallowedExceptionLogger.summary(ex));
-            return null;
-        }
-    }
-
-    private boolean isSupportedManifest(SidecarManifest manifest, ObjectSnapshot snapshot) {
-        if (manifest == null) {
-            return false;
-        }
-        if (!"file-sidecar-manifest-v1".equals(manifest.schemaVersion())) {
-            return false;
-        }
-        String snapshotFileName = baseName(snapshot.objectName());
-        if (!snapshotFileName.equals(manifest.fileName())) {
-            return false;
-        }
-        if (manifest.sizeBytes() == null) {
-            return false;
-        }
-        if (manifest.sizeBytes() < 0) {
-            return false;
-        }
-        if (!EmptyValues.hasText(manifest.checksumType())) {
-            return false;
-        }
-        Set<String> supportedChecksumTypes = Set.of("SHA-256", "SHA256");
-        String trimmedChecksumType = manifest.checksumType().trim();
-        String normalizedChecksumType = trimmedChecksumType.toUpperCase(Locale.ROOT);
-        if (!supportedChecksumTypes.contains(normalizedChecksumType)) {
-            return false;
-        }
-        if (!EmptyValues.hasText(manifest.checksumValue())) {
-            return false;
-        }
-        boolean checksumScopeHasText = EmptyValues.hasText(manifest.checksumScope());
-        String checksumScope = checksumScopeHasText ? manifest.checksumScope().trim() : "RAW_OBJECT";
-        if (!"RAW_OBJECT".equalsIgnoreCase(checksumScope)) {
-            return false;
-        }
-        String checksum = manifest.checksumValue().trim();
-        return checksum.matches("(?i)[0-9a-f]{64}");
-    }
-
-    private boolean verifyObjectChecksum(ObjectSnapshot snapshot, String expectedChecksum, Lease lease)
-            throws NoSuchAlgorithmException, IOException {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        long bytesRead = 0;
-        ImportScanLeaseKeepalive keepalive = new ImportScanLeaseKeepalive(scanRepository, lease);
-        byte[] buffer = new byte[64 * 1024];
-        try (InputStream data = objectStore.get(s3StorageProperties.getBucket(), snapshot.objectName())) {
-            int read;
-            while ((read = data.read(buffer)) != -1) {
-                if (read > snapshot.size() - bytesRead) {
-                    return false;
-                }
-                bytesRead += read;
-                digest.update(buffer, 0, read);
-                keepalive.renewIfDue();
-            }
-        }
-        if (bytesRead != snapshot.size()) {
-            return false;
-        }
-        String actualChecksum = HexFormat.of().formatHex(digest.digest());
-        String normalizedExpectedChecksum = expectedChecksum.trim();
-        return actualChecksum.equalsIgnoreCase(normalizedExpectedChecksum);
+        return manifestSupport().readAndVerifyManifest(markerName, snapshot.objectName(), snapshot.size(), lease);
     }
 
     /** 写入到达组 metadata(到达组 SLA + 满足条件判定所需);group/requiredFileSet 已按批次清单或静态配置解析。 */
@@ -1458,7 +1280,7 @@ public class ImportIngressScanner {
     }
 
     private String baseName(String objectName) {
-        return objectName.contains("/") ? objectName.substring(objectName.lastIndexOf('/') + 1) : objectName;
+        return ImportIngressManifestSupport.baseName(objectName);
     }
 
     /**
@@ -1578,65 +1400,16 @@ public class ImportIngressScanner {
         }
     }
 
-    /** 命中规则:成员文件名 ∈ 某清单 requiredFiles 且租户匹配;返回首个命中清单,无则 null。 */
     private BatchManifest matchBatchManifest(List<BatchManifest> manifests, String tenantId, String fileName) {
-        for (BatchManifest m : manifests) {
-            boolean manifestFileGroupIsIncomplete =
-                    m.requiredFiles() == null || m.requiredFiles().isEmpty() || !EmptyValues.hasText(m.fileGroupCode());
-            if (manifestFileGroupIsIncomplete) {
-                continue;
-            }
-            if (EmptyValues.hasText(m.tenantId()) && !m.tenantId().equals(tenantId)) {
-                continue;
-            }
-            if (m.requiredFiles().contains(fileName)) {
-                return m;
-            }
-        }
-        return null;
+        return ImportIngressManifestSupport.matchBatchManifest(manifests, tenantId, fileName);
     }
-
-    /** 返回可记录的低基数失败原因，调用方仅在等待状态变化时记录。 */
-    private ManifestRead readBatchManifest(String objectName) {
-        try (InputStream in = objectStore.get(s3StorageProperties.getBucket(), objectName)) {
-            byte[] bytes = in.readNBytes((int) MAX_MANIFEST_BYTES + 1);
-            if (bytes.length > MAX_MANIFEST_BYTES) {
-                return new ManifestRead(null, "MANIFEST_TOO_LARGE");
-            }
-            BatchManifest manifest = objectMapper.readValue(bytes, BatchManifest.class);
-            if (manifest.hasRetiredJobTarget()) {
-                return new ManifestRead(null, "MANIFEST_RETIRED");
-            }
-            return new ManifestRead(manifest, null);
-        } catch (JsonProcessingException ex) {
-            return new ManifestRead(null, "MANIFEST_INVALID");
-        } catch (Exception ex) {
-            return new ManifestRead(null, "MANIFEST_READ_FAILED");
-        }
-    }
-
-    private record ManifestRead(BatchManifest manifest, String reason) {}
 
     private String resolveFileFormatType(String fileName) {
-        String lower = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
-        // 仅 .xlsx(OOXML)映射 EXCEL;旧二进制 .xls(OLE2/HSSF)不再假映射成 EXCEL ——
-        // ExcelFormatParser 走纯 OOXML 的 OPCPackage.open(),喂 OLE2 字节必崩当坏文件。
-        // .xls 落 BINARY,真正解析时由 ExcelFormatParser/上游格式路由给出明确报错(转 .xlsx 提示),
-        // 而非在 PARSE 阶段静默产出坏数据。详见 ExcelFormatParser 的 OLE2 fail-fast。
-        Map<String, String> formatMap = Map.ofEntries(
-                Map.entry(".csv", FileTemplateFormat.DELIMITED.code()),
-                Map.entry(".xlsx", FileTemplateFormat.EXCEL.code()),
-                Map.entry(".xml", FileTemplateFormat.XML.code()),
-                Map.entry(".json", FileTemplateFormat.JSON.code()));
-        return formatMap.entrySet().stream()
-                .filter(e -> lower.endsWith(e.getKey()))
-                .map(Map.Entry::getValue)
-                .findFirst()
-                .orElse(FileTemplateFormat.BINARY.code());
+        return ImportIngressManifestSupport.resolveFileFormatType(fileName);
     }
 
     private String sanitizeTrace(String fileName) {
-        return fileName == null ? "object" : fileName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        return ImportIngressManifestSupport.sanitizeTrace(fileName);
     }
 
     private record ObjectSnapshot(String objectName, long size, String etag, Instant lastModified) {}

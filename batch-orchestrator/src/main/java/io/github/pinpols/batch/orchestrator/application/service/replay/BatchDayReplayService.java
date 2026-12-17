@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -26,13 +25,10 @@ import lombok.extern.slf4j.Slf4j;
 
 import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
 import io.github.pinpols.batch.common.enums.BatchDayReplayCandidateSource;
-import io.github.pinpols.batch.common.enums.BatchDayReplayExecutionMode;
 import io.github.pinpols.batch.common.enums.BatchDayReplayScope;
 import io.github.pinpols.batch.common.enums.BatchLifecycleStatus;
-import io.github.pinpols.batch.common.enums.ConfigVersionPolicy;
 import io.github.pinpols.batch.common.enums.JobInstanceStatus;
 import io.github.pinpols.batch.common.enums.ResultCode;
-import io.github.pinpols.batch.common.enums.ResultVersionPolicy;
 import io.github.pinpols.batch.common.enums.ScheduleType;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.logging.AuditLogConstants;
@@ -709,91 +705,37 @@ public class BatchDayReplayService {
     // ── helpers ─────────────────────────────────────────────────────────────
 
     private void validateCommand(BatchDayReplaySubmitCommand command) {
-        boolean replaySubmitCommandIsInvalid = command == null
-                || !EmptyValues.hasText(command.tenantId())
-                || !EmptyValues.hasText(command.calendarCode())
-                || command.bizDate() == null
-                || !EmptyValues.hasText(command.scope())
-                || !EmptyValues.hasText(command.reason())
-                || !EmptyValues.hasText(command.requestedBy());
-        if (replaySubmitCommandIsInvalid) {
-            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.batch_day_replay.invalid_argument");
-        }
+        BatchDayReplayCommandValidator.validateCommand(command);
     }
 
     private String normalizeScope(String scope) {
-        String trimmedScope = scope.trim();
-        String upper = trimmedScope.toUpperCase(Locale.ROOT);
-        if (BatchDayReplayScope.fromCodeOrNull(upper) == null) {
-            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.batch_day_replay.invalid_scope");
-        }
-        return upper;
+        return BatchDayReplayCommandValidator.normalizeScope(scope);
     }
 
     private String normalizeExecutionMode(String value) {
-        String normalized = defaultIfBlank(value, BatchDayReplayExecutionMode.REPLAY.code())
-                .trim()
-                .toUpperCase(Locale.ROOT);
-        if (BatchDayReplayExecutionMode.fromCodeOrNull(normalized) == null) {
-            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.batch_day_replay.invalid_execution_mode");
-        }
-        return normalized;
+        return BatchDayReplayCommandValidator.normalizeExecutionMode(value);
     }
 
     private String normalizeCandidateSource(String value) {
-        String normalized = defaultIfBlank(value, BatchDayReplayCandidateSource.EXISTING_INSTANCES.code())
-                .trim()
-                .toUpperCase(Locale.ROOT);
-        if (BatchDayReplayCandidateSource.fromCodeOrNull(normalized) == null) {
-            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.batch_day_replay.invalid_candidate_source");
-        }
-        return normalized;
+        return BatchDayReplayCommandValidator.normalizeCandidateSource(value);
     }
 
     private String normalizeConfigVersionPolicy(String value, Integer configVersion) {
-        String requested = defaultIfBlank(value, ConfigVersionPolicy.USE_ORIGINAL_CONFIG.code());
-        ConfigVersionPolicy policy = ConfigVersionPolicy.fromCodeOrNull(requested);
-        boolean configVersionSelectionIsInvalid =
-                policy == null || (policy == ConfigVersionPolicy.USE_SPECIFIED_VERSION && configVersion == null);
-        if (configVersionSelectionIsInvalid) {
-            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.batch_day_replay.invalid_argument");
-        }
-        return policy.code();
+        return BatchDayReplayCommandValidator.normalizeConfigVersionPolicy(value, configVersion);
     }
 
     private void validateModeContract(
             String scope, String executionMode, String candidateSource, boolean requireEnabled) {
-        boolean dryRun = BatchDayReplayExecutionMode.DRY_RUN.code().equals(executionMode);
-        if (!dryRun && !BatchDayReplayCandidateSource.EXISTING_INSTANCES.code().equals(candidateSource)) {
-            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.batch_day_replay.schedule_plan_requires_dry_run");
-        }
-        if (!dryRun) {
-            return;
-        }
-        if (requireEnabled && !dryRunProperties.isEnabled()) {
-            throw BizException.of(ResultCode.FORBIDDEN, "error.batch_day_replay.dry_run_disabled");
-        }
-        if (BatchDayReplayScope.OUTPUTS_ONLY.code().equals(scope)) {
-            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.batch_day_replay.dry_run_outputs_only_forbidden");
-        }
+        BatchDayReplayCommandValidator.validateModeContract(
+                dryRunProperties, scope, executionMode, candidateSource, requireEnabled);
     }
 
     private void enforceDryRunCapacity(String executionMode, int entryCount) {
-        if (!BatchDayReplayExecutionMode.DRY_RUN.code().equals(executionMode)) {
-            return;
-        }
-        int limit = Math.max(1, dryRunProperties.getMaxActiveEntries());
-        if (entryCount > limit) {
-            throw BizException.of(
-                    ResultCode.INVALID_ARGUMENT, "error.batch_day_replay.dry_run_capacity_exceeded", entryCount, limit);
-        }
+        BatchDayReplayCommandValidator.enforceDryRunCapacity(dryRunProperties, executionMode, entryCount);
     }
 
     private String resolveResultPolicy(BatchDayReplaySubmitCommand command, String executionMode) {
-        if (BatchDayReplayExecutionMode.DRY_RUN.code().equals(executionMode)) {
-            return ResultVersionPolicy.DRY_RUN_ONLY.code();
-        }
-        return defaultIfBlank(command.resultPolicy(), ResultVersionPolicy.CREATE_NEW_VERSION.code());
+        return BatchDayReplayCommandValidator.resolveResultPolicy(command, executionMode);
     }
 
     private List<BatchDayReplayEntryEntity> materializeEntries(
