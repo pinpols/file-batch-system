@@ -35,6 +35,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -626,6 +627,21 @@ class WaitingLaunchIdentityIntegrationTest extends AbstractIntegrationTest {
         assertJobWaitState("WAITING", "WAITING");
         verify(requestMapper).updateAcceptance(tenant, "job-request", "REJECTED", null);
         verify(jobLaunchService, never()).launch(any());
+    }
+
+    @Test
+    @DisplayName("两个等待对账器的定时注解必须声明 initialDelayString，避免启动瞬间与测试线程抢跑")
+    void shouldDeclareInitialDelayOnBothReconcilers() throws NoSuchMethodException {
+        Scheduled jobScheduled = JobDependencyWaitingLaunchReconciler.class
+                .getMethod("reconcile")
+                .getAnnotation(Scheduled.class);
+        Scheduled workflowScheduled =
+                WorkflowLaunchWaitReconciler.class.getMethod("reconcile").getAnnotation(Scheduled.class);
+
+        assertThat(jobScheduled).isNotNull();
+        assertThat(jobScheduled.initialDelayString()).isEqualTo(jobScheduled.fixedDelayString());
+        assertThat(workflowScheduled).isNotNull();
+        assertThat(workflowScheduled.initialDelayString()).isEqualTo(workflowScheduled.fixedDelayString());
     }
 
     @ParameterizedTest

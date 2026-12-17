@@ -60,7 +60,9 @@ public class WorkflowLaunchWaitReconciler {
         this.resumeExecutor = resumeExecutor;
     }
 
-    @Scheduled(fixedDelayString = "${batch.workflow.launch-wait.poll-interval-millis:5000}")
+    @Scheduled(
+            initialDelayString = "${batch.workflow.launch-wait.poll-interval-millis:5000}",
+            fixedDelayString = "${batch.workflow.launch-wait.poll-interval-millis:5000}")
     @SchedulerLock(name = "workflow_launch_wait_reconcile", lockAtMostFor = "PT5M")
     public void reconcile() {
         if (gracefulShutdown.isDraining()) {
