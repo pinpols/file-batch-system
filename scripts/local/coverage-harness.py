@@ -73,23 +73,35 @@ def query_items(api, tenant, path):
     return data if isinstance(data, list) else data.get('items', [])
 
 
-def ensure_upstreams():
-    subprocess.run(
-        ['docker', 'compose', '-f', 'docker-compose.yml', '-f', 'deploy/docker/compose/test.yml',
-         '--profile', 'test', 'up', '-d', 'sftp', 'mockserver'],
+def _pg_docker_exec():
+    ctx = os.environ.get('PG_DOCKER_CONTEXT', '').strip()
+    prefix = ['docker', '--context', ctx] if ctx else ['docker']
+    return [*prefix, 'exec', '-i', os.environ['PG_CONTAINER']]
+
+
+def _container_healthy(name):
+    result = subprocess.run(
+        ['docker', 'inspect', '--format', '{{.State.Health.Status}}', name],
         cwd=ROOT,
-        check=True,
+        capture_output=True,
+        text=True,
     )
-    for name in ('batch-sftp', 'batch-mockserver'):
+    return result.returncode == 0 and result.stdout.strip() == 'healthy'
+
+
+def ensure_upstreams():
+    sftp_name = os.environ.get('SFTP_CONTAINER', 'batch-sftp')
+    mock_name = os.environ.get('MOCKSERVER_CONTAINER', 'batch-mockserver')
+    if not (_container_healthy(sftp_name) and _container_healthy(mock_name)):
+        subprocess.run(
+            ['docker', 'compose', '-f', 'docker-compose.yml', '-f', 'deploy/docker/compose/test.yml',
+             '--profile', 'test', 'up', '-d', 'sftp', 'mockserver'],
+            cwd=ROOT,
+            check=True,
+        )
+    for name in (sftp_name, mock_name):
         for _ in range(45):
-            status = subprocess.run(
-                ['docker', 'inspect', '--format', '{{.State.Health.Status}}', name],
-                cwd=ROOT,
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.strip()
-            if status == 'healthy':
+            if _container_healthy(name):
                 break
             time.sleep(1)
         else:
@@ -99,8 +111,9 @@ def ensure_upstreams():
 def publish_known_hosts():
     target = ROOT / 'build/runtime-config/sftp-known_hosts'
     target.parent.mkdir(parents=True, exist_ok=True)
+    sftp_name = os.environ.get('SFTP_CONTAINER', 'batch-sftp')
     keys = subprocess.run(
-        ['docker', 'exec', 'batch-sftp', 'sh', '-c', 'cat /etc/ssh/ssh_host_*_key.pub'],
+        ['docker', 'exec', sftp_name, 'sh', '-c', 'cat /etc/ssh/ssh_host_*_key.pub'],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -277,7 +290,7 @@ SELECT
      AND (event_key ILIKE '%_COV_%' OR payload_json::text ILIKE '%_COV_%'));
 """
     command = [
-        'docker', 'exec', '-i', os.environ['PG_CONTAINER'],
+        *_pg_docker_exec(),
         'psql', '-U', os.environ['PGUSER'], '-d', os.environ['PLATFORM_DB'], '-At', '-c', query,
     ]
     for _ in range(60):
@@ -290,7 +303,7 @@ SELECT
 
 def cleanup_database():
     command = [
-        'docker', 'exec', '-i', os.environ['PG_CONTAINER'],
+        *_pg_docker_exec(),
         'psql', '-U', os.environ['PGUSER'], '-d', os.environ['PLATFORM_DB'],
         '-v', f'business_db={os.environ["BUSINESS_DB"]}', '-v', 'ON_ERROR_STOP=1', '-f', '-',
     ]
@@ -366,7 +379,7 @@ def trigger(api, tenant, workflow_id, label, params, trigger_type='MANUAL', time
     before_id = before['id'] if before else 0
     payload = {
         'tenantId': tenant,
-        'bizDate': '2026-11-03',
+        'bizDate': os.environ.get('COVERAGE_BIZ_DATE', '2026-11-03'),
         'triggerType': trigger_type,
         'payload': json.dumps(params, ensure_ascii=False),
     }
@@ -510,7 +523,7 @@ def update_schedule(api, tenant, workflow_id, changes):
 
 def prepare_closed_day():
     command = [
-        'docker', 'exec', '-i', os.environ['PG_CONTAINER'],
+        *_pg_docker_exec(),
         'psql', '-U', os.environ['PGUSER'], '-d', os.environ['PLATFORM_DB'],
         '-v', 'ON_ERROR_STOP=1', '-f', '-',
     ]
@@ -558,7 +571,7 @@ def trigger_matrix(args):
         rerun = request_json(api, 'POST', '/api/console/jobs/rerun', tenant, {
             'tenantId': tenant,
             'jobCode': code,
-            'bizDate': '2026-11-03',
+            'bizDate': os.environ.get('COVERAGE_BIZ_DATE', '2026-11-03'),
             'targetInstanceNo': failed_instance['instanceNo'],
             'configVersionPolicy': 'USE_LATEST_CONFIG',
             'reason': 'coverage harness RERUN',
@@ -583,18 +596,20 @@ def scheduled_matrix(api):
         code = f'{tenant.upper()}_COV_ATOMIC'
         jobs = query_items(api, tenant, f'/api/console/queries/job-definitions?tenantId={tenant}&pageNo=1&pageSize=100')
         workflow_id = next(item for item in jobs if item['jobCode'] == code)['defaultWorkflowDefinitionId']
+        workflows = query_items(api, tenant, f'/api/console/queries/workflow-definitions?tenantId={tenant}&pageNo=1&pageSize=100')
+        workflow_code = next(item for item in workflows if item['id'] == workflow_id)['workflowCode']
         before = latest_run(api, tenant, workflow_id)
         before_id = before['id'] if before else 0
-        if mode == 'CATCH_UP':
-            prepare_closed_day()
         update_schedule(api, tenant, workflow_id, {
             'scheduleType': 'FIXED_RATE',
             'scheduleExpr': '60',
             'triggerMode': 'MIXED' if mode == 'MIXED' else 'SCHEDULED',
         })
+        if mode == 'CATCH_UP':
+            prepare_closed_day()
         registered = False
         try:
-            request_json(api, 'POST', f'/api/console/ops/triggers/{code}/register?tenantId={tenant}', tenant, None)
+            request_json(api, 'POST', f'/api/console/ops/triggers/{workflow_code}/register?tenantId={tenant}', tenant, None)
             registered = True
             if mode == 'CATCH_UP':
                 scheduled_fire_time = await_rejected_occurrence(api, tenant, workflow_id)
@@ -628,7 +643,7 @@ def scheduled_matrix(api):
                 results.append(trigger(api, tenant, workflow_id, 'trigger:MIXED manual', {}, 'API'))
         finally:
             if registered:
-                request_json(api, 'POST', f'/api/console/ops/triggers/{code}/unregister?tenantId={tenant}', tenant, None)
+                request_json(api, 'POST', f'/api/console/ops/triggers/{workflow_code}/unregister?tenantId={tenant}', tenant, None)
             update_schedule(api, tenant, workflow_id,
                             {'scheduleType': 'MANUAL', 'scheduleExpr': None, 'triggerMode': 'MANUAL'})
             if mode == 'CATCH_UP':

@@ -7,6 +7,7 @@
 
 | 文档 | 范围 |
 |---|---|
+| [full-scenario-local-acceptance-2026-12-17.md](full-scenario-local-acceptance-2026-12-17.md) | 本机非 bypass（`bypass-mode=false`）全场景验收（A01–A32 本机可执行项）与 1,500 请求 @25 rps 受控容量/排空验证：修复后端配置包重复导入版本撞库、前端 tooltip 遮挡与契约漂移后，后端 6 大核心恢复/隔离场景 164/164 PASS、三租户覆盖包 36/36 + 触发矩阵 8/8（44/44）全部 SUCCESS、前端受影响专项全绿；不替代 staging G01–G09 签收 |
 | [console-ai-live-provider-eval-2026-12-16.md](console-ai-live-provider-eval-2026-12-16.md) | 本机真实外部模型（`deepseek-v4.1-flash-economy`）60 例诊断排序评测、Token 预算偏差校准与本地 `batch-console-api` 流式/RAG/工具/审计/成本全链路冒烟；不替代目标环境压测与合规签审 |
 | [local-business-role-acceptance-2026-12-06.md](local-business-role-acceptance-2026-12-06.md) | 开发环境联调，不是生产上线验收。本地四类测试用户的业务读、跨租户和写拒绝；bypass 下的匿名管理员不签成生产认证 |
 | [load-test-10w-benchmark-2026-12-04.md](load-test-10w-benchmark-2026-12-04.md) | 本地 benchmark 10 万请求：200 rps 仅 6,585/100,000 受理且 Trigger 重启 4 次；25 rps 100,000 全部 HTTP 成功，但 launch 仅 5.03/s，注入结束约 7.7 万未完成，Kafka 不稳定使该轮不可比 |
