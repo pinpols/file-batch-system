@@ -1,7 +1,6 @@
 package io.github.pinpols.batch.console.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -25,8 +24,6 @@ import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import io.github.pinpols.batch.common.enums.ResultCode;
-import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.console.BatchConsoleApiApplication;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiObjectContextResolver;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
@@ -149,9 +146,14 @@ class ConsoleAiTenantAuthorizationIntegrationTest extends AbstractIntegrationTes
         ConsoleAiTools adminTools = objectContextResolver.createTools(alphaTenant, queryService, null, 5, true);
         assertThat(adminTools.getClusterDiagnostics()).doesNotContain("仅管理员");
 
-        assertThatThrownBy(() -> alphaTools.getJobInstance(betaInstanceId))
-                .isInstanceOf(BizException.class)
-                .satisfies(error -> assertThat(((BizException) error).getCode()).isEqualTo(ResultCode.NOT_FOUND));
+        assertThat(alphaTools.getJobInstance(betaInstanceId))
+                .contains("未找到 job 实例:id=" + betaInstanceId)
+                .contains("当前租户内不存在")
+                .doesNotContain("BETA_JOB_")
+                .doesNotContain(betaTenant);
+        assertThat(alphaTools.getJobInstance(999_999L))
+                .contains("未找到 job 实例:id=999999")
+                .contains("当前租户内不存在");
     }
 
     @Test
