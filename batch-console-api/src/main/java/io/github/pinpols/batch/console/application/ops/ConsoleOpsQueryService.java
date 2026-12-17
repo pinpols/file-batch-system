@@ -334,6 +334,14 @@ public class ConsoleOpsQueryService implements ConsoleOpsQueryPort {
     }
 
     @Override
+    public ConsoleDeadLetterTaskResponse deadLetter(String requestTenantId, Long id) {
+        String tenantId = resolveTenant(tenantGuard, requestTenantId);
+        DeadLetterTaskEntity entity = opsMappers.deadLetterTaskMapper.selectById(tenantId, id);
+        DeadLetterTaskEntity existing = requireNotNull(entity, "dead letter task not found");
+        return toDeadLetterTaskResponse(existing);
+    }
+
+    @Override
     public PageResponse<ConsoleRetryScheduleResponse> retries(RetryScheduleQueryRequest request) {
         boolean cursorMode = request.getCursor() != null;
         PageRequest pageRequest = cursorMode

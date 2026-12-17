@@ -10,7 +10,6 @@ import java.util.Set;
 import org.springframework.beans.factory.ObjectProvider;
 
 import io.github.pinpols.batch.common.exception.BizException;
-import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.config.ConsoleConfigApplicationService;
 import io.github.pinpols.batch.console.application.contract.response.config.ConsoleConfigReleaseResponse;
@@ -18,7 +17,6 @@ import io.github.pinpols.batch.console.application.observability.ConsoleQueryApp
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileRecordDetailResponse;
-import io.github.pinpols.batch.console.domain.governance.application.contract.query.DeadLetterQueryRequest;
 import io.github.pinpols.batch.console.domain.governance.application.contract.response.ConsoleDeadLetterTaskResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobInstanceResponse;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleRoles;
@@ -208,22 +206,13 @@ public final class DefaultDiagnosisAuthorizationPort implements DiagnosisAuthori
 
     private static boolean isDeadLetterVisibleInTenant(
             ConsoleQueryApplicationService queryService, String tenantId, long targetId) {
-        DeadLetterQueryRequest query = new DeadLetterQueryRequest();
-        query.setTenantId(tenantId);
-        query.setPageNo(1);
-        query.setPageSize(200);
-        PageResponse<ConsoleDeadLetterTaskResponse> page;
+        ConsoleDeadLetterTaskResponse task;
         try {
-            page = queryService.deadLetters(query);
+            task = queryService.deadLetter(tenantId, targetId);
         } catch (BizException ex) {
             return false;
         }
-        if (page == null || EmptyValues.isEmpty(page.items())) {
-            return false;
-        }
-        return page.items().stream()
-                .anyMatch(item ->
-                        item != null && Long.valueOf(targetId).equals(item.id()) && tenantId.equals(item.tenantId()));
+        return task != null && Long.valueOf(targetId).equals(task.id()) && tenantId.equals(task.tenantId());
     }
 
     private static boolean isFileRecordVisibleInTenant(

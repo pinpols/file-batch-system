@@ -1,19 +1,19 @@
 # 精简代码量统计 — 当前快照
 
-> 口径：git 跟踪文件；排除 `docs/`、构建产物、生成物、依赖目录和 Flyway migration；主指标为 **Lean logical LOC**，用语句/块/配置项计数削弱格式化换行带来的膨胀。生成来源：HEAD `f7dc1853c`。
+> 口径：git 跟踪文件；排除 `docs/`、构建产物、生成物、依赖目录和 Flyway migration；主指标为 **Lean logical LOC**，用语句/块/配置项计数削弱格式化换行带来的膨胀。生成来源：HEAD `d9ee2d179`。
 
 ## 总览
 
 | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---:|---:|---:|---:|
-| 6,636 | 878,786 | 464,780 | 52.9% |
+| 6,637 | 879,401 | 465,090 | 52.9% |
 
 ## 按用途
 
 | Group | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---|---:|---:|---:|---:|
-| test | 2,048 | 435,779 | 239,168 | 54.9% |
-| prod | 3,647 | 348,607 | 166,944 | 47.9% |
+| test | 2,049 | 436,271 | 239,416 | 54.9% |
+| prod | 3,647 | 348,730 | 167,006 | 47.9% |
 | script | 761 | 74,927 | 45,985 | 61.4% |
 | config | 68 | 10,517 | 7,869 | 74.8% |
 | infra-config | 35 | 6,292 | 4,575 | 72.7% |
@@ -23,11 +23,11 @@
 
 | Language | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---|---:|---:|---:|---:|
-| Java | 5,025 | 681,671 | 365,028 | 53.5% |
+| Java | 5,026 | 682,279 | 365,337 | 53.5% |
 | Python | 382 | 59,974 | 33,197 | 55.4% |
 | Shell | 222 | 37,372 | 29,670 | 79.4% |
 | YAML | 110 | 15,380 | 11,895 | 77.3% |
-| XML | 226 | 32,675 | 9,670 | 29.6% |
+| XML | 226 | 32,682 | 9,671 | 29.6% |
 | TypeScript | 42 | 8,942 | 4,743 | 53.0% |
 | Rust | 24 | 10,096 | 3,621 | 35.9% |
 | Properties | 5 | 3,211 | 2,671 | 83.2% |
@@ -55,10 +55,10 @@
 | `batch-orchestrator/src/test/java/io/github/pinpols/batch/orchestrator/infrastructure/sensor/WorkflowSensorApplicationContextRestartIntegrationTest.java` | test | Java | 2,476 | 1,082 |
 | `batch-e2e-tests/src/test/java/io/github/pinpols/batch/e2e/StaleWorkerReportFenceE2eIT.java` | test | Java | 2,009 | 1,014 |
 | `batch-e2e-tests/src/test/java/io/github/pinpols/batch/e2e/DispatchPipelineE2eIT.java` | test | Java | 1,972 | 991 |
+| `batch-console-api/src/test/java/io/github/pinpols/batch/console/domain/audit/infrastructure/ai/DefaultConsoleAiApplicationServiceTest.java` | test | Java | 1,684 | 958 |
 | `batch-worker/import/src/test/java/io/github/pinpols/batch/worker/imports/runtime/ImportIngressScanPersistenceIntegrationTest.java` | test | Java | 1,487 | 955 |
 | `batch-console-api/src/test/java/io/github/pinpols/batch/console/integration/TenantConfigBatchInitStrictAtomicityIntegrationTest.java` | test | Java | 1,547 | 951 |
 | `load-tests/scripts/run-control-plane-worker-benchmark.sh` | script | Shell | 1,031 | 940 |
-| `batch-console-api/src/test/java/io/github/pinpols/batch/console/integration/TenantConfigDependencyRlsIntegrationTest.java` | test | Java | 1,776 | 927 |
 
 ## 复跑
 

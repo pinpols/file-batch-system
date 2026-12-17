@@ -1152,6 +1152,9 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             if (remainingNanos <= 0) {
                 throw primaryFailure;
             }
+            if (tools != null) {
+                tools.resetTelemetry();
+            }
             try {
                 ProviderInvocation providerInvocation = ProviderInvocation.builder()
                         .provider(providers.fallback())

@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -16,6 +17,8 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.ObjectProvider;
 
+import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
+import io.github.pinpols.batch.common.constants.CommonConstants;
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.config.ConfigReleaseApplyService;
@@ -32,7 +35,6 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceF
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileRecordDetailResponse;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileRecordResponse;
-import io.github.pinpols.batch.console.domain.governance.application.contract.query.DeadLetterQueryRequest;
 import io.github.pinpols.batch.console.domain.governance.application.contract.response.ConsoleDeadLetterTaskResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobInstanceQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobStepInstanceQueryRequest;
@@ -81,8 +83,8 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
 
     private static final int STEP_QUERY_LIMIT = 50;
     private static final int WORKFLOW_NODE_QUERY_LIMIT = 200;
-    private static final int DEAD_LETTER_QUERY_LIMIT = 200;
-    private static final int FILE_CHAIN_QUERY_LIMIT = 200;
+    private static final int WORKFLOW_NODE_MAX_PAGES = 50;
+    private static final int FILE_CHAIN_QUERY_LIMIT = 20;
     private static final int PEER_ATTEMPT_QUERY_LIMIT = 20;
 
     private static final Set<String> FAILED_STEP_STATUSES = Set.of("FAILED", "FAILED_DRY_RUN", "TERMINATED", "TIMEOUT");
@@ -101,13 +103,14 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
     private final ObjectProvider<ConfigReleaseApplyService> configApplyServiceProvider;
     private final ObjectProvider<DailyProgressQueryService> dailyProgressServiceProvider;
     private final ObjectProvider<ConsoleOpsSummaryPort> opsSummaryPortProvider;
+    private final ObjectProvider<BatchTimezoneProvider> timezoneProvider;
     private final Clock clock;
 
     public DefaultDiagnosisFactCollector(
             ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
             ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider,
             Clock clock) {
-        this(queryServiceProvider, clusterDiagnosticServiceProvider, null, null, null, null, clock);
+        this(queryServiceProvider, clusterDiagnosticServiceProvider, null, null, null, null, null, clock);
     }
 
     public DefaultDiagnosisFactCollector(
@@ -118,12 +121,33 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
             ObjectProvider<DailyProgressQueryService> dailyProgressServiceProvider,
             ObjectProvider<ConsoleOpsSummaryPort> opsSummaryPortProvider,
             Clock clock) {
+        this(
+                queryServiceProvider,
+                clusterDiagnosticServiceProvider,
+                configServiceProvider,
+                configApplyServiceProvider,
+                dailyProgressServiceProvider,
+                opsSummaryPortProvider,
+                null,
+                clock);
+    }
+
+    public DefaultDiagnosisFactCollector(
+            ObjectProvider<ConsoleQueryApplicationService> queryServiceProvider,
+            ObjectProvider<ConsoleClusterDiagnosticService> clusterDiagnosticServiceProvider,
+            ObjectProvider<ConsoleConfigApplicationService> configServiceProvider,
+            ObjectProvider<ConfigReleaseApplyService> configApplyServiceProvider,
+            ObjectProvider<DailyProgressQueryService> dailyProgressServiceProvider,
+            ObjectProvider<ConsoleOpsSummaryPort> opsSummaryPortProvider,
+            ObjectProvider<BatchTimezoneProvider> timezoneProvider,
+            Clock clock) {
         this.queryServiceProvider = queryServiceProvider;
         this.clusterDiagnosticServiceProvider = clusterDiagnosticServiceProvider;
         this.configServiceProvider = configServiceProvider;
         this.configApplyServiceProvider = configApplyServiceProvider;
         this.dailyProgressServiceProvider = dailyProgressServiceProvider;
         this.opsSummaryPortProvider = opsSummaryPortProvider;
+        this.timezoneProvider = timezoneProvider;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -343,7 +367,8 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
                     DiagnosisFactCodes.DAILY_RUNNING_JOBS, FactAvailability.NOT_COLLECTED, SOURCE_DAILY_PROGRESS);
         }
 
-        boolean isCurrentBizDate = bizDate != null && bizDate.equals(LocalDate.now(clock));
+        LocalDate currentBizDate = clock.instant().atZone(resolveBusinessZone()).toLocalDate();
+        boolean isCurrentBizDate = bizDate != null && bizDate.equals(currentBizDate);
         if (!isCurrentBizDate) {
             appendRealtimeOpsSummaryFactsUnavailable(facts, FactAvailability.NOT_COLLECTED);
             return;
@@ -486,27 +511,24 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
         facts.addUnavailable(DiagnosisFactCodes.DLQ_PAYLOAD_AVAILABLE, availability, SOURCE_DEAD_LETTER);
     }
 
+    private ZoneId resolveBusinessZone() {
+        BatchTimezoneProvider provider = timezoneProvider == null ? null : timezoneProvider.getIfAvailable();
+        return provider != null ? provider.defaultZone() : ZoneId.of(CommonConstants.DEFAULT_TIMEZONE_ID);
+    }
+
     private ConsoleDeadLetterTaskResponse fetchDeadLetter(
             ConsoleQueryApplicationService queryService, DiagnosisRequest request) {
         if (queryService == null) {
             return null;
         }
         try {
-            DeadLetterQueryRequest query = new DeadLetterQueryRequest();
-            query.setTenantId(request.tenantId());
-            query.setPageNo(1);
-            query.setPageSize(DEAD_LETTER_QUERY_LIMIT);
-            PageResponse<ConsoleDeadLetterTaskResponse> page = queryService.deadLetters(query);
-            if (page == null || EmptyValues.isEmpty(page.items())) {
+            ConsoleDeadLetterTaskResponse task = queryService.deadLetter(request.tenantId(), request.targetId());
+            if (task == null
+                    || !Long.valueOf(request.targetId()).equals(task.id())
+                    || !request.tenantId().equals(task.tenantId())) {
                 return null;
             }
-            Long targetId = request.targetId();
-            return page.items().stream()
-                    .filter(item -> item != null
-                            && targetId.equals(item.id())
-                            && request.tenantId().equals(item.tenantId()))
-                    .findFirst()
-                    .orElse(null);
+            return task;
         } catch (RuntimeException ex) {
             return null;
         }
@@ -576,6 +598,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
         try {
             FileChainQueryRequest query = new FileChainQueryRequest();
             query.setTenantId(request.tenantId());
+            query.setFileId(String.valueOf(request.targetId()));
             query.setPageNo(1);
             query.setPageSize(FILE_CHAIN_QUERY_LIMIT);
             PageResponse<ConsoleFileRecordResponse> page = queryService.fileChains(query);
@@ -634,7 +657,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
             return;
         }
         ConsoleWorkflowRunResponse workflowRun = fetchWorkflowRun(queryService, request);
-        List<ConsoleWorkflowNodeRunResponse> nodeRuns = fetchWorkflowNodeRuns(queryService, request);
+        WorkflowNodeRunCollection nodeRunCollection = fetchWorkflowNodeRuns(queryService, request);
 
         if (workflowRun == null) {
             facts.addUnavailable(
@@ -648,7 +671,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
                     DiagnosisFactCodes.WORKFLOW_CURRENT_NODE_CODE, workflowRun.currentNodeCode(), SOURCE_WORKFLOW_RUN);
         }
 
-        if (nodeRuns == null) {
+        if (nodeRunCollection == null) {
             facts.addUnavailable(
                     DiagnosisFactCodes.WORKFLOW_TOTAL_NODE_COUNT,
                     FactAvailability.NOT_COLLECTED,
@@ -680,6 +703,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
             return;
         }
 
+        List<ConsoleWorkflowNodeRunResponse> nodeRuns = nodeRunCollection.nodes();
         long failedCount = 0L;
         long runningCount = 0L;
         long waitingCount = 0L;
@@ -711,7 +735,7 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
 
         facts.addKnown(
                 DiagnosisFactCodes.WORKFLOW_TOTAL_NODE_COUNT,
-                String.valueOf(nodeRuns.size()),
+                String.valueOf(nodeRunCollection.totalCount()),
                 SOURCE_WORKFLOW_NODE_RUN);
         facts.addKnown(
                 DiagnosisFactCodes.WORKFLOW_FAILED_NODE_COUNT, String.valueOf(failedCount), SOURCE_WORKFLOW_NODE_RUN);
@@ -756,23 +780,42 @@ public final class DefaultDiagnosisFactCollector implements DiagnosisFactCollect
         }
     }
 
-    private List<ConsoleWorkflowNodeRunResponse> fetchWorkflowNodeRuns(
+    private WorkflowNodeRunCollection fetchWorkflowNodeRuns(
             ConsoleQueryApplicationService queryService, DiagnosisRequest request) {
         if (queryService == null) {
             return null;
         }
         try {
-            WorkflowNodeRunQueryRequest query = new WorkflowNodeRunQueryRequest();
-            query.setTenantId(request.tenantId());
-            query.setWorkflowRunId(request.targetId());
-            query.setPageNo(1);
-            query.setPageSize(WORKFLOW_NODE_QUERY_LIMIT);
-            PageResponse<ConsoleWorkflowNodeRunResponse> page = queryService.workflowNodeRuns(query);
-            return page == null || page.items() == null ? List.of() : page.items();
+            List<ConsoleWorkflowNodeRunResponse> allNodes = new ArrayList<>();
+            long reportedTotal = -1L;
+            for (int pageNo = 1; pageNo <= WORKFLOW_NODE_MAX_PAGES; pageNo++) {
+                WorkflowNodeRunQueryRequest query = new WorkflowNodeRunQueryRequest();
+                query.setTenantId(request.tenantId());
+                query.setWorkflowRunId(request.targetId());
+                query.setPageNo(pageNo);
+                query.setPageSize(WORKFLOW_NODE_QUERY_LIMIT);
+                PageResponse<ConsoleWorkflowNodeRunResponse> page = queryService.workflowNodeRuns(query);
+                if (page == null || EmptyValues.isEmpty(page.items())) {
+                    break;
+                }
+                allNodes.addAll(page.items());
+                if (page.total() > reportedTotal) {
+                    reportedTotal = page.total();
+                }
+                boolean reachedTotal = page.total() > 0L && allNodes.size() >= page.total();
+                boolean partialPage = page.items().size() < WORKFLOW_NODE_QUERY_LIMIT;
+                if (reachedTotal || partialPage) {
+                    break;
+                }
+            }
+            long totalCount = Math.max(allNodes.size(), reportedTotal);
+            return new WorkflowNodeRunCollection(allNodes, totalCount);
         } catch (RuntimeException ex) {
             return null;
         }
     }
+
+    private record WorkflowNodeRunCollection(List<ConsoleWorkflowNodeRunResponse> nodes, long totalCount) {}
 
     private ConsoleJobInstanceResponse fetchJobInstance(
             ConsoleQueryApplicationService queryService, DiagnosisRequest request, Set<String> scopes) {

@@ -27,7 +27,7 @@ TRUNCATE TABLE
   batch.console_push_approval_notification,
   batch.quota_runtime_state, batch.tenant_scheduler_snapshot,
   batch.data_quality_check, batch.forensic_export_log,
-  batch.console_operation_audit, batch.console_ai_audit_log,
+  batch.console_operation_audit, batch.console_ai_audit_log, batch.console_ai_diagnosis_feedback,
   batch.shedlock
 RESTART IDENTITY CASCADE;
 

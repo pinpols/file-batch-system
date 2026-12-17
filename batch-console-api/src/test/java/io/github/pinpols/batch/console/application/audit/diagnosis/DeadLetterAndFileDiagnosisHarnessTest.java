@@ -3,6 +3,8 @@ package io.github.pinpols.batch.console.application.audit.diagnosis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -15,9 +17,13 @@ import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
+import io.github.pinpols.batch.common.enums.ResultCode;
+import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.model.PageResponse;
+import io.github.pinpols.batch.console.application.contract.query.FileChainQueryRequest;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFactCodes;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisOutcome;
@@ -46,21 +52,17 @@ class DeadLetterAndFileDiagnosisHarnessTest {
     @DisplayName("死信 GIVE_UP 且多次重放应产出对应发现、必看检查、KB-09 知识且外发投影折叠内部异常类")
     void shouldDiagnoseDeadLetterGiveUpAndRedactErrorClass() {
         ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
-        when(queryService.deadLetters(any()))
-                .thenReturn(new PageResponse<>(
-                        1L,
-                        1,
-                        200,
-                        List.of(ConsoleDeadLetterTaskResponse.builder()
-                                .id(189L)
-                                .tenantId("ta")
-                                .sourceType("OUTBOX")
-                                .replayStatus("GIVE_UP")
-                                .replayCount(3)
-                                .errorClass("io.internal.SecretConnectionException")
-                                .payloadRef("s3://bucket/secret/path")
-                                .lastReplayResult("503 upstream")
-                                .build())));
+        when(queryService.deadLetter("ta", 189L))
+                .thenReturn(ConsoleDeadLetterTaskResponse.builder()
+                        .id(189L)
+                        .tenantId("ta")
+                        .sourceType("OUTBOX")
+                        .replayStatus("GIVE_UP")
+                        .replayCount(3)
+                        .errorClass("io.internal.SecretConnectionException")
+                        .payloadRef("s3://bucket/secret/path")
+                        .lastReplayResult("503 upstream")
+                        .build());
 
         DefaultConsoleAiDiagnosisOrchestrator orchestrator = newOrchestrator(queryService);
         DiagnosisOutcome outcome = orchestrator.diagnoseFacts(new DiagnosisRequest(
@@ -157,13 +159,49 @@ class DeadLetterAndFileDiagnosisHarnessTest {
                 .filteredOn(f -> DiagnosisFactCodes.FILE_BIZ_TYPE.equals(f.code()))
                 .singleElement()
                 .satisfies(f -> assertThat(f.value()).isEqualTo("REDACTED_CODE"));
+
+        ArgumentCaptor<FileChainQueryRequest> fileChainCaptor = ArgumentCaptor.forClass(FileChainQueryRequest.class);
+        verify(queryService).fileChains(fileChainCaptor.capture());
+        assertThat(fileChainCaptor.getValue().getTenantId()).isEqualTo("ta");
+        assertThat(fileChainCaptor.getValue().getFileId()).isEqualTo("15713");
+    }
+
+    @Test
+    @DisplayName("超过 200 条死信时按 (tenantId, id) 精确查询仍可授权并采集事实，不退化为首页扫描")
+    void shouldDiagnoseDeadLetterBeyondFirstPageUsingExactLookup() {
+        ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
+        when(queryService.deadLetter("ta", 501L))
+                .thenReturn(ConsoleDeadLetterTaskResponse.builder()
+                        .id(501L)
+                        .tenantId("ta")
+                        .sourceType("JOB_TASK")
+                        .replayStatus("GIVE_UP")
+                        .replayCount(4)
+                        .errorClass("TimeoutException")
+                        .payloadRef("s3://bucket/dlq/501")
+                        .build());
+
+        DefaultConsoleAiDiagnosisOrchestrator orchestrator = newOrchestrator(queryService);
+        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(new DiagnosisRequest(
+                "ta",
+                "admin",
+                Set.of(ConsoleRoles.ADMIN),
+                DiagnosisScenario.DEAD_LETTER,
+                DiagnosisTargetType.DEAD_LETTER,
+                501L,
+                NOW));
+
+        assertThat(outcome.snapshot()).isNotNull();
+        assertThat(outcome.snapshot().findings()).extracting("code").contains(DiagnosisFindingCodes.DLQ_REPLAY_GIVE_UP);
+        verify(queryService, never()).deadLetters(any());
     }
 
     @Test
     @DisplayName("跨租户访问死信或文件记录应统一拒绝不可用")
     void shouldDenyCrossTenantDeadLetterAndFileRecord() {
         ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
-        when(queryService.deadLetters(any())).thenReturn(new PageResponse<>(0L, 1, 200, List.of()));
+        when(queryService.deadLetter("tb", 189L))
+                .thenThrow(BizException.of(ResultCode.NOT_FOUND, "dead letter task not found"));
         when(queryService.fileRecordDetail("tb", 15713L))
                 .thenReturn(new ConsoleFileRecordDetailResponse(
                         15713L, "ta", "a.csv", "text/csv", "S3", "s3://x/a.csv", "b", null));
@@ -197,7 +235,7 @@ class DeadLetterAndFileDiagnosisHarnessTest {
     @DisplayName("死信与文件采数在无权限或下游异常时返回 UNAUTHORIZED 或 NOT_COLLECTED 且不填零")
     void shouldMarkFactsUnauthorizedOrNotCollectedOnMissingScopeOrQueryFailure() {
         ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
-        when(queryService.deadLetters(any())).thenThrow(new IllegalStateException("dlq query down"));
+        when(queryService.deadLetter(any(), any())).thenThrow(new IllegalStateException("dlq query down"));
         when(queryService.fileRecordDetail(any(), any())).thenThrow(new IllegalStateException("file detail down"));
         when(queryService.fileChains(any())).thenThrow(new IllegalStateException("file chain down"));
 

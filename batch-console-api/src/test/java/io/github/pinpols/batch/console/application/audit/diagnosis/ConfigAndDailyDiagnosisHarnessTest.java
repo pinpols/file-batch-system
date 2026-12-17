@@ -16,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
+import io.github.pinpols.batch.common.config.BatchTimezoneProperties;
+import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.console.application.config.ConfigReleaseApplyService;
@@ -27,6 +29,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.Diagnosis
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisOutcome;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.FactAvailability;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.RedactedDiagnosisProjection;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.knowledge.BuiltInDiagnosisKnowledgeCatalog;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DefaultDiagnosisRuleEvaluator;
@@ -307,5 +310,85 @@ class ConfigAndDailyDiagnosisHarnessTest {
         assertThat(historicalOutcome.snapshot().findings())
                 .extracting("code")
                 .containsExactly(DiagnosisFindingCodes.DAILY_HANDOVER_NOMINAL);
+    }
+
+    @Test
+    @DisplayName("H09: 跨 UTC 零点（2026-12-16T16:30Z = 2026-12-17T00:30+08:00）按业务时区区分当日与昨日日报")
+    void shouldUseBusinessTimezoneForCurrentVsYesterdayDailyHandoverAcrossUtcMidnight() {
+        Instant crossMidnightUtc = Instant.parse("2026-12-16T16:30:00Z");
+        Clock utcClock = Clock.fixed(crossMidnightUtc, ZoneOffset.UTC);
+        BatchTimezoneProperties tzProps = new BatchTimezoneProperties();
+        tzProps.setDefaultZone("Asia/Shanghai");
+        BatchTimezoneProvider timezoneProvider = new BatchTimezoneProvider(tzProps);
+
+        DailyProgressQueryService dailyProgressService = mock(DailyProgressQueryService.class);
+        ConsoleOpsSummaryPort opsSummaryPort = mock(ConsoleOpsSummaryPort.class);
+
+        LocalDate todayShanghai = LocalDate.of(2026, 12, 17);
+        LocalDate yesterdayShanghai = LocalDate.of(2026, 12, 16);
+        when(dailyProgressService.queryAuthorized("ta", todayShanghai))
+                .thenReturn(new DailyProgressResponse(
+                        "ta", todayShanghai, crossMidnightUtc, List.of(), new DailyProgressResponse.Coverage(10L, 0L)));
+        when(dailyProgressService.queryAuthorized("ta", yesterdayShanghai))
+                .thenReturn(new DailyProgressResponse(
+                        "ta",
+                        yesterdayShanghai,
+                        crossMidnightUtc,
+                        List.of(),
+                        new DailyProgressResponse.Coverage(10L, 0L)));
+        when(opsSummaryPort.summary("ta"))
+                .thenReturn(ConsoleOpsSummaryResponse.builder()
+                        .tenantId("ta")
+                        .criticalAlerts(2L)
+                        .openAlerts(4L)
+                        .build());
+
+        DefaultDiagnosisFactCollector factCollector = new DefaultDiagnosisFactCollector(
+                null,
+                null,
+                null,
+                null,
+                providerOf(dailyProgressService),
+                providerOf(opsSummaryPort),
+                providerOf(timezoneProvider),
+                utcClock);
+
+        DiagnosisFactCollectionResult todayResult = factCollector.collect(
+                new DiagnosisRequest(
+                        "ta",
+                        "auditor",
+                        Set.of(ConsoleRoles.AUDITOR),
+                        DiagnosisScenario.DAILY_HANDOVER,
+                        DiagnosisTargetType.DAILY_REPORT,
+                        20261217L,
+                        crossMidnightUtc,
+                        null),
+                Set.of(DiagnosisFieldScopes.BASIC_INSTANCE));
+        assertThat(todayResult.facts())
+                .filteredOn(f -> DiagnosisFactCodes.DAILY_CRITICAL_ALERTS.equals(f.code()))
+                .singleElement()
+                .satisfies(f -> {
+                    assertThat(f.availability()).isEqualTo(FactAvailability.KNOWN);
+                    assertThat(f.value()).isEqualTo("2");
+                });
+
+        DiagnosisFactCollectionResult yesterdayResult = factCollector.collect(
+                new DiagnosisRequest(
+                        "ta",
+                        "auditor",
+                        Set.of(ConsoleRoles.AUDITOR),
+                        DiagnosisScenario.DAILY_HANDOVER,
+                        DiagnosisTargetType.DAILY_REPORT,
+                        20261216L,
+                        crossMidnightUtc,
+                        null),
+                Set.of(DiagnosisFieldScopes.BASIC_INSTANCE));
+        assertThat(yesterdayResult.facts())
+                .filteredOn(f -> DiagnosisFactCodes.DAILY_CRITICAL_ALERTS.equals(f.code()))
+                .singleElement()
+                .satisfies(f -> {
+                    assertThat(f.availability()).isEqualTo(FactAvailability.NOT_COLLECTED);
+                    assertThat(f.value()).isNull();
+                });
     }
 }

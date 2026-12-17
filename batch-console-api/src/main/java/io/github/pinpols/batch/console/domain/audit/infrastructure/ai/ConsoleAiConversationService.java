@@ -41,6 +41,7 @@ import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiConversation
 import io.github.pinpols.batch.console.domain.audit.param.ConsoleAiConversationAllocateTurnNoParam;
 import io.github.pinpols.batch.console.domain.audit.query.ConsoleAiConversationPageByOwnerQuery;
 import io.github.pinpols.batch.console.domain.audit.query.ConsoleAiConversationTurnsQuery;
+import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiSensitiveDataRedactor;
 
 /** 按租户和所有者隔离持久化 AI 会话。 */
 @Service
@@ -165,13 +166,13 @@ public class ConsoleAiConversationService {
         mapper.insertConversation(created);
     }
 
-    /** 从首轮提问自动提炼简洁会话标题（对标 ChatGPT / Claude），避免历史列表千篇一律显示“AI conversation”。 */
+    /** 从首轮提问自动提炼简洁会话标题（对标 ChatGPT / Claude），写入明文列前先脱敏，避免历史列表泄露敏感凭据。 */
     static String deriveConversationTitle(String rawPrompt) {
         if (EmptyValues.isBlank(rawPrompt)) {
             return "AI conversation";
         }
-        String cleaned = rawPrompt
-                .replaceAll("[\\r\\n\\t]+", " ")
+        String redacted = ConsoleAiSensitiveDataRedactor.redact(rawPrompt);
+        String cleaned = redacted.replaceAll("[\\r\\n\\t]+", " ")
                 .replaceAll("[#*`>]+", " ")
                 .replaceAll("\\s{2,}", " ")
                 .trim();

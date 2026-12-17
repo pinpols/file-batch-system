@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -31,6 +32,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisFind
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisProjectionBuilder;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleRoles;
+import io.github.pinpols.batch.console.domain.workflow.application.contract.query.WorkflowNodeRunQueryRequest;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.ConsoleWorkflowNodeRunResponse;
 import io.github.pinpols.batch.console.domain.workflow.application.contract.response.ConsoleWorkflowRunResponse;
 
@@ -206,6 +208,90 @@ class WorkflowRunDiagnosisHarnessTest {
         assertThat(partial.snapshot().findings())
                 .extracting("code")
                 .contains(DiagnosisFindingCodes.WORKFLOW_RUN_ALREADY_TERMINAL);
+    }
+
+    @Test
+    @DisplayName("工作流节点数超过 200 时应完整分页聚合，不截断总数或漏计后续页失败/等待节点")
+    void shouldAggregateAllPagesWhenWorkflowNodeRunsExceedSinglePage() {
+        ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
+        when(queryService.workflowRun("ta", 991210L))
+                .thenReturn(ConsoleWorkflowRunResponse.builder()
+                        .id(991210L)
+                        .tenantId("ta")
+                        .runStatus("FAILED")
+                        .currentNodeCode("NODE_225")
+                        .build());
+
+        List<ConsoleWorkflowNodeRunResponse> page1 = new ArrayList<>();
+        for (int i = 1; i <= 200; i++) {
+            page1.add(ConsoleWorkflowNodeRunResponse.builder()
+                    .id((long) i)
+                    .workflowRunId(991210L)
+                    .nodeCode("NODE_" + i)
+                    .nodeStatus("SUCCESS")
+                    .build());
+        }
+        List<ConsoleWorkflowNodeRunResponse> page2 = new ArrayList<>();
+        for (int i = 201; i <= 248; i++) {
+            page2.add(ConsoleWorkflowNodeRunResponse.builder()
+                    .id((long) i)
+                    .workflowRunId(991210L)
+                    .nodeCode("NODE_" + i)
+                    .nodeStatus("SUCCESS")
+                    .build());
+        }
+        page2.add(ConsoleWorkflowNodeRunResponse.builder()
+                .id(249L)
+                .workflowRunId(991210L)
+                .nodeCode("NODE_249_FAIL")
+                .nodeStatus("FAILED")
+                .errorCode("ERR_LATE_NODE")
+                .build());
+        page2.add(ConsoleWorkflowNodeRunResponse.builder()
+                .id(250L)
+                .workflowRunId(991210L)
+                .nodeCode("NODE_250_WAIT")
+                .nodeStatus("WAITING")
+                .build());
+
+        when(queryService.workflowNodeRuns(any())).thenAnswer(invocation -> {
+            WorkflowNodeRunQueryRequest req = invocation.getArgument(0);
+            if (req.getPageNo() == 1) {
+                return new PageResponse<>(250L, 1, 200, page1);
+            }
+            if (req.getPageNo() == 2) {
+                return new PageResponse<>(250L, 2, 200, page2);
+            }
+            return new PageResponse<>(250L, req.getPageNo(), 200, List.of());
+        });
+
+        DefaultConsoleAiDiagnosisOrchestrator orchestrator = newOrchestrator(queryService);
+        DiagnosisOutcome outcome = orchestrator.diagnoseFacts(new DiagnosisRequest(
+                "ta",
+                "admin",
+                Set.of(ConsoleRoles.ADMIN),
+                DiagnosisScenario.WORKFLOW_RUN,
+                DiagnosisTargetType.WORKFLOW_RUN,
+                991210L,
+                NOW));
+
+        assertThat(outcome.snapshot()).isNotNull();
+        assertThat(outcome.snapshot().facts())
+                .filteredOn(f -> DiagnosisFactCodes.WORKFLOW_TOTAL_NODE_COUNT.equals(f.code()))
+                .singleElement()
+                .satisfies(f -> assertThat(f.value()).isEqualTo("250"));
+        assertThat(outcome.snapshot().facts())
+                .filteredOn(f -> DiagnosisFactCodes.WORKFLOW_FAILED_NODE_COUNT.equals(f.code()))
+                .singleElement()
+                .satisfies(f -> assertThat(f.value()).isEqualTo("1"));
+        assertThat(outcome.snapshot().facts())
+                .filteredOn(f -> DiagnosisFactCodes.WORKFLOW_WAITING_NODE_COUNT.equals(f.code()))
+                .singleElement()
+                .satisfies(f -> assertThat(f.value()).isEqualTo("1"));
+        assertThat(outcome.snapshot().facts())
+                .filteredOn(f -> DiagnosisFactCodes.WORKFLOW_FAILED_NODE_ERROR_CODE.equals(f.code()))
+                .singleElement()
+                .satisfies(f -> assertThat(f.value()).isEqualTo("ERR_LATE_NODE"));
     }
 
     private static DefaultConsoleAiDiagnosisOrchestrator newOrchestrator(ConsoleQueryApplicationService queryService) {

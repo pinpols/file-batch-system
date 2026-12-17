@@ -27,7 +27,6 @@ import io.github.pinpols.batch.console.domain.audit.application.contract.respons
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiDiagnosisEvidenceResponse;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.AiDiagnosisSummaryResponse;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiSensitiveDataRedactor;
-import io.github.pinpols.batch.console.domain.governance.application.contract.query.DeadLetterQueryRequest;
 import io.github.pinpols.batch.console.domain.governance.application.contract.response.ConsoleDeadLetterTaskResponse;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobExecutionLogResponse;
@@ -260,25 +259,13 @@ public class ConsoleAiObjectContextResolver {
         if (queryService == null) {
             return Optional.empty();
         }
-        DeadLetterQueryRequest query = new DeadLetterQueryRequest();
-        query.setTenantId(tenantId);
-        query.setPageNo(1);
-        query.setPageSize(50);
-        PageResponse<ConsoleDeadLetterTaskResponse> page;
+        ConsoleDeadLetterTaskResponse task;
         try {
-            page = queryService.deadLetters(query);
+            task = queryService.deadLetter(tenantId, deadLetterId);
         } catch (BizException ex) {
             return Optional.empty();
         }
-        if (page == null || EmptyValues.isEmpty(page.items())) {
-            return Optional.empty();
-        }
-        Long targetId = Long.valueOf(deadLetterId);
-        ConsoleDeadLetterTaskResponse task = page.items().stream()
-                .filter(item -> item != null && targetId.equals(item.id()) && tenantId.equals(item.tenantId()))
-                .findFirst()
-                .orElse(null);
-        if (task == null) {
+        if (task == null || !Long.valueOf(deadLetterId).equals(task.id()) || !tenantId.equals(task.tenantId())) {
             return Optional.empty();
         }
         Instant collectedAt = Instant.now();

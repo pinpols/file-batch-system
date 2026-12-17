@@ -117,6 +117,47 @@ class ConsoleAiConversationServiceTest {
     }
 
     @Test
+    @DisplayName("首句提问含凭据/JWT/手机号时，写入明文会话标题前先脱敏再按 28 字符裁剪")
+    void shouldRedactSecretsJwtAndPhoneBeforePersistingConversationTitle() {
+        when(mapper.insertTurn(any())).thenReturn(1);
+        when(cryptoService.encrypt(any(byte[].class), isNull())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(mapper.selectForUpdate(eq("tenant-a"), anyString())).thenReturn(null);
+        when(mapper.selectRecentCompleteTurns(eq("tenant-a"), anyString(), eq(12)))
+                .thenReturn(List.of());
+        when(mapper.allocateTurnNo(any())).thenReturn(1L);
+
+        String jwt = String.join(
+                ".",
+                "eyJhbGciOi" + "JIUzI1NiIsInR5cCI6IkpXVCJ9",
+                "eyJzdWIiOi" + "IxMjM0NTY3ODkwIn0",
+                "dozjgNryP4" + "J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U");
+        String sensitivePrompt = "请排查 Bearer secret_token_123456 " + jwt + " 手机号 13812345678 失败原因";
+        ConsoleAiTurnStartInput turnInput = ConsoleAiTurnStartInput.builder()
+                .tenantId("tenant-a")
+                .ownerUserId("operator-a")
+                .requestedConversationId(null)
+                .contextVersion("v1")
+                .prompt(sensitivePrompt)
+                .build();
+
+        service.beginTurn(turnInput);
+
+        ArgumentCaptor<ConsoleAiConversationEntity> conversationCaptor =
+                ArgumentCaptor.forClass(ConsoleAiConversationEntity.class);
+        verify(mapper).insertConversation(conversationCaptor.capture());
+        String persistedTitle = conversationCaptor.getValue().getTitle();
+        assertThat(persistedTitle)
+                .doesNotContain("secret_token_123456")
+                .doesNotContain("eyJhbGci")
+                .doesNotContain("13812345678")
+                .contains("[REDACTED_SECRET]");
+        assertThat(persistedTitle.length()).isLessThanOrEqualTo(29);
+
+        String phoneTitle = ConsoleAiConversationService.deriveConversationTitle("联系 13812345678 核查任务");
+        assertThat(phoneTitle).doesNotContain("13812345678").contains("[REDACTED_PII]");
+    }
+
+    @Test
     @DisplayName("客户端轮次标识重复:按并发冲突拒绝")
     void shouldRejectAsConflict_whenClientTurnIdDuplicated() {
         when(cryptoService.encrypt(any(byte[].class), isNull())).thenAnswer(invocation -> invocation.getArgument(0));

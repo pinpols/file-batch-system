@@ -19,6 +19,8 @@ import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 
 import io.github.pinpols.batch.common.enums.JobInstanceStatus;
+import io.github.pinpols.batch.common.enums.ResultCode;
+import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.common.utils.EmptyValues;
@@ -181,6 +183,12 @@ public class ConsoleAiTools {
         return List.copyOf(recordedToolOutputs);
     }
 
+    /** 重置本轮工具调用计数与输出快照（用于主 Provider 失败切换 fallback 前隔离遥测状态）。 */
+    public void resetTelemetry() {
+        invokedToolCount.set(0);
+        recordedToolOutputs.clear();
+    }
+
     private String boundOutput(String output) {
         String bounded = ConsoleAiRetrievalPolicy.boundToolSummary(output, maxOutputChars.get());
         invokedToolCount.incrementAndGet();
@@ -244,11 +252,19 @@ public class ConsoleAiTools {
     public String getWorkflowRunProgress(@ToolParam(description = "工作流运行实例 id(数字)") long workflowRunId) {
         emitToolStatus("getWorkflowRunProgress", TARGET_WORKFLOW_RUN, String.valueOf(workflowRunId));
         if (workflowExecutionQueryService == null) {
-            return "工作流运行进度查询服务当前不可用。";
+            return boundOutput("工作流运行进度查询服务当前不可用。");
         }
-        WorkflowExecutionProgressResponse progress = workflowExecutionQueryService.progress(tenantId, workflowRunId);
+        WorkflowExecutionProgressResponse progress;
+        try {
+            progress = workflowExecutionQueryService.progress(tenantId, workflowRunId);
+        } catch (BizException ex) {
+            if (ex.getCode() == ResultCode.NOT_FOUND) {
+                return boundOutput("未找到工作流运行实例:id=" + workflowRunId + "(当前租户内不存在)");
+            }
+            throw ex;
+        }
         if (progress == null) {
-            return "未找到工作流运行实例:id=" + workflowRunId + "(当前租户内不存在)";
+            return boundOutput("未找到工作流运行实例:id=" + workflowRunId + "(当前租户内不存在)");
         }
         List<WorkflowExecutionProgressResponse.NodeProgress> nodes =
                 progress.nodes() == null ? List.of() : progress.nodes();
@@ -275,7 +291,15 @@ public class ConsoleAiTools {
     @Tool(description = "查询指定 job 实例的当前状态、jobCode、失败分类(failureClass)、起止时间与结果摘要。" + "用户提到某个具体实例 id 或问「某次执行为什么失败」时调用。")
     public String getJobInstance(@ToolParam(description = "job 实例 id(数字)") long jobInstanceId) {
         emitToolStatus("getJobInstance", TARGET_JOB_INSTANCE, String.valueOf(jobInstanceId));
-        ConsoleJobInstanceResponse instance = queryService.jobInstance(tenantId, jobInstanceId);
+        ConsoleJobInstanceResponse instance;
+        try {
+            instance = queryService.jobInstance(tenantId, jobInstanceId);
+        } catch (BizException ex) {
+            if (ex.getCode() == ResultCode.NOT_FOUND) {
+                return boundOutput("未找到 job 实例:id=" + jobInstanceId + "(当前租户内不存在)");
+            }
+            throw ex;
+        }
         if (instance == null) {
             return boundOutput("未找到 job 实例:id=" + jobInstanceId + "(当前租户内不存在)");
         }
@@ -337,14 +361,14 @@ public class ConsoleAiTools {
     public String getClusterDiagnostics() {
         emitToolStatus("getClusterDiagnostics", null, null);
         if (!adminAuthorized) {
-            return ADMIN_DIAGNOSTIC_DENIED_MESSAGE;
+            return boundOutput(ADMIN_DIAGNOSTIC_DENIED_MESSAGE);
         }
         if (diagnosticService == null) {
-            return "集群诊断服务当前不可用(诊断能力未装配)。";
+            return boundOutput("集群诊断服务当前不可用(诊断能力未装配)。");
         }
         ConsoleClusterDiagnosticResponse diagnostics = diagnosticService.diagnose(tenantId);
         if (diagnostics == null) {
-            return "集群诊断当前无数据(可能诊断服务未就绪或该租户无相关记录)。";
+            return boundOutput("集群诊断当前无数据(可能诊断服务未就绪或该租户无相关记录)。");
         }
         ConsoleShedLockStatusResponse shedLock = diagnostics.shedLock();
         ConsoleWorkerConsistencyResponse workers = diagnostics.workers();
@@ -397,9 +421,17 @@ public class ConsoleAiTools {
         if (diagnosticService == null) {
             return boundOutput("实例诊断服务当前不可用。");
         }
-        ConsoleInstanceDiagnosisResponse diagnosis = diagnosticService.instanceDiagnosis(tenantId, jobInstanceId);
+        ConsoleInstanceDiagnosisResponse diagnosis;
+        try {
+            diagnosis = diagnosticService.instanceDiagnosis(tenantId, jobInstanceId);
+        } catch (BizException ex) {
+            if (ex.getCode() == ResultCode.NOT_FOUND) {
+                return boundOutput("未找到实例诊断数据:objectRef=JOB_INST_REF");
+            }
+            throw ex;
+        }
         if (diagnosis == null) {
-            return boundOutput("未找到实例诊断数据:jobInstanceId=" + jobInstanceId);
+            return boundOutput("未找到实例诊断数据:objectRef=JOB_INST_REF");
         }
         String findings = EmptyValues.isEmpty(diagnosis.findings())
                 ? "无异常发现"
@@ -410,7 +442,7 @@ public class ConsoleAiTools {
                                 + " "
                                 + ConsoleAiSensitiveDataRedactor.redact(finding.message())
                                 + " 建议="
-                                + String.join(";", finding.suggestedActions()))
+                                + formatRedactedSuggestedActions(finding.suggestedActions()))
                         .collect(Collectors.joining("\n"));
         String status = diagnosis.instance() == null
                 ? "-"
@@ -419,11 +451,20 @@ public class ConsoleAiTools {
                 ? "-"
                 : String.valueOf(diagnosis.summary().onlineWorkersForGroup());
         String rendered = """
-            [实例诊断] jobInstanceId=%s healthy=%s status=%s onlineWorkersForGroup=%s
+            [实例诊断] objectRef=JOB_INST_REF healthy=%s status=%s onlineWorkersForGroup=%s
             %s
-            """.formatted(
-                diagnosis.jobInstanceId(), diagnosis.healthy(), status, onlineWorkersForGroup, findings).stripTrailing();
+            """.formatted(diagnosis.healthy(), status, onlineWorkersForGroup, findings)
+                .stripTrailing();
         return boundOutput(rendered);
+    }
+
+    private static String formatRedactedSuggestedActions(List<String> suggestedActions) {
+        if (EmptyValues.isEmpty(suggestedActions)) {
+            return "-";
+        }
+        return suggestedActions.stream()
+                .map(ConsoleAiSensitiveDataRedactor::redact)
+                .collect(Collectors.joining(";"));
     }
 
     @Tool(
@@ -456,7 +497,15 @@ public class ConsoleAiTools {
         if (EmptyValues.isBlank(normalized)) {
             return boundOutput("traceId 不能为空，请提供具体的链路 ID。");
         }
-        ConsoleTraceSnapshotResponse snapshot = queryService.traceSnapshot(tenantId, normalized);
+        ConsoleTraceSnapshotResponse snapshot;
+        try {
+            snapshot = queryService.traceSnapshot(tenantId, normalized);
+        } catch (BizException ex) {
+            if (ex.getCode() == ResultCode.NOT_FOUND) {
+                return boundOutput("未在当前租户下检索到 traceId=" + normalized + " 的关联记录（请确认链路 ID 或当前租户）。");
+            }
+            throw ex;
+        }
         if (snapshot == null || isTraceSnapshotEmpty(snapshot)) {
             return boundOutput("未在当前租户下检索到 traceId=" + normalized + " 的关联记录（请确认链路 ID 或当前租户）。");
         }

@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Collection;
@@ -26,6 +27,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
+import io.github.pinpols.batch.common.constants.CommonConstants;
 import io.github.pinpols.batch.common.dto.CommonResponse;
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
@@ -71,13 +74,23 @@ public class ConsoleAiDiagnosisController {
     private final ConsoleResponseFactory responseFactory;
     private final ObjectProvider<Clock> clockProvider;
     private final ObjectProvider<ConsoleAiDiagnosisGovernanceUseCase> governanceServiceProvider;
+    private final ObjectProvider<BatchTimezoneProvider> timezoneProvider;
 
     public ConsoleAiDiagnosisController(
             ConsoleAiDiagnosisOrchestrator orchestrator,
             TenantIdResolver tenantIdResolver,
             ConsoleResponseFactory responseFactory,
             ObjectProvider<Clock> clockProvider) {
-        this(orchestrator, tenantIdResolver, responseFactory, clockProvider, null);
+        this(orchestrator, tenantIdResolver, responseFactory, clockProvider, null, null);
+    }
+
+    public ConsoleAiDiagnosisController(
+            ConsoleAiDiagnosisOrchestrator orchestrator,
+            TenantIdResolver tenantIdResolver,
+            ConsoleResponseFactory responseFactory,
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ConsoleAiDiagnosisGovernanceUseCase> governanceServiceProvider) {
+        this(orchestrator, tenantIdResolver, responseFactory, clockProvider, governanceServiceProvider, null);
     }
 
     @Autowired
@@ -86,12 +99,14 @@ public class ConsoleAiDiagnosisController {
             TenantIdResolver tenantIdResolver,
             ConsoleResponseFactory responseFactory,
             ObjectProvider<Clock> clockProvider,
-            ObjectProvider<ConsoleAiDiagnosisGovernanceUseCase> governanceServiceProvider) {
+            ObjectProvider<ConsoleAiDiagnosisGovernanceUseCase> governanceServiceProvider,
+            ObjectProvider<BatchTimezoneProvider> timezoneProvider) {
         this.orchestrator = orchestrator;
         this.tenantIdResolver = tenantIdResolver;
         this.responseFactory = responseFactory;
         this.clockProvider = clockProvider;
         this.governanceServiceProvider = governanceServiceProvider;
+        this.timezoneProvider = timezoneProvider;
     }
 
     @GetMapping("/job-instances/{instanceId}/diagnosis-harness")
@@ -360,10 +375,11 @@ public class ConsoleAiDiagnosisController {
     }
 
     private long resolveBizDateTargetId(String bizDate) {
-        Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemDefaultZone);
+        Clock effectiveClock =
+                clockProvider == null ? Clock.systemUTC() : clockProvider.getIfAvailable(Clock::systemUTC);
         LocalDate resolved;
         if (EmptyValues.isBlank(bizDate)) {
-            resolved = LocalDate.now(effectiveClock);
+            resolved = effectiveClock.instant().atZone(resolveBusinessZone()).toLocalDate();
         } else {
             try {
                 resolved = LocalDate.parse(bizDate.trim());
@@ -372,6 +388,11 @@ public class ConsoleAiDiagnosisController {
             }
         }
         return Long.parseLong(resolved.format(BIZ_DATE_ID_FORMATTER));
+    }
+
+    private ZoneId resolveBusinessZone() {
+        BatchTimezoneProvider provider = timezoneProvider == null ? null : timezoneProvider.getIfAvailable();
+        return provider != null ? provider.defaultZone() : ZoneId.of(CommonConstants.DEFAULT_TIMEZONE_ID);
     }
 
     private static YearMonth parseOptionalMonth(String month) {

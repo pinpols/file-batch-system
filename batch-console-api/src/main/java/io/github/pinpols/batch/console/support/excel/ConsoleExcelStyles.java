@@ -553,7 +553,6 @@ public final class ConsoleExcelStyles {
         sheet.setColumnWidth(2, 28 * 256);
         sheet.setColumnWidth(3, 64 * 256);
         sheet.setAutoFilter(new CellRangeAddress(0, 0, 0, cols.length - 1));
-        applySheetTabColor(sheet, TAB_COLOR_GUIDE);
     }
 
     public static void createFieldGuideSheet(
