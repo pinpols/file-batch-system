@@ -141,7 +141,7 @@ final class ConsoleAiPromptAssembler {
           """);
             }
         }
-        if (snippets.isEmpty()) {
+        if (EmptyValues.isEmpty(snippets)) {
             builder.append("\n本次未检索到额外知识库片段。请依据上述领域技能规范、实时工具数据与上下文作答;若需具体事实而无法确认，明确说明并指向对应控制台页面或运维文档，不要编造。\n");
             return builder.toString();
         }
@@ -181,7 +181,7 @@ final class ConsoleAiPromptAssembler {
 
     static String appendCitations(String answer, List<ConsoleAiKnowledgeBase.Snippet> snippets) {
         String base = answer == null ? "" : answer;
-        if (snippets.isEmpty()) {
+        if (EmptyValues.isEmpty(snippets)) {
             return base;
         }
         String sources = snippets.stream()

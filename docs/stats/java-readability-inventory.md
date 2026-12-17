@@ -25,7 +25,7 @@
 |---|---:|
 | `try` 语句 | 1582 |
 | `catch` 子句 | 1481 |
-| `catch (Exception/Throwable)` | 329 |
+| `catch (Exception/Throwable)` | 327 |
 | `else` 分支 | 457 |
 | `else if` 分支 | 150 |
 
