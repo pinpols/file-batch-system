@@ -58,7 +58,9 @@ public class JobDependencyWaitingLaunchReconciler {
 
     private final JobDependencyWaitProperties dependencyWaitProperties;
 
-    @Scheduled(fixedDelayString = "${batch.job-dependency-wait.reconcile-interval-millis:30000}")
+    @Scheduled(
+            initialDelayString = "${batch.job-dependency-wait.reconcile-interval-millis:30000}",
+            fixedDelayString = "${batch.job-dependency-wait.reconcile-interval-millis:30000}")
     @SchedulerLock(name = "job_dependency_wait_reconcile", lockAtMostFor = "PT5M", lockAtLeastFor = "PT5S")
     public void reconcile() {
         if (gracefulShutdown.isDraining()) {
