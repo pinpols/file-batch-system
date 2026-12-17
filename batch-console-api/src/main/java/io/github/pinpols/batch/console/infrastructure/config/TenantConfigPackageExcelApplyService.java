@@ -667,6 +667,9 @@ public class TenantConfigPackageExcelApplyService {
             WorkflowDefinitionEntity definition =
                     workflowDefinitionMapper.selectByUniqueKey(ctx.tenantId(), workflowCode, version);
             if (definition == null) {
+                definition = workflowDefinitionMapper.selectLatestByCode(ctx.tenantId(), workflowCode);
+            }
+            if (definition == null) {
                 throw invalidParsedRow(
                         WORKFLOW_MONITORING_POLICY_SHEET,
                         List.of("workflow_code + workflow_version does not exist for tenant: " + workflowCode
@@ -905,7 +908,10 @@ public class TenantConfigPackageExcelApplyService {
             throw BizException.of(ResultCode.NOT_FOUND, "error.job.definition_not_found");
         }
         WorkflowDefinitionEntity existing =
-                workflowDefinitionMapper.selectByUniqueKey(ctx.tenantId(), sourceWorkflowCode, sourceVersion);
+                workflowDefinitionMapper.selectLatestByCode(ctx.tenantId(), sourceWorkflowCode);
+        if (existing == null) {
+            existing = workflowDefinitionMapper.selectByUniqueKey(ctx.tenantId(), sourceWorkflowCode, sourceVersion);
+        }
         if (existing == null && singleJob != null) {
             existing = workflowDefinitionMapper.selectBySingleJobDefinitionId(ctx.tenantId(), singleJob.getId());
         }
