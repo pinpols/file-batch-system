@@ -1,0 +1,3 @@
+# 日常命令行 / IDE / AI 检索默认排除历史归档（DOC-SEARCH-1）
+# 如需检索历史原文，请显式使用 rg --no-ignore 或直接指定 docs/archive/ 路径。
+docs/archive/
