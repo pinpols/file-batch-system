@@ -104,4 +104,21 @@ class OpenPgpCryptoSupportTest {
         assertThatThrownBy(() -> OpenPgpCryptoSupport.decrypt(cipher, armoredPrivateKey, PASSPHRASE))
                 .isInstanceOf(RuntimeException.class);
     }
+
+    @Test
+    @DisplayName("空明文/空密文与缺失或非法密钥时明确报错")
+    void shouldRejectInvalidInputsAndKeys() {
+        assertThatThrownBy(() -> OpenPgpCryptoSupport.encrypt(null, armoredPublicKey, false))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> OpenPgpCryptoSupport.encrypt("a".getBytes(StandardCharsets.UTF_8), " ", false))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> OpenPgpCryptoSupport.encrypt("a".getBytes(StandardCharsets.UTF_8), "not-a-key", false))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> OpenPgpCryptoSupport.decrypt(new byte[0], armoredPrivateKey, PASSPHRASE))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> OpenPgpCryptoSupport.decrypt(new byte[] {1, 2, 3}, " ", PASSPHRASE))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> OpenPgpCryptoSupport.decrypt(new byte[] {1, 2, 3}, armoredPrivateKey, PASSPHRASE))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

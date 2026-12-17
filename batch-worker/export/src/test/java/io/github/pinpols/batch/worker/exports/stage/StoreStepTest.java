@@ -11,13 +11,31 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayOutputStream;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Date;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.bouncycastle.bcpg.ArmoredOutputStream;
+import org.bouncycastle.bcpg.HashAlgorithmTags;
+import org.bouncycastle.crypto.generators.RSAKeyPairGenerator;
+import org.bouncycastle.crypto.params.RSAKeyGenerationParameters;
+import org.bouncycastle.openpgp.PGPEncryptedData;
+import org.bouncycastle.openpgp.PGPKeyPair;
+import org.bouncycastle.openpgp.PGPKeyRingGenerator;
+import org.bouncycastle.openpgp.PGPPublicKey;
+import org.bouncycastle.openpgp.PGPSignature;
+import org.bouncycastle.openpgp.operator.bc.BcPBESecretKeyEncryptorBuilder;
+import org.bouncycastle.openpgp.operator.bc.BcPGPContentSignerBuilder;
+import org.bouncycastle.openpgp.operator.bc.BcPGPDigestCalculatorProvider;
+import org.bouncycastle.openpgp.operator.bc.BcPGPKeyPair;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,6 +43,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import io.github.pinpols.batch.common.config.S3StorageProperties;
+import io.github.pinpols.batch.common.security.OpenPgpCryptoSupport;
 import io.github.pinpols.batch.common.service.BatchObjectCryptoService;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformFileRecordRepository;
@@ -314,6 +333,93 @@ class StoreStepTest {
         verify(storage, never()).writeObject(anyString(), any(Path.class), anyString());
         verify(storage, never()).copyObject(anyString(), anyString());
         Files.deleteIfExists(generated);
+    }
+
+    @Test
+    @DisplayName("encrypt_type=PGP 时加密上传可被私钥解回明文，缺公钥时明确失败")
+    // 测试密钥对生成使用 Bouncy Castle 1.86 兼容构造器。
+    @SuppressWarnings("deprecation")
+    void execute_encryptsWithOpenPgpAndRejectsMissingPublicKey() throws Exception {
+        RSAKeyPairGenerator generator = new RSAKeyPairGenerator();
+        generator.init(new RSAKeyGenerationParameters(BigInteger.valueOf(0x10001), new SecureRandom(), 2048, 12));
+        Date now = new Date();
+        char[] passphrase = "export-pgp-pass".toCharArray();
+        PGPKeyPair masterKey = new BcPGPKeyPair(PGPPublicKey.RSA_GENERAL, generator.generateKeyPair(), now);
+        PGPKeyPair encryptSubKey = new BcPGPKeyPair(PGPPublicKey.RSA_ENCRYPT, generator.generateKeyPair(), now);
+        PGPKeyRingGenerator ringGenerator = new PGPKeyRingGenerator(
+                PGPSignature.POSITIVE_CERTIFICATION,
+                masterKey,
+                "export-test@example.com",
+                new BcPGPDigestCalculatorProvider().get(HashAlgorithmTags.SHA1),
+                null,
+                null,
+                new BcPGPContentSignerBuilder(masterKey.getPublicKey().getAlgorithm(), HashAlgorithmTags.SHA256),
+                new BcPBESecretKeyEncryptorBuilder(
+                                PGPEncryptedData.AES_256,
+                                new BcPGPDigestCalculatorProvider().get(HashAlgorithmTags.SHA256))
+                        .build(passphrase));
+        ringGenerator.addSubKey(encryptSubKey);
+
+        ByteArrayOutputStream pubOut = new ByteArrayOutputStream();
+        try (ArmoredOutputStream armored = new ArmoredOutputStream(pubOut)) {
+            ringGenerator.generatePublicKeyRing().encode(armored);
+        }
+        String publicKey = pubOut.toString(StandardCharsets.UTF_8);
+
+        ByteArrayOutputStream secOut = new ByteArrayOutputStream();
+        try (ArmoredOutputStream armored = new ArmoredOutputStream(secOut)) {
+            ringGenerator.generateSecretKeyRing().encode(armored);
+        }
+        String privateKey = secOut.toString(StandardCharsets.UTF_8);
+
+        S3ExportStorage storage = mock(S3ExportStorage.class);
+        BatchObjectCryptoService crypto = mock(BatchObjectCryptoService.class);
+        when(crypto.resolveKeyRef(any())).thenReturn("pgp-key-1");
+        Path generated = Files.createTempFile("export-pgp-", ".csv");
+        byte[] plaintext = "id,amount\n1,42.50\n".getBytes(StandardCharsets.UTF_8);
+        Files.write(generated, plaintext);
+
+        AtomicReference<byte[]> uploadedBytes = new AtomicReference<>();
+        AtomicReference<String> uploadedSha = new AtomicReference<>();
+        doAnswer(invocation -> {
+                    Path file = invocation.getArgument(1);
+                    uploadedBytes.set(Files.readAllBytes(file));
+                    uploadedSha.set(TestSha256.sha256Hex(file));
+                    return "tmp.part";
+                })
+                .when(storage)
+                .writeObject(anyString(), any(Path.class), anyString());
+        when(storage.sha256Hex(anyString())).thenAnswer(inv -> uploadedSha.get());
+
+        ExportJobContext context = new ExportJobContext();
+        context.setTenantId("tenant");
+        context.getAttributes().put(PipelineRuntimeKeys.GENERATED_FILE_PATH, generated.toString());
+        context.getAttributes().put(PipelineRuntimeKeys.OBJECT_NAME, "out.csv.pgp");
+        context.getAttributes().put("pgpArmor", Boolean.TRUE);
+        context.getAttributes()
+                .put(PipelineRuntimeKeys.TEMPLATE_CONFIG, Map.of("encrypt_type", "PGP", "pgp_public_key", publicKey));
+
+        var ok = new StoreStep(storage, crypto).execute(context);
+
+        assertThat(ok.success()).isTrue();
+        assertThat(context.getAttributes())
+                .containsEntry("contentEncryptionEnabled", Boolean.TRUE)
+                .containsEntry("encryptionObjectVersion", "OPENPGP")
+                .containsEntry("encryptionKeyRef", "pgp-key-1");
+        assertThat(OpenPgpCryptoSupport.decrypt(uploadedBytes.get(), privateKey, passphrase))
+                .isEqualTo(plaintext);
+
+        Path missingKeyFile = Files.createTempFile("export-pgp-missing-", ".csv");
+        Files.write(missingKeyFile, plaintext);
+        ExportJobContext missingKeyCtx = new ExportJobContext();
+        missingKeyCtx.setTenantId("tenant");
+        missingKeyCtx.getAttributes().put(PipelineRuntimeKeys.GENERATED_FILE_PATH, missingKeyFile.toString());
+        missingKeyCtx.getAttributes().put(PipelineRuntimeKeys.OBJECT_NAME, "out-missing.csv.pgp");
+        missingKeyCtx.getAttributes().put("encryptType", "PGP");
+
+        var fail = new StoreStep(storage, crypto, null, null, new S3StorageProperties()).execute(missingKeyCtx);
+        assertThat(fail.success()).isFalse();
+        Files.deleteIfExists(missingKeyFile);
     }
 
     /** 本地辅助方法，用于避免在测试中重复 StoreStep 的 sha256 计算逻辑。 */

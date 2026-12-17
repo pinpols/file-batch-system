@@ -418,6 +418,8 @@ public class StoreStep implements ExportStageStep {
             Map<String, Object> security = new LinkedHashMap<>();
             security.put("content_encryption_enabled", map.get("content_encryption_enabled"));
             security.put("encryption_key_ref", map.get("encryption_key_ref"));
+            security.put("encrypt_type", map.get("encrypt_type"));
+            security.put("pgp_public_key", map.get("pgp_public_key"));
             security.put(KEY_DOWNLOAD_REQUIRES_APPROVAL, map.get(KEY_DOWNLOAD_REQUIRES_APPROVAL));
             return security;
         }
