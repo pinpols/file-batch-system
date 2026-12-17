@@ -19,8 +19,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.pinpols.batch.common.config.S3StorageProperties;
 import io.github.pinpols.batch.common.constants.BatchFileConstants;
 import io.github.pinpols.batch.common.enums.FileChecksumType;
+import io.github.pinpols.batch.common.enums.FileEncryptType;
 import io.github.pinpols.batch.common.enums.FileTemplateFormat;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
+import io.github.pinpols.batch.common.security.OpenPgpCryptoSupport;
 import io.github.pinpols.batch.common.service.BatchObjectCryptoService;
 import io.github.pinpols.batch.common.service.DryRunGuard;
 import io.github.pinpols.batch.common.utils.EmptyValues;
@@ -260,6 +262,13 @@ public class StoreStep implements ExportStageStep {
     private EncryptionOutcome encryptIfNeeded(ExportJobContext context, Path generatedFile) throws IOException {
         Map<String, Object> security = templateSecurity(context);
         context.getAttributes().put("downloadRequiresApproval", security.get(KEY_DOWNLOAD_REQUIRES_APPROVAL));
+        String encryptType = stringAttr(security, "encrypt_type");
+        if (!EmptyValues.hasText(encryptType)) {
+            encryptType = stringAttr(context.getAttributes(), "encryptType");
+        }
+        if (FileEncryptType.PGP.code().equalsIgnoreCase(encryptType == null ? "" : encryptType.trim())) {
+            return encryptWithPgp(context, generatedFile, security);
+        }
         boolean encrypt = cryptoService.shouldEncrypt(security);
         if (encrypt) {
             PrivateTempFiles.LockedTempFile temporaryFile =
@@ -284,6 +293,45 @@ public class StoreStep implements ExportStageStep {
         }
         context.getAttributes().put("contentEncryptionEnabled", Boolean.FALSE);
         return new EncryptionOutcome(generatedFile, false, null);
+    }
+
+    private EncryptionOutcome encryptWithPgp(ExportJobContext context, Path generatedFile, Map<String, Object> security)
+            throws IOException {
+        String publicKey = stringAttr(context.getAttributes(), "pgpPublicKey");
+        if (!EmptyValues.hasText(publicKey)) {
+            publicKey = stringAttr(security, "pgp_public_key");
+        }
+        if (!EmptyValues.hasText(publicKey)) {
+            throw new IllegalArgumentException("export encrypt_type=PGP requires pgpPublicKey");
+        }
+        boolean armor = Boolean.TRUE.equals(
+                context.getAttributes() == null ? null : context.getAttributes().get("pgpArmor"));
+        PrivateTempFiles.LockedTempFile temporaryFile =
+                PrivateTempFiles.createLockedTempFile(BatchFileConstants.ENCRYPTED_EXPORT_PREFIX, ".pgp");
+        Path encryptedPath = temporaryFile.path();
+        boolean completed = false;
+        try {
+            byte[] plaintext = Files.readAllBytes(generatedFile);
+            byte[] ciphertext = OpenPgpCryptoSupport.encrypt(plaintext, publicKey, armor);
+            Files.write(encryptedPath, ciphertext);
+            context.getAttributes().put("contentEncryptionEnabled", Boolean.TRUE);
+            context.getAttributes().put("encryptionKeyRef", cryptoService.resolveKeyRef(security));
+            context.getAttributes().put("encryptionObjectVersion", "OPENPGP");
+            completed = true;
+            return new EncryptionOutcome(encryptedPath, true, temporaryFile);
+        } finally {
+            if (!completed) {
+                closeEncryptedTempFile(temporaryFile);
+            }
+        }
+    }
+
+    private static String stringAttr(Map<String, Object> map, String key) {
+        if (map == null || key == null) {
+            return null;
+        }
+        Object raw = map.get(key);
+        return raw instanceof String text && EmptyValues.hasText(text) ? text : null;
     }
 
     private ExportStageResult verifyPartUpload(String expectedSha, String tempKey) throws IOException {
@@ -370,6 +418,8 @@ public class StoreStep implements ExportStageStep {
             Map<String, Object> security = new LinkedHashMap<>();
             security.put("content_encryption_enabled", map.get("content_encryption_enabled"));
             security.put("encryption_key_ref", map.get("encryption_key_ref"));
+            security.put("encrypt_type", map.get("encrypt_type"));
+            security.put("pgp_public_key", map.get("pgp_public_key"));
             security.put(KEY_DOWNLOAD_REQUIRES_APPROVAL, map.get(KEY_DOWNLOAD_REQUIRES_APPROVAL));
             return security;
         }

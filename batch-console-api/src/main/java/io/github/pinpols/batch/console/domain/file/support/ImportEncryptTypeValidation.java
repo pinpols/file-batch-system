@@ -14,14 +14,14 @@ import io.github.pinpols.batch.console.domain.file.view.FileTemplateConfigQueryV
 /**
  * 导入模板加密类型的保存前校验。
  *
- * <p>导入预处理在没有显式 {@code preprocess_pipeline} 时只能按 {@code encrypt_type} 推导 AES 解密；PGP、CUSTOM
- * 会在运行时以 {@code IMPORT_PREPROCESS_ENCRYPT_UNSUPPORTED} 失败。这里把同一条件提前到保存和启用时拒绝，
- * 已配置显式流水线的模板不受影响；未启用的模板骨架也照常允许保存。
+ * <p>导入预处理在没有显式 {@code preprocess_pipeline} 时按 {@code encrypt_type} 支持隐式推导 AES 与 PGP 解密；
+ * {@code CUSTOM} 仍需显式配置 {@code preprocess_pipeline}，否则在保存和启用时提前拒绝，避免运行时以
+ * {@code IMPORT_PREPROCESS_ENCRYPT_UNSUPPORTED} 失败；未启用的模板骨架也照常允许保存。
  */
 public final class ImportEncryptTypeValidation {
 
     private static final Set<String> IMPLICIT_SUPPORTED =
-            Set.of(FileEncryptType.NONE.code(), FileEncryptType.AES.code());
+            Set.of(FileEncryptType.NONE.code(), FileEncryptType.AES.code(), FileEncryptType.PGP.code());
 
     private ImportEncryptTypeValidation() {}
 
@@ -43,7 +43,7 @@ public final class ImportEncryptTypeValidation {
                 ResultCode.INVALID_ARGUMENT.detailKey(),
                 "import template encrypt_type "
                         + encryptType
-                        + " is not supported without preprocess_pipeline; use NONE or AES");
+                        + " is not supported without preprocess_pipeline; use NONE, AES or PGP");
     }
 
     /** 校验一次待写入的模板；只有需要时才查询该模板现有的显式流水线。 */

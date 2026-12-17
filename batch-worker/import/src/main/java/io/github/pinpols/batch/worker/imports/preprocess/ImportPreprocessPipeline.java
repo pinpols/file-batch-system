@@ -41,6 +41,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.security.CryptoAlgorithms;
+import io.github.pinpols.batch.common.security.OpenPgpCryptoSupport;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.EncodingUtils;
 import io.github.pinpols.batch.common.utils.JsonUtils;
@@ -92,8 +93,9 @@ public final class ImportPreprocessPipeline {
             "TAR_GZ", ImportPreprocessStepTypes.UNTAR_GZ,
             "TGZ", ImportPreprocessStepTypes.UNTAR_GZ);
 
-    private static final Map<String, String> IMPLICIT_ENCRYPT_STEPS =
-            Map.of(CryptoAlgorithms.AES, ImportPreprocessStepTypes.AES_GCM_DECRYPT);
+    private static final Map<String, String> IMPLICIT_ENCRYPT_STEPS = Map.of(
+            CryptoAlgorithms.AES, ImportPreprocessStepTypes.AES_GCM_DECRYPT,
+            CryptoAlgorithms.PGP, ImportPreprocessStepTypes.PGP_DECRYPT);
 
     private ImportPreprocessPipeline() {}
 
@@ -183,6 +185,9 @@ public final class ImportPreprocessPipeline {
             }
             case ImportPreprocessStepTypes.AES_GCM_DECRYPT -> {
                 return bypassMode ? current : aesGcmDecrypt(current, step, payload);
+            }
+            case ImportPreprocessStepTypes.PGP_DECRYPT -> {
+                return bypassMode ? current : pgpDecrypt(current, step, payload);
             }
             case ImportPreprocessStepTypes.VERIFY_DIGEST -> {
                 if (!bypassMode) {
@@ -403,6 +408,23 @@ public final class ImportPreprocessPipeline {
                 new SecretKeySpec(keyBytes, CryptoAlgorithms.AES),
                 new GCMParameterSpec(128, ivBytes));
         return cipher.doFinal(input);
+    }
+
+    private static byte[] pgpDecrypt(byte[] input, Map<String, Object> step, ImportPayload payload) {
+        Map<String, Object> meta = payload == null ? null : payload.metadata();
+        String privateKey = firstNonBlank(stringProp(step, "pgpPrivateKey"), metaString(meta, "decryptPgpPrivateKey"));
+        if (privateKey == null) {
+            throw new ImportPreprocessException(
+                    "IMPORT_PREPROCESS_PGP_KEY_MISSING",
+                    "PGP_DECRYPT requires pgpPrivateKey on the step or metadata decryptPgpPrivateKey");
+        }
+        String passphrase = firstNonBlank(stringProp(step, "pgpPassphrase"), metaString(meta, "decryptPgpPassphrase"));
+        try {
+            return OpenPgpCryptoSupport.decrypt(
+                    input, privateKey, passphrase == null ? null : passphrase.toCharArray());
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            throw new ImportPreprocessException("IMPORT_PREPROCESS_PGP_FAILED", ex.getMessage(), ex);
+        }
     }
 
     private static void verifyDigest(

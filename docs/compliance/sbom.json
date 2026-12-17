@@ -4174,6 +4174,209 @@
     },
     {
       "type" : "library",
+      "bom-ref" : "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
+      "group" : "org.bouncycastle",
+      "name" : "bcprov-jdk18on",
+      "version" : "1.86",
+      "description" : "The Bouncy Castle Crypto package is a Java implementation of cryptographic algorithms. This jar contains the JCA/JCE provider and low-level API for the BC Java version 1.86 for Java 1.8 and later.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "be1401108af4f440b82b47194c72506b"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "830c8467bed8e4c1148262386b09fc42aedcf262"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "2af190b300cbb0b35e248ccf5f4a06b6072030aeb3da7a98ec73abe5b4cb371f"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "4502851281929ef645316ae96ad7d6db6a54d11ce024a66bec654c2eef62b80f174b67a2a15de86b2698f33b696459e21ecfec4a846350f4297394e9a331c43b"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "57247c80abb35a29f4f4e0b6d21fd842635a37be2275bb2759e5a10095a9864ee30310fe4b630e22ff786f325fb9d8d6"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "202f0933e870819363c1f189f5afe122ea5308994d2b8b5ce737fd5fd80880339eec4bb99579145b505728fda75a353e"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "0719f22928c6193425cb53e335dae9bf103c49425276aad6833f8e7131b615e1"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "a77e4e6333032744f390c63a0a48c366bc1e0bcd4b5755f4ba18549be761af8ebe37e6fd2c7bec0f0c85fd235150fb7d4c57f3518b500dbd079749646ed3654f"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "Bouncy Castle Licence",
+            "url" : "https://www.bouncycastle.org/licence.html"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://www.bouncycastle.org/download/bouncy-castle-java/"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/bcgit/bc-java/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/bcgit/bc-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.bouncycastle/bcpg-jdk18on@1.86?type=jar",
+      "group" : "org.bouncycastle",
+      "name" : "bcpg-jdk18on",
+      "version" : "1.86",
+      "description" : "The Bouncy Castle Java APIs for the OpenPGP Protocol. The APIs are designed primarily to be used in conjunction with the BC Java provider but may also be used with other providers providing cryptographic services. This jar is designed to work best with Java 1.8 and later.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "a223f2669bce4f29840877701d3dba99"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "49dfe201a89eb19d2ae4f213f481765f4e4c0d51"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "8a52ea45b2063f6d41b8ca94409f255a1f4604922f7451c18a7cfd3a3c5b85ab"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "2a1e19f6a7f3aa8561003e1e7b0c022c268690ad7365391698905b95021ec5291b03487de18849fcb78d39ce15c95ac347add5ab83d01e89f0c37e5aa60e5c89"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "c26f1695223ae77ccd6b6faae41e7254003b0c067c29fb2bd1cadd9a8d604b7603bdd22b664f620dda2a74abbcc571cc"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "17e95e7c353aab529f4e3563e71c9a92553f2261bc219f8757919b15618167eef215efd1f25af374c39dd574009dd2d1"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "b123879c47e07caea4eff2e1ccbd6b1ccbfa4a453cf22e2a1607b7f6ca7a0da2"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "4b63353dceeec588bc2935c5c1d73436f0d8201a34f28f99bce5c16652aa99fc212b91abb8233d9d6464c4605938fc7cd0b3ead3385ba3727385dc00c54bd633"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "Bouncy Castle Licence",
+            "url" : "https://www.bouncycastle.org/licence.html"
+          }
+        },
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.bouncycastle/bcpg-jdk18on@1.86?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://www.bouncycastle.org/download/bouncy-castle-java/"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/bcgit/bc-java/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/bcgit/bc-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.bouncycastle/bcutil-jdk18on@1.86?type=jar",
+      "group" : "org.bouncycastle",
+      "name" : "bcutil-jdk18on",
+      "version" : "1.86",
+      "description" : "The Bouncy Castle Java APIs for ASN.1 extension and utility APIs used to support bcpkix and bctls. This jar contains APIs for Java 1.8 and later.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "c409099f16278109e7545aad128cc029"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "2c8e77f5601c2b84c8773af4caf403a34daca357"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "1c268e15f785aafb1e4670d8d6e5f856f69475e96c162dadcd1ff9b350e9139f"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "aeb9138f96d5c48491974974534bb3b07931a18d36ccbed828940ae0361f5ef8f5b0ad6c776a1aebb4d2c0416edf8b7d143d821bfe7136d7948c4e5807b1c426"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "2f4ceb52be9fd05b578257258042aa6ba00e61f4e1e665e1823db85b19adb34d7e20fbee9941aec7ab861cb512c8295b"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "8feb7bc4f93aa8c2f1f4fd0c869720c97f146d272830cbe20472ca4f6daaccc03b5ae5ab20ee7ee24b8a0dfa8e48bb4c"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "5409b4b49308f8cc6b45e368d2dde5486c92d76706a0428d2987e30e7e86e20e"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "d4443dba282b4d01c04e10df23c9d7be8b896d20cf70adbbffdf065307b40a30ab4e21617f890f7d4a64e261617fa0a2091fa3a1461e73921411c42133df6134"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "Bouncy Castle Licence",
+            "url" : "https://www.bouncycastle.org/licence.html"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.bouncycastle/bcutil-jdk18on@1.86?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://www.bouncycastle.org/download/bouncy-castle-java/"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/bcgit/bc-java/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/bcgit/bc-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
       "bom-ref" : "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
       "publisher" : "FasterXML",
       "group" : "com.fasterxml.jackson.core",
@@ -20123,138 +20326,6 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/org.bouncycastle/bcutil-jdk18on@1.86?type=jar",
-      "group" : "org.bouncycastle",
-      "name" : "bcutil-jdk18on",
-      "version" : "1.86",
-      "description" : "The Bouncy Castle Java APIs for ASN.1 extension and utility APIs used to support bcpkix and bctls. This jar contains APIs for Java 1.8 and later.",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "c409099f16278109e7545aad128cc029"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "2c8e77f5601c2b84c8773af4caf403a34daca357"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "1c268e15f785aafb1e4670d8d6e5f856f69475e96c162dadcd1ff9b350e9139f"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "aeb9138f96d5c48491974974534bb3b07931a18d36ccbed828940ae0361f5ef8f5b0ad6c776a1aebb4d2c0416edf8b7d143d821bfe7136d7948c4e5807b1c426"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "2f4ceb52be9fd05b578257258042aa6ba00e61f4e1e665e1823db85b19adb34d7e20fbee9941aec7ab861cb512c8295b"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "8feb7bc4f93aa8c2f1f4fd0c869720c97f146d272830cbe20472ca4f6daaccc03b5ae5ab20ee7ee24b8a0dfa8e48bb4c"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "5409b4b49308f8cc6b45e368d2dde5486c92d76706a0428d2987e30e7e86e20e"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "d4443dba282b4d01c04e10df23c9d7be8b896d20cf70adbbffdf065307b40a30ab4e21617f890f7d4a64e261617fa0a2091fa3a1461e73921411c42133df6134"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "name" : "Bouncy Castle Licence",
-            "url" : "https://www.bouncycastle.org/licence.html"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/org.bouncycastle/bcutil-jdk18on@1.86?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://www.bouncycastle.org/download/bouncy-castle-java/"
-        },
-        {
-          "type" : "issue-tracker",
-          "url" : "https://github.com/bcgit/bc-java/issues"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/bcgit/bc-java"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
-      "group" : "org.bouncycastle",
-      "name" : "bcprov-jdk18on",
-      "version" : "1.86",
-      "description" : "The Bouncy Castle Crypto package is a Java implementation of cryptographic algorithms. This jar contains the JCA/JCE provider and low-level API for the BC Java version 1.86 for Java 1.8 and later.",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "be1401108af4f440b82b47194c72506b"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "830c8467bed8e4c1148262386b09fc42aedcf262"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "2af190b300cbb0b35e248ccf5f4a06b6072030aeb3da7a98ec73abe5b4cb371f"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "4502851281929ef645316ae96ad7d6db6a54d11ce024a66bec654c2eef62b80f174b67a2a15de86b2698f33b696459e21ecfec4a846350f4297394e9a331c43b"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "57247c80abb35a29f4f4e0b6d21fd842635a37be2275bb2759e5a10095a9864ee30310fe4b630e22ff786f325fb9d8d6"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "202f0933e870819363c1f189f5afe122ea5308994d2b8b5ce737fd5fd80880339eec4bb99579145b505728fda75a353e"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "0719f22928c6193425cb53e335dae9bf103c49425276aad6833f8e7131b615e1"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "a77e4e6333032744f390c63a0a48c366bc1e0bcd4b5755f4ba18549be761af8ebe37e6fd2c7bec0f0c85fd235150fb7d4c57f3518b500dbd079749646ed3654f"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "name" : "Bouncy Castle Licence",
-            "url" : "https://www.bouncycastle.org/licence.html"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://www.bouncycastle.org/download/bouncy-castle-java/"
-        },
-        {
-          "type" : "issue-tracker",
-          "url" : "https://github.com/bcgit/bc-java/issues"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/bcgit/bc-java"
-        }
-      ]
-    },
-    {
-      "type" : "library",
       "bom-ref" : "pkg:maven/io.github.pinpols.batch/batch-worker@1.0.0?type=pom",
       "group" : "io.github.pinpols.batch",
       "name" : "batch-worker",
@@ -26207,6 +26278,8 @@
         "pkg:maven/net.javacrumbs.shedlock/shedlock-provider-redis-spring@6.3.0?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-data-redis@4.2.0?type=jar",
         "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
+        "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
+        "pkg:maven/org.bouncycastle/bcpg-jdk18on@1.86?type=jar",
         "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
         "pkg:maven/com.fasterxml.jackson.datatype/jackson-datatype-jsr310@2.21.8?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-jackson@4.2.0?type=jar",
@@ -26756,6 +26829,23 @@
     {
       "ref" : "pkg:maven/org.xerial.snappy/snappy-java@1.1.10.9?type=jar",
       "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/org.bouncycastle/bcpg-jdk18on@1.86?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
+        "pkg:maven/org.bouncycastle/bcutil-jdk18on@1.86?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.bouncycastle/bcutil-jdk18on@1.86?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar"
+      ]
     },
     {
       "ref" : "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.21.8?type=jar",
@@ -28816,16 +28906,6 @@
       "dependsOn" : [
         "pkg:maven/org.bouncycastle/bcutil-jdk18on@1.86?type=jar"
       ]
-    },
-    {
-      "ref" : "pkg:maven/org.bouncycastle/bcutil-jdk18on@1.86?type=jar",
-      "dependsOn" : [
-        "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
-      "dependsOn" : [ ]
     },
     {
       "ref" : "pkg:maven/io.github.pinpols.batch/batch-console-api@1.0.0?type=jar",

@@ -8,6 +8,7 @@ public final class CryptoAlgorithms {
     public static final String HMAC_SHA256 = "HmacSHA256";
     public static final String AES = "AES";
     public static final String AES_GCM_NO_PADDING = "AES/GCM/NoPadding";
+    public static final String PGP = "PGP";
 
     private CryptoAlgorithms() {}
 }
