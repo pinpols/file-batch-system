@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
@@ -166,7 +167,15 @@ public class ConsoleAiConversationService {
         mapper.insertConversation(created);
     }
 
-    /** 从首轮提问自动提炼简洁会话标题（对标 ChatGPT / Claude），写入明文列前先脱敏，避免历史列表泄露敏感凭据。 */
+    private static final Pattern PAGE_CONTEXT_TITLE_PATTERN = Pattern.compile(
+            "^(?:请)?(?:结合|基于|针对|围绕)(?:当前|控制台)?(?:的)?[「『\"']([^」』\"']{2,16})[」』\"'](?:页面|视图|模块)?[，,：:\\s]*(.*)$");
+    private static final Pattern TRACE_TITLE_PATTERN = Pattern.compile(
+            "^(?:请)?(?:结合|排查|查看|分析)?(?:链路\\s*ID|traceId|trace_id)\\s*[=:：]?\\s*([A-Za-z0-9_-]{8,64})[，,：:\\s]*(.*)$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern LEAD_FILLER_PATTERN = Pattern.compile(
+            "^(?:请)?(?:帮我|帮忙)?(?:结合当前租户|针对当前租户|结合当前状态|结合实时数据)?(?:汇总|梳理|分析|说明|解释|排查|检查|查看|列出|总结)(?:一下|当前租户)?(?:最常见的|最近的|当前的|一下)?\\s*");
+
+    /** 从首轮提问自动提炼简洁会话标题（剥离模板客套前缀并保留页面/链路主题），写入明文列前先脱敏。 */
     static String deriveConversationTitle(String rawPrompt) {
         if (EmptyValues.isBlank(rawPrompt)) {
             return "AI conversation";
@@ -179,11 +188,32 @@ public class ConsoleAiConversationService {
         if (EmptyValues.isEmpty(cleaned)) {
             return "AI conversation";
         }
-        int maxChars = 28;
-        if (cleaned.length() <= maxChars) {
-            return cleaned;
+        String prefix = "";
+        String body = cleaned;
+        Matcher pageMatcher = PAGE_CONTEXT_TITLE_PATTERN.matcher(body);
+        if (pageMatcher.matches()) {
+            prefix = pageMatcher.group(1).trim();
+            body = pageMatcher.group(2).trim();
+        } else {
+            Matcher traceMatcher = TRACE_TITLE_PATTERN.matcher(body);
+            if (traceMatcher.matches()) {
+                prefix = "链路 " + traceMatcher.group(1).substring(0, 8);
+                body = traceMatcher.group(2).trim();
+            }
         }
-        return cleaned.substring(0, maxChars).trim() + "…";
+        body = LEAD_FILLER_PATTERN
+                .matcher(body)
+                .replaceFirst("")
+                .replaceAll("[。？！?!]+$", "")
+                .trim();
+        String combined = EmptyValues.isNotEmpty(prefix) && EmptyValues.isNotEmpty(body) && !body.startsWith(prefix)
+                ? prefix + " · " + body
+                : (EmptyValues.isNotEmpty(prefix) ? prefix : (EmptyValues.isNotEmpty(body) ? body : cleaned));
+        int maxChars = 24;
+        if (combined.length() <= maxChars) {
+            return combined;
+        }
+        return combined.substring(0, maxChars).trim() + "…";
     }
 
     /** 轮次分配后保存加密提示词；插入冲突仍回滚外层事务，附件只在该记录写入成功后绑定。 */
