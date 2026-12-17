@@ -83,7 +83,7 @@ jobs:
           push: false
 
   sdk-orchestrator-e2e:
-    name: SDK E2E / ${{ matrix.lang }}
+    name: SDK E2E
     needs: warm-sdk-runtime-image-cache
     runs-on: ubuntu-latest
     timeout-minutes: 45

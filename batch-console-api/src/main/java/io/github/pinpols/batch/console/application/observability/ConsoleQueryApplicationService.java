@@ -188,6 +188,9 @@ public interface ConsoleQueryApplicationService {
     /** 查询死信任务列表。 */
     PageResponse<ConsoleDeadLetterTaskResponse> deadLetters(DeadLetterQueryRequest request);
 
+    /** 查询死信任务详情。 */
+    ConsoleDeadLetterTaskResponse deadLetter(String tenantId, Long id);
+
     /** 查询重试计划列表。 */
     PageResponse<ConsoleRetryScheduleResponse> retries(RetryScheduleQueryRequest request);
 

@@ -38,6 +38,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
+import io.github.pinpols.batch.common.config.BatchTimezoneProperties;
+import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
 import io.github.pinpols.batch.common.dto.ResponseMeta;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
@@ -501,6 +503,63 @@ class ConsoleAiDiagnosisControllerTest {
                         .param("tenantId", "ta")
                         .param("month", "bad-month"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("日报交接省略 bizDate 时按 BatchTimezoneProvider 默认业务时区解析当日，跨 UTC 零点不漂移到前一日")
+    void shouldResolveDailyHandoverBizDateUsingBusinessTimezoneAcrossUtcMidnight() throws Exception {
+        Instant crossMidnightUtc = Instant.parse("2026-12-16T16:30:00Z");
+        Clock utcClock = Clock.fixed(crossMidnightUtc, ZoneOffset.UTC);
+        BatchTimezoneProperties tzProps = new BatchTimezoneProperties();
+        tzProps.setDefaultZone("Asia/Shanghai");
+        BatchTimezoneProvider timezoneProvider = new BatchTimezoneProvider(tzProps);
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<BatchTimezoneProvider> tzObjectProvider = org.mockito.Mockito.mock(ObjectProvider.class);
+        when(tzObjectProvider.getIfAvailable()).thenReturn(timezoneProvider);
+        when(clockProvider.getIfAvailable(any())).thenReturn(utcClock);
+        when(tenantIdResolver.resolveTenant("ta")).thenReturn("ta");
+        authenticate("auditor-1", "ta", Set.of("ROLE_AUDITOR"));
+
+        ConsoleResponseFactory responseFactory = new ConsoleResponseFactory(requestMetadataResolver);
+        ConsoleApiExceptionHandler exceptionHandler = ConsoleApiExceptionHandler.forStandaloneTest(responseFactory);
+        MockMvc tzMockMvc = MockMvcBuilders.standaloneSetup(new ConsoleAiDiagnosisController(
+                        orchestrator,
+                        tenantIdResolver,
+                        responseFactory,
+                        clockProvider,
+                        governanceServiceProvider,
+                        tzObjectProvider))
+                .setControllerAdvice(exceptionHandler)
+                .build();
+
+        EvidenceSnapshot snapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.DAILY_HANDOVER,
+                "S-tz-1",
+                crossMidnightUtc,
+                crossMidnightUtc.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of());
+        when(orchestrator.diagnoseFacts(any(DiagnosisRequest.class)))
+                .thenReturn(new DiagnosisOutcome(snapshot, List.of(), List.of(), false, null, false));
+
+        tzMockMvc
+                .perform(
+                        get("/api/console/ops/daily-handover/diagnosis-harness").param("tenantId", "ta"))
+                .andExpect(status().isOk());
+
+        tzMockMvc
+                .perform(get("/api/console/ops/daily-handover/diagnosis-harness")
+                        .param("tenantId", "ta")
+                        .param("bizDate", "2026-12-16"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<DiagnosisRequest> captor = ArgumentCaptor.forClass(DiagnosisRequest.class);
+        verify(orchestrator, org.mockito.Mockito.times(2)).diagnoseFacts(captor.capture());
+        assertThat(captor.getAllValues().get(0).targetId()).isEqualTo(20261217L);
+        assertThat(captor.getAllValues().get(1).targetId()).isEqualTo(20261216L);
     }
 
     private static void authenticate(String username, String tenantId, Set<String> roles) {

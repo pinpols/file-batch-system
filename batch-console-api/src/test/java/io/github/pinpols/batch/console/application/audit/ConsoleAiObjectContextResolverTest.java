@@ -2,6 +2,8 @@ package io.github.pinpols.batch.console.application.audit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -188,7 +190,7 @@ class ConsoleAiObjectContextResolverTest {
                 .replayCount(1)
                 .traceId("trace-dlq-77")
                 .build();
-        when(queryService.deadLetters(any())).thenReturn(new PageResponse<>(1L, 1, 50, List.of(task)));
+        when(queryService.deadLetter("tenant-a", 77L)).thenReturn(task);
 
         AiPageContextRequest context = new AiPageContextRequest();
         context.setObjectType("DEAD_LETTER");
@@ -205,6 +207,8 @@ class ConsoleAiObjectContextResolverTest {
                 .doesNotContain("deadLetterId=77")
                 .doesNotContain("8801")
                 .doesNotContain("trace-dlq-77");
+        verify(queryService).deadLetter("tenant-a", 77L);
+        verify(queryService, never()).deadLetters(any());
     }
 
     @Test
@@ -379,7 +383,8 @@ class ConsoleAiObjectContextResolverTest {
         AiPageContextRequest missingDlq = new AiPageContextRequest();
         missingDlq.setObjectType("DEAD_LETTER");
         missingDlq.setObjectId("999");
-        when(queryService.deadLetters(any())).thenReturn(new PageResponse<>(0L, 1, 50, List.of()));
+        when(queryService.deadLetter("tenant-a", 999L))
+                .thenThrow(BizException.of(ResultCode.NOT_FOUND, "dead letter task not found"));
         assertThat(resolver.resolve("tenant-a", missingDlq, null)).isEmpty();
 
         assertThat(resolver.createTools("tenant-a", queryService, null, 5)).isNotNull();

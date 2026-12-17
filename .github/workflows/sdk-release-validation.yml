@@ -50,7 +50,7 @@ jobs:
   # 阶段 1a:5 语言 conformance gate(复跑 contract job 逻辑,必须全部通过才放行)
   # ===========================================================================
   conformance-gate:
-    name: SDK release / 01 conformance (${{ matrix.lang }})
+    name: SDK release / 01 conformance
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true

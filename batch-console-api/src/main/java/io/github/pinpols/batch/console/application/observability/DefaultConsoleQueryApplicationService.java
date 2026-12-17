@@ -521,6 +521,11 @@ public class DefaultConsoleQueryApplicationService implements ConsoleQueryApplic
     }
 
     @Override
+    public ConsoleDeadLetterTaskResponse deadLetter(String tenantId, Long id) {
+        return opsQueryService.deadLetter(tenantId, id);
+    }
+
+    @Override
     public PageResponse<ConsoleRetryScheduleResponse> retries(RetryScheduleQueryRequest request) {
         return opsQueryService.retries(request);
     }

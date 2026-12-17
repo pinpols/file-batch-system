@@ -19,6 +19,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import io.github.pinpols.batch.common.enums.ResultCode;
+import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.model.PageResponse;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
@@ -214,7 +216,8 @@ class ConsoleAiToolsTest {
         String output = tools().diagnoseJobInstance(42L);
 
         assertThat(output)
-                .contains("jobInstanceId=42")
+                .contains("objectRef=JOB_INST_REF")
+                .doesNotContain("jobInstanceId=42")
                 .contains("healthy=false")
                 .contains("TASK_STALE")
                 .contains("检查 worker 日志");
@@ -476,7 +479,7 @@ class ConsoleAiToolsTest {
         when(diagnosticService.instanceDiagnosis(TENANT, 42L)).thenReturn(null);
 
         assertThat(adminTools.getClusterDiagnostics()).contains("集群诊断");
-        assertThat(adminTools.diagnoseJobInstance(42L)).contains("42");
+        assertThat(adminTools.diagnoseJobInstance(42L)).contains("objectRef=JOB_INST_REF");
         verify(diagnosticService).diagnose(TENANT);
         verify(diagnosticService).instanceDiagnosis(TENANT, 42L);
     }
@@ -549,5 +552,90 @@ class ConsoleAiToolsTest {
 
         assertThat(boundedListOut.length()).isLessThanOrEqualTo(420);
         assertThat(boundedListOut).endsWith(ConsoleAiRetrievalPolicy.TOOL_OUTPUT_TRUNCATED_MARKER);
+    }
+
+    @Test
+    @DisplayName("NOT_FOUND 业务异常在只读工具内被捕获为安全文本且计入调用遥测，不穿透导致整轮降级")
+    void shouldConvertNotFoundBizExceptionToSafeBoundedText() {
+        ConsoleAiTools toolSet =
+                new ConsoleAiTools(TENANT, queryService, diagnosticService, workflowExecutionQueryService, 10, true);
+        when(queryService.jobInstance(TENANT, 404L))
+                .thenThrow(BizException.of(ResultCode.NOT_FOUND, "job instance not found"));
+        when(workflowExecutionQueryService.progress(TENANT, 405L))
+                .thenThrow(BizException.of(ResultCode.NOT_FOUND, "workflow run not found"));
+        when(diagnosticService.instanceDiagnosis(TENANT, 406L))
+                .thenThrow(BizException.of(ResultCode.NOT_FOUND, "instance diagnosis not found"));
+
+        String jobOut = toolSet.getJobInstance(404L);
+        String wfOut = toolSet.getWorkflowRunProgress(405L);
+        String diagOut = toolSet.diagnoseJobInstance(406L);
+
+        assertThat(jobOut).contains("未找到");
+        assertThat(wfOut).contains("未找到");
+        assertThat(diagOut).contains("objectRef=JOB_INST_REF").doesNotContain("406");
+        assertThat(toolSet.invokedToolCount()).isEqualTo(3);
+        assertThat(toolSet.recordedToolOutputs()).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("工作流进度与集群诊断的早退分支（无权限/服务未装配/无数据）全部经 boundOutput 计入遥测")
+    void shouldCountAndRecordEarlyReturnBranchesInToolTelemetry() {
+        ConsoleAiTools nonAdminTools = new ConsoleAiTools(TENANT, queryService, diagnosticService, null, 10, false);
+
+        String wfUnavailable = nonAdminTools.getWorkflowRunProgress(10L);
+        String clusterDenied = nonAdminTools.getClusterDiagnostics();
+
+        assertThat(wfUnavailable).contains("不可用");
+        assertThat(clusterDenied).contains("无权访问");
+        assertThat(nonAdminTools.invokedToolCount()).isEqualTo(2);
+        assertThat(nonAdminTools.recordedToolOutputs()).hasSize(2);
+
+        ConsoleAiTools missingDiagTools = new ConsoleAiTools(TENANT, queryService, null, null, 10, true);
+        assertThat(missingDiagTools.getClusterDiagnostics()).contains("不可用");
+        assertThat(missingDiagTools.invokedToolCount()).isEqualTo(1);
+        assertThat(missingDiagTools.recordedToolOutputs()).hasSize(1);
+
+        ConsoleAiTools emptyResultTools =
+                new ConsoleAiTools(TENANT, queryService, diagnosticService, workflowExecutionQueryService, 10, true);
+        when(workflowExecutionQueryService.progress(TENANT, 11L)).thenReturn(null);
+        when(diagnosticService.diagnose(TENANT)).thenReturn(null);
+        assertThat(emptyResultTools.getWorkflowRunProgress(11L)).contains("未找到");
+        assertThat(emptyResultTools.getClusterDiagnostics()).contains("无数据");
+        assertThat(emptyResultTools.invokedToolCount()).isEqualTo(2);
+        assertThat(emptyResultTools.recordedToolOutputs()).hasSize(2);
+
+        emptyResultTools.resetTelemetry();
+        assertThat(emptyResultTools.invokedToolCount()).isZero();
+        assertThat(emptyResultTools.recordedToolOutputs()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("实例诊断输出使用 JOB_INST_REF 代号并对 suggestedActions 执行敏感信息脱敏")
+    void shouldRedactSuggestedActionsAndUseAliasInDiagnoseJobInstance() {
+        var instance = ConsoleInstanceDiagnosisResponse.InstanceSummary.builder()
+                .id(7788L)
+                .instanceStatus("FAILED")
+                .build();
+        var summary = new ConsoleInstanceDiagnosisResponse.DiagnosisSummary(List.of(), List.of(), List.of(), 1L);
+        var finding = new ConsoleInstanceDiagnosisResponse.Finding(
+                "ERROR",
+                "AUTH_FAILED",
+                "token Bearer secret_msg_123456 failed",
+                List.of("检查凭据 password=SuperSecret!99 并联系 13812345678"),
+                Map.of());
+        when(diagnosticService.instanceDiagnosis(TENANT, 7788L))
+                .thenReturn(new ConsoleInstanceDiagnosisResponse(
+                        TENANT, 7788L, false, instance, summary, List.of(finding)));
+
+        String output = tools().diagnoseJobInstance(7788L);
+
+        assertThat(output)
+                .contains("objectRef=JOB_INST_REF")
+                .doesNotContain("7788")
+                .doesNotContain("secret_msg_123456")
+                .doesNotContain("SuperSecret!99")
+                .doesNotContain("13812345678")
+                .contains("[REDACTED_SECRET]")
+                .contains("[REDACTED_PII]");
     }
 }

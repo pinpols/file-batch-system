@@ -786,6 +786,53 @@ class DefaultConsoleAiApplicationServiceTest {
     }
 
     @Test
+    @DisplayName("主模型触发工具调用后失败切换备用模型时，切换前重置工具遥测避免主模型残留污染备用统计")
+    void shouldResetToolTelemetryBeforeSwitchingToFallbackProvider() {
+        aiProperties.getTools().setEnabled(true);
+        aiProperties.setFailoverEnabled(true);
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-1", "trace-1"));
+        when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
+        when(knowledgeBase.retrieve(any(), any(), any())).thenReturn(List.of());
+        ConsoleQueryApplicationService queryService = mock(ConsoleQueryApplicationService.class);
+        ConsoleAiObjectContextResolver objectContextResolver = mock(ConsoleAiObjectContextResolver.class);
+        when(queryServiceProvider.getIfAvailable()).thenReturn(queryService);
+        when(queryService.jobInstance("tenant-1", 42L)).thenReturn(null);
+
+        ConsoleAiTools tools = new ConsoleAiTools("tenant-1", queryService, null, null, 10, false);
+        when(objectContextResolverProvider.getIfAvailable()).thenReturn(objectContextResolver);
+        when(objectContextResolver.resolve(any(), any(), any())).thenReturn(Optional.empty());
+        when(objectContextResolver.createTools(
+                        eq("tenant-1"), eq(queryService), org.mockito.ArgumentMatchers.isNull(), anyInt(), eq(false)))
+                .thenReturn(tools);
+
+        ChatClient primary = mock(ChatClient.class);
+        ChatClient fallback = mock(ChatClient.class);
+        ChatClient.CallResponseSpec primaryCall = stubProviderClientWithTools(primary);
+        ChatClient.CallResponseSpec fallbackCall = stubProviderClientWithTools(fallback);
+        when(chatClientsProvider.getIfAvailable())
+                .thenReturn(new ConsoleAiClients(
+                        new ConsoleAiClients.ProviderClient("openai", primary),
+                        new ConsoleAiClients.ProviderClient("anthropic", fallback)));
+        when(primaryCall.chatResponse()).thenAnswer(invocation -> {
+            tools.getJobInstance(42L);
+            tools.getJobInstance(42L);
+            throw new ResourceAccessException("primary timeout after tool calls");
+        });
+        when(fallbackCall.chatResponse()).thenAnswer(invocation -> {
+            assertThat(tools.invokedToolCount()).isZero();
+            assertThat(tools.recordedToolOutputs()).isEmpty();
+            tools.getJobInstance(42L);
+            return chatResponseWithModel("fallback answer", "claude-live");
+        });
+
+        AiChatResponse response = service.chat(request("tenant-1", "查询作业实例 42"), "idem-fallback-tools");
+
+        assertThat(response.getPromptDecision()).isEqualTo(AiPromptDecision.APPROVED.code());
+        assertThat(tools.invokedToolCount()).isEqualTo(1);
+        assertThat(tools.recordedToolOutputs()).hasSize(1);
+    }
+
+    @Test
     @DisplayName("模型返回不可重试的 4xx 时不切换 provider")
     void shouldNotFailOverForNonRetryableClientError() {
         aiProperties.getTools().setEnabled(false);
@@ -1001,6 +1048,18 @@ class DefaultConsoleAiApplicationServiceTest {
         when(requestSpec.system(anyString())).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.options(any(ChatOptions.Builder.class))).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(callSpec);
+        return callSpec;
+    }
+
+    private ChatClient.CallResponseSpec stubProviderClientWithTools(ChatClient chatClient) {
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec callSpec = mock(ChatClient.CallResponseSpec.class);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.options(any(ChatOptions.Builder.class))).thenReturn(requestSpec);
+        when(requestSpec.tools(any(Object[].class))).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(callSpec);
         return callSpec;
     }

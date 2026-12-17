@@ -41,6 +41,8 @@ public interface ConsoleOpsQueryPort {
 
     PageResponse<ConsoleDeadLetterTaskResponse> deadLetters(DeadLetterQueryRequest request);
 
+    ConsoleDeadLetterTaskResponse deadLetter(String tenantId, Long id);
+
     PageResponse<ConsoleRetryScheduleResponse> retries(RetryScheduleQueryRequest request);
 
     PageResponse<ConsolePendingCatchUpResponse> pendingCatchUps(PendingCatchUpQueryRequest request);

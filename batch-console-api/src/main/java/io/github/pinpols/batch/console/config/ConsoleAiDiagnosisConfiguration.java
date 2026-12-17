@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisMetrics;
@@ -140,6 +141,7 @@ public class ConsoleAiDiagnosisConfiguration {
                 applicationContext.getBeanProvider(ConfigReleaseApplyService.class),
                 applicationContext.getBeanProvider(DailyProgressQueryService.class),
                 applicationContext.getBeanProvider(ConsoleOpsSummaryPort.class),
+                applicationContext.getBeanProvider(BatchTimezoneProvider.class),
                 clock);
     }
 
