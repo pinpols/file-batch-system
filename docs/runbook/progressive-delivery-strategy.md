@@ -28,6 +28,36 @@
 | **Valkey（Redis）** | **兼容升级** | 缓存 Key 与会话版本控制 | ★★★★ | N/N-1 混版期间保证 Session / 缓存序列化前后兼容，避免反序列化失败 |
 | **AI 功能** | **Feature Flag** | 租户级灰度 | ★★★★★ | 通过功能开关与租户白名单渐进放量，与基础设施发版解耦 |
 
+### 1.1 组件级发布拓扑与隔离边界示意图
+
+```mermaid
+flowchart TB
+    Client["浏览器 / 外部调用方"] --> Edge["边缘 Nginx（剥离伪造灰度 Header）"]
+    Edge -->|"auth_request 校验会话/JWT"| Auth["内部鉴权轨道解析（X-Auth-Canary-Track）"]
+    Auth -->|"Track=0（稳定轨）"| PairStable["Frontend Stable + Console API Stable"]
+    Auth -->|"Track=1（试点租户）"| PairCanary["Frontend Canary + Console API Canary"]
+
+    PairStable --> Valkey["Valkey（N/N-1 会话与缓存兼容）"]
+    PairCanary --> Valkey
+    PairStable --> PG["PostgreSQL（Flyway 独立预迁移 + Expand-and-Contract）"]
+    PairCanary --> PG
+
+    subgraph ControlPlane["控制面（受控替换 + /internal/orchestrator/drain）"]
+        Orch["Orchestrator"]
+        Trig["Trigger（Quartz 锁 + occurrence 幂等）"]
+    end
+
+    Orch --> PG
+    Trig --> PG
+    Orch -->|"base Topic（稳定组）"| KafkaStable["Kafka 稳定消费组"]
+    Orch -->|"base.node.{canary} / 租户隔离 Topic"| KafkaCanary["Kafka 金丝雀独立消费组"]
+
+    KafkaStable --> WorkerStable["5 类 Worker 稳定池（Drain → 替换）"]
+    KafkaCanary --> WorkerCanary["5 类 Worker 金丝雀池（试点租户）"]
+    WorkerStable --> PG
+    WorkerCanary --> PG
+```
+
 ---
 
 ## 2. 7 项核心架构边界（必须遵守）
@@ -89,6 +119,21 @@
 
 > 对强状态机系统而言，语义发生不兼容变化时选择 `COORDINATED` 有计划地暂停相关入口，比强行追求零停机更安全。
 
+### 3.1 四种发布模式与升级方向示意图
+
+```mermaid
+flowchart LR
+    Start["CREATED → PRECHECK"] --> M1["STANDARD（默认）"]
+    Start --> M2["CANARY（试点金丝雀）"]
+    Start --> M3["COORDINATED（协议/状态机协同）"]
+    Start --> M4["MAINTENANCE（不可兼容窗口）"]
+
+    M1 -->|"可选 MIGRATING"| P1["PROMOTING（control-first 或 worker-first）"] --> V1["POSTCHECK → COMPLETED"]
+    M2 -->|"可选 MIGRATING"| C2["CANARY → VERIFYING（业务证据达标）"] --> P2["PROMOTING"] --> V2["POSTCHECK → COMPLETED"]
+    M3 --> Q3["QUIESCING → DRAINING → 可选 MIGRATING"] --> P3["PROMOTING（按兼容方向）"] --> V3["POSTCHECK → RESUMING → COMPLETED"]
+    M4 --> E4["MAINTENANCE_ENTERING → DRAINING → MIGRATING"] --> P4["PROMOTING"] --> V4["POSTCHECK → MAINTENANCE_EXITING → COMPLETED"]
+```
+
 ---
 
 ## 4. 统一发布状态机（Release State Machine）
@@ -138,7 +183,23 @@ stateDiagram-v2
     ROLLING_BACK --> RECOVERY_REQUIRED : 回滚失败
 ```
 
-### 4.2 状态定义
+### 4.2 异常暂停与恢复决策流
+
+```mermaid
+flowchart TD
+    Any["任意执行阶段异常 / Drain 超时 / 健康检查失败"] --> Failed["FAILED（记录失败阶段、原因与诊断快照）"]
+    Failed --> Paused["PAUSED（暂停后续推进，保留现场与发布锁审计）"]
+    Paused --> Eval{"评估版本、数据库迁移与在途任务状态"}
+    Eval -->|"瞬时故障 / 阶段幂等"| Retry["RETRYING（从失败阶段恢复）"]
+    Eval -->|"DB 与协议向后兼容"| Rollback["ROLLING_BACK（恢复 previous.json）"]
+    Eval -->|"DB/协议不可逆"| FixFwd["FIXING_FORWARD（新版本前向修复）"]
+    Eval -->|"自动恢复不可行"| Manual["RECOVERY_REQUIRED（人工介入恢复）"]
+    Eval -->|"未产生半完成副作用"| Cancel["CANCELLED（安全取消）"]
+    Rollback -->|"健康与 digest 校验通过"| RolledBack["ROLLED_BACK（已回滚）"]
+    Rollback -->|"回滚校验失败"| Manual
+```
+
+### 4.3 状态定义
 
 | 状态 | 中文含义 | 主要职责 |
 |---|---|---|
@@ -164,25 +225,27 @@ stateDiagram-v2
 | `RECOVERY_REQUIRED` | 待人工恢复 | 自动恢复或回滚失败，必须人工介入 |
 | `CANCELLED` | 发布取消 | 安全终止发布，不遗留未知半完成状态 |
 
-### 4.3 Worker 子状态机
+### 4.4 Worker 子状态机
 
 ```mermaid
 stateDiagram-v2
     [*] --> RUNNING
     RUNNING --> DRAINING : 标记 DRAINING + 停拉 Kafka
     DRAINING --> DRAINED : 在途租约=0 且执行池空闲
+    DRAINING --> PAUSED : Drain 超时（禁止强杀在途任务）
     DRAINED --> STOPPING
     STOPPING --> STOPPED
     STOPPED --> REPLACING
     REPLACING --> STARTING
     STARTING --> HEALTH_CHECKING
     HEALTH_CHECKING --> READY
+    HEALTH_CHECKING --> PAUSED : 健康检查失败
     READY --> RUNNING : 恢复认领
 ```
 
 > Drain 超时或健康检查失败时，必须转入 `FAILED → PAUSED`，**严禁默认强制终止在途任务**。
 
-### 4.4 状态机 10 项核心约束
+### 4.5 状态机 10 项核心约束
 1. **发布互斥**：同一环境通过原子锁目录（`.deploy-lock`）禁止 `deploy` / `migrate` / `rollback` / `cancel` 并发执行。
 2. **状态持久化**：每次流转原子写入 `$state_dir/release-state.json`，包含当前状态、最后完成阶段、失败原因与完整 `history[]`。
 3. **断点恢复**：进程异常中断后，可通过 `compose-release.sh status <env>` 查看现场，并决定重试、回滚、前向修复或人工恢复。
