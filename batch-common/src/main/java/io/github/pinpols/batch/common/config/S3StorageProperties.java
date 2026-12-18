@@ -7,8 +7,6 @@ import lombok.Data;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
-import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
 
 /**
  * 对象存储（S3 协议）连接配置。绑定前缀 {@code batch.storage.s3}。
@@ -63,10 +61,10 @@ public class S3StorageProperties {
     private boolean pathStyleEnabled = true;
 
     /** 请求 checksum 计算策略。默认 WHEN_REQUIRED，避免部分 S3 兼容后端不支持 aws-chunked trailer。 */
-    private RequestChecksumCalculation requestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED;
+    private ChecksumMode requestChecksumCalculation = ChecksumMode.WHEN_REQUIRED;
 
     /** 响应 checksum 校验策略。默认 WHEN_REQUIRED，和请求侧保持兼容优先。 */
-    private ResponseChecksumValidation responseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED;
+    private ChecksumMode responseChecksumValidation = ChecksumMode.WHEN_REQUIRED;
 
     /** 建立 TCP 连接超时（ms）。后端挂/不可达时快速失败，不拖慢 worker 线程。 */
     @Min(value = 1, message = "batch.storage.s3.connect-timeout-ms must be at least 1")
@@ -102,5 +100,14 @@ public class S3StorageProperties {
     public enum CredentialsMode {
         STATIC,
         DEFAULT_CHAIN
+    }
+
+    /**
+     * S3 请求/响应 checksum 策略（纯 JDK 枚举，避免无 AWS SDK 依赖的服务扫描 {@code @ConfigurationProperties} 时触发
+     * {@code ClassNotFoundException}）。
+     */
+    public enum ChecksumMode {
+        WHEN_SUPPORTED,
+        WHEN_REQUIRED
     }
 }

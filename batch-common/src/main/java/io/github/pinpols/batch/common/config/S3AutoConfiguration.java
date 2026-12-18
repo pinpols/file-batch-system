@@ -22,6 +22,8 @@ import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.awscore.retry.AwsRetryStrategy;
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
+import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
 import software.amazon.awssdk.regions.Region;
@@ -56,8 +58,8 @@ public class S3AutoConfiguration {
                 .forcePathStyle(p.isPathStyleEnabled())
                 // 默认关掉 AWS SDK v2 >=2.30 的 WHEN_SUPPORTED 请求校验和(CRC32 + aws-chunked trailer):
                 // 多数 S3 兼容后端不识别该 trailer,会回 501/签名错误；确需 AWS 原生行为时通过配置打开。
-                .requestChecksumCalculation(p.getRequestChecksumCalculation())
-                .responseChecksumValidation(p.getResponseChecksumValidation())
+                .requestChecksumCalculation(toAwsRequestChecksumCalculation(p.getRequestChecksumCalculation()))
+                .responseChecksumValidation(toAwsResponseChecksumValidation(p.getResponseChecksumValidation()))
                 .httpClientBuilder(http)
                 .region(EmptyValues.hasText(p.getRegion()) ? Region.of(p.getRegion()) : Region.US_EAST_1);
         RetryStrategy retryStrategy = buildRetryStrategy(p);
@@ -99,6 +101,18 @@ public class S3AutoConfiguration {
                 .serviceConfiguration(serviceConfiguration)
                 .region(EmptyValues.hasText(p.getRegion()) ? Region.of(p.getRegion()) : Region.US_EAST_1)
                 .build();
+    }
+
+    static RequestChecksumCalculation toAwsRequestChecksumCalculation(S3StorageProperties.ChecksumMode mode) {
+        return mode == S3StorageProperties.ChecksumMode.WHEN_SUPPORTED
+                ? RequestChecksumCalculation.WHEN_SUPPORTED
+                : RequestChecksumCalculation.WHEN_REQUIRED;
+    }
+
+    static ResponseChecksumValidation toAwsResponseChecksumValidation(S3StorageProperties.ChecksumMode mode) {
+        return mode == S3StorageProperties.ChecksumMode.WHEN_SUPPORTED
+                ? ResponseChecksumValidation.WHEN_SUPPORTED
+                : ResponseChecksumValidation.WHEN_REQUIRED;
     }
 
     static AwsCredentialsProvider credentialsProvider(S3StorageProperties properties) {
