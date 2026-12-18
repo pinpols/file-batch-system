@@ -3,13 +3,17 @@ package io.github.pinpols.batch.common.config;
 import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
 import io.github.pinpols.batch.common.health.BatchStartupSelfCheck;
 import io.github.pinpols.batch.common.health.BatchStartupSelfCheckProperties;
+import io.github.pinpols.batch.common.health.FlywayStartupChecker;
+import io.github.pinpols.batch.common.health.StartupFlywayChecker;
 import io.github.pinpols.batch.common.mapper.InformationSchemaMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 
@@ -27,10 +31,20 @@ public class BatchStartupSelfCheckAutoConfiguration {
     public BatchStartupSelfCheck batchStartupSelfCheck(
             InformationSchemaMapper informationSchemaMapper,
             BatchStartupSelfCheckProperties properties,
-            ObjectProvider<Flyway> flyway,
+            ObjectProvider<StartupFlywayChecker> flywayCheckerProvider,
             ConfigurableApplicationContext applicationContext,
             ObjectProvider<MeterRegistry> meterRegistryProvider) {
         return new BatchStartupSelfCheck(
-                informationSchemaMapper, properties, flyway, applicationContext, meterRegistryProvider);
+                informationSchemaMapper, properties, flywayCheckerProvider, applicationContext, meterRegistryProvider);
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.flywaydb.core.Flyway")
+    static class FlywayStartupCheckConfiguration {
+
+        @Bean
+        StartupFlywayChecker startupFlywayChecker(ObjectProvider<Flyway> flywayProvider) {
+            return new FlywayStartupChecker(flywayProvider);
+        }
     }
 }

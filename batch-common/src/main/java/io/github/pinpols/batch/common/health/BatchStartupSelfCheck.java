@@ -1,15 +1,9 @@
 package io.github.pinpols.batch.common.health;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
-import org.flywaydb.core.Flyway;
-import org.flywaydb.core.api.MigrationInfo;
-import org.flywaydb.core.api.MigrationVersion;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -19,7 +13,6 @@ import org.springframework.core.metrics.StartupStep;
 
 import lombok.extern.slf4j.Slf4j;
 
-import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.mapper.InformationSchemaMapper;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -44,19 +37,19 @@ public class BatchStartupSelfCheck {
 
     private final InformationSchemaMapper informationSchemaMapper;
     private final BatchStartupSelfCheckProperties properties;
-    private final ObjectProvider<Flyway> flyway;
+    private final ObjectProvider<StartupFlywayChecker> flywayCheckerProvider;
     private final ConfigurableApplicationContext applicationContext;
     private final ObjectProvider<MeterRegistry> meterRegistryProvider;
 
     public BatchStartupSelfCheck(
             InformationSchemaMapper informationSchemaMapper,
             BatchStartupSelfCheckProperties properties,
-            ObjectProvider<Flyway> flyway,
+            ObjectProvider<StartupFlywayChecker> flywayCheckerProvider,
             ConfigurableApplicationContext applicationContext,
             ObjectProvider<MeterRegistry> meterRegistryProvider) {
         this.informationSchemaMapper = informationSchemaMapper;
         this.properties = properties;
-        this.flyway = flyway;
+        this.flywayCheckerProvider = flywayCheckerProvider;
         this.applicationContext = applicationContext;
         this.meterRegistryProvider = meterRegistryProvider;
     }
@@ -72,10 +65,8 @@ public class BatchStartupSelfCheck {
         ApplicationStartup startup = applicationContext.getApplicationStartup();
         try (StartupStep step = startup.start("batch.startup.self-check")) {
             step.tag("context", properties::getContextName);
-            Flyway fw = flyway.getIfAvailable();
 
-            runFlywayValidate(fw, problems);
-            runRequiredFlywayVersions(fw, problems);
+            runFlywayChecks(problems);
             runConfiguredSchemas(problems);
             runConfiguredTables(problems);
             runConfiguredColumns(problems);
@@ -102,42 +93,20 @@ public class BatchStartupSelfCheck {
                 .record(System.nanoTime() - startedNanos, TimeUnit.NANOSECONDS);
     }
 
-    private void runFlywayValidate(Flyway fw, List<String> problems) {
-        if (!properties.isFlywayValidate()) {
+    private void runFlywayChecks(List<String> problems) {
+        if (!properties.isFlywayValidate() && EmptyValues.isEmpty(properties.getRequiredFlywayVersions())) {
             return;
         }
-        if (fw == null) {
+        StartupFlywayChecker checker = flywayCheckerProvider.getIfAvailable();
+        if (checker != null) {
+            checker.verify(properties, problems);
+            return;
+        }
+        if (properties.isFlywayValidate()) {
             problems.add("已开启 flyway-validate，但当前上下文不存在 Flyway bean，无法执行校验。");
-            return;
         }
-        try {
-            fw.validate();
-        } catch (Exception ex) {
-            SwallowedExceptionLogger.warn(BatchStartupSelfCheck.class, "catch:Exception", ex);
-
-            problems.add("Flyway 脚本校验失败：" + ex.getMessage());
-        }
-    }
-
-    private void runRequiredFlywayVersions(Flyway fw, List<String> problems) {
-        if (properties.getRequiredFlywayVersions().isEmpty()) {
-            return;
-        }
-        if (fw == null) {
+        if (!EmptyValues.isEmpty(properties.getRequiredFlywayVersions())) {
             problems.add("配置了 required-flyway-versions，但当前上下文不存在 Flyway bean，无法读取已应用迁移。");
-            return;
-        }
-        try {
-            Set<String> applied = Arrays.stream(appliedFlywayVersionsFrom(fw)).collect(Collectors.toSet());
-            for (String version : properties.getRequiredFlywayVersions()) {
-                if (!applied.contains(version)) {
-                    problems.add("缺少迁移版本：V" + version + "（请确认对应脚本已应用）。");
-                }
-            }
-        } catch (Exception ex) {
-            SwallowedExceptionLogger.warn(BatchStartupSelfCheck.class, "catch:Exception", ex);
-
-            problems.add("读取 Flyway 已应用迁移信息失败：" + ex.getMessage());
         }
     }
 
@@ -190,16 +159,6 @@ public class BatchStartupSelfCheck {
         for (String p : problems) {
             log.error(" - {}", p);
         }
-    }
-
-    private static String[] appliedFlywayVersionsFrom(Flyway fw) {
-        MigrationInfo[] applied = fw.info().applied();
-        String[] versions = new String[applied.length];
-        for (int i = 0; i < applied.length; i++) {
-            MigrationVersion version = applied[i].getVersion();
-            versions[i] = version == null ? "" : version.getVersion();
-        }
-        return versions;
     }
 
     private boolean hasAnyCheck() {
