@@ -16,10 +16,13 @@ readonly APP_DEPLOY_COMPOSE="$ROOT/deploy/docker/compose/app.deploy.yml"
 readonly EXTERNAL_APP_COMPOSE="$ROOT/deploy/docker/compose/app.external.deploy.yml"
 readonly DEFAULT_FRONTEND_DIR="$ROOT/../batch-console"
 readonly DEFAULT_STATE_DIR="/var/lib/batch-platform/releases"
+readonly CONTROL_PLANE_SERVICES=(orchestrator trigger)
+readonly WORKER_SERVICES=(worker-import worker-export worker-process worker-dispatch worker-atomic)
+readonly CONSOLE_SERVICES=(console-api frontend)
 readonly SERVICES=(
-  frontend
-  console-api trigger orchestrator worker-import worker-export worker-process worker-dispatch
-  worker-atomic
+  "${CONTROL_PLANE_SERVICES[@]}"
+  "${WORKER_SERVICES[@]}"
+  "${CONSOLE_SERVICES[@]}"
 )
 
 DEPLOY_LOCK_DIR=""
@@ -37,11 +40,12 @@ usage() {
   cat <<'EOF'
 Usage:
   compose-release.sh plan MANIFEST
+  compose-release.sh migrate MANIFEST ENVIRONMENT
   compose-release.sh deploy MANIFEST ENVIRONMENT
   compose-release.sh verify MANIFEST ENVIRONMENT
   compose-release.sh rollback ENVIRONMENT
 
-Required for deploy/verify/rollback:
+Required for migrate/deploy/verify/rollback:
   BATCH_RELEASE_ENV_FILE       Compose env file on the deployment host
   BATCH_RELEASE_FRONTEND_COMPOSE_FILE       Frontend docker-compose.yml
   BATCH_RELEASE_FRONTEND_DEPLOY_COMPOSE_FILE Frontend docker-compose.deploy.yml
@@ -53,6 +57,11 @@ Optional:
   BATCH_RELEASE_HEALTH_TIMEOUT Health wait seconds (default 180)
   BATCH_RELEASE_HEALTH_URLS    Comma-separated HTTP health URLs
   BATCH_RELEASE_RETENTION      Number of successful manifests retained (default 10)
+  BATCH_RELEASE_STAGED_ROLLOUT 1 (default: orchestrator/trigger -> workers -> console/frontend) or 0
+  BATCH_RELEASE_PRE_MIGRATE    1 to run one-shot Flyway migration container before rollout (default 0)
+  BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL Optional internal orchestrator base URL for pre-rollout drain
+  BATCH_RELEASE_INTERNAL_SECRET Optional X-Internal-Secret header for orchestrator drain endpoint
+  BATCH_RELEASE_DRAIN_TIMEOUT  Drain wait seconds (default 60)
 EOF
 }
 
@@ -194,6 +203,77 @@ health_urls_ready() {
   done
 }
 
+wait_for_service_group() {
+  local manifest="$1"
+  shift
+  local -a group_services=("$@")
+  local timeout="${BATCH_RELEASE_HEALTH_TIMEOUT:-180}"
+  local deadline=$((SECONDS + timeout))
+  while ((SECONDS < deadline)); do
+    local ready=true service expected_image
+    for service in "${group_services[@]}"; do
+      expected_image="$(manifest_value "$manifest" "images.$service")"
+      if ! container_matches_manifest "$service" "$expected_image"; then
+        ready=false
+        break
+      fi
+    done
+    if [[ "$ready" == true ]]; then
+      return 0
+    fi
+    sleep 5
+  done
+  echo "ERROR: service group (${group_services[*]}) did not become healthy within ${timeout}s" >&2
+  return 1
+}
+
+drain_orchestrator_if_configured() {
+  local base_url="${BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL:-}"
+  [[ -z "$base_url" ]] && return 0
+  require_command curl
+  local drain_url="${base_url%/}/internal/orchestrator/drain"
+  local -a curl_headers=()
+  if [[ -n "${BATCH_RELEASE_INTERNAL_SECRET:-}" ]]; then
+    curl_headers+=(-H "X-Internal-Secret: ${BATCH_RELEASE_INTERNAL_SECRET}")
+  fi
+  echo "draining orchestrator before rollout: $drain_url"
+  if ! curl --fail --silent --show-error --max-time 10 -X POST "${curl_headers[@]}" "$drain_url" >/dev/null 2>&1; then
+    echo "WARN: orchestrator drain endpoint unreachable ($drain_url); continuing rollout" >&2
+    return 0
+  fi
+  local timeout="${BATCH_RELEASE_DRAIN_TIMEOUT:-60}"
+  local deadline=$((SECONDS + timeout))
+  while ((SECONDS < deadline)); do
+    local body
+    body="$(curl --fail --silent --max-time 10 "${curl_headers[@]}" "$drain_url" 2>/dev/null || true)"
+    if [[ -n "$body" ]] && "$PYTHON_BIN" - "$body" <<'PY'
+import json
+import sys
+
+data = json.loads(sys.argv[1])
+payload = data.get("data", data) if isinstance(data, dict) else {}
+in_flight = payload.get("inFlightLaunches", payload.get("activeCount", 0))
+sys.exit(0 if int(in_flight or 0) == 0 else 1)
+PY
+    then
+      echo "orchestrator drain complete"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "WARN: orchestrator drain wait reached ${timeout}s; proceeding with staged rollout" >&2
+}
+
+run_pre_migration() {
+  echo "running one-shot Flyway pre-migration using immutable orchestrator image"
+  docker compose "${COMPOSE_ARGS[@]}" run --rm --no-deps \
+    -e SPRING_MAIN_WEB_APPLICATION_TYPE=none \
+    -e SPRING_QUARTZ_AUTO_STARTUP=false \
+    -e SPRING_KAFKA_LISTENER_AUTO_STARTUP=false \
+    -e SPRING_FLYWAY_ENABLED=true \
+    orchestrator
+}
+
 verify_release() {
   local manifest="$1"
   local timeout="${BATCH_RELEASE_HEALTH_TIMEOUT:-180}"
@@ -278,8 +358,48 @@ activate_manifest() {
 
   docker compose "${COMPOSE_ARGS[@]}" config --quiet
   docker compose "${COMPOSE_ARGS[@]}" pull "${SERVICES[@]}"
-  docker compose "${COMPOSE_ARGS[@]}" up -d --no-build "${SERVICES[@]}"
-  if verify_release "$manifest"; then
+
+  local staged="${BATCH_RELEASE_STAGED_ROLLOUT:-1}"
+  local pre_migrate="${BATCH_RELEASE_PRE_MIGRATE:-0}"
+  local rollout_ok=true
+
+  if [[ "$allow_rollback" == true ]]; then
+    drain_orchestrator_if_configured
+  fi
+  if [[ "$pre_migrate" == "1" ]]; then
+    if ! run_pre_migration; then
+      rollout_ok=false
+    fi
+  fi
+
+  if [[ "$rollout_ok" == true ]]; then
+    if [[ "$staged" == "1" ]]; then
+      echo "staged rollout 1/3: control plane (${CONTROL_PLANE_SERVICES[*]})"
+      if ! docker compose "${COMPOSE_ARGS[@]}" up -d --no-build "${CONTROL_PLANE_SERVICES[@]}" \
+        || ! wait_for_service_group "$manifest" "${CONTROL_PLANE_SERVICES[@]}"; then
+        rollout_ok=false
+      fi
+      if [[ "$rollout_ok" == true ]]; then
+        echo "staged rollout 2/3: workers (${WORKER_SERVICES[*]})"
+        if ! docker compose "${COMPOSE_ARGS[@]}" up -d --no-build "${WORKER_SERVICES[@]}" \
+          || ! wait_for_service_group "$manifest" "${WORKER_SERVICES[@]}"; then
+          rollout_ok=false
+        fi
+      fi
+      if [[ "$rollout_ok" == true ]]; then
+        echo "staged rollout 3/3: console and frontend (${CONSOLE_SERVICES[*]})"
+        if ! docker compose "${COMPOSE_ARGS[@]}" up -d --no-build "${CONSOLE_SERVICES[@]}"; then
+          rollout_ok=false
+        fi
+      fi
+    else
+      if ! docker compose "${COMPOSE_ARGS[@]}" up -d --no-build "${SERVICES[@]}"; then
+        rollout_ok=false
+      fi
+    fi
+  fi
+
+  if [[ "$rollout_ok" == true ]] && verify_release "$manifest"; then
     cp "$manifest" "$state_dir/releases/$release_id.json"
     cp "$manifest" "$state_dir/stable.json"
     append_audit "$state_dir" "$environment" "$release_id" PASSED
@@ -317,6 +437,22 @@ deploy_release() {
   activate_manifest "$manifest" "$environment" "$state_dir" true
 }
 
+migrate_command() {
+  local manifest="$1"
+  local environment="$2"
+  validate_environment "$environment"
+  precheck "$manifest"
+  local state_dir overlay
+  state_dir="$(release_state_dir "$environment")"
+  overlay="$state_dir/migrate.compose.yml"
+  mkdir -p "$state_dir"
+  render_overlay "$manifest" "$overlay"
+  compose_args "$environment" "$overlay"
+  docker compose "${COMPOSE_ARGS[@]}" config --quiet
+  docker compose "${COMPOSE_ARGS[@]}" pull orchestrator
+  run_pre_migration
+}
+
 verify_command() {
   local manifest="$1"
   local environment="$2"
@@ -350,6 +486,10 @@ main() {
       batch_require_python
       validate_manifest "$2"
       render_overlay "$2" /dev/stdout
+      ;;
+    migrate)
+      [[ $# -eq 3 ]] || { usage; return 2; }
+      migrate_command "$2" "$3"
       ;;
     deploy)
       [[ $# -eq 3 ]] || { usage; return 2; }

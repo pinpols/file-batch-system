@@ -1,6 +1,6 @@
 # 容器启动资源
 
-本目录放镜像启动入口与数据库容器初始化资源；本地构建、启停入口见 [容器脚本](../../scripts/docker/README.md)。SQL 初始化文件与 Flyway 迁移分别维护，不按普通脚本头格式重写。
+本目录放镜像启动入口、数据库容器初始化资源与网关灰度路由模板（[`nginx/canary-routing.conf.example`](nginx/canary-routing.conf.example)）；本地构建、启停入口见 [容器脚本](../../scripts/docker/README.md)。SQL 初始化文件与 Flyway 迁移分别维护，不按普通脚本头格式重写。
 
 ## 脚本与配套 SQL 索引
 
