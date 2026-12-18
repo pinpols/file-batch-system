@@ -23,7 +23,9 @@ public final class LexicalDomainScopeRule implements PromptGateRule {
                 .filter(context::containsInScopeText)
                 .findFirst()
                 .orElse(matchedPhrase);
-        return Optional.of(AiPromptGateResult.approved(resolveCategory(categoryKeyword), context.normalized()));
+        AiPromptCategory category = resolveCategory(categoryKeyword);
+        AiPromptGateResult approved = AiPromptGateResult.approved(category, context.normalized());
+        return Optional.of(approved);
     }
 
     private static AiPromptCategory resolveCategory(String keyword) {

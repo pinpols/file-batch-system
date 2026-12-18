@@ -71,11 +71,11 @@ public class EmbeddingConsoleAiSemanticScopeMatcher implements ConsoleAiSemantic
         }
         try {
             List<AnchorVector> anchors = ensureAnchorVectors(model);
-            if (anchors.isEmpty()) {
+            if (EmptyValues.isEmpty(anchors)) {
                 return Optional.empty();
             }
             float[] queryVector = model.embed(sanitized);
-            if (queryVector == null || queryVector.length == 0) {
+            if (queryVector == null || queryVector.length == 0) { // empty-check: allow - float[] 原始类型数组长度校验
                 return Optional.empty();
             }
             AiPromptCategory bestCategory = null;
@@ -112,7 +112,7 @@ public class EmbeddingConsoleAiSemanticScopeMatcher implements ConsoleAiSemantic
 
     private List<AnchorVector> buildAnchorVectors(EmbeddingModel model) {
         Map<AiPromptCategory, List<String>> anchorsByCategory = ruleSet.semanticAnchors();
-        if (anchorsByCategory.isEmpty()) {
+        if (EmptyValues.isEmpty(anchorsByCategory)) {
             return List.of();
         }
         List<AiPromptCategory> categories = new ArrayList<>();
@@ -125,7 +125,7 @@ public class EmbeddingConsoleAiSemanticScopeMatcher implements ConsoleAiSemantic
                 }
             }
         }
-        if (texts.isEmpty()) {
+        if (EmptyValues.isEmpty(texts)) {
             return List.of();
         }
         List<float[]> embeddings = model.embed(texts);
@@ -133,7 +133,7 @@ public class EmbeddingConsoleAiSemanticScopeMatcher implements ConsoleAiSemantic
         List<AnchorVector> result = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
             float[] vec = embeddings.get(i);
-            if (vec != null && vec.length > 0) {
+            if (vec != null && vec.length > 0) { // empty-check: allow - float[] 原始类型数组长度校验
                 result.add(new AnchorVector(categories.get(i), vec));
             }
         }

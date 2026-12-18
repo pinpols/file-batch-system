@@ -2,6 +2,7 @@ package io.github.pinpols.batch.console.domain.audit.service.guard;
 
 import java.util.Locale;
 
+import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
 
 /** 单次提示词门禁评估上下文（不可变快照）。 */
@@ -23,7 +24,7 @@ public record PromptGateContext(
     }
 
     private static boolean contains(String text, String lower, String keyword) {
-        if (keyword == null || keyword.isBlank()) {
+        if (EmptyValues.isBlank(keyword)) {
             return false;
         }
         return text.contains(keyword) || lower.contains(keyword.toLowerCase(Locale.ROOT));

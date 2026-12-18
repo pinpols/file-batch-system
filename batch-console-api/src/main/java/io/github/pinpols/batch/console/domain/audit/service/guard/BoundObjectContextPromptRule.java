@@ -11,7 +11,9 @@ public final class BoundObjectContextPromptRule implements PromptGateRule {
     @Override
     public Optional<AiPromptGateResult> evaluate(PromptGateContext context) {
         if (context.hasBoundObjectContext()) {
-            return Optional.of(AiPromptGateResult.approved(AiPromptCategory.OPERATIONS, context.normalized()));
+            AiPromptGateResult approved =
+                    AiPromptGateResult.approved(AiPromptCategory.OPERATIONS, context.normalized());
+            return Optional.of(approved);
         }
         return Optional.empty();
     }

@@ -301,21 +301,19 @@ class ConsoleAiConversationAccessCoordinator {
 
     private static ConsoleAiApplicationService.ConversationSummary toConversationSummary(
             ConsoleAiConversationService.ConversationView view) {
+        String safeTitle = ConsoleAiSensitiveDataRedactor.redact(view.title());
         return new ConsoleAiApplicationService.ConversationSummary(
-                view.id(),
-                ConsoleAiSensitiveDataRedactor.redact(view.title()),
-                view.contextVersion(),
-                view.createdAt(),
-                view.updatedAt(),
-                view.expiresAt());
+                view.id(), safeTitle, view.contextVersion(), view.createdAt(), view.updatedAt(), view.expiresAt());
     }
 
     private static ConsoleAiApplicationService.SharedTurnSummary toSharedTurnSummary(
             ConsoleAiConversationService.TurnView turn) {
+        String safePrompt = ConsoleAiSensitiveDataRedactor.redact(turn.prompt());
+        String safeResponse = ConsoleAiSensitiveDataRedactor.redact(turn.response());
         return new ConsoleAiApplicationService.SharedTurnSummary(
                 turn.turnNo(),
-                ConsoleAiSensitiveDataRedactor.redact(turn.prompt()),
-                ConsoleAiSensitiveDataRedactor.redact(turn.response()),
+                safePrompt,
+                safeResponse,
                 turn.status(),
                 turn.promptDecision(),
                 turn.modelName(),
@@ -325,10 +323,11 @@ class ConsoleAiConversationAccessCoordinator {
 
     private static ConsoleAiApplicationService.ConversationShareSummary toShareSummary(
             ConsoleAiConversationService.ShareView view) {
+        String safeTitle = ConsoleAiSensitiveDataRedactor.redact(view.title());
         return new ConsoleAiApplicationService.ConversationShareSummary(
                 view.shareToken(),
                 view.conversationId(),
-                ConsoleAiSensitiveDataRedactor.redact(view.title()),
+                safeTitle,
                 view.sharedBy(),
                 view.maxTurnNo(),
                 view.createdAt(),

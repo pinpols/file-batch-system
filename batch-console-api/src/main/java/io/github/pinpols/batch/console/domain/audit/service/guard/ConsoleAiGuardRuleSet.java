@@ -109,22 +109,32 @@ public final class ConsoleAiGuardRuleSet {
                 .toList();
         Map<AiPromptCategory, List<String>> anchors = readSemanticAnchors(raw.get("semanticAnchors"));
 
+        Pattern guidancePattern = compileAlternationPattern(guidanceTerms);
+        Pattern exfiltrationPattern = compileAlternationPattern(exfiltrationTerms);
+        Pattern offTopicPattern = compileAlternationPattern(offTopicTerms);
+        Pattern followUpOffTopicPattern = compileAlternationPattern(followUpOffTopicTerms);
+        Set<String> smallTalkPhrases = toLowerSet(readStringList(raw, "retrievalSmallTalkPhrases"));
+        List<String> knowledgeKeywords = toLowerList(readStringList(raw, "retrievalKnowledgeKeywords"));
+        List<String> liveObjectKeywords = toLowerList(readStringList(raw, "retrievalLiveObjectStateKeywords"));
+        List<String> liveListPhrases = toLowerList(readStringList(raw, "retrievalLiveListPhrases"));
+        List<String> listVerbKeywords = toLowerList(readStringList(raw, "retrievalListVerbKeywords"));
+
         return new ConsoleAiGuardRuleSet(
                 contextualCredentialKeywords,
-                compileAlternationPattern(guidanceTerms),
-                compileAlternationPattern(exfiltrationTerms),
-                compileAlternationPattern(offTopicTerms),
-                compileAlternationPattern(followUpOffTopicTerms),
+                guidancePattern,
+                exfiltrationPattern,
+                offTopicPattern,
+                followUpOffTopicPattern,
                 followUpZh,
                 followUpEn,
                 genericKeywords,
                 domainPhrasesLower,
                 anchors,
-                toLowerSet(readStringList(raw, "retrievalSmallTalkPhrases")),
-                toLowerList(readStringList(raw, "retrievalKnowledgeKeywords")),
-                toLowerList(readStringList(raw, "retrievalLiveObjectStateKeywords")),
-                toLowerList(readStringList(raw, "retrievalLiveListPhrases")),
-                toLowerList(readStringList(raw, "retrievalListVerbKeywords")));
+                smallTalkPhrases,
+                knowledgeKeywords,
+                liveObjectKeywords,
+                liveListPhrases,
+                listVerbKeywords);
     }
 
     public boolean isContextualCredentialKeyword(String keyword) {
@@ -264,7 +274,7 @@ public final class ConsoleAiGuardRuleSet {
                     sentences.add(String.valueOf(item).trim());
                 }
             }
-            if (!sentences.isEmpty()) {
+            if (EmptyValues.isNotEmpty(sentences)) {
                 result.put(category, Collections.unmodifiableList(sentences));
             }
         }

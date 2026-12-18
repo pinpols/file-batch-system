@@ -6,7 +6,10 @@ public final class VectorSimilarity {
     private VectorSimilarity() {}
 
     public static double cosine(float[] left, float[] right) {
-        if (left == null || right == null || left.length == 0 || left.length != right.length) {
+        if (left == null
+                || right == null
+                || left.length == 0
+                || left.length != right.length) { // empty-check: allow - float[] 原始类型数组长度校验
             return 0.0;
         }
         double dot = 0.0;
