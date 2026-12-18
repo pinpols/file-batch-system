@@ -152,6 +152,7 @@ jobs:
             --output build/release/bundle/release-manifest.json
           python3 scripts/deploy/release_manifest.py validate build/release/bundle/release-manifest.json
           cp scripts/deploy/compose-release.sh scripts/deploy/release_manifest.py \
+            scripts/deploy/release_state.py \
             build/release/bundle/backend/scripts/deploy/
           cp scripts/lib/python-runtime.sh build/release/bundle/backend/scripts/lib/
           cp deploy/docker/compose/app.yml deploy/docker/compose/app.deploy.yml \
