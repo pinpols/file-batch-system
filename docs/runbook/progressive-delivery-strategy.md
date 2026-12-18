@@ -31,31 +31,40 @@
 ### 1.1 组件级发布拓扑与隔离边界示意图
 
 ```mermaid
-flowchart TB
-    Client["浏览器 / 外部调用方"] --> Edge["边缘 Nginx（剥离伪造灰度 Header）"]
-    Edge -->|"auth_request 校验会话/JWT"| Auth["内部鉴权轨道解析（X-Auth-Canary-Track）"]
-    Auth -->|"Track=0（稳定轨）"| PairStable["Frontend Stable + Console API Stable"]
-    Auth -->|"Track=1（试点租户）"| PairCanary["Frontend Canary + Console API Canary"]
+%%{init: {"flowchart":{"curve":"linear","nodeSpacing":32,"rankSpacing":48},"sequence":{"mirrorActors":false}}}%%
+flowchart LR
+  Client(["浏览器 / 外部调用方"]):::entry --> Edge["边缘 Nginx<br/>剥离伪造灰度 Header"]:::ext
+  Edge -->|"auth_request 校验会话/JWT"| Auth["内部鉴权轨道解析<br/>X-Auth-Canary-Track"]:::control
+  Auth -->|"Track=0 稳定轨"| PairStable["Frontend Stable +<br/>Console API Stable"]:::control
+  Auth -->|"Track=1 试点租户"| PairCanary["Frontend Canary +<br/>Console API Canary"]:::worker
 
-    PairStable --> Valkey["Valkey（N/N-1 会话与缓存兼容）"]
-    PairCanary --> Valkey
-    PairStable --> PG["PostgreSQL（Flyway 独立预迁移 + Expand-and-Contract）"]
-    PairCanary --> PG
+  PairStable --> Valkey[("Valkey<br/>N/N-1 会话与缓存兼容")]:::store
+  PairCanary --> Valkey
+  PairStable --> PG[("PostgreSQL<br/>Flyway 独立预迁移 +<br/>Expand-and-Contract")]:::store
+  PairCanary --> PG
 
-    subgraph ControlPlane["控制面（受控替换 + /internal/orchestrator/drain）"]
-        Orch["Orchestrator"]
-        Trig["Trigger（Quartz 锁 + occurrence 幂等）"]
-    end
+  subgraph CP["控制面 · 受控替换 + Drain"]
+    direction TB
+    Trig["Trigger<br/>Quartz 锁 + occurrence 幂等"]:::control
+    Orch["Orchestrator<br/>/internal/orchestrator/drain"]:::control
+    Trig --> Orch
+  end
 
-    Orch --> PG
-    Trig --> PG
-    Orch -->|"base Topic（稳定组）"| KafkaStable["Kafka 稳定消费组"]
-    Orch -->|"base.node.{canary} / 租户隔离 Topic"| KafkaCanary["Kafka 金丝雀独立消费组"]
+  Orch --> PG
+  Orch -->|"base Topic"| KafkaStable{{"Kafka · 稳定消费组"}}:::mq
+  Orch -->|"base.node.{canary}<br/>或租户独立 Topic"| KafkaCanary{{"Kafka · 金丝雀独立消费组"}}:::mq
 
-    KafkaStable --> WorkerStable["5 类 Worker 稳定池（Drain → 替换）"]
-    KafkaCanary --> WorkerCanary["5 类 Worker 金丝雀池（试点租户）"]
-    WorkerStable --> PG
-    WorkerCanary --> PG
+  KafkaStable --> WorkerStable["五类 Worker 稳定池<br/>Drain → 替换"]:::worker
+  KafkaCanary --> WorkerCanary["五类 Worker 金丝雀池<br/>试点租户"]:::worker
+  WorkerStable --> PG
+  WorkerCanary --> PG
+
+  classDef entry fill:#6366f11f,stroke:#6366f1,stroke-width:1.5px
+  classDef control fill:#0284c71f,stroke:#0284c7,stroke-width:1.5px
+  classDef mq fill:#d977061f,stroke:#d97706,stroke-width:1.5px
+  classDef worker fill:#0596691f,stroke:#059669,stroke-width:1.5px
+  classDef store fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+  classDef ext fill:#64748b14,stroke:#64748b,stroke-width:1.2px,stroke-dasharray:4 3
 ```
 
 ---
@@ -122,16 +131,30 @@ flowchart TB
 ### 3.1 四种发布模式与升级方向示意图
 
 ```mermaid
+%%{init: {"flowchart":{"curve":"linear","nodeSpacing":32,"rankSpacing":48},"sequence":{"mirrorActors":false}}}%%
 flowchart LR
-    Start["CREATED → PRECHECK"] --> M1["STANDARD（默认）"]
-    Start --> M2["CANARY（试点金丝雀）"]
-    Start --> M3["COORDINATED（协议/状态机协同）"]
-    Start --> M4["MAINTENANCE（不可兼容窗口）"]
+  Start(["CREATED → PRECHECK"]):::entry
+  M1["STANDARD<br/>默认受控替换"]:::control
+  M2["CANARY<br/>试点金丝雀"]:::worker
+  M3["COORDINATED<br/>协议/状态机协同"]:::mq
+  M4["MAINTENANCE<br/>不可兼容窗口"]:::ext
 
-    M1 -->|"可选 MIGRATING"| P1["PROMOTING（control-first 或 worker-first）"] --> V1["POSTCHECK → COMPLETED"]
-    M2 -->|"可选 MIGRATING"| C2["CANARY → VERIFYING（业务证据达标）"] --> P2["PROMOTING"] --> V2["POSTCHECK → COMPLETED"]
-    M3 --> Q3["QUIESCING → DRAINING → 可选 MIGRATING"] --> P3["PROMOTING（按兼容方向）"] --> V3["POSTCHECK → RESUMING → COMPLETED"]
-    M4 --> E4["MAINTENANCE_ENTERING → DRAINING → MIGRATING"] --> P4["PROMOTING"] --> V4["POSTCHECK → MAINTENANCE_EXITING → COMPLETED"]
+  Start --> M1
+  Start --> M2
+  Start --> M3
+  Start --> M4
+
+  M1 -. "可选 MIGRATING" .-> P1["PROMOTING<br/>control-first / worker-first"]:::control --> V1["POSTCHECK → COMPLETED"]:::worker
+  M2 -. "可选 MIGRATING" .-> C2["CANARY → VERIFYING<br/>业务证据达标"]:::mq --> P2["PROMOTING"]:::control --> V2["POSTCHECK → COMPLETED"]:::worker
+  M3 --> Q3["QUIESCING → DRAINING<br/>→ 可选 MIGRATING"]:::mq --> P3["PROMOTING<br/>按兼容方向"]:::control --> V3["POSTCHECK → RESUMING<br/>→ COMPLETED"]:::worker
+  M4 --> E4["MAINTENANCE_ENTERING<br/>→ DRAINING → MIGRATING"]:::store --> P4["PROMOTING"]:::control --> V4["POSTCHECK → MAINTENANCE_EXITING<br/>→ COMPLETED"]:::worker
+
+  classDef entry fill:#6366f11f,stroke:#6366f1,stroke-width:1.5px
+  classDef control fill:#0284c71f,stroke:#0284c7,stroke-width:1.5px
+  classDef mq fill:#d977061f,stroke:#d97706,stroke-width:1.5px
+  classDef worker fill:#0596691f,stroke:#059669,stroke-width:1.5px
+  classDef store fill:#7c3aed1f,stroke:#7c3aed,stroke-width:1.5px
+  classDef ext fill:#64748b14,stroke:#64748b,stroke-width:1.2px,stroke-dasharray:4 3
 ```
 
 ---
@@ -143,60 +166,79 @@ flowchart LR
 ### 4.1 主流程与异常处理
 
 ```mermaid
+%%{init: {"flowchart":{"curve":"linear","nodeSpacing":32,"rankSpacing":48},"sequence":{"mirrorActors":false}}}%%
 stateDiagram-v2
-    [*] --> CREATED
-    CREATED --> PRECHECK
-    PRECHECK --> QUIESCING : COORDINATED
-    PRECHECK --> MAINTENANCE_ENTERING : MAINTENANCE
-    PRECHECK --> MIGRATING : pre-migrate=1
-    PRECHECK --> CANARY : CANARY
-    PRECHECK --> PROMOTING : STANDARD
-    QUIESCING --> DRAINING
-    MAINTENANCE_ENTERING --> DRAINING
-    DRAINING --> MIGRATING : pre-migrate=1
-    DRAINING --> PROMOTING
-    MIGRATING --> CANARY : CANARY
-    MIGRATING --> PROMOTING
-    CANARY --> VERIFYING
-    VERIFYING --> PROMOTING
-    PROMOTING --> POSTCHECK
-    POSTCHECK --> RESUMING : COORDINATED
-    POSTCHECK --> MAINTENANCE_EXITING : MAINTENANCE
-    POSTCHECK --> COMPLETED : STANDARD / CANARY
-    RESUMING --> COMPLETED
-    MAINTENANCE_EXITING --> COMPLETED
 
-    PRECHECK --> FAILED
-    MIGRATING --> FAILED
-    CANARY --> FAILED
-    VERIFYING --> FAILED
-    PROMOTING --> FAILED
-    POSTCHECK --> FAILED
+  [*] --> CREATED
+  CREATED --> PRECHECK
+  PRECHECK --> QUIESCING: COORDINATED
+  PRECHECK --> MAINTENANCE_ENTERING: MAINTENANCE
+  PRECHECK --> MIGRATING: pre-migrate=1
+  PRECHECK --> CANARY: CANARY
+  PRECHECK --> PROMOTING: STANDARD
+  QUIESCING --> DRAINING
+  MAINTENANCE_ENTERING --> DRAINING
+  DRAINING --> MIGRATING: pre-migrate=1
+  DRAINING --> PROMOTING
+  MIGRATING --> CANARY: CANARY
+  MIGRATING --> PROMOTING
+  CANARY --> VERIFYING
+  VERIFYING --> PROMOTING
+  PROMOTING --> POSTCHECK
+  POSTCHECK --> RESUMING: COORDINATED
+  POSTCHECK --> MAINTENANCE_EXITING: MAINTENANCE
+  POSTCHECK --> COMPLETED: STANDARD / CANARY
+  RESUMING --> COMPLETED
+  MAINTENANCE_EXITING --> COMPLETED
 
-    FAILED --> PAUSED : 保留现场
-    PAUSED --> RETRYING : 重试失败阶段
-    PAUSED --> ROLLING_BACK : 满足兼容回滚条件
-    PAUSED --> FIXING_FORWARD : 不可回滚/前向修复
-    PAUSED --> RECOVERY_REQUIRED : 需人工恢复
-    PAUSED --> CANCELLED : 安全取消
-    ROLLING_BACK --> ROLLED_BACK
-    ROLLING_BACK --> RECOVERY_REQUIRED : 回滚失败
+  PRECHECK --> FAILED
+  MIGRATING --> FAILED
+  CANARY --> FAILED
+  VERIFYING --> FAILED
+  PROMOTING --> FAILED
+  POSTCHECK --> FAILED
+
+  FAILED --> PAUSED: 保留现场
+  PAUSED --> RETRYING: 重试失败阶段
+  PAUSED --> ROLLING_BACK: 满足兼容回滚条件
+  PAUSED --> FIXING_FORWARD: 不可回滚/前向修复
+  PAUSED --> RECOVERY_REQUIRED: 需人工恢复
+  PAUSED --> CANCELLED: 安全取消
+  ROLLING_BACK --> ROLLED_BACK
+  ROLLING_BACK --> RECOVERY_REQUIRED: 回滚失败
+
+  class COMPLETED,ROLLED_BACK ok
+  class FAILED,RECOVERY_REQUIRED fail
+  class QUIESCING,MAINTENANCE_ENTERING,DRAINING,VERIFYING,PAUSED,RETRYING,ROLLING_BACK,FIXING_FORWARD wait
+  class CANCELLED muted
+  classDef ok fill:#0596691f,stroke:#059669,stroke-width:1.5px
+  classDef fail fill:#dc26261a,stroke:#dc2626,stroke-width:1.5px
+  classDef wait fill:#d977061a,stroke:#d97706,stroke-width:1.5px
+  classDef muted fill:#64748b14,stroke:#64748b,stroke-width:1.2px,stroke-dasharray:4 3
 ```
 
 ### 4.2 异常暂停与恢复决策流
 
 ```mermaid
+%%{init: {"flowchart":{"curve":"linear","nodeSpacing":32,"rankSpacing":48},"sequence":{"mirrorActors":false}}}%%
 flowchart TD
-    Any["任意执行阶段异常 / Drain 超时 / 健康检查失败"] --> Failed["FAILED（记录失败阶段、原因与诊断快照）"]
-    Failed --> Paused["PAUSED（暂停后续推进，保留现场与发布锁审计）"]
-    Paused --> Eval{"评估版本、数据库迁移与在途任务状态"}
-    Eval -->|"瞬时故障 / 阶段幂等"| Retry["RETRYING（从失败阶段恢复）"]
-    Eval -->|"DB 与协议向后兼容"| Rollback["ROLLING_BACK（恢复 previous.json）"]
-    Eval -->|"DB/协议不可逆"| FixFwd["FIXING_FORWARD（新版本前向修复）"]
-    Eval -->|"自动恢复不可行"| Manual["RECOVERY_REQUIRED（人工介入恢复）"]
-    Eval -->|"未产生半完成副作用"| Cancel["CANCELLED（安全取消）"]
-    Rollback -->|"健康与 digest 校验通过"| RolledBack["ROLLED_BACK（已回滚）"]
-    Rollback -->|"回滚校验失败"| Manual
+  Any(["任意阶段异常 / Drain 超时 / 健康检查失败"]):::entry --> Failed["FAILED<br/>记录失败阶段、原因与诊断快照"]:::fail
+  Failed --> Paused["PAUSED<br/>暂停后续推进，保留现场与审计"]:::wait
+  Paused --> Eval{"评估版本、数据库迁移<br/>与在途任务状态"}:::control
+  Eval -->|"瞬时故障 / 阶段幂等"| Retry["RETRYING<br/>从失败阶段恢复"]:::wait
+  Eval -->|"DB 与协议向后兼容"| Rollback["ROLLING_BACK<br/>恢复 previous.json"]:::wait
+  Eval -->|"DB / 协议不可逆"| FixFwd["FIXING_FORWARD<br/>新版本前向修复"]:::control
+  Eval -->|"自动恢复不可行"| Manual["RECOVERY_REQUIRED<br/>人工介入恢复"]:::fail
+  Eval -->|"未产生半完成副作用"| Cancel["CANCELLED<br/>安全取消"]:::muted
+  Rollback -->|"健康与 digest 校验通过"| RolledBack["ROLLED_BACK<br/>已回滚"]:::ok
+  Rollback -->|"回滚校验失败"| Manual
+
+  classDef entry fill:#6366f11f,stroke:#6366f1,stroke-width:1.5px
+  classDef control fill:#0284c71f,stroke:#0284c7,stroke-width:1.5px
+  classDef ok fill:#0596691f,stroke:#059669,stroke-width:1.5px
+  classDef fail fill:#dc26261a,stroke:#dc2626,stroke-width:1.5px
+  classDef wait fill:#d977061a,stroke:#d97706,stroke-width:1.5px
+  classDef muted fill:#64748b14,stroke:#64748b,stroke-width:1.2px,stroke-dasharray:4 3
 ```
 
 ### 4.3 状态定义
@@ -228,19 +270,29 @@ flowchart TD
 ### 4.4 Worker 子状态机
 
 ```mermaid
+%%{init: {"flowchart":{"curve":"linear","nodeSpacing":32,"rankSpacing":48},"sequence":{"mirrorActors":false}}}%%
 stateDiagram-v2
-    [*] --> RUNNING
-    RUNNING --> DRAINING : 标记 DRAINING + 停拉 Kafka
-    DRAINING --> DRAINED : 在途租约=0 且执行池空闲
-    DRAINING --> PAUSED : Drain 超时（禁止强杀在途任务）
-    DRAINED --> STOPPING
-    STOPPING --> STOPPED
-    STOPPED --> REPLACING
-    REPLACING --> STARTING
-    STARTING --> HEALTH_CHECKING
-    HEALTH_CHECKING --> READY
-    HEALTH_CHECKING --> PAUSED : 健康检查失败
-    READY --> RUNNING : 恢复认领
+
+  [*] --> RUNNING
+  RUNNING --> DRAINING: 标记 DRAINING + 停拉 Kafka
+  DRAINING --> DRAINED: 在途租约=0 且执行池空闲
+  DRAINING --> PAUSED: Drain 超时（禁止强杀在途任务）
+  DRAINED --> STOPPING
+  STOPPING --> STOPPED
+  STOPPED --> REPLACING
+  REPLACING --> STARTING
+  STARTING --> HEALTH_CHECKING
+  HEALTH_CHECKING --> READY
+  HEALTH_CHECKING --> PAUSED: 健康检查失败
+  READY --> RUNNING: 恢复认领
+
+  class RUNNING,DRAINED,READY ok
+  class DRAINING,PAUSED,HEALTH_CHECKING wait
+  class STOPPED muted
+  classDef ok fill:#0596691f,stroke:#059669,stroke-width:1.5px
+  classDef fail fill:#dc26261a,stroke:#dc2626,stroke-width:1.5px
+  classDef wait fill:#d977061a,stroke:#d97706,stroke-width:1.5px
+  classDef muted fill:#64748b14,stroke:#64748b,stroke-width:1.2px,stroke-dasharray:4 3
 ```
 
 > Drain 超时或健康检查失败时，必须转入 `FAILED → PAUSED`，**严禁默认强制终止在途任务**。
