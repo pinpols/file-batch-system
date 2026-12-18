@@ -102,7 +102,10 @@ class ComposeReleaseStagedRolloutTest(unittest.TestCase):
 
             run_lines = [line for line in lines if " run --rm --no-deps " in line]
             self.assertEqual(len(run_lines), 1)
-            self.assertIn("SPRING_FLYWAY_ENABLED=true orchestrator", run_lines[0])
+            self.assertIn("SPRING_FLYWAY_ENABLED=true", run_lines[0])
+            self.assertIn("lock_timeout=5s", run_lines[0])
+            self.assertIn("statement_timeout=60s", run_lines[0])
+            self.assertTrue(run_lines[0].endswith("orchestrator"))
 
             up_lines = [line for line in lines if " up -d --no-build " in line]
             self.assertEqual(len(up_lines), 3)
@@ -113,6 +116,82 @@ class ComposeReleaseStagedRolloutTest(unittest.TestCase):
                 )
             )
             self.assertTrue(up_lines[2].endswith("console-api frontend"))
+
+            state_file = tmp / "state/staging/release-state.json"
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+            self.assertEqual(state["state"], "COMPLETED")
+            self.assertEqual(state["mode"], "STANDARD")
+            self.assertEqual(state["rolloutOrder"], "control-first")
+
+    def test_worker_first_and_coordinated_mode_transitions(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            log_file = tmp / "docker.log"
+            env = self._base_env(tmp, log_file)
+            env["BATCH_RELEASE_MODE"] = "COORDINATED"
+            env["BATCH_RELEASE_ROLLOUT_ORDER"] = "worker-first"
+
+            proc = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "deploy", str(SAMPLE_MANIFEST), "production"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            lines = log_file.read_text(encoding="utf-8").splitlines()
+            up_lines = [line for line in lines if " up -d --no-build " in line]
+            self.assertEqual(len(up_lines), 3)
+            self.assertTrue(
+                up_lines[0].endswith(
+                    "worker-import worker-export worker-process worker-dispatch worker-atomic"
+                )
+            )
+            self.assertTrue(up_lines[1].endswith("orchestrator trigger"))
+            self.assertTrue(up_lines[2].endswith("console-api frontend"))
+
+            status_proc = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "status", "production"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(status_proc.returncode, 0, msg=status_proc.stderr)
+            state = json.loads(status_proc.stdout)
+            self.assertEqual(state["state"], "COMPLETED")
+            visited = [entry["to"] for entry in state["history"]]
+            self.assertEqual(
+                visited,
+                [
+                    "CREATED",
+                    "PRECHECK",
+                    "QUIESCING",
+                    "DRAINING",
+                    "PROMOTING",
+                    "POSTCHECK",
+                    "RESUMING",
+                    "COMPLETED",
+                ],
+            )
+
+    def test_lock_conflict_rejects_concurrent_deploy(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            log_file = tmp / "docker.log"
+            env = self._base_env(tmp, log_file)
+            lock_dir = tmp / "state/staging/.deploy-lock"
+            lock_dir.mkdir(parents=True, exist_ok=True)
+
+            proc = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "deploy", str(SAMPLE_MANIFEST), "staging"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 3)
+            self.assertIn("another release operation holds", proc.stderr)
 
     def test_migrate_subcommand_invokes_orchestrator_oneshot(self) -> None:
         with tempfile.TemporaryDirectory() as td:

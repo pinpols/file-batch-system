@@ -183,6 +183,7 @@
   "scripts/db/wipe-non-system-tenants.sql|database-delete": 68,
   "scripts/db/wipe-tenants.sql|database-delete": 68,
   "scripts/deploy/compose-release.sh|filesystem-permanent-delete": 2,
+  "scripts/deploy/release_state.py|filesystem-permanent-delete": 1,
   "scripts/dev/sonar-scan.sh|docker-delete": 1,
   "scripts/dev/sonar-scan.sh|filesystem-remove": 5,
   "scripts/dev/sql/trigger-process-demo-business.sql|database-drop": 2,
