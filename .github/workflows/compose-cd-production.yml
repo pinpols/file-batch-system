@@ -120,14 +120,24 @@ jobs:
           STAGING_RUN_ID: ${{ inputs.staging_run_id }}
         run: |
           set -euo pipefail
-          [[ -f release/release-manifest.json && -f release/platform-release.tar.gz ]] || {
-            echo "::error::Staging artifact is missing release-manifest.json or platform-release.tar.gz."
+          [[ -f release/platform-release.tar.gz ]] || {
+            echo "::error::Staging artifact is missing platform-release.tar.gz."
             exit 1
           }
-          python3 scripts/deploy/release_manifest.py validate release/release-manifest.json
-          manifest_release_id=$(jq -r '.releaseId' release/release-manifest.json)
-          backend_sha=$(jq -r '.backend.gitSha' release/release-manifest.json)
-          frontend_sha=$(jq -r '.frontend.gitSha' release/release-manifest.json)
+          mkdir -p release/extracted
+          tar -xzf release/platform-release.tar.gz -C release/extracted
+          [[ -f release/extracted/release-manifest.json ]] || {
+            echo "::error::Staging release bundle is missing release-manifest.json."
+            exit 1
+          }
+          [[ -f release/extracted/backend/scripts/deploy/release_state.py ]] || {
+            echo "::error::Staging release bundle is missing backend/scripts/deploy/release_state.py."
+            exit 1
+          }
+          python3 scripts/deploy/release_manifest.py validate release/extracted/release-manifest.json
+          manifest_release_id=$(jq -r '.releaseId' release/extracted/release-manifest.json)
+          backend_sha=$(jq -r '.backend.gitSha' release/extracted/release-manifest.json)
+          frontend_sha=$(jq -r '.frontend.gitSha' release/extracted/release-manifest.json)
           [[ "$manifest_release_id" == "$RELEASE_ID" ]] || {
             echo "::error::Manifest releaseId mismatch: expected=$RELEASE_ID actual=$manifest_release_id"
             exit 1
