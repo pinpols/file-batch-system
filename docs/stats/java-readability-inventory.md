@@ -7,7 +7,7 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 生产 Java 源文件 | 3270 |
+| 生产 Java 源文件 | 3272 |
 | CGLIB 自注入类 | 0 |
 | `Map<String, Object>` 出现次数 | 2266 |
 | 含 Map 的源文件 | 427 |
@@ -15,7 +15,7 @@
 | public Map 契约候选文件 | 45 |
 | `@SuppressWarnings` | 235 |
 | 含 suppression 的源文件 | 173 |
-| `@Configuration` 类 | 55 |
+| `@Configuration` 类 | 56 |
 | 大于等于 700 行的源文件 | 37 |
 | `PMD.ExcessiveParameterList` 显式例外 | 29 |
 
@@ -33,7 +33,7 @@
 
 | 模块 | 生产 Java 文件 |
 |---|---:|
-| `batch-common` | 370 |
+| `batch-common` | 372 |
 | `batch-console-api` | 1387 |
 | `batch-orchestrator` | 804 |
 | `batch-trigger` | 135 |

@@ -817,6 +817,8 @@ class WaitingLaunchIdentityIntegrationTest extends AbstractIntegrationTest {
 
         jobReconciler.reconcileTenant(tenant);
 
+        verify(requestMapper).updateAcceptance(tenant, "job-request", "REJECTED", null);
+        verify(requestMapper).updateAcceptance(tenant, "second-job-request", "REJECTED", null);
         String selectedWaitStatus = jdbc.queryForObject(selectWaitStatusSql, String.class, tenant);
         assertThat(selectedWaitStatus).isEqualTo("WAITING");
         String selectedWaitStatusRead2 = jdbc.queryForObject(selectWaitStatusSql2, String.class, tenant);

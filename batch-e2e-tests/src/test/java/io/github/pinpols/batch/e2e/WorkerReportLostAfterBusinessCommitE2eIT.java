@@ -271,9 +271,12 @@ class WorkerReportLostAfterBusinessCommitE2eIT extends AbstractIntegrationTest {
                     params));
             outboxPublishSupport.publishAllPending(TENANT);
 
-            assertThat(firstReportCommitted.await(180, TimeUnit.SECONDS))
-                    .as("first Worker REPORT commits before its HTTP response is released")
-                    .isTrue();
+            awaitLatchWhileProcessAlive(
+                    firstReportCommitted,
+                    Duration.ofSeconds(180),
+                    worker1,
+                    worker1Log,
+                    "first Worker REPORT commits before its HTTP response is released");
             assertThat(reportStatus(seed)).isEqualTo("SUCCESS");
             Integer selectedCount = businessJdbc.queryForObject(selectCountSql, Integer.class, TENANT, customerNo);
             assertThat(selectedCount).isEqualTo(1);
@@ -4200,13 +4203,7 @@ class WorkerReportLostAfterBusinessCommitE2eIT extends AbstractIntegrationTest {
     }
 
     private void awaitWorkerStarted(Process worker, Path logFile) {
-        await().atMost(Duration.ofSeconds(180))
-                .pollInterval(Duration.ofMillis(200))
-                .untilAsserted(() -> {
-                    assertThat(worker.isAlive()).isTrue();
-                    String log = Files.readString(logFile, StandardCharsets.UTF_8);
-                    assertThat(log).contains("Started BatchWorkerImportApplication");
-                });
+        awaitProcessStarted(worker, logFile, Duration.ofSeconds(180), "Started BatchWorkerImportApplication");
     }
 
     private void awaitWorkerOnline(String workerCode) {
@@ -4222,6 +4219,10 @@ class WorkerReportLostAfterBusinessCommitE2eIT extends AbstractIntegrationTest {
                             platformJdbc.queryForObject(selectCountSql, Integer.class, TENANT, workerCode);
                     assertThat(selectedCount).isEqualTo(1);
                 });
+        // 与 awaitWorkerPoolOnline 保持一致：前置 IMPORT 用例 SIGKILL 残留的 ONLINE 注册行与缓存会抢走派发，
+        // 导致当前 Import Worker 永远收不到任务并触发 REPORT 等待超时。
+        isolateOnlineWorkerPool(workerCode, "IMPORT");
+        workerRegistryCache.evict(TENANT, "IMPORT");
     }
 
     private void awaitWorkerPoolOnline(String workerPoolCode) {
@@ -4314,18 +4315,15 @@ class WorkerReportLostAfterBusinessCommitE2eIT extends AbstractIntegrationTest {
     }
 
     private void awaitDispatchWorkerStarted(Process worker, Path logFile) {
-        await().atMost(Duration.ofSeconds(240))
-                .pollInterval(Duration.ofMillis(250))
-                .untilAsserted(() -> {
-                    assertThat(worker.isAlive()).isTrue();
-                    String log = Files.readString(logFile, StandardCharsets.UTF_8);
-                    // 仅 "Started Application" 不代表 Kafka 消费者已完成分区分配：在消费者入组前派发的
-                    // 消息会被 latest 起点跳过，随后所有等待都会超时。这里显式等待消费组完成分区分配，
-                    // 再触发 launch，消除该时序竞争。
-                    assertThat(log)
-                            .contains("Started BatchWorkerDispatchApplication")
-                            .contains("partitions assigned");
-                });
+        // 仅 "Started Application" 不代表 Kafka 消费者已完成分区分配：在消费者入组前派发的
+        // 消息会被 latest 起点跳过，随后所有等待都会超时。这里显式等待消费组完成分区分配，
+        // 再触发 launch，消除该时序竞争。
+        awaitProcessStarted(
+                worker,
+                logFile,
+                Duration.ofSeconds(240),
+                "Started BatchWorkerDispatchApplication",
+                "partitions assigned");
     }
 
     /**
@@ -4425,13 +4423,7 @@ class WorkerReportLostAfterBusinessCommitE2eIT extends AbstractIntegrationTest {
     }
 
     private void awaitAtomicWorkerStarted(Process worker, Path logFile) {
-        await().atMost(Duration.ofSeconds(180))
-                .pollInterval(Duration.ofMillis(200))
-                .untilAsserted(() -> {
-                    assertThat(worker.isAlive()).isTrue();
-                    String log = Files.readString(logFile, StandardCharsets.UTF_8);
-                    assertThat(log).contains("Started BatchWorkerAtomicApplication");
-                });
+        awaitProcessStarted(worker, logFile, Duration.ofSeconds(180), "Started BatchWorkerAtomicApplication");
     }
 
     private Path locateAtomicExecJar() throws IOException, InterruptedException {
@@ -4573,13 +4565,7 @@ class WorkerReportLostAfterBusinessCommitE2eIT extends AbstractIntegrationTest {
     }
 
     private void awaitProcessWorkerStarted(Process worker, Path logFile) {
-        await().atMost(Duration.ofSeconds(180))
-                .pollInterval(Duration.ofMillis(200))
-                .untilAsserted(() -> {
-                    assertThat(worker.isAlive()).isTrue();
-                    String log = Files.readString(logFile, StandardCharsets.UTF_8);
-                    assertThat(log).contains("Started BatchWorkerProcessApplication");
-                });
+        awaitProcessStarted(worker, logFile, Duration.ofSeconds(180), "Started BatchWorkerProcessApplication");
     }
 
     private Path locateProcessExecJar() throws IOException, InterruptedException {
@@ -4665,13 +4651,7 @@ class WorkerReportLostAfterBusinessCommitE2eIT extends AbstractIntegrationTest {
     }
 
     private void awaitExportWorkerStarted(Process worker, Path logFile) {
-        await().atMost(Duration.ofSeconds(180))
-                .pollInterval(Duration.ofMillis(200))
-                .untilAsserted(() -> {
-                    assertThat(worker.isAlive()).isTrue();
-                    String log = Files.readString(logFile, StandardCharsets.UTF_8);
-                    assertThat(log).contains("Started BatchWorkerExportApplication");
-                });
+        awaitProcessStarted(worker, logFile, Duration.ofSeconds(180), "Started BatchWorkerExportApplication");
     }
 
     private Path locateExportExecJar() throws IOException, InterruptedException {
@@ -4762,7 +4742,63 @@ class WorkerReportLostAfterBusinessCommitE2eIT extends AbstractIntegrationTest {
     }
 
     private Path createWorkerLog(String prefix) throws IOException {
-        return Files.createTempFile(prefix, ".log");
+        // 统一写入 CI 归档目录 logs/verification/e2e-worker-logs，避免失败时系统临时目录日志丢失。
+        Path workerLogDir = projectRoot().resolve("logs/verification/e2e-worker-logs");
+        Files.createDirectories(workerLogDir);
+        return Files.createTempFile(workerLogDir, prefix, ".log");
+    }
+
+    private void awaitProcessStarted(Process worker, Path logFile, Duration timeout, String... expectedMarkers) {
+        await().atMost(timeout).pollInterval(Duration.ofMillis(200)).untilAsserted(() -> {
+            if (!worker.isAlive()) {
+                throw new IllegalStateException("Worker process exited prematurely (exitCode="
+                        + worker.exitValue()
+                        + ", logFile="
+                        + logFile
+                        + "). Log tail:\n"
+                        + readLogTail(logFile, 120));
+            }
+            String log = Files.readString(logFile, StandardCharsets.UTF_8);
+            for (String marker : expectedMarkers) {
+                assertThat(log).contains(marker);
+            }
+        });
+    }
+
+    private void awaitLatchWhileProcessAlive(
+            CountDownLatch latch, Duration timeout, Process worker, Path logFile, String description)
+            throws InterruptedException {
+        long deadlineNanos = System.nanoTime() + timeout.toNanos();
+        while (System.nanoTime() < deadlineNanos) {
+            if (latch.await(500, TimeUnit.MILLISECONDS)) {
+                return;
+            }
+            if (!worker.isAlive()) {
+                throw new IllegalStateException(description
+                        + " failed because worker process exited prematurely (exitCode="
+                        + worker.exitValue()
+                        + ", logFile="
+                        + logFile
+                        + "). Log tail:\n"
+                        + readLogTail(logFile, 120));
+            }
+        }
+        assertThat(latch.await(0, TimeUnit.MILLISECONDS))
+                .as(description + " (logFile=" + logFile + ")\nWorker log tail:\n" + readLogTail(logFile, 120))
+                .isTrue();
+    }
+
+    private String readLogTail(Path logFile, int maxLines) {
+        try {
+            if (!Files.isRegularFile(logFile)) {
+                return "<log file does not exist: " + logFile + ">";
+            }
+            List<String> lines = Files.readAllLines(logFile, StandardCharsets.UTF_8);
+            int start = Math.max(0, lines.size() - maxLines);
+            return String.join("\n", lines.subList(start, lines.size()));
+        } catch (IOException ex) {
+            return "<failed to read log file " + logFile + ": " + ex.getMessage() + ">";
+        }
     }
 
     private void stopProcess(Process process) {

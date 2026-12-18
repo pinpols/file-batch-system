@@ -11,6 +11,7 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,6 +20,8 @@ import org.springframework.context.annotation.Primary;
 import io.github.pinpols.batch.common.health.BatchHealthAutoConfiguration;
 import io.github.pinpols.batch.common.health.BatchStartupSelfCheck;
 import io.github.pinpols.batch.common.health.HikariSaturationHealthIndicator;
+import io.github.pinpols.batch.common.health.StartupFlywayChecker;
+import io.github.pinpols.batch.common.mapper.InformationSchemaMapper;
 import io.github.pinpols.batch.common.service.BatchObjectCryptoService;
 import io.github.pinpols.batch.common.service.SecretPayloadProtector;
 import io.github.pinpols.batch.common.storage.BatchObjectStore;
@@ -190,6 +193,85 @@ class BatchCommonAutoConfigurationConditionTest {
                     assertThat(context).hasSingleBean(HikariSaturationHealthIndicator.class);
                     assertThat(context).hasNotFailed();
                 });
+    }
+
+    @Test
+    @DisplayName("类路径缺少 Flyway 时启动自检自动配置仍正常创建通用自检组件，不触发 ClassNotFoundException")
+    void shouldCreateStartupSelfCheckWithoutFlywayOnClasspath() {
+        contextRunner
+                .withClassLoader(new FilteredClassLoader("org.flywaydb"))
+                .withUserConfiguration(InformationSchemaMapperConfiguration.class)
+                .withConfiguration(AutoConfigurations.of(BatchStartupSelfCheckAutoConfiguration.class))
+                .withPropertyValues(
+                        "batch.startup-self-check.enabled=true",
+                        "batch.startup-self-check.context-name=worker-atomic",
+                        "batch.startup-self-check.schemas[0]=batch")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(BatchStartupSelfCheck.class);
+                    assertThat(context).doesNotHaveBean(StartupFlywayChecker.class);
+                    context.getBean(BatchStartupSelfCheck.class).onApplicationReady();
+                });
+    }
+
+    @Test
+    @DisplayName("类路径缺少 Flyway 但开启 Flyway 校验项时，启动自检优雅记录问题而不抛类加载异常")
+    void shouldHandleConfiguredFlywayChecksGracefullyWithoutFlywayOnClasspath() {
+        contextRunner
+                .withClassLoader(new FilteredClassLoader("org.flywaydb"))
+                .withUserConfiguration(InformationSchemaMapperConfiguration.class)
+                .withConfiguration(AutoConfigurations.of(BatchStartupSelfCheckAutoConfiguration.class))
+                .withPropertyValues(
+                        "batch.startup-self-check.enabled=true",
+                        "batch.startup-self-check.flyway-validate=true",
+                        "batch.startup-self-check.required-flyway-versions[0]=1")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(BatchStartupSelfCheck.class);
+                    assertThat(context).doesNotHaveBean(StartupFlywayChecker.class);
+                    context.getBean(BatchStartupSelfCheck.class).onApplicationReady();
+                });
+    }
+
+    @Test
+    @DisplayName("类路径同时缺少全部 optional 依赖时，公共自动配置均能安全退避或装配而不触发类加载失败")
+    void shouldLoadCommonAutoConfigurationsWithoutOptionalDependencies() {
+        contextRunner
+                .withClassLoader(new FilteredClassLoader(
+                        "org.flywaydb",
+                        "software.amazon.awssdk",
+                        "org.springframework.kafka",
+                        "org.apache.kafka",
+                        "net.sf.jsqlparser",
+                        "org.bouncycastle"))
+                .withUserConfiguration(InformationSchemaMapperConfiguration.class)
+                .withConfiguration(AutoConfigurations.of(
+                        BatchStartupSelfCheckAutoConfiguration.class,
+                        S3AutoConfiguration.class,
+                        BatchObjectStoreAutoConfiguration.class,
+                        BatchKafkaAdminAutoConfiguration.class,
+                        KafkaConsumerTriangleValidator.class,
+                        BatchObjectCryptoAutoConfiguration.class,
+                        BatchKafkaNamespaceAutoConfiguration.class))
+                .withPropertyValues(
+                        "spring.profiles.active=test",
+                        "batch.security.bypass-mode=true",
+                        "batch.startup-self-check.enabled=true",
+                        KMS_TEST_KEY)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(BatchStartupSelfCheck.class);
+                    assertThat(context).doesNotHaveBean(StartupFlywayChecker.class);
+                });
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class InformationSchemaMapperConfiguration {
+
+        @Bean
+        InformationSchemaMapper informationSchemaMapper() {
+            return mock(InformationSchemaMapper.class);
+        }
     }
 
     @Configuration(proxyBeanMethods = false)
