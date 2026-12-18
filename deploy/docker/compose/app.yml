@@ -382,7 +382,7 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
       BATCH_SECURITY_BYPASS_MODE: ${BATCH_SECURITY_BYPASS_MODE:-false}
       SERVER_PORT: 18081
-      MANAGEMENT_SERVER_PORT: 18081
+      MANAGEMENT_SERVER_PORT: ${BATCH_TRIGGER_MANAGEMENT_PORT:-18081}
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,info,prometheus}
     ports:
       - "${APP_BIND_IP:-127.0.0.1}:${TRIGGER_PORT:-18081}:18081"
@@ -390,7 +390,7 @@ services:
       - batch-network
     healthcheck:
       # 下游/连接池背压只应摘除 readiness，不能被 Docker 当作进程死亡反复重启。
-      test: ["CMD-SHELL", "curl -fsS http://localhost:18081/actuator/health/liveness | grep -q 'UP'"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:${BATCH_TRIGGER_MANAGEMENT_PORT:-18081}/actuator/health/liveness | grep -q 'UP'"]
       interval: 10s
       timeout: 5s
       retries: 12

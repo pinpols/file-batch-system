@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.orchestrator.domain.param;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 import lombok.Builder;
 import lombok.Getter;
@@ -10,6 +11,7 @@ import lombok.Getter;
 public class UpdateInstanceProgressParam {
     private final String tenantId;
     private final Long id;
+    private final LocalDate bizDate;
     private final String instanceStatus;
     private final Integer successPartitionCount;
     private final Integer failedPartitionCount;

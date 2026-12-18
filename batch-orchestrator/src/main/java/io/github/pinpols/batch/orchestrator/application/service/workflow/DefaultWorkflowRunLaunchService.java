@@ -64,6 +64,8 @@ import io.github.pinpols.batch.orchestrator.mapper.WorkflowEdgeMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowNodeMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowNodeRunMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowRunMapper;
+import io.github.pinpols.batch.orchestrator.observability.LaunchPhaseMetrics;
+import io.github.pinpols.batch.orchestrator.observability.LaunchPhaseMetrics.Phase;
 import io.github.pinpols.batch.orchestrator.service.LaunchParamResolver;
 import io.github.pinpols.batch.orchestrator.service.LaunchRequestIdentityGuard;
 
@@ -149,9 +151,27 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
     private final RelatedFileReferenceValidator relatedFileReferenceValidator;
     private final SecretPayloadProtector secretPayloadProtector;
     private final WorkflowNodeTerminalFinalizer terminalFinalizer;
+    private final LaunchPhaseMetrics launchPhaseMetrics;
 
     @Override
     public LaunchResponse launch(LaunchRequest request) {
+        return launchPhaseMetrics.record(Phase.WORKFLOW_ROOT_LAUNCH, () -> launchWorkflowRoot(request));
+    }
+
+    private LaunchResponse launchWorkflowRoot(LaunchRequest request) {
+        RunPreparation preparation =
+                launchPhaseMetrics.record(Phase.WORKFLOW_ROOT_VALIDATION, () -> validateAndResolvePreparation(request));
+        WorkflowRunEntity run = launchPhaseMetrics.record(
+                Phase.WORKFLOW_ROOT_ADMIT_TRANSACTION, () -> prepareRunWithSerializationRetry(preparation));
+        if (run == null) {
+            return new LaunchResponse(request.requestId(), preparation.traceId());
+        }
+        completeWorkflowLaunch(preparation, run);
+        String workflowRunId = run.getId().toString();
+        return new LaunchResponse(workflowRunId, preparation.traceId());
+    }
+
+    private RunPreparation validateAndResolvePreparation(LaunchRequest request) {
         validateRequest(request);
         TriggerRequestEntity triggerRequest =
                 triggerRequestMapper.selectByTenantAndRequestId(request.tenantId(), request.requestId());
@@ -161,14 +181,7 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
         }
         WorkflowRunEntity existing =
                 workflowRunMapper.selectByTenantAndTriggerRequestId(request.tenantId(), triggerRequest.getId());
-        RunPreparation preparation = resolveLaunchPreparation(request, triggerRequest, existing);
-        WorkflowRunEntity run = prepareRunWithSerializationRetry(preparation);
-        if (run == null) {
-            return new LaunchResponse(request.requestId(), preparation.traceId());
-        }
-        completeWorkflowLaunch(preparation, run);
-        String workflowRunId = run.getId().toString();
-        return new LaunchResponse(workflowRunId, preparation.traceId());
+        return resolveLaunchPreparation(request, triggerRequest, existing);
     }
 
     private RunPreparation resolveLaunchPreparation(
@@ -214,6 +227,13 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
     }
 
     private void completeWorkflowLaunch(RunPreparation preparation, WorkflowRunEntity run) {
+        launchPhaseMetrics.record(
+                Phase.WORKFLOW_ROOT_INITIAL_DISPATCH,
+                () -> dispatchInitialNodes(preparation.request(), run, preparation.traceId()));
+        launchPhaseMetrics.record(Phase.WORKFLOW_ROOT_FINALIZE, () -> finalizeWorkflowLaunch(preparation, run));
+    }
+
+    private void finalizeWorkflowLaunch(RunPreparation preparation, WorkflowRunEntity run) {
         LaunchRequest request = preparation.originalRequest();
         TriggerRequestEntity triggerRequest = preparation.triggerRequest();
         String eventCalendarCode = null;
@@ -223,7 +243,6 @@ public class DefaultWorkflowRunLaunchService implements WorkflowRunLaunchService
         if (eventLaunchHasBusinessDate) {
             eventCalendarCode = resolveWorkflowCalendarCode(run, preparation.definition());
         }
-        dispatchInitialNodes(preparation.request(), run, preparation.traceId());
         triggerRequestMapper.updateAcceptance(
                 request.tenantId(), request.requestId(), TriggerRequestStatus.LAUNCHED.code(), null);
         if (EmptyValues.isNotBlank(eventCalendarCode)) {

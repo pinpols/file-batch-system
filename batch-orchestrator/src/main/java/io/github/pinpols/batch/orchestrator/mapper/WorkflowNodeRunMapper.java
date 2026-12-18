@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.orchestrator.mapper;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 
@@ -21,6 +22,13 @@ public interface WorkflowNodeRunMapper {
             @Param("tenantId") String tenantId,
             @Param("nodeRunId") Long nodeRunId,
             @Param("jobInstanceId") Long jobInstanceId);
+
+    /** 带 job_instance 分区键 biz_date 的绑定更新，避免扫描全部 job_instance 分区。 */
+    int attachJobInstanceWithBizDate(
+            @Param("tenantId") String tenantId,
+            @Param("nodeRunId") Long nodeRunId,
+            @Param("jobInstanceId") Long jobInstanceId,
+            @Param("jobInstanceBizDate") LocalDate jobInstanceBizDate);
 
     WorkflowNodeRunEntity selectLatestByWorkflowRunIdAndNodeCode(
             @Param("workflowRunId") Long workflowRunId, @Param("nodeCode") String nodeCode);

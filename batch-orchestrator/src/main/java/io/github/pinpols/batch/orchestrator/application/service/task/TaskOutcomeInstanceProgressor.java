@@ -201,6 +201,7 @@ public final class TaskOutcomeInstanceProgressor implements TimedOutWorkflowNode
                 UpdateInstanceProgressParam.builder()
                         .tenantId(command.tenantId())
                         .id(jobInstance.getId())
+                        .bizDate(jobInstance.getBizDate())
                         .instanceStatus(completion.status())
                         .successPartitionCount((int) counts.success())
                         .failedPartitionCount((int) counts.failed())

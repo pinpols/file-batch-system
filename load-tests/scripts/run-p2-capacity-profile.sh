@@ -703,7 +703,14 @@ require_trigger_capacity_budget() {
   relay="$(printf '%s\n' "$configured" | sed -n 's/^BATCH_TRIGGER_OUTBOX_MAX_PUBLISH_EVENTS_PER_SECOND=//p' | tail -1)"
   adaptive="$(printf '%s\n' "$configured" | sed -n 's/^BATCH_TRIGGER_OUTBOX_ADAPTIVE_RELEASE_ENABLED=//p' | tail -1)"
   minimum="$(printf '%s\n' "$configured" | sed -n 's/^BATCH_TRIGGER_OUTBOX_MIN_PUBLISH_EVENTS_PER_SECOND=//p' | tail -1)"
-  metrics="$(curl --fail --silent --show-error "http://localhost:${TRIGGER_PORT}/actuator/prometheus")"
+  local trigger_mgmt_port
+  trigger_mgmt_port="$(printf '%s\n' "$configured" | sed -n 's/^MANAGEMENT_SERVER_PORT=//p' | tail -1)"
+  trigger_mgmt_port="${trigger_mgmt_port:-${TRIGGER_PORT}}"
+  if [[ -n "$configured" ]]; then
+    metrics="$(docker exec batch-trigger curl --fail --silent --show-error "http://localhost:${trigger_mgmt_port}/actuator/prometheus")"
+  else
+    metrics="$(curl --fail --silent --show-error "http://localhost:${TRIGGER_PORT}/actuator/prometheus")"
+  fi
   consumer="$(printf '%s\n' "$orchestrator_configured" | sed -n 's/^BATCH_TRIGGER_CONSUMER_CONCURRENCY=//p' | tail -1)"
   pool_max="$(printf '%s\n' "$orchestrator_configured" | sed -n 's/^BATCH_ORCHESTRATOR_PLATFORM_DB_MAX_POOL_SIZE=//p' | tail -1)"
   replica_consumer="$(printf '%s\n' "$replica_configured" | sed -n 's/^BATCH_TRIGGER_CONSUMER_CONCURRENCY=//p' | tail -1)"
@@ -1184,13 +1191,77 @@ append_task_claim_metric_summary() {
   } >> "$REPORT"
 }
 
+capture_trigger_admission_metrics() {
+  local stage="$1"
+  local configured trigger_mgmt_port output_file
+  output_file="$LOG_DIR/batch-trigger-admission-${stage}.prom"
+  configured="$(docker inspect batch-trigger --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null || true)"
+  trigger_mgmt_port="$(printf '%s\n' "$configured" | sed -n 's/^MANAGEMENT_SERVER_PORT=//p' | tail -1)"
+  trigger_mgmt_port="${trigger_mgmt_port:-${TRIGGER_PORT}}"
+  if [[ -n "$configured" ]]; then
+    docker exec batch-trigger curl --fail --silent --show-error \
+      "http://localhost:${trigger_mgmt_port}/actuator/prometheus" \
+      | grep '^batch_trigger_api_launch_admission_' > "$output_file" || true
+  else
+    curl --fail --silent --show-error "http://localhost:${TRIGGER_PORT}/actuator/prometheus" \
+      | grep '^batch_trigger_api_launch_admission_' > "$output_file" || true
+  fi
+}
+
+append_trigger_admission_metric_summary() {
+  local before_file="$LOG_DIR/batch-trigger-admission-before.prom"
+  local after_file="$LOG_DIR/batch-trigger-admission-after.prom"
+  if [[ ! -s "$before_file" || ! -s "$after_file" ]]; then
+    return 0
+  fi
+  {
+    echo "## Trigger Admission Guard Metrics"
+    echo
+    echo "| Rejected total | Queue full | Queue timeout | Interrupted | Queue wait samples | Avg queue wait | Limit (before -> after) |"
+    echo "|---:|---:|---:|---:|---:|---:|---|"
+    awk '
+      function metric_value(line, parts, n) {
+        n = split(line, parts, " ")
+        return parts[n] + 0
+      }
+      FILENAME == ARGV[1] {
+        if ($1 ~ /^batch_trigger_api_launch_admission_rejected_total/) b_rej = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_queue_full_rejected_total/) b_full = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_queue_timeout_rejected_total/) b_timeout = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_interrupted_rejected_total/) b_int = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_wait_duration_seconds_count/) b_wcnt = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_wait_duration_seconds_sum/) b_wsum = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_limit/) b_lim = metric_value($0)
+        next
+      }
+      {
+        if ($1 ~ /^batch_trigger_api_launch_admission_rejected_total/) a_rej = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_queue_full_rejected_total/) a_full = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_queue_timeout_rejected_total/) a_timeout = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_interrupted_rejected_total/) a_int = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_wait_duration_seconds_count/) a_wcnt = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_wait_duration_seconds_sum/) a_wsum = metric_value($0)
+        else if ($1 ~ /^batch_trigger_api_launch_admission_limit/) a_lim = metric_value($0)
+      }
+      END {
+        wcnt = a_wcnt - b_wcnt
+        wsum = a_wsum - b_wsum
+        avg_ms = wcnt > 0 ? (wsum * 1000 / wcnt) : 0
+        printf "| %.0f | %.0f | %.0f | %.0f | %.0f | %.3f ms | %.0f -> %.0f |\n",
+          a_rej - b_rej, a_full - b_full, a_timeout - b_timeout, a_int - b_int, wcnt, avg_ms, b_lim, a_lim
+      }
+    ' "$before_file" "$after_file"
+    echo
+  } >> "$REPORT"
+}
+
 append_launch_phase_metric_summary() {
   local container before_file after_file
   {
     echo "## Orchestrator Launch Phase Metrics"
     echo
-    echo "| Instance | Phase | Count delta | Average duration |"
-    echo "|---|---|---:|---:|"
+    echo "| Instance | Scope | Phase | Count delta | Average duration |"
+    echo "|---|---|---|---:|---:|"
     for container in "${ORCHESTRATOR_CONTAINERS[@]}"; do
       before_file="$LOG_DIR/${container}-launch-phase-before.prom"
       after_file="$LOG_DIR/${container}-launch-phase-after.prom"
@@ -1221,13 +1292,25 @@ append_launch_phase_metric_summary() {
           }
         }
         END {
-          split("validation prepare_transaction dispatch_transaction plan_build resource_schedule dispatch_materialize instance_transition", phases, " ")
-          for (phase_index = 1; phase_index <= 7; phase_index++) {
+          split("workflow_root_launch workflow_root_validation workflow_root_admit_transaction workflow_root_initial_dispatch workflow_root_finalize validation prepare_transaction dispatch_transaction plan_build resource_schedule dispatch_materialize instance_transition", phases, " ")
+          scope["workflow_root_launch"] = "workflow_root_total"
+          scope["workflow_root_validation"] = "workflow_root_stage"
+          scope["workflow_root_admit_transaction"] = "workflow_root_stage"
+          scope["workflow_root_initial_dispatch"] = "workflow_root_stage"
+          scope["workflow_root_finalize"] = "workflow_root_stage"
+          scope["validation"] = "child_job_stage"
+          scope["prepare_transaction"] = "child_job_stage"
+          scope["dispatch_transaction"] = "child_job_stage"
+          scope["plan_build"] = "dispatch_substage"
+          scope["resource_schedule"] = "dispatch_substage"
+          scope["dispatch_materialize"] = "dispatch_substage"
+          scope["instance_transition"] = "dispatch_substage"
+          for (phase_index = 1; phase_index <= 12; phase_index++) {
             phase = phases[phase_index]
             count_delta = after_count[phase] - before_count[phase]
             sum_delta = after_sum[phase] - before_sum[phase]
             average_ms = count_delta > 0 ? (sum_delta * 1000 / count_delta) : 0
-            printf "| %s | %s | %.0f | %.3f ms |\n", container, phase, count_delta, average_ms
+            printf "| %s | %s | %s | %.0f | %.3f ms |\n", container, scope[phase], phase, count_delta, average_ms
           }
         }
       ' "$before_file" "$after_file"
@@ -1294,6 +1377,7 @@ run_10w_storm() {
     return
   fi
   capture_task_claim_metrics before
+  capture_trigger_admission_metrics before
   set +e
   RUN_ID="$storm_run_id" \
   LOAD_TEST_TENANT_ID="$storm_tenant_id" \
@@ -1329,6 +1413,8 @@ run_10w_storm() {
   fi
   capture_task_claim_metrics after
   append_task_claim_metric_summary
+  capture_trigger_admission_metrics after
+  append_trigger_admission_metric_summary
   if ! capture_trigger_partition_offsets after || ! append_trigger_partition_summary; then
     PROFILE_RC=1
   fi

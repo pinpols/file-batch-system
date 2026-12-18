@@ -17,4 +17,7 @@ public class BacklogMetricsProperties {
 
     /** outbox 重复投递检测窗口（小时）；实际按不小于 1 小时生效。 */
     private long outboxDuplicateWindowHours = 24;
+
+    /** outbox 重复键聚合扫描的最小间隔（毫秒）；避免每 30 秒扫描大分区表与写主链争抢 I/O。 */
+    private long outboxDuplicatePollIntervalMillis = 300_000L;
 }

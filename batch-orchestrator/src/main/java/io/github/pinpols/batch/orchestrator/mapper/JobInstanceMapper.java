@@ -33,6 +33,10 @@ public interface JobInstanceMapper {
 
     JobInstanceEntity selectById(@Param("tenantId") String tenantId, @Param("id") Long id);
 
+    /** 带分区键 biz_date 按主键查询，直接命中单分区主键索引避免 37 分区 Append。 */
+    JobInstanceEntity selectByIdAndBizDate(
+            @Param("tenantId") String tenantId, @Param("id") Long id, @Param("bizDate") LocalDate bizDate);
+
     /** 父作业已处于指定终态后，把未收尾的 Pipeline 尝试记录为中断，不冒报成功。 */
     int closeRunningPipelineStepsForTerminalInstance(CloseRunningPipelineStepsParam parameters);
 
@@ -41,6 +45,12 @@ public interface JobInstanceMapper {
             @Param("tenantId") String tenantId, @Param("requestId") String requestId, @Param("jobCode") String jobCode);
 
     JobInstanceEntity selectByInstanceNo(@Param("tenantId") String tenantId, @Param("instanceNo") String instanceNo);
+
+    /** 带分区键 biz_date 按实例号查询，命中单分区避免扫描全部 job_instance 分区。 */
+    JobInstanceEntity selectByInstanceNoAndBizDate(
+            @Param("tenantId") String tenantId,
+            @Param("instanceNo") String instanceNo,
+            @Param("bizDate") LocalDate bizDate);
 
     JobInstanceEntity selectByTenantAndDedupKey(@Param("tenantId") String tenantId, @Param("dedupKey") String dedupKey);
 
@@ -68,6 +78,10 @@ public interface JobInstanceMapper {
 
     /** 当前租约已验证后记录首次执行入口；不覆盖原始派发时间或推进生命周期。 */
     int markExecutionStarted(@Param("tenantId") String tenantId, @Param("id") Long id);
+
+    /** 带分区键 biz_date 记录首次执行入口，避免扫描全部 job_instance 分区。 */
+    int markExecutionStartedWithBizDate(
+            @Param("tenantId") String tenantId, @Param("id") Long id, @Param("bizDate") LocalDate bizDate);
 
     int updateExpectedPartitionCount(
             @Param("tenantId") String tenantId,

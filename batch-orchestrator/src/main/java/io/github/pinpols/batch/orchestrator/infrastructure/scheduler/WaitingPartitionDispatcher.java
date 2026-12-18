@@ -142,6 +142,7 @@ class WaitingPartitionDispatcher {
         int updated = jobMappers.jobInstanceMapper.markRunning(MarkInstanceRunningParam.builder()
                 .tenantId(jobInstance.getTenantId())
                 .id(jobInstance.getId())
+                .bizDate(jobInstance.getBizDate())
                 .instanceStatus(JobInstanceStatus.RUNNING.code())
                 .expectedPartitionCount(jobInstance.getExpectedPartitionCount())
                 .startedAt(BatchDateTimeSupport.utcNow())

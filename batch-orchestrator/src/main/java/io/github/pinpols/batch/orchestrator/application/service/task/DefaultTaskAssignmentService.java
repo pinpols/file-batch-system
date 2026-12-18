@@ -227,7 +227,7 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
     }
 
     private ExternalOutcomeAuthorization consumeExternalOutcomeAuthorization(JobTaskEntity task) {
-        JobInstanceEntity instance = jobInstanceMapper.selectById(task.getTenantId(), task.getJobInstanceId());
+        JobInstanceEntity instance = selectJobInstanceForTask(task.getTenantId(), task);
         if (instance == null) {
             return ExternalOutcomeAuthorization.REJECTED;
         }
@@ -366,7 +366,10 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
             TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             return false;
         }
-        int marked = jobInstanceMapper.markExecutionStarted(tenantId, current.getJobInstanceId());
+        int marked = current.getJobInstanceBizDate() != null
+                ? jobInstanceMapper.markExecutionStartedWithBizDate(
+                        tenantId, current.getJobInstanceId(), current.getJobInstanceBizDate())
+                : jobInstanceMapper.markExecutionStarted(tenantId, current.getJobInstanceId());
         if (marked == 0) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.task.claim_not_available");
         }
@@ -600,7 +603,7 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
             return null;
         }
         Long taskId = task.getId();
-        JobInstanceEntity instance = jobInstanceMapper.selectById(tenantId, task.getJobInstanceId());
+        JobInstanceEntity instance = selectJobInstanceForTask(tenantId, task);
         if (instance == null) {
             return null;
         }
@@ -610,6 +613,13 @@ public class DefaultTaskAssignmentService implements TaskAssignmentService {
         JobDefinitionView definition = jobDefinitionMapper.selectById(instance.getJobDefinitionId());
         EffectiveTaskConfig effectiveConfig = effectiveConfig(tenantId, taskId, task, instance, partition, definition);
         return effectiveConfig;
+    }
+
+    private JobInstanceEntity selectJobInstanceForTask(String tenantId, JobTaskEntity task) {
+        return task.getJobInstanceBizDate() != null
+                ? jobInstanceMapper.selectByIdAndBizDate(
+                        tenantId, task.getJobInstanceId(), task.getJobInstanceBizDate())
+                : jobInstanceMapper.selectById(tenantId, task.getJobInstanceId());
     }
 
     private EffectiveTaskConfig effectiveConfig(

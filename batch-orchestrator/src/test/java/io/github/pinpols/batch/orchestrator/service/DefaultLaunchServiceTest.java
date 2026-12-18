@@ -474,12 +474,14 @@ class DefaultLaunchServiceTest {
         nodeRun.setId(903L);
         when(workflowNodeRunMapper.selectLatestByWorkflowRunIdAndNodeCode(900L, "N1"))
                 .thenReturn(nodeRun);
-        when(workflowNodeRunMapper.attachJobInstance("t1", 903L, 902L)).thenReturn(1);
+        when(workflowNodeRunMapper.attachJobInstanceWithBizDate("t1", 903L, 902L, LocalDate.of(2026, Month.MARCH, 27)))
+                .thenReturn(1);
 
         LaunchResponse response = service.launch(request);
 
         assertThat(response.instanceNo()).isNotBlank();
-        verify(workflowNodeRunMapper).attachJobInstance("t1", 903L, 902L);
+        verify(workflowNodeRunMapper)
+                .attachJobInstanceWithBizDate("t1", 903L, 902L, LocalDate.of(2026, Month.MARCH, 27));
     }
 
     @Test

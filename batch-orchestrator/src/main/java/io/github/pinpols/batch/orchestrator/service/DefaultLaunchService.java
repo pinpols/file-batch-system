@@ -325,6 +325,7 @@ public class DefaultLaunchService implements LaunchService {
                 UpdateInstanceProgressParam.builder()
                         .tenantId(jobInstance.getTenantId())
                         .id(jobInstance.getId())
+                        .bizDate(jobInstance.getBizDate())
                         .instanceStatus(
                                 Boolean.TRUE.equals(jobInstance.getDryRun())
                                         ? JobInstanceStatus.FAILED_DRY_RUN.code()
@@ -540,8 +541,11 @@ public class DefaultLaunchService implements LaunchService {
                 nodeRun != null && nodeRun.getId() != null,
                 ResultCode.STATE_CONFLICT,
                 "error.workflow.parent_node_launch_invalid");
-        int linked = workflowMappers.workflowNodeRunMapper.attachJobInstance(
-                triggerRequest.getTenantId(), nodeRun.getId(), jobInstance.getId());
+        int linked = jobInstance.getBizDate() != null
+                ? workflowMappers.workflowNodeRunMapper.attachJobInstanceWithBizDate(
+                        triggerRequest.getTenantId(), nodeRun.getId(), jobInstance.getId(), jobInstance.getBizDate())
+                : workflowMappers.workflowNodeRunMapper.attachJobInstance(
+                        triggerRequest.getTenantId(), nodeRun.getId(), jobInstance.getId());
         Preconditions.require(linked > 0, ResultCode.STATE_CONFLICT, "error.workflow.node_job_instance_link_conflict");
     }
 

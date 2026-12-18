@@ -98,6 +98,23 @@
           )
     </update>
 
+    <update id="attachJobInstanceWithBizDate">
+        update batch.workflow_node_run node_run
+        set job_instance_id = #{jobInstanceId}
+        from batch.workflow_run workflow_run
+        where node_run.id = #{nodeRunId}
+          and node_run.workflow_run_id = workflow_run.id
+          and workflow_run.tenant_id = #{tenantId}
+          and node_run.node_type = 'JOB'
+          and (node_run.job_instance_id is null or node_run.job_instance_id = #{jobInstanceId})
+          and exists (
+              select 1 from batch.job_instance job_instance
+              where job_instance.tenant_id = workflow_run.tenant_id
+                and job_instance.id = #{jobInstanceId}
+                and job_instance.biz_date = #{jobInstanceBizDate}
+          )
+    </update>
+
     <select id="selectByTenantAndId" resultMap="WorkflowNodeRunResultMap">
         select node_run.*
         from batch.workflow_node_run node_run
