@@ -1,6 +1,7 @@
 # 运维 Runbook 索引
 
 - [Compose CD → Kubernetes GitOps 路线](./compose-cd-roadmap.md)：前后端统一 release set、immutable digest、staging 自动部署、production 审批、失败回滚与 GitOps 验收边界。
+- [渐进式发布与灰度策略](./progressive-delivery-strategy.md)：分层混合发布矩阵（Worker 租户/池金丝雀、前端与 Console API 蓝绿/租户灰度、Orchestrator/Trigger 滚动短混版、Flyway Expand-Contract）、固定升级顺序与回滚边界。
 - [GitOps 接入手册](gitops-onboarding.md)：外部 ops 仓、Argo CD 与集群接入步骤及验收边界。
 - [上线审计检查清单](../standards/go-live-audit-checklist.md)：审核方法与判据；实际结果以带日期审计报告记录。
 - [GitOps ops 仓模板](../../deploy/gitops/ops-repo-template/README.md)：外部 ops 仓结构、Argo CD staging Application 与 digest values promotion。

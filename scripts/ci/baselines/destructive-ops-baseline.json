@@ -1,4 +1,6 @@
 {
+  ".github/workflows/compose-cd-production.yml|filesystem-remove": 3,
+  ".github/workflows/compose-cd-rollback.yml|filesystem-remove": 1,
   ".github/workflows/compose-cd.yml|filesystem-remove": 3,
   ".github/workflows/daily-sim-strict-validation.yml|docker-delete": 1,
   ".github/workflows/daily-sim-strict-validation.yml|filesystem-remove": 1,
@@ -181,6 +183,7 @@
   "scripts/db/wipe-non-system-tenants.sql|database-delete": 68,
   "scripts/db/wipe-tenants.sql|database-delete": 68,
   "scripts/deploy/compose-release.sh|filesystem-permanent-delete": 2,
+  "scripts/deploy/release_state.py|filesystem-permanent-delete": 1,
   "scripts/dev/sonar-scan.sh|docker-delete": 1,
   "scripts/dev/sonar-scan.sh|filesystem-remove": 5,
   "scripts/dev/sql/trigger-process-demo-business.sql|database-drop": 2,

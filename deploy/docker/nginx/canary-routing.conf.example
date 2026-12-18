@@ -1,0 +1,113 @@
+# 成对蓝绿 / 可信上下文租户灰度路由示例（Nginx）
+#
+# 安全红线（P1-6）：
+#   1. 严禁直接信任客户端传入的 X-Tenant-Id 或未签名 Cookie 决定灰度轨道，防止伪造 Header 绕过租户隔离或灰度策略。
+#   2. 本模板在边缘层强制剥离外部 X-Release-Track / X-Auth-Canary-Track，仅依据内部鉴权子请求（auth_request）
+#      从已认证会话/JWT 中解析出的可信响应头 X-Auth-Canary-Track（0 或 1）将 frontend + console-api 成对分流。
+#   3. stable 与 canary 的 console-api 共享 PostgreSQL 与 Valkey 时，必须保证 Session Payload 与缓存序列化 N/N-1 双向兼容。
+
+upstream batch_frontend_stable {
+    server 127.0.0.1:18091 max_fails=3 fail_timeout=10s;
+    keepalive 32;
+}
+
+upstream batch_frontend_canary {
+    server 127.0.0.1:28091 max_fails=3 fail_timeout=10s;
+    keepalive 16;
+}
+
+upstream batch_console_api_stable {
+    server 127.0.0.1:18080 max_fails=3 fail_timeout=10s;
+    keepalive 32;
+}
+
+upstream batch_console_api_canary {
+    server 127.0.0.1:28080 max_fails=3 fail_timeout=10s;
+    keepalive 16;
+}
+
+# 内部鉴权轨道解析服务（由控制面鉴权网关或稳定版 console-api 提供只读判定接口，仅监听内网）
+upstream batch_auth_track_resolver {
+    server 127.0.0.1:18080 max_fails=3 fail_timeout=10s;
+    keepalive 16;
+}
+
+map $auth_canary_track $frontend_upstream {
+    default             batch_frontend_stable;
+    "1"                 batch_frontend_canary;
+}
+
+map $auth_canary_track $console_api_upstream {
+    default             batch_console_api_stable;
+    "1"                 batch_console_api_canary;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name console.example.internal;
+
+    # 内部鉴权子请求：验证会话/JWT 并返回可信响应头 X-Auth-Canary-Track: 0|1
+    location = /_internal/canary-track {
+        internal;
+        proxy_pass http://batch_auth_track_resolver/api/console/auth/session;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header Authorization $http_authorization;
+        # 严禁将客户端伪造的内部轨道头透传给鉴权端点
+        proxy_set_header X-Auth-Canary-Track "";
+        proxy_set_header X-Release-Track "";
+    }
+
+    # AI 流式对话与实时 SSE 推送：禁用代理缓冲，放宽长连接读超时
+    location ~ ^/api/console/(ai/chat/stream|realtime/stream) {
+        auth_request /_internal/canary-track;
+        auth_request_set $auth_canary_track $upstream_http_x_auth_canary_track;
+
+        proxy_pass http://$console_api_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Auth-Canary-Track "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 300s;
+        add_header X-Release-Track $auth_canary_track always;
+    }
+
+    # Console API（与前端同轨成对路由）
+    location /api/console/ {
+        auth_request /_internal/canary-track;
+        auth_request_set $auth_canary_track $upstream_http_x_auth_canary_track;
+
+        proxy_pass http://$console_api_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Auth-Canary-Track "";
+        proxy_read_timeout 60s;
+        add_header X-Release-Track $auth_canary_track always;
+    }
+
+    # 前端静态资源与 SPA 入口（与 Console API 保持同一轨道，避免前后端跨代混跑）
+    location / {
+        auth_request /_internal/canary-track;
+        auth_request_set $auth_canary_track $upstream_http_x_auth_canary_track;
+
+        proxy_pass http://$frontend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Auth-Canary-Track "";
+        add_header X-Release-Track $auth_canary_track always;
+    }
+}
