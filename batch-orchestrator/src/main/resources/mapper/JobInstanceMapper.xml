@@ -671,9 +671,6 @@
             updated_at = current_timestamp
         where tenant_id = #{tenantId}
           and id = #{id}
-          <if test="bizDate != null">
-              and biz_date = #{bizDate}
-          </if>
           and version = #{expectedVersion}
           <include refid="NotFromTerminal"/>
     </update>
