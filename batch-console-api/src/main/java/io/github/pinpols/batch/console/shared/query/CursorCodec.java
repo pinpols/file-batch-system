@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.common.page;
+package io.github.pinpols.batch.console.shared.query;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;

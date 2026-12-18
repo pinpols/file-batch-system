@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.common.resilience;
+package io.github.pinpols.batch.console.support.resilience;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;

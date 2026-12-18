@@ -39,12 +39,13 @@
         </dependency>
         <!--
           共享 SELECT/WITH AST 安全校验核 SelectSqlAstValidator(禁 SELECT * / schema 白名单 / 禁用函数黑名单)
-          放在 batch-common,供 worker(export/process)与 orchestrator(sensor/DQ/dry-run)统一复用,消除多套校验
-          规则漂移。纯静态工具类,不装配任何 bean。
+          放在 batch-common,供 console / orchestrator / worker(export/process) 统一复用,消除多套校验规则漂移。
+          纯静态工具类,不装配任何 bean; optional=true 避免传递进 trigger / import / dispatch / atomic。
         -->
         <dependency>
             <groupId>com.github.jsqlparser</groupId>
             <artifactId>jsqlparser</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -68,9 +69,15 @@
             <artifactId>mybatis-spring-boot-starter</artifactId>
             <optional>true</optional>
         </dependency>
+        <!--
+          SecretPayloadFlywayCallback 实现 Flyway Callback（带 @ConditionalOnClass 守卫）。
+          optional=true：不向运行时不做迁移的模块（如 worker-atomic / worker-core）传递 flyway-core；
+          需要 Flyway 的模块均已显式声明 spring-boot-starter-flyway / flyway-core。
+        -->
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-core</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>net.javacrumbs.shedlock</groupId>
@@ -106,13 +113,19 @@
             <artifactId>spring-kafka</artifactId>
             <optional>true</optional>
         </dependency>
+        <!--
+          OpenPgpCryptoSupport（纯静态工具类，不装配 bean）使用 BouncyCastle PGP。
+          optional=true：仅 console / worker-import / worker-export 显式引入，不污染其它服务 fat jar。
+        -->
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcpg-jdk18on</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
@@ -172,19 +185,27 @@
             <groupId>org.aspectj</groupId>
             <artifactId>aspectjweaver</artifactId>
         </dependency>
+        <!--
+          S3AutoConfiguration / BatchObjectStoreAutoConfiguration 均带 @ConditionalOnClass(S3Client.class)。
+          optional=true：仅使用对象存储的模块（console / orchestrator / worker-{import,export,dispatch}）
+          显式声明 s3 + apache5-client + sts，trigger / worker-process / worker-atomic 不再传递引入 AWS SDK。
+        -->
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>s3</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>apache5-client</artifactId>
+            <optional>true</optional>
         </dependency>
         <!-- default-chain 凭据：IRSA / Web Identity / STS 需要 STS 客户端在运行时可用。 -->
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>sts</artifactId>
             <scope>runtime</scope>
+            <optional>true</optional>
         </dependency>
         <!--
           OkHttpOutboundHttpTransport:Console 与 Orchestrator 共用的出站适配器(按请求固定已校验 IP)。
@@ -209,7 +230,7 @@
 
         <!-- ── 分布式追踪与 OTLP 导出── -->
         <!--
-          micrometer-core：ContentVerifierRegistry (ADR-030) 用 Timer/Counter 暴露 batch.verifier.* 指标。
+          micrometer-core：MeteredLockProvider / MeteredObjectStore / BatchStartupSelfCheck 等用 MeterRegistry 暴露指标。
           通过 optional=true 避免污染使用方依赖图——使用方模块都已通过 actuator starter 引入 micrometer-core。
         -->
         <dependency>
@@ -236,21 +257,6 @@
             <groupId>io.opentelemetry.instrumentation</groupId>
             <artifactId>opentelemetry-logback-appender-1.0</artifactId>
             <version>${opentelemetry-instrumentation.version}</version>
-        </dependency>
-
-        <!--
-          resilience4j:DownstreamFallback 的熔断状态机(spike Phase 2-B,首次生产启用)。
-          版本由根 pom dependencyManagement 统一管理。batch-common 是全模块基座,故 R4J autoconfig
-          随之进入各模块运行时(提供共享 CircuitBreakerRegistry + yaml 配置绑定 + micrometer 桥接);
-          DownstreamFallback 通过 ObjectProvider 复用该 registry,不新建竞争 bean。
-        -->
-        <dependency>
-            <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-spring-boot4</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-micrometer</artifactId>
         </dependency>
 
         <dependency>

@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.common.resilience;
+package io.github.pinpols.batch.console.support.resilience;
 
 import java.util.LinkedHashSet;
 import java.util.Set;

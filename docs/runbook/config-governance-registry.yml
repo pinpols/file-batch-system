@@ -179,14 +179,6 @@
       "sensitivity": "PUBLIC"
     },
     {
-      "id": "batch-common/src/main/java/io/github/pinpols/batch/common/resilience/DownstreamCircuitBreakerProperties.java#DownstreamCircuitBreakerProperties",
-      "className": "DownstreamCircuitBreakerProperties",
-      "prefix": "batch.resilience.downstream",
-      "source": "STATIC",
-      "activation": "RESTART_REQUIRED",
-      "sensitivity": "PUBLIC"
-    },
-    {
       "id": "batch-common/src/main/java/io/github/pinpols/batch/common/rls/RlsProperties.java#RlsProperties",
       "className": "RlsProperties",
       "prefix": "batch.rls",
@@ -398,6 +390,14 @@
       "id": "batch-console-api/src/main/java/io/github/pinpols/batch/console/config/WebhookRelayProperties.java#WebhookRelayProperties",
       "className": "WebhookRelayProperties",
       "prefix": "batch.webhook.relay",
+      "source": "STATIC",
+      "activation": "RESTART_REQUIRED",
+      "sensitivity": "PUBLIC"
+    },
+    {
+      "id": "batch-console-api/src/main/java/io/github/pinpols/batch/console/support/resilience/DownstreamCircuitBreakerProperties.java#DownstreamCircuitBreakerProperties",
+      "className": "DownstreamCircuitBreakerProperties",
+      "prefix": "batch.resilience.downstream",
       "source": "STATIC",
       "activation": "RESTART_REQUIRED",
       "sensitivity": "PUBLIC"

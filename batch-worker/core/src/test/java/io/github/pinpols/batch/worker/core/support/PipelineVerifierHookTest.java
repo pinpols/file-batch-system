@@ -20,11 +20,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 
 import io.github.pinpols.batch.common.enums.JobType;
-import io.github.pinpols.batch.common.verifier.ContentVerifier;
-import io.github.pinpols.batch.common.verifier.ContentVerifierRegistry;
-import io.github.pinpols.batch.common.verifier.VerifyContext;
-import io.github.pinpols.batch.common.verifier.VerifyResult;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
+import io.github.pinpols.batch.worker.core.verifier.ContentVerifier;
+import io.github.pinpols.batch.worker.core.verifier.ContentVerifierRegistry;
+import io.github.pinpols.batch.worker.core.verifier.VerifyContext;
+import io.github.pinpols.batch.worker.core.verifier.VerifyResult;
 
 @DisplayName("流水线校验钩子: 校验失败的明细写入与致命判定")
 class PipelineVerifierHookTest {

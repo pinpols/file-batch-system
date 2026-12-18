@@ -16,10 +16,10 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.web.client.RestClient;
 
 import io.github.pinpols.batch.common.dto.CommonResponse;
-import io.github.pinpols.batch.common.resilience.DownstreamFallback;
 import io.github.pinpols.batch.console.application.contract.response.ops.ConsoleTriggerStatusResponse;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleTenantGuard;
 import io.github.pinpols.batch.console.shared.client.TriggerInternalRestClient;
+import io.github.pinpols.batch.console.support.resilience.DownstreamFallback;
 
 /**
  * SEC-IDOR(S5):{@link DefaultConsoleTriggerProxyService#triggerList()} 按调用方租户收敛。

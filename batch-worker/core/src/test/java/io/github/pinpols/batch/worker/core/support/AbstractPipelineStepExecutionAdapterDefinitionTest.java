@@ -34,9 +34,6 @@ import io.github.pinpols.batch.common.enums.SystemPipelineCatalog;
 import io.github.pinpols.batch.common.enums.SystemPipelineDefinition;
 import io.github.pinpols.batch.common.enums.SystemPipelineTaskKeys;
 import io.github.pinpols.batch.common.exception.BizException;
-import io.github.pinpols.batch.common.verifier.ContentVerifier;
-import io.github.pinpols.batch.common.verifier.ContentVerifierRegistry;
-import io.github.pinpols.batch.common.verifier.VerifyResult;
 import io.github.pinpols.batch.worker.core.domain.PipelineStepTemplate;
 import io.github.pinpols.batch.worker.core.domain.StepExecutionRequest;
 import io.github.pinpols.batch.worker.core.domain.StepExecutionResponse;
@@ -44,6 +41,9 @@ import io.github.pinpols.batch.worker.core.infrastructure.PipelineRunFence;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformFileRecordRepository;
 import io.github.pinpols.batch.worker.core.infrastructure.PlatformPipelineRunRepository;
+import io.github.pinpols.batch.worker.core.verifier.ContentVerifier;
+import io.github.pinpols.batch.worker.core.verifier.ContentVerifierRegistry;
+import io.github.pinpols.batch.worker.core.verifier.VerifyResult;
 
 @DisplayName("System Pipeline Worker 身份校验")
 @ExtendWith(MockitoExtension.class)

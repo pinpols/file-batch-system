@@ -2,7 +2,7 @@
 
 > 当前基线：集中管理 BE 各 `*ProxyService` 调下游服务的降级 / fail-fast 决策。完善路线见 [Console 维护与服务降级完善方案](../plans/maintenance-degradation-hardening-plan-2026-09-29.md)。
 >
-> 实现工具:[DownstreamFallback](../../batch-common/src/main/java/io/github/pinpols/batch/common/resilience/DownstreamFallback.java) — 当前内部已使用 Resilience4j CircuitBreaker，并保留统一 fallback / fail-fast 入口。
+> 实现工具:[DownstreamFallback](../../batch-console-api/src/main/java/io/github/pinpols/batch/console/support/resilience/DownstreamFallback.java) — 当前内部已使用 Resilience4j CircuitBreaker，并保留统一 fallback / fail-fast 入口。
 
 ## 适用边界
 

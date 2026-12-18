@@ -297,7 +297,7 @@ fbs 是**批量运行控制面 + 文件/任务交付闭环**,不是通用工作�
 |---|---|---|
 | SHA-256 私有方法 | 18 处：String→hex 14 处（replay 6 处，`AlertFingerprints` / `AliyunSmsProvider` / `TencentSmsProvider` / `JobPushIntakeService` / `RedisOidcAuthorizationRequestRepository` / `DefaultConsoleAiApplicationService` / `BatchDayCatchUpOperationStore` / `ImportIngressScanner` 各 1 处）、byte[]→hex 2 处、Map→hex 1 处、文件流 1 处；另有 `DispatchManifestSupport` 的 `MessageDigest` 工厂 1 处；输出统一为小写 hex | 采纳：抽取 |
 | Webhook 重试 | `WebhookDispatcher` 1 处、`SubscriptionRuleWebhookDispatcher` 2 处，均为 3 次尝试、250ms 起、逐次翻倍；`sleep` 实现重复 2 份 | 采纳：抽取 |
-| Console Redis 熔断器 | [RedisRateLimitCircuitBreaker](../../batch-console-api/src/main/java/io/github/pinpols/batch/console/support/ratelimit/RedisRateLimitCircuitBreaker.java) 92 行手写 CAS 状态机；orchestrator 同名类已用 Resilience4j，[DownstreamFallback](../../batch-common/src/main/java/io/github/pinpols/batch/common/resilience/DownstreamFallback.java) 已有共享 `CircuitBreakerRegistry` 先例 | 采纳：替换 |
+| Console Redis 熔断器 | [RedisRateLimitCircuitBreaker](../../batch-console-api/src/main/java/io/github/pinpols/batch/console/support/ratelimit/RedisRateLimitCircuitBreaker.java) 92 行手写 CAS 状态机；orchestrator 同名类已用 Resilience4j，[DownstreamFallback](../../batch-console-api/src/main/java/io/github/pinpols/batch/console/support/resilience/DownstreamFallback.java) 已有共享 `CircuitBreakerRegistry` 先例 | 采纳：替换 |
 | 空值/字符串工具 | `EmptyChecks` 4 547 处调用 / 734 个文件，`Texts` 1 097 / 266，`Nullables` 111，`Guard` 517；另有 3 处仍用 Spring `StringUtils` | 不采纳整体替换，仅对齐 3 处 |
 | 限流算法 | console `SlidingWindowRateLimiter`（Redis ZSET + Lua）与 orchestrator `TokenBucketRateLimiter`（Bucket4j）并存，语义不同 | 暂缓 |
 | Pipeline 进度缓存 | `PipelineStageProgressCache` 253 行，3 个 `ConcurrentHashMap` + 每分钟扫除 | 暂缓 |

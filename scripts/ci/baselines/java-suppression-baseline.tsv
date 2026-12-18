@@ -6,8 +6,8 @@ batch-common/src/main/java/io/github/pinpols/batch/common/config/BusinessDataSou
 batch-common/src/main/java/io/github/pinpols/batch/common/health/BatchHealthAutoConfiguration.java	SpringJavaInjectionPointsAutowiringInspection	1
 batch-common/src/main/java/io/github/pinpols/batch/common/kafka/TaskDispatchMessage.java	PMD.ExcessiveParameterList	2
 batch-common/src/main/java/io/github/pinpols/batch/common/lock/DistributedLockAspect.java	deprecation	1
-batch-common/src/main/java/io/github/pinpols/batch/common/page/CursorCodec.java	java:S2583	1
-batch-common/src/main/java/io/github/pinpols/batch/common/page/CursorCodec.java	unchecked	1
+batch-console-api/src/main/java/io/github/pinpols/batch/console/shared/query/CursorCodec.java	java:S2583	1
+batch-console-api/src/main/java/io/github/pinpols/batch/console/shared/query/CursorCodec.java	unchecked	1
 batch-common/src/main/java/io/github/pinpols/batch/common/plugin/ExportDataPlugin.java	java:S112	3
 batch-common/src/main/java/io/github/pinpols/batch/common/plugin/ImportLoadPlugin.java	java:S112	2
 batch-common/src/main/java/io/github/pinpols/batch/common/spi/task/BatchWorkerAtomicProperties.java	ConfigurationProperties	1

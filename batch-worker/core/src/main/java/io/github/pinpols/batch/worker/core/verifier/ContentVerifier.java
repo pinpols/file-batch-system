@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.common.verifier;
+package io.github.pinpols.batch.worker.core.verifier;
 
 import java.util.Set;
 

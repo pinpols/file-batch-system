@@ -21,7 +21,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
 import io.github.pinpols.batch.common.i18n.LocalizedErrorRenderer;
 import io.github.pinpols.batch.common.model.PageResponse;
-import io.github.pinpols.batch.common.page.CursorCodec;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobExecutionLogQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.query.JobStepInstanceQueryRequest;
 import io.github.pinpols.batch.console.domain.job.application.contract.response.ConsoleJobExecutionLogResponse;
@@ -37,6 +36,7 @@ import io.github.pinpols.batch.console.domain.job.query.JobExecutionLogQuery;
 import io.github.pinpols.batch.console.domain.job.support.ConsoleJobQueryMappers;
 import io.github.pinpols.batch.console.domain.job.view.JobStepInstanceView;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleTenantGuard;
+import io.github.pinpols.batch.console.shared.query.CursorCodec;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("作业执行日志查询: 偏移分页与游标分页的结果映射")

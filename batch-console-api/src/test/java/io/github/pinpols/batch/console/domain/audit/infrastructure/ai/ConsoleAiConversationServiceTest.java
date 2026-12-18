@@ -31,7 +31,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.model.PageResponse;
-import io.github.pinpols.batch.common.page.CursorCodec;
 import io.github.pinpols.batch.common.service.BatchObjectCryptoService;
 import io.github.pinpols.batch.console.config.ConsoleAiProperties;
 import io.github.pinpols.batch.console.domain.audit.application.ai.ConsoleAiTurnStartInput;
@@ -40,6 +39,7 @@ import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiConversation
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiTurnEntity;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiConversationMapper;
 import io.github.pinpols.batch.console.domain.audit.query.ConsoleAiConversationPageByOwnerQuery;
+import io.github.pinpols.batch.console.shared.query.CursorCodec;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AI 会话服务:会话创建、归属校验、分页与持久化开关")

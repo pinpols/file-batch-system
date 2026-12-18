@@ -83,7 +83,6 @@ import io.github.pinpols.batch.worker.imports.config.PlatformDataSourceConfigura
             "io.github.pinpols.batch.e2e.support",
             "io.github.pinpols.batch.common.spi.task",
             "io.github.pinpols.batch.common.storage.ingress",
-            "io.github.pinpols.batch.common.resilience",
             "io.github.pinpols.batch.console.application",
             "io.github.pinpols.batch.console.config",
             "io.github.pinpols.batch.console.domain",

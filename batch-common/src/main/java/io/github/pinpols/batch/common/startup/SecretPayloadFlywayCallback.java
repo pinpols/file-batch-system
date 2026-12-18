@@ -14,6 +14,7 @@ import org.flywaydb.core.api.MigrationVersion;
 import org.flywaydb.core.api.callback.Callback;
 import org.flywaydb.core.api.callback.Context;
 import org.flywaydb.core.api.callback.Event;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.stereotype.Component;
 
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 /** 在 V210/V211 校验密钥载荷约束前，使用应用 KMS 把历史明文 JSON 转换为加密信封。 */
 @Slf4j
 @Component
+@ConditionalOnClass(Callback.class)
 @RequiredArgsConstructor
 public class SecretPayloadFlywayCallback implements Callback {
 

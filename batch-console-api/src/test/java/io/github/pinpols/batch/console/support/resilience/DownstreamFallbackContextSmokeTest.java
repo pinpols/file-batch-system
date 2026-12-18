@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.common.resilience;
+package io.github.pinpols.batch.console.support.resilience;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -33,14 +33,19 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 @DisplayName("下游熔断降级组件的窄上下文冒烟:自动装配可装配,降级调用可用且指标绑定生效")
 class DownstreamFallbackContextSmokeTest {
 
-    @Autowired
-    private DownstreamFallback downstreamFallback;
+    private final DownstreamFallback downstreamFallback;
+    private final CircuitBreakerRegistry circuitBreakerRegistry;
+    private final MeterRegistry meterRegistry;
 
     @Autowired
-    private CircuitBreakerRegistry circuitBreakerRegistry;
-
-    @Autowired
-    private MeterRegistry meterRegistry;
+    DownstreamFallbackContextSmokeTest(
+            DownstreamFallback downstreamFallback,
+            CircuitBreakerRegistry circuitBreakerRegistry,
+            MeterRegistry meterRegistry) {
+        this.downstreamFallback = downstreamFallback;
+        this.circuitBreakerRegistry = circuitBreakerRegistry;
+        this.meterRegistry = meterRegistry;
+    }
 
     @Test
     @DisplayName("窄上下文装配成功:共享熔断注册表可注入,主调用返回成功值")
