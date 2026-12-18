@@ -15,6 +15,7 @@ import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 
 /**
  * 手工 launch 的本地 admission 闸门。
@@ -36,6 +37,7 @@ public class TriggerApiAdmissionGuard {
     private final Counter queueFullRejectedCounter;
     private final Counter queueTimeoutRejectedCounter;
     private final Counter interruptedRejectedCounter;
+    private final Timer queueWaitTimer;
     private int activeRequests;
     private int adaptiveLimit;
 
@@ -54,6 +56,10 @@ public class TriggerApiAdmissionGuard {
                 .register(meterRegistry);
         this.interruptedRejectedCounter = Counter.builder("batch.trigger.api_launch.admission.interrupted_rejected")
                 .description("Manual trigger launch requests rejected after their waiting thread is interrupted")
+                .register(meterRegistry);
+        this.queueWaitTimer = Timer.builder("batch.trigger.api_launch.admission.wait.duration")
+                .description("Time manual trigger launch requests spend waiting in the local admission queue")
+                .publishPercentileHistogram()
                 .register(meterRegistry);
         Gauge.builder("batch.trigger.api_launch.admission.active", this, TriggerApiAdmissionGuard::active)
                 .description("Manual trigger launch requests currently inside the local admission guard")
@@ -77,6 +83,7 @@ public class TriggerApiAdmissionGuard {
         this.queueFullRejectedCounter = null;
         this.queueTimeoutRejectedCounter = null;
         this.interruptedRejectedCounter = null;
+        this.queueWaitTimer = null;
     }
 
     public <T> T execute(Supplier<T> action) {
@@ -118,6 +125,7 @@ public class TriggerApiAdmissionGuard {
     private void waitForPermit() {
         AdmissionWaiter waiter = new AdmissionWaiter(admissionLock.newCondition());
         waitQueue.addLast(waiter);
+        long waitStartedNanos = System.nanoTime();
         long remainingNanos = TimeUnit.MILLISECONDS.toNanos(properties.getApiLaunchQueueWaitMillis());
         try {
             while (!waiter.granted) {
@@ -136,6 +144,9 @@ public class TriggerApiAdmissionGuard {
                 remainingNanos -= System.nanoTime() - startedNanos;
             }
         } finally {
+            if (queueWaitTimer != null) {
+                queueWaitTimer.record(Math.max(0L, System.nanoTime() - waitStartedNanos), TimeUnit.NANOSECONDS);
+            }
             if (!waiter.granted) {
                 waitQueue.remove(waiter);
             }

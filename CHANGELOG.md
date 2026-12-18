@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Changed
+- 完成 Launch 容量画像与 P0/P1/P2 优化（`BF-20261120-01`）：`LaunchPhaseMetrics` 与 `DefaultWorkflowRunLaunchService` 补齐 5 段根工作流计时；`TriggerApiAdmissionGuard` 新增准入等待耗时指标，Compose `app.yml`/`benchmark.yml` 参数化独立管理端口与 AIMD/排队预算配置；`JobInstanceMapper`/`WorkflowNodeRunMapper` 及调用链热路径补齐 `biz_date` 分区裁剪并将 `BatchBacklogMetricsScheduler` Outbox 重复键巡检间隔下调至 5 分钟（P2 A/B 实测吞吐 12.66 → 15.42–17.21/s），同步归档 `docs/verifications/launch-capacity-p0-p1-p2-2026-12-18.md`。
 - 瘦身 `batch-common` 模块边界与依赖：`CursorCodec` 与下游熔断降级组件（`DownstreamFallback` / `DegradedResponseHeaders` / `DownstreamCircuitBreakerProperties`）下沉至 `batch-console-api`，`ContentVerifier*` 下沉至 `batch-worker-core`，清理 `batch-common` 传递依赖并按需补齐 `batch-test-support` 与各服务模块 POM 依赖，同步更新架构目录、配置治理注册表与降级手册。
 - 后端边界解耦与超大服务拆解（`BE-1`～`BE-6`）：从 `DefaultConsoleAiApplicationService` 拆出 `ConsoleAiPromptAssembler` 与 `ConsoleAiProviderCaller`；从 `ImportIngressScanner` 拆出 `ImportIngressManifestSupport`；从 `DefaultWorkflowRunLaunchService` 拆出 `WorkflowLaunchSnapshotSupport`；从 `BatchDayReplayService` 拆出 `BatchDayReplayCommandValidator`；将 `OutboxCleanupProxyResponse` / `OutboxRepublishProxyResponse` 从 `domain.ops.infrastructure` 迁移至 `application.ops` 消除跨层反向依赖，并新增 `ConsoleApplicationOpsBoundaryGuardTest` 防退化守卫及配套单测。
 - 差异覆盖率门禁自动豁免数据载体：顶层只含 `record` 的源文件、`entity` / `entities` 包和 JPA 实体不再要求 getter 或数据装配测试；装配配置类、监听器和普通业务类仍按变更行计算，检查器输出豁免文件、原因与行数。同步更新 `docs/coding-conventions.md` §14.9、脚本说明、测试技能与自测。

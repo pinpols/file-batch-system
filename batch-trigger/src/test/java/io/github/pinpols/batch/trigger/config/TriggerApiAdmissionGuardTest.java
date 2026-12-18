@@ -307,6 +307,50 @@ class TriggerApiAdmissionGuardTest {
                         .gauge()
                         .value())
                 .isZero();
+        assertThat(registry.get("batch.trigger.api_launch.admission.wait.duration")
+                        .timer()
+                        .count())
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("排队请求超时拒绝时记录等待耗时指标与超时拒绝计数")
+    void shouldRecordQueueWaitDurationWhenQueuedRequestTimesOut() throws Exception {
+        TriggerRuntimeProperties properties = new TriggerRuntimeProperties();
+        properties.setApiLaunchMaxConcurrency(1);
+        properties.setApiLaunchQueueCapacity(1);
+        properties.setApiLaunchQueueWaitMillis(40);
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        TriggerApiAdmissionGuard guard = new TriggerApiAdmissionGuard(properties, registry);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread holder = new Thread(() -> guard.execute(() -> {
+            entered.countDown();
+            await(release);
+            return null;
+        }));
+
+        holder.start();
+        try {
+            if (!entered.await(2, TimeUnit.SECONDS)) {
+                throw new AssertionError("admission holder did not enter");
+            }
+            assertThatThrownBy(() -> guard.execute(() -> null))
+                    .isInstanceOf(BizException.class)
+                    .extracting("code")
+                    .isEqualTo(ResultCode.RATE_LIMITED);
+            assertThat(registry.get("batch.trigger.api_launch.admission.wait.duration")
+                            .timer()
+                            .count())
+                    .isEqualTo(1L);
+            assertThat(registry.get("batch.trigger.api_launch.admission.queue_timeout_rejected")
+                            .counter()
+                            .count())
+                    .isEqualTo(1.0);
+        } finally {
+            release.countDown();
+            holder.join(2_000);
+        }
     }
 
     private static void await(CountDownLatch latch) {

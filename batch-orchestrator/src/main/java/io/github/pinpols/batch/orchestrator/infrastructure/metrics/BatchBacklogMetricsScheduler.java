@@ -64,6 +64,7 @@ public class BatchBacklogMetricsScheduler {
     private final AtomicLong outboxStalePublishing = new AtomicLong();
     private final AtomicLong outboxDuplicateEventKeys = new AtomicLong();
     private final AtomicLong dlqPending = new AtomicLong();
+    private volatile Instant lastDuplicateCheckAt;
 
     @PostConstruct
     void initializeMeters() {
@@ -86,12 +87,25 @@ public class BatchBacklogMetricsScheduler {
             long stalePublishingCount =
                     outboxEventMapper.countStalePublishing(publishingStatusCode, publishingTimeoutSeconds);
             outboxStalePublishing.set(stalePublishingCount);
-            Instant duplicateDetectionSince = BatchDateTimeSupport.utcNow().minus(duplicateDetectionWindow());
-            outboxDuplicateEventKeys.set(outboxEventMapper.countDuplicateEventKeysSince(duplicateDetectionSince));
+            Instant now = BatchDateTimeSupport.utcNow();
+            if (shouldSampleDuplicateEventKeys(now)) {
+                Instant duplicateDetectionSince = now.minus(duplicateDetectionWindow());
+                outboxDuplicateEventKeys.set(outboxEventMapper.countDuplicateEventKeysSince(duplicateDetectionSince));
+                lastDuplicateCheckAt = now;
+            }
             dlqPending.set(deadLetterTaskMapper.countByReplayStatuses(DLQ_PENDING_STATUSES));
         } catch (RuntimeException ex) {
             log.warn("batch backlog metrics sampling failed: {}", SwallowedExceptionLogger.summary(ex));
         }
+    }
+
+    private boolean shouldSampleDuplicateEventKeys(Instant now) {
+        Instant previous = lastDuplicateCheckAt;
+        if (previous == null) {
+            return true;
+        }
+        long intervalMillis = Math.max(0L, backlogMetricsProperties.getOutboxDuplicatePollIntervalMillis());
+        return !now.isBefore(previous.plusMillis(intervalMillis));
     }
 
     private Duration duplicateDetectionWindow() {

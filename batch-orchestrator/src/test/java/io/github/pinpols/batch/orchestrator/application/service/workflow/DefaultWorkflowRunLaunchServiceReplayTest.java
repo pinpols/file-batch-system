@@ -59,7 +59,10 @@ import io.github.pinpols.batch.orchestrator.mapper.WorkflowEdgeMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowNodeMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowNodeRunMapper;
 import io.github.pinpols.batch.orchestrator.mapper.WorkflowRunMapper;
+import io.github.pinpols.batch.orchestrator.observability.LaunchPhaseMetrics;
+import io.github.pinpols.batch.orchestrator.observability.LaunchPhaseMetrics.Phase;
 import io.github.pinpols.batch.orchestrator.service.LaunchParamResolver;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("整 Workflow Replay 从审批快照启动，不重读可变定义")
@@ -130,10 +133,12 @@ class DefaultWorkflowRunLaunchServiceReplayTest {
     @Mock
     private WorkflowNodeTerminalFinalizer terminalFinalizer;
 
+    private SimpleMeterRegistry meterRegistry;
     private DefaultWorkflowRunLaunchService service;
 
     @BeforeEach
     void setUp() {
+        meterRegistry = new SimpleMeterRegistry();
         service = new DefaultWorkflowRunLaunchService(
                 triggerRequests,
                 workflowDefinitions,
@@ -155,7 +160,8 @@ class DefaultWorkflowRunLaunchServiceReplayTest {
                 eventExpectations,
                 fileReferences,
                 secretPayloadProtector,
-                terminalFinalizer);
+                terminalFinalizer,
+                new LaunchPhaseMetrics(meterRegistry));
     }
 
     @Test
@@ -237,6 +243,20 @@ class DefaultWorkflowRunLaunchServiceReplayTest {
                         ArgumentMatchers.argThat(node -> "FIRST".equals(node.nodeCode())),
                         ArgumentMatchers.contains("_rerunResultPolicy"),
                         ArgumentMatchers.eq("trace-replay-808"));
+        for (Phase phase : List.of(
+                Phase.WORKFLOW_ROOT_LAUNCH,
+                Phase.WORKFLOW_ROOT_VALIDATION,
+                Phase.WORKFLOW_ROOT_ADMIT_TRANSACTION,
+                Phase.WORKFLOW_ROOT_INITIAL_DISPATCH,
+                Phase.WORKFLOW_ROOT_FINALIZE)) {
+            assertThat(meterRegistry
+                            .get("batch.orchestrator.launch.phase.duration")
+                            .tag("phase", phase.metricTag())
+                            .timer()
+                            .count())
+                    .as("workflow root launch phase metric %s", phase.metricTag())
+                    .isEqualTo(1L);
+        }
     }
 
     @Test

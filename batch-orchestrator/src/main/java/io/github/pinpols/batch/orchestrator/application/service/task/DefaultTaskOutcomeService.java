@@ -221,7 +221,7 @@ public class DefaultTaskOutcomeService implements TaskOutcomeService {
         }
         boolean cancellationOutcome = isCancellationOutcome(task, outcomeCommand, failure);
         JobInstanceEntity retryContextInstance = !cancellationOutcome && failure != null && partition != null
-                ? jobMappers.jobInstanceMapper.selectById(command.tenantId(), task.getJobInstanceId())
+                ? selectJobInstanceForTask(command.tenantId(), task)
                 : null;
         // 失败时是否进入重试：由治理层统一决策（NONE/预算耗尽 → dead-letter；否则写 retry_schedule）。
         boolean retryScheduled = !cancellationOutcome
@@ -304,10 +304,17 @@ public class DefaultTaskOutcomeService implements TaskOutcomeService {
         // 或 CAS 未命中时才回读。两条路径都位于 instance advisory lock 保护范围内。
         JobInstanceEntity jobInstance = transitionedInstance != null
                 ? transitionedInstance
-                : jobMappers.jobInstanceMapper.selectById(outcome.command().tenantId(), task.getJobInstanceId());
+                : selectJobInstanceForTask(outcome.command().tenantId(), task);
         if (jobInstance != null) {
             instanceProgressor.advance(outcome.command(), task, jobInstance, finishedAt);
         }
+    }
+
+    private JobInstanceEntity selectJobInstanceForTask(String tenantId, JobTaskEntity task) {
+        return task.getJobInstanceBizDate() != null
+                ? jobMappers.jobInstanceMapper.selectByIdAndBizDate(
+                        tenantId, task.getJobInstanceId(), task.getJobInstanceBizDate())
+                : jobMappers.jobInstanceMapper.selectById(tenantId, task.getJobInstanceId());
     }
 
     private record PreparedOutcome(

@@ -216,7 +216,8 @@ class ChildJobLaunchSupportTest {
         JobInstanceEntity child = new JobInstanceEntity();
         child.setId(7L);
         child.setTenantId(TENANT);
-        when(jobInstanceMapper.selectByInstanceNo(TENANT, "child-1")).thenReturn(child);
+        when(jobInstanceMapper.selectByInstanceNoAndBizDate(TENANT, "child-1", LocalDate.of(2026, 10, 14)))
+                .thenReturn(child);
         when(workflowNodeRunMapper.selectByTenantAndId(TENANT, 901L)).thenReturn(boundNodeRun(7L));
         when(secretPayloadProtector.protect("{\"source\":\"test\"}")).thenReturn("protected-source-payload");
 
@@ -265,7 +266,8 @@ class ChildJobLaunchSupportTest {
         JobInstanceEntity child = new JobInstanceEntity();
         child.setId(9L);
         child.setTenantId(TENANT);
-        when(jobInstanceMapper.selectByInstanceNo(TENANT, "child-replay")).thenReturn(child);
+        when(jobInstanceMapper.selectByInstanceNoAndBizDate(TENANT, "child-replay", LocalDate.of(2026, 10, 14)))
+                .thenReturn(child);
         when(workflowNodeRunMapper.selectByTenantAndId(TENANT, 901L)).thenReturn(boundNodeRun(9L));
 
         newSupport()
@@ -298,7 +300,8 @@ class ChildJobLaunchSupportTest {
         JobInstanceEntity child = new JobInstanceEntity();
         child.setId(8L);
         child.setTenantId(TENANT);
-        when(jobInstanceMapper.selectByInstanceNo(TENANT, "child-pinned")).thenReturn(child);
+        when(jobInstanceMapper.selectByInstanceNoAndBizDate(TENANT, "child-pinned", LocalDate.of(2026, 10, 14)))
+                .thenReturn(child);
         when(workflowNodeRunMapper.selectByTenantAndId(TENANT, 901L)).thenReturn(boundNodeRun(8L));
 
         String sourcePayload = """
@@ -384,7 +387,8 @@ class ChildJobLaunchSupportTest {
         JobInstanceEntity child = new JobInstanceEntity();
         child.setId(11L);
         child.setTenantId(TENANT);
-        when(jobInstanceMapper.selectByInstanceNo(TENANT, "child-rebind")).thenReturn(child);
+        when(jobInstanceMapper.selectByInstanceNoAndBizDate(TENANT, "child-rebind", LocalDate.of(2026, 10, 14)))
+                .thenReturn(child);
         when(workflowNodeRunMapper.selectByTenantAndId(TENANT, 901L)).thenReturn(boundNodeRun(null));
         when(workflowNodeRunMapper.attachJobInstance(TENANT, 901L, 11L)).thenReturn(1);
 
@@ -412,7 +416,8 @@ class ChildJobLaunchSupportTest {
         JobInstanceEntity child = new JobInstanceEntity();
         child.setId(12L);
         child.setTenantId(TENANT);
-        when(jobInstanceMapper.selectByInstanceNo(TENANT, "child-conflict")).thenReturn(child);
+        when(jobInstanceMapper.selectByInstanceNoAndBizDate(TENANT, "child-conflict", LocalDate.of(2026, 10, 14)))
+                .thenReturn(child);
         when(workflowNodeRunMapper.selectByTenantAndId(TENANT, 901L)).thenReturn(boundNodeRun(99L));
 
         assertThatThrownBy(() -> newSupport().dispatchJobNode(run(), resolution(), jobNode(), "{}", "trace-conflict"))

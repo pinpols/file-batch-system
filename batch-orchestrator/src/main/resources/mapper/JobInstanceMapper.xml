@@ -147,11 +147,27 @@
           and instance_no = #{instanceNo}
     </select>
 
+    <select id="selectByInstanceNoAndBizDate" resultMap="JobInstanceResultMap">
+        select *
+        from batch.job_instance
+        where tenant_id = #{tenantId}
+          and instance_no = #{instanceNo}
+          and biz_date = #{bizDate}
+    </select>
+
     <select id="selectById" resultMap="JobInstanceResultMap">
         select *
         from batch.job_instance
         where tenant_id = #{tenantId}
           and id = #{id}
+    </select>
+
+    <select id="selectByIdAndBizDate" resultMap="JobInstanceResultMap">
+        select *
+        from batch.job_instance
+        where tenant_id = #{tenantId}
+          and id = #{id}
+          and biz_date = #{bizDate}
     </select>
 
     <select id="selectByTenantAndDedupKey" resultMap="JobInstanceResultMap">
@@ -311,6 +327,9 @@
             updated_at = current_timestamp
         where tenant_id = #{tenantId}
           and id = #{id}
+          <if test="bizDate != null">
+              and biz_date = #{bizDate}
+          </if>
           and version = #{expectedVersion}
           <include refid="NotFromTerminalAllowSelfForProgress"/>
     </update>
@@ -324,6 +343,16 @@
           AND instance_status IN ('CREATED', 'WAITING', 'READY', 'RUNNING', 'PAUSED')
     </update>
 
+    <update id="markExecutionStartedWithBizDate">
+        UPDATE batch.job_instance
+        SET execution_started_at = COALESCE(execution_started_at, CURRENT_TIMESTAMP),
+            updated_at = CASE WHEN execution_started_at IS NULL THEN CURRENT_TIMESTAMP ELSE updated_at END
+        WHERE tenant_id = #{tenantId} AND id = #{id}
+          AND biz_date = #{bizDate}
+          AND finished_at IS NULL
+          AND instance_status IN ('CREATED', 'WAITING', 'READY', 'RUNNING', 'PAUSED')
+    </update>
+
     <update id="markRunning">
         update batch.job_instance
         set instance_status = #{instanceStatus},
@@ -333,6 +362,9 @@
             updated_at = current_timestamp
         where tenant_id = #{tenantId}
           and id = #{id}
+          <if test="bizDate != null">
+              and biz_date = #{bizDate}
+          </if>
           and version = #{expectedVersion}
           <include refid="NotFromTerminal"/>
     </update>
@@ -639,6 +671,9 @@
             updated_at = current_timestamp
         where tenant_id = #{tenantId}
           and id = #{id}
+          <if test="bizDate != null">
+              and biz_date = #{bizDate}
+          </if>
           and version = #{expectedVersion}
           <include refid="NotFromTerminal"/>
     </update>

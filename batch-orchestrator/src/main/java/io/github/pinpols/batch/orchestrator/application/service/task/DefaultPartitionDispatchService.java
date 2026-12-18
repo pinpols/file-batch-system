@@ -219,6 +219,7 @@ public class DefaultPartitionDispatchService implements PartitionDispatchService
         MarkInstanceRunningParam.MarkInstanceRunningParamBuilder updateParam = MarkInstanceRunningParam.builder();
         updateParam.tenantId(jobInstance.getTenantId());
         updateParam.id(jobInstance.getId());
+        updateParam.bizDate(jobInstance.getBizDate());
         String runningStatus = lifecycleEventMapper.map(jobInstance, "START").toState();
         updateParam.instanceStatus(runningStatus);
         updateParam.expectedPartitionCount(partitionCount);
@@ -252,6 +253,7 @@ public class DefaultPartitionDispatchService implements PartitionDispatchService
         int updated = jobInstanceMapper.markRunning(MarkInstanceRunningParam.builder()
                 .tenantId(jobInstance.getTenantId())
                 .id(jobInstance.getId())
+                .bizDate(jobInstance.getBizDate())
                 .instanceStatus(JobInstanceStatus.WAITING.code())
                 .expectedPartitionCount(partitionCount)
                 .startedAt(null)

@@ -45,6 +45,11 @@ public class LaunchPhaseMetrics {
     }
 
     public enum Phase {
+        WORKFLOW_ROOT_LAUNCH("workflow_root_launch"),
+        WORKFLOW_ROOT_VALIDATION("workflow_root_validation"),
+        WORKFLOW_ROOT_ADMIT_TRANSACTION("workflow_root_admit_transaction"),
+        WORKFLOW_ROOT_INITIAL_DISPATCH("workflow_root_initial_dispatch"),
+        WORKFLOW_ROOT_FINALIZE("workflow_root_finalize"),
         VALIDATION("validation"),
         PREPARE_TRANSACTION("prepare_transaction"),
         DISPATCH_TRANSACTION("dispatch_transaction"),

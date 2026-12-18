@@ -194,13 +194,15 @@ public class ChildJobLaunchSupport {
                 EmptyValues.isNotBlank(childInstanceNo),
                 ResultCode.STATE_CONFLICT,
                 "error.workflow.child_job_instance_missing");
-        JobInstanceEntity childInstance =
-                jobMappers.jobInstanceMapper.selectByInstanceNo(workflowRun.getTenantId(), childInstanceNo);
+        JobInstanceEntity childInstance = workflowRun.getBizDate() != null
+                ? jobMappers.jobInstanceMapper.selectByInstanceNoAndBizDate(
+                        workflowRun.getTenantId(), childInstanceNo, workflowRun.getBizDate())
+                : jobMappers.jobInstanceMapper.selectByInstanceNo(workflowRun.getTenantId(), childInstanceNo);
         Preconditions.require(
                 childInstance != null && childInstance.getId() != null,
                 ResultCode.STATE_CONFLICT,
                 "error.workflow.child_job_instance_missing");
-        verifyNodeRunBoundToInstance(workflowRun.getTenantId(), nodeRun, childInstance.getId());
+        verifyNodeRunBoundToInstance(workflowRun.getTenantId(), nodeRun, childInstance);
     }
 
     /**
@@ -208,7 +210,8 @@ public class ChildJobLaunchSupport {
      * 避免同值 UPDATE 产生新的 PostgreSQL 行版本，同时保留租户、节点类型和实例冲突校验。
      */
     private void verifyNodeRunBoundToInstance(
-            String tenantId, WorkflowNodeRunEntity expectedNodeRun, Long jobInstanceId) {
+            String tenantId, WorkflowNodeRunEntity expectedNodeRun, JobInstanceEntity childInstance) {
+        Long jobInstanceId = childInstance.getId();
         WorkflowNodeRunEntity boundNodeRun =
                 workflowMappers.workflowNodeRunMapper.selectByTenantAndId(tenantId, expectedNodeRun.getId());
         Preconditions.require(
@@ -222,8 +225,11 @@ public class ChildJobLaunchSupport {
                 boundNodeRun.getJobInstanceId() == null,
                 ResultCode.STATE_CONFLICT,
                 "error.workflow.node_job_instance_link_conflict");
-        int linked = workflowMappers.workflowNodeRunMapper.attachJobInstance(
-                tenantId, expectedNodeRun.getId(), jobInstanceId);
+        int linked = childInstance.getBizDate() != null
+                ? workflowMappers.workflowNodeRunMapper.attachJobInstanceWithBizDate(
+                        tenantId, expectedNodeRun.getId(), jobInstanceId, childInstance.getBizDate())
+                : workflowMappers.workflowNodeRunMapper.attachJobInstance(
+                        tenantId, expectedNodeRun.getId(), jobInstanceId);
         Preconditions.require(linked > 0, ResultCode.STATE_CONFLICT, "error.workflow.node_job_instance_link_conflict");
     }
 
