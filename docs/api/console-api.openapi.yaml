@@ -512,12 +512,16 @@ paths:
       summary: Lightweight auth probe (for nginx auth_request / reverse-proxy gating)
       operationId: checkConsoleAuth
       description: |
-        Returns 204 if the current request carries a valid console session/JWT, 401 otherwise.
+        Returns 204 if the current request carries a valid console session/JWT and is permitted
+        for the target path, 401 if unauthenticated, and 403 if a tenant role attempts to access
+        internal engineering/operations `/docs/*` paths via `X-Original-URI`.
         Designed for high-frequency reverse-proxy auth checks (e.g. gating `/docs/*` static
         files); avoids the menu-assembly cost of `GET /api/console/auth/me`.
       responses:
         '204':
-          description: Authenticated
+          description: Authenticated and permitted
+        '403':
+          description: Authenticated but forbidden for requested internal `/docs/*` path
   /api/console/queries/usage-summary:
     get:
       tags: [Observability]

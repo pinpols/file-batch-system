@@ -90,6 +90,20 @@ public class ConsoleAiAuthorizationService implements ConsoleCapabilityProvider 
         return effective.enabled() && effective.authorities().contains(ConsoleRoles.ADMIN);
     }
 
+    /** 判断当前已认证主体是否具备平台级角色（ROLE_ADMIN / ROLE_AUDITOR），用于门控平台运维与治理类 RAG 知识。 */
+    public boolean isCurrentUserPlatformRole() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!isAuthenticatedPrincipal(authentication)) {
+            return false;
+        }
+        EffectivePrincipal effective = resolveEffectivePrincipal(authentication);
+        if (!effective.enabled()) {
+            return false;
+        }
+        Set<String> authorities = effective.authorities();
+        return authorities.contains(ConsoleRoles.ADMIN) || authorities.contains(ConsoleRoles.AUDITOR);
+    }
+
     /**
      * 若服务端账户存储存在当前主体记录，则返回实时管理员判定；未命中本地账户存储（或测试 mock 默认）返回 empty，
      * 由调用方继续依据当前 SecurityContext 角色集合判定。

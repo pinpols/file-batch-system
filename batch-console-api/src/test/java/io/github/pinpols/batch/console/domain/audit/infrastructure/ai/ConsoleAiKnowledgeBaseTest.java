@@ -245,6 +245,29 @@ class ConsoleAiKnowledgeBaseTest {
         assertThat(governance).contains("EmptyValues").contains("ai-knowledge/*.md");
     }
 
+    @Test
+    @DisplayName("租户角色禁止检索平台运维与工程治理语料(07-cluster-stuck / 10-engineering-governance)，平台角色正常命中")
+    void shouldFilterPlatformOnlyKnowledgeSourcesForTenantRoles() {
+        ConsoleAiKnowledgeBase lexicalOnly = new ConsoleAiKnowledgeBase(providerOf(null), propertiesWithRag(true));
+        ConsoleAiKnowledgeBase hybrid =
+                new ConsoleAiKnowledgeBase(providerOf(fakeEmbeddingModel()), propertiesWithRag(true));
+        ConsoleAiRetrievalPolicy.RetrievalDecision retrieve = ConsoleAiRetrievalPolicy.RetrievalDecision.retrieve();
+
+        for (ConsoleAiKnowledgeBase kb : List.of(lexicalOnly, hybrid)) {
+            List<ConsoleAiKnowledgeBase.Snippet> tenantHits =
+                    kb.retrieve("EmptyValues ai-knowledge 工程护栏 集群卡住", null, retrieve, false);
+            assertThat(tenantHits)
+                    .extracting(ConsoleAiKnowledgeBase.Snippet::source)
+                    .doesNotContain("07-cluster-stuck.md", "10-engineering-governance.md");
+
+            List<ConsoleAiKnowledgeBase.Snippet> platformHits =
+                    kb.retrieve("EmptyValues ai-knowledge 工程护栏", null, retrieve, true);
+            assertThat(platformHits)
+                    .extracting(ConsoleAiKnowledgeBase.Snippet::source)
+                    .contains("10-engineering-governance.md");
+        }
+    }
+
     private static String readKnowledge(String path) throws IOException {
         return new String(new ClassPathResource(path).getContentAsByteArray(), StandardCharsets.UTF_8);
     }

@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.domain.rbac.web;
 
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -9,6 +10,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -30,6 +32,7 @@ import io.github.pinpols.batch.console.domain.rbac.service.ConsoleAuthApplicatio
 import io.github.pinpols.batch.console.domain.rbac.service.ConsoleUserAccountService;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleJwtService;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleTokenCookieWriter;
+import io.github.pinpols.batch.console.domain.rbac.support.DocsAccessPolicy;
 import io.github.pinpols.batch.console.shared.audit.AuditAction;
 import io.github.pinpols.batch.console.shared.security.ConsolePrincipal;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
@@ -169,11 +172,17 @@ public class ConsoleAuthController {
         return responseFactory.success(authApplicationService.profile(authentication));
     }
 
-    // 轻量鉴权探针，专给 nginx auth_request / 反代鉴权用：登录 → 204，未登录 → 401（走 entryPoint）。
+    // 轻量鉴权探针，专给 nginx auth_request / 反代鉴权用：登录且路径允许 → 204，未登录 → 401（走 entryPoint），
+    // 普通租户角色访问内部研发/运维文档路径（非 user-guide / 静态资源）→ 403。
     // 不查 DB、不组菜单，避免 /docs/* 反代每次请求都拖累 /me。
     @GetMapping("/check")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<Void> check() {
+    public ResponseEntity<Void> check(
+            @RequestHeader(value = "X-Original-URI", required = false) String originalUri,
+            Authentication authentication) {
+        if (!DocsAccessPolicy.isAllowed(originalUri, authentication)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.noContent().build();
     }
 

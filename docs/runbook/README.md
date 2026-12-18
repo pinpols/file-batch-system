@@ -20,6 +20,7 @@
 | 02 | [incident-response.md](./incident-response.md) | 故障响应 runbook（P0/P1 标准动作） |
 | 03 | [troubleshooting-decision-tree.md](./troubleshooting-decision-tree.md) | 故障决策树（按症状分支定位） |
 | 04 | [compensation-cleanup.md](./compensation-cleanup.md) | 补偿失败的只读诊断、恢复边界与升级流程 |
+| 04a | [worker-deployment-models.md](../design/worker-deployment-models.md) | Worker 部署模型、路由隔离与容量拓扑设计 |
 
 ### 二、部署 / 上线（首次部署或上量）
 

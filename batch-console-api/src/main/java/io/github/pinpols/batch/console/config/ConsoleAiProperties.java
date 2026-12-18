@@ -175,6 +175,9 @@ public class ConsoleAiProperties {
     /** 诊断候选排序外发门控、并发与熔断隔离配置；默认严格关闭。 */
     private Diagnosis diagnosis = new Diagnosis();
 
+    /** 提示词语义路由配置（复用现有 EmbeddingModel，仅在词法与对象上下文均未命中时兜底）。 */
+    private SemanticRouter semanticRouter = new SemanticRouter();
+
     @PostConstruct
     void validateGovernanceSettings() {
         boolean imageLimitsAreInvalid = image.getMaxFileBytes() < 1
@@ -432,6 +435,19 @@ public class ConsoleAiProperties {
 
         /** 熔断器打开后的冷却窗口时长（5s..600s）。 */
         private Duration circuitBreakerOpenDuration = Duration.ofSeconds(60);
+    }
+
+    @Data
+    public static class SemanticRouter {
+
+        /** 是否启用基于 EmbeddingModel 的语义相关性兜底路由（未配置 EmbeddingModel 时自动降级关闭）。 */
+        private boolean enabled = true;
+
+        /** 余弦相似度放行阈值（0.50..0.98）。 */
+        private double minScore = 0.72d;
+
+        /** 送入嵌入计算的最大查询字符数，控制外发文本与耗时。 */
+        private int maxQueryChars = 300;
     }
 
     @Data

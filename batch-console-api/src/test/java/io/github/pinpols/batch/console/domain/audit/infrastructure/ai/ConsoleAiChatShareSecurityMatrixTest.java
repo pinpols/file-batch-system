@@ -3,6 +3,7 @@ package io.github.pinpols.batch.console.domain.audit.infrastructure.ai;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -262,7 +263,7 @@ class ConsoleAiChatShareSecurityMatrixTest {
         authenticate("auditor-alpha", "tenant-alpha", ConsoleRoles.AUDITOR);
         when(promptGuard.check(anyString()))
                 .thenAnswer(inv -> AiPromptGateResult.approved(AiPromptCategory.PLATFORM, inv.getArgument(0)));
-        when(knowledgeBase.retrieve(anyString(), any(), any())).thenReturn(List.of());
+        when(knowledgeBase.retrieve(anyString(), any(), any(), anyBoolean())).thenReturn(List.of());
 
         ConsoleAiTurnEntity adminHistory = new ConsoleAiTurnEntity();
         adminHistory.setAuthScope("ADMIN");
