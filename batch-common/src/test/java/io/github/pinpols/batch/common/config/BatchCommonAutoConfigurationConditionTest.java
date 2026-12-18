@@ -2,12 +2,14 @@ package io.github.pinpols.batch.common.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 import javax.sql.DataSource;
 
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -192,6 +194,25 @@ class BatchCommonAutoConfigurationConditionTest {
                 .run(context -> {
                     assertThat(context).hasSingleBean(HikariSaturationHealthIndicator.class);
                     assertThat(context).hasNotFailed();
+                });
+    }
+
+    @Test
+    @DisplayName("类路径存在 Flyway 时注册 StartupFlywayChecker 并委托执行 Flyway 启动校验")
+    void shouldRegisterFlywayStartupCheckerAndDelegate_whenFlywayOnClasspath() {
+        Flyway flyway = mock(Flyway.class);
+        contextRunner
+                .withUserConfiguration(InformationSchemaMapperConfiguration.class)
+                .withBean(Flyway.class, () -> flyway)
+                .withConfiguration(AutoConfigurations.of(BatchStartupSelfCheckAutoConfiguration.class))
+                .withPropertyValues(
+                        "batch.startup-self-check.enabled=true", "batch.startup-self-check.flyway-validate=true")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(BatchStartupSelfCheck.class);
+                    assertThat(context).hasSingleBean(StartupFlywayChecker.class);
+                    context.getBean(BatchStartupSelfCheck.class).onApplicationReady();
+                    verify(flyway).validate();
                 });
     }
 
