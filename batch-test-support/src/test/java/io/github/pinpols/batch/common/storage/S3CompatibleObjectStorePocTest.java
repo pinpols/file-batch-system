@@ -65,10 +65,14 @@ class S3CompatibleObjectStorePocTest {
         String secretKey = requiredEnv("S3_COMPAT_POC_SECRET_KEY");
         boolean pathStyleEnabled = booleanEnv("S3_COMPAT_POC_PATH_STYLE_ENABLED", true);
         String region = env("S3_COMPAT_POC_REGION", "us-east-1");
+        S3StorageProperties.ChecksumMode requestChecksumMode = S3StorageProperties.ChecksumMode.valueOf(
+                env("S3_COMPAT_POC_REQUEST_CHECKSUM_CALCULATION", "WHEN_REQUIRED"));
+        S3StorageProperties.ChecksumMode responseChecksumMode = S3StorageProperties.ChecksumMode.valueOf(
+                env("S3_COMPAT_POC_RESPONSE_CHECKSUM_VALIDATION", "WHEN_REQUIRED"));
         RequestChecksumCalculation requestChecksumCalculation =
-                RequestChecksumCalculation.valueOf(env("S3_COMPAT_POC_REQUEST_CHECKSUM_CALCULATION", "WHEN_REQUIRED"));
+                RequestChecksumCalculation.valueOf(requestChecksumMode.name());
         ResponseChecksumValidation responseChecksumValidation =
-                ResponseChecksumValidation.valueOf(env("S3_COMPAT_POC_RESPONSE_CHECKSUM_VALIDATION", "WHEN_REQUIRED"));
+                ResponseChecksumValidation.valueOf(responseChecksumMode.name());
         StaticCredentialsProvider credentials =
                 StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey));
         URI endpointUri = URI.create(endpoint);
@@ -98,8 +102,8 @@ class S3CompatibleObjectStorePocTest {
         properties.setAutoCreateBucket(true);
         properties.setRegion(region);
         properties.setPathStyleEnabled(pathStyleEnabled);
-        properties.setRequestChecksumCalculation(requestChecksumCalculation);
-        properties.setResponseChecksumValidation(responseChecksumValidation);
+        properties.setRequestChecksumCalculation(requestChecksumMode);
+        properties.setResponseChecksumValidation(responseChecksumMode);
         properties.setMultipartThresholdBytes(8L * 1024 * 1024);
         properties.setMultipartPartSizeBytes(5 * 1024 * 1024);
         store = new S3ObjectStore(s3Client, presigner, properties);

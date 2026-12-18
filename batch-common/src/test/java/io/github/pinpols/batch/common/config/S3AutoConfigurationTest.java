@@ -6,11 +6,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.test.context.FilteredClassLoader;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.mock.env.MockEnvironment;
 
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
+import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
@@ -135,6 +141,59 @@ class S3AutoConfigurationTest {
 
         assertThat(properties.getCredentialsMode()).isEqualTo(S3StorageProperties.CredentialsMode.DEFAULT_CHAIN);
     }
+
+    @Test
+    @DisplayName("checksum 策略支持宽松绑定并正确映射到 AWS SDK 枚举")
+    void shouldBindAndMapChecksumModes() {
+        MockEnvironment environment = new MockEnvironment()
+                .withProperty("batch.storage.s3.endpoint", "http://localhost:19000")
+                .withProperty("batch.storage.s3.bucket", "batch-dev")
+                .withProperty("batch.storage.s3.request-checksum-calculation", "when-supported")
+                .withProperty("batch.storage.s3.response-checksum-validation", "WHEN_SUPPORTED");
+
+        S3StorageProperties properties = Binder.get(environment)
+                .bind("batch.storage.s3", Bindable.of(S3StorageProperties.class))
+                .get();
+
+        assertThat(properties.getRequestChecksumCalculation())
+                .isEqualTo(S3StorageProperties.ChecksumMode.WHEN_SUPPORTED);
+        assertThat(properties.getResponseChecksumValidation())
+                .isEqualTo(S3StorageProperties.ChecksumMode.WHEN_SUPPORTED);
+        assertThat(S3AutoConfiguration.toAwsRequestChecksumCalculation(properties.getRequestChecksumCalculation()))
+                .isEqualTo(RequestChecksumCalculation.WHEN_SUPPORTED);
+        assertThat(S3AutoConfiguration.toAwsResponseChecksumValidation(properties.getResponseChecksumValidation()))
+                .isEqualTo(ResponseChecksumValidation.WHEN_SUPPORTED);
+        assertThat(S3AutoConfiguration.toAwsRequestChecksumCalculation(null))
+                .isEqualTo(RequestChecksumCalculation.WHEN_REQUIRED);
+        assertThat(S3AutoConfiguration.toAwsResponseChecksumValidation(null))
+                .isEqualTo(ResponseChecksumValidation.WHEN_REQUIRED);
+    }
+
+    @Test
+    @DisplayName("类路径缺少 AWS SDK 时扫描 S3StorageProperties 不抛 ClassNotFoundException")
+    void shouldScanS3StoragePropertiesWithoutAwsSdkOnClasspath() {
+        new ApplicationContextRunner()
+                .withClassLoader(new FilteredClassLoader("software.amazon.awssdk"))
+                .withUserConfiguration(PropertiesScanTestConfig.class)
+                .withPropertyValues(
+                        "spring.profiles.active=local",
+                        "batch.security.internal-secret=test-secret-for-scan-at-least-32-bytes",
+                        "batch.storage.s3.endpoint=http://localhost:19000",
+                        "batch.storage.s3.bucket=batch-dev")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(S3StorageProperties.class);
+                    S3StorageProperties props = context.getBean(S3StorageProperties.class);
+                    assertThat(props.getRequestChecksumCalculation())
+                            .isEqualTo(S3StorageProperties.ChecksumMode.WHEN_REQUIRED);
+                    assertThat(props.getResponseChecksumValidation())
+                            .isEqualTo(S3StorageProperties.ChecksumMode.WHEN_REQUIRED);
+                });
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConfigurationPropertiesScan(basePackageClasses = S3StorageProperties.class)
+    static class PropertiesScanTestConfig {}
 
     private static MockEnvironment environmentWithProfile(String profile) {
         MockEnvironment environment = new MockEnvironment();
