@@ -45,7 +45,7 @@ public class TaskExecutionReport extends AbstractLocalizedErrorEntity {
 
     /**
      * ADR-030 §C/E: 当本次任务执行成功但 ContentVerifier 发现产物级问题时携带的失败列表。每个元素 {@code {code, message,
-     * evidence}}，对应 {@link io.github.pinpols.batch.common.verifier.VerifyResult}。
+     * evidence}}，对应 {@link io.github.pinpols.batch.worker.core.verifier.VerifyResult}。
      *
      * <p>null/empty 等价"verifier 全部通过 / 无适用 verifier / verifier 未启用"。 worker 在成功路径不会因 verifier 失败把
      * success 翻成 false——硬中止策略由后续 PR 接入。

@@ -166,7 +166,7 @@ batch-e2e-tests
 | `batch-common` | `common/{config,events,outbox,security,...}` | 跨模块运行时复用:AutoConfig、Outbox 抽象、RLS、Timezone、i18n |
 | `batch-trigger` | `trigger/{quartz,calendar,outbox}` | Quartz 调度 → `trigger_outbox_event`（orchestrator 消费后启动 instance） |
 | `batch-orchestrator` | `orchestrator/{application,domain,infrastructure,controller}` | **状态主机**：CLAIM / 续租 / REPORT 协调、workflow DAG 编排与 outbox 投递；业务执行由 Worker 承担 |
-| `batch-worker/core`(artifactId `batch-worker-core`) | `worker/core/{support,infrastructure,mapper,route}` | Worker 执行骨架、阶段上下文、步骤登记、路由统一契约 |
+| `batch-worker/core`(artifactId `batch-worker-core`) | `worker/core/{support,infrastructure,mapper,route,verifier}` | Worker 执行骨架、阶段上下文、步骤登记、内容校验与路由统一契约 |
 | `batch-worker/import`(artifactId `batch-worker-import`) | `worker/imports/{stage,domain,infrastructure}` | 文件 IMPORT 6 stages(RECEIVE/PREPROCESS/PARSE/VALIDATE/LOAD/FEEDBACK);预处理策略由固定阶段调用 |
 | `batch-worker/export`(artifactId `batch-worker-export`) | `worker/exports/{stage,renderer,sink}` | 文件 EXPORT 5 stages(PREPARE/GENERATE/STORE/REGISTER/COMPLETE);导出格式策略由固定阶段调用 |
 | `batch-worker/process`(artifactId `batch-worker-process`) | `worker/processes/{stage,...}` | staging、计算、校验和业务数据提交；不承担文件传输 |
@@ -181,11 +181,11 @@ batch-e2e-tests
 
 | 模块 | 主要内部结构 | 负责什么 | 不负责什么 / 硬边界 |
 |---|---|---|---|
-| `batch-common` | `config`、`events`、`outbox`、`security`、`rls`、`timezone`、`i18n` | 跨模块基础设施、公共协议、自动配置和安全基线 | 不放 Console DTO、业务编排、对象存储/AI/Excel 等重运行时依赖 |
+| `batch-common` | `config`、`events`、`outbox`、`security`、`rls`、`timezone`、`i18n` | 跨模块基础设施、公共协议、自动配置和安全基线 | 不放 Console DTO/专属游标/降级熔断（归 Console）、仅 Worker 使用的内容校验器（归 `batch-worker/core`）、业务编排及非全仓必需的重运行时依赖 |
 | `batch-test-support` | Testcontainers、数据库初始化、共享测试资源、测试 fixture、共享断言 | 为 Java 模块提供测试基础设施 | 仅 test scope，不进入生产运行时 |
 | `batch-trigger` | `quartz`、`calendar`、`outbox`、`controller` | 计算触发时间、业务日历、misfire/catch-up，并写入 trigger outbox | 为回执和调度连续性读取关联的 Job/Workflow 运行信息。对 `workflow_definition` 只写定时开关与更新时间（列级授权）；表达式、归属和版本归 Console。Orchestrator 维护其运行生命周期 |
 | `batch-orchestrator` | `controller`、`application`、`domain`、`infrastructure`、`mapper` | 唯一状态主机，负责 launch、claim、report、lease、retry、workflow 编排和任务派发 | 文件和业务处理由 Worker 执行。Worker 仅按[列白名单](runtime-module-communication.md#读图要点)更新 `job_task` 的执行元数据 |
-| `batch-worker-core` | `support`、`infrastructure`、`mapper`、`route`、pipeline runtime | Worker SPI、任务领取/续租/上报适配、阶段上下文和通用执行骨架 | 不拥有调度状态，不绕过 Orchestrator 写控制面终态 |
+| `batch-worker-core` | `support`、`infrastructure`、`mapper`、`route`、`verifier`、pipeline runtime | Worker SPI、任务领取/续租/上报适配、阶段上下文、内容校验器与通用执行骨架 | 不拥有调度状态，不绕过 Orchestrator 写控制面终态 |
 | `batch-worker-import` | `imports/{stage,domain,infrastructure}` | 文件接收、解析、校验、COPY/UPSERT/分区导入、checkpoint；预处理策略由固定阶段调用 | 不负责调度、跨作业 DAG 决策或外部通知编排 |
 | `batch-worker-export` | `exports/{stage,renderer,sink}` | 查询、渲染、分片导出、multipart 和对象存储落地；导出格式策略由固定阶段调用 | 不负责导出任务 launch、租户审批或调度状态推进 |
 | `batch-worker-process` | `processes/{stage,domain,infrastructure}` | staging、计算/聚合、校验、commit 和幂等重跑 | 不承担文件传输和控制面状态机 |

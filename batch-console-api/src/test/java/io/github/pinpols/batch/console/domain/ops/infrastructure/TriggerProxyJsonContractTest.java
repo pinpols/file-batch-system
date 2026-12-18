@@ -22,12 +22,12 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
-import io.github.pinpols.batch.common.resilience.DownstreamFallback;
 import io.github.pinpols.batch.console.application.contract.response.ops.ConsoleSchedulerCommandResponse;
 import io.github.pinpols.batch.console.application.contract.response.ops.ConsoleTriggerActionResponse;
 import io.github.pinpols.batch.console.application.contract.response.ops.ConsoleTriggerStatusResponse;
 import io.github.pinpols.batch.console.domain.rbac.support.ConsoleTenantGuard;
 import io.github.pinpols.batch.console.shared.client.TriggerInternalRestClient;
+import io.github.pinpols.batch.console.support.resilience.DownstreamFallback;
 
 @DisplayName("Trigger 代理真实 JSON 转换验证：固定列表、运维动作与租户失败关闭")
 class TriggerProxyJsonContractTest {

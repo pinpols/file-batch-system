@@ -2036,7 +2036,7 @@ Nginx上游Host/转发端口与OIDC、访问日志中的查询数据、SSE/上�
 | [BatchKafkaProducerSupport.java](../../batch-common/src/main/java/io/github/pinpols/batch/common/config/BatchKafkaProducerSupport.java#L36) | `stringProducerConfig` | `fd7f26eb0d1e` | 保留：传递任意 Kafka client 配置并供调用方覆盖 |
 | [RunModeSupport.java](../../batch-common/src/main/java/io/github/pinpols/batch/common/context/RunModeSupport.java#L17) | `copyWithDefault` | `358ea291406c` | 保留：复制不定业务参数并规范化模式 |
 | [BatchRuntimeStatusEndpoint.java](../../batch-common/src/main/java/io/github/pinpols/batch/common/diagnostics/BatchRuntimeStatusEndpoint.java#L51) | `status` | `3228b82711cf` | 保留：Actuator 现有 wire 及条件出现的诊断字段 |
-| [CursorCodec.java](../../batch-common/src/main/java/io/github/pinpols/batch/common/page/CursorCodec.java#L45) | `decode` | `e92c60c35010` | 保留：不同分页调用方的动态排序键 |
+| [CursorCodec.java](../../batch-console-api/src/main/java/io/github/pinpols/batch/console/shared/query/CursorCodec.java#L45) | `decode` | `e92c60c35010` | 保留：不同分页调用方的动态排序键 |
 | [JsonUtils.java](../../batch-common/src/main/java/io/github/pinpols/batch/common/utils/JsonUtils.java#L91) | `toMap` | `83fb7fc5ea33` | 保留：对任意对象提供通用 JSON 转换 |
 | [SecretMasking.java](../../batch-common/src/main/java/io/github/pinpols/batch/common/utils/SecretMasking.java#L65) | `maskSensitiveKeys` | `ebeb1927bf06` | 保留：递归处理不定字段，重载分别提供自定义敏感键 |
 | [SecretMasking.java](../../batch-common/src/main/java/io/github/pinpols/batch/common/utils/SecretMasking.java#L71) | `maskSensitiveKeys` | `ebeb1927bf06` | 保留：递归处理不定字段，重载分别提供自定义敏感键 |

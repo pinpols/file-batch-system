@@ -21,7 +21,6 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import io.github.pinpols.batch.common.dto.WorkerPipelineProgressDto.Milestone;
-import io.github.pinpols.batch.common.resilience.DownstreamFallback;
 import io.github.pinpols.batch.console.application.ops.ConsoleOrchestratorPort;
 import io.github.pinpols.batch.console.application.realtime.ConsoleRealtimeEventPort;
 import io.github.pinpols.batch.console.domain.file.view.FilePipelineInfoBatchView;
@@ -29,6 +28,7 @@ import io.github.pinpols.batch.console.shared.client.OrchestratorInternalRestCli
 import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
 import io.github.pinpols.batch.console.shared.view.ConsolePipelineProgressItemResponse;
 import io.github.pinpols.batch.console.support.cache.ConsoleQueryCacheService;
+import io.github.pinpols.batch.console.support.resilience.DownstreamFallback;
 
 @DisplayName("控制台编排器批量进度代理与批量文件投影单测")
 class ConsolePipelineProgressProxyBatchTest {

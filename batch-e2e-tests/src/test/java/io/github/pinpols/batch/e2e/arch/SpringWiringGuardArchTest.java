@@ -57,8 +57,7 @@ class SpringWiringGuardArchTest {
     @Test
     @DisplayName("所有 Spring Boot 应用类的组件扫描范围必须覆盖共享任务接口包与容错包,否则启动期找不到 bean")
     void shouldCoverSharedSpiAndResiliencePackages_whenScanningSpringBootApps() {
-        CodingConventionsArchRules.componentScanCoversRule(
-                        "io.github.pinpols.batch.common.spi.task", "io.github.pinpols.batch.common.resilience")
+        CodingConventionsArchRules.componentScanCoversRule("io.github.pinpols.batch.common.spi.task")
                 .check(ALL_CLASSES);
     }
 

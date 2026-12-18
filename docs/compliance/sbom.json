@@ -10808,812 +10808,6 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-spring-boot4",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "d2147ad8ae8e906dfb15cd6fc6deecf9"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "0a16e2320a02e8875a74220cc82133cc6c745e3a"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "72f7d1f0c4d1bb743c283412fe9b241e5b9baad62493bccf8d5895c32fb0b06e"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "948c85e9c1765f813b4962a1f8a159203fe2fb8c0c6eb89cf501b69cfa0ca11c0eb6b802b68831143a602266b269480d3e1569fd45532b1e29a493849e09f225"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "98c063b7a9cdb98159d3c02d4202faeebc792f0a3278a366701a31386c13614c2aebb4e38a98eb9bd3aeb3d9c1438661"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "e62b28ddef40503056b9f2f4e64eb37336f0aa1df71d4ddf995dda1f4e2c9864bfcb06a27a5ce507e4d09f357dbd2c2d"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "d0257443a81054a6ca6e448b14fccd178ed68fdf2bfacf2afc3310818d12dfea"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "d583250796f223ba4c01cc2f1a6674b05d32adf53fdf66278ffffbddb6c110437a455582e633409bf6a656c46ca38a3ee57d82ee440ee710d42b98552575a6b3"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-spring6@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-spring6",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "840f230888c55a79951820ab58bd785f"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "814c2111a8dd7c1cb582d297fc783ab997929964"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "802b1e3d8f63a531d3e125271ddf4eb15a4e5a6cdb9e4b03803e07fcb13213ff"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "2947053d854fca9187b444e8ac364a98417eeb08fc2e141c99ab8500d711a3753e232527df85b4042a761223ecf8e55387efe69442916aeaf17c9822d3306f34"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "2c8df4ea28def386749997218eed40574c8404492141fb8b25f73cf85cb678132965667eb6c8db2af1064e855e044125"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "8f43554d743c371d57465847cdbb95c76fbbd0b3a36a31e65bea4a431e81c6c9bd74832c6eae0e5ea469d5122c031a0f"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "a11510ec6fa2caaf426255da44a8b0dad4a4fb1d536361832a319c77695d5955"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "c5dd7b9e27cc7897fddab609ad12daa76a240f13df436c6ddd42b7a94c9b5dce736470b273030b9dda4444a806c65fd79bbefad0206a1c4d9d4c554b334635b0"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-spring6@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-annotations@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-annotations",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "96738d8503d5fe3b3fcac884fab33ba7"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "c4cce893cb14ef9115297f1d7795e3fcfa0ed3ec"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "3689c9c3916be17b1a5867143c3017331e379050267bb8b0301b4303ec1d1fb4"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "6dbada3d89fe92939670c6c9393c6c4a43e166b54b35b27b705317af552c2f2f5bc488a3be672a476832f9f3b0b37b50177a088878eb62d88c5d3bcddd84e10c"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "457d635fac8bc7b11e93de2f12b568401cda7675cb04ae4588e6317de8308336277c1e21f82ca0c9b11f76410748756f"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "1a65e7d536fb1bbcf0d2fb148a010f589df90125525ec133cf2d749ac7bb4bc1f6b5229de07312a390432530a63a6d38"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "0feecc3b7441087e80bd756d290aba5364d922408bb00d76813d62f2e88306e0"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "006740ba779ce6e7f4fc13152783be54a423de9865f5c6e9ef84e4841d7dc4e2e4b00003c7813a3010ae170fc2196eaf7e13f1de3767a731e45dd88b093a64ed"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-annotations@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-consumer@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-consumer",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "0d1988f8020168da025360d61b392be5"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "5f508acd8ee26fbb4d5311602aa0c13a3116bfd4"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "631f7cb6c30b0fa1a6e4d75c1204c1b2f8a7d4b26b287004b8fa485c5de392ee"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "bac2b5543d17a25369ed531a952960ac67054775df5f88c91ec21982ab4656ca94cade227095fa81134d2bf0605cbe499ef4e2b8443de40a173c789727cc0a09"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "50ec8a816a62cf0c17390512822f67990f5abd9dc91aad2e132b8b5021789e264e142603e2bf9713791efdec7fc0a38c"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "3e1093cd55769f6495f7d0cad0a911266804b0a04406c9e779b0a393325b6298383d68685cb120dee007b077673d11f5"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "a290f8b565ff746afbac73de42d5aa0c467d2274eb3596471b77aad2ecf4df65"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "5f9c5d019a1d8fa3962551092beba56401a84680699af2c25ae4d216f4445a29d96ab60f5b55b1f468c0a3c666bd67b0c7f60daad213d3fa2875b23f773ee1b6"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-consumer@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-circularbuffer@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-circularbuffer",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "67cda808aec5db2599b199be7c0cea58"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "20caef75179a95ca2e411318aadee89d8f34a5e6"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "b90ba559ea8a553172184513ba47f191776bd4bdcb67d13e58fd34e1131c3db7"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "c765dfc5b95931698495f7d262aef6cff49103f4fc6217a3da0c90cc92b307f0ed13a4c7e6bd8bcccfe6ebba8e3c151314a4364f104c2492bac130a0717a54de"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "38c6f7448a450efc23e391f1ccd024111b4053fae57990b5d65c2752f9e1920991f1e9e9519cb7313d29198d95eeb002"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "63f3f9cfd31134b2c551d9452b1b21ad396c431ae31f18e2013610a9e1291901d308b0a3832f0234a916f2362a8f96fb"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "63d0758a60c73368db00aa9dde6ef6a1be750cb34421dce74d36cbadc04ad506"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "acebab4cb1613072565f0b3a95da35319d4424f3044844b7a26da623f869302e5c776786ac4fe17dc6434c4c5f9390fdf4203b7c3d52f032cc0f5c7263d3bf46"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-circularbuffer@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-framework-common@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-framework-common",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "d8de7618acdffc1deb636e059a546d94"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "1dcca4d0d8ce498f2090bcd0d1881c498eb9f900"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "7f0e2f7f981276940172603357d7243e8461bbb8fe0dff3ebdb6ff1809d4bb79"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "75d2e866cf4c5d3bdca77bc97a377a3a8557c6bace69a3591b67cbdfb6481180e96d106f1cb770f092670a99e504995b076dc6eb51864a91b435043e0d79180c"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "d566d07b94362ed9e9682b6f9234aee96defd4f4c9c1413d73d96b4430d1c7f8a4d97bc10d2e527c11ffe363c2ec5043"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "3ade4fe166b9cfe62d7966c84fe25754330e96cd8a6345c607905d5dc4a33f417460666c879184fd1b7866ab40241cc0"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "f7f5f6217f2525138e95a37c8734ad1f9ddb91fbca61db3c19222324410ded82"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "8eda94ecd4a19a6da99bf25c4ef8f08cd0d512006eff8880a9086a094d99fdb07a64cf5e4fd354ddf094ccd055cc221fd2f6cb50f330b4ea90022eb48775daa4"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-framework-common@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-micrometer",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "b89d1f870641d912bbb350339b63bd94"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "4d81d22237b84c5c075f805a0c7d4640bbd7ca33"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "728613147bbbc0c329f69f5423b760778322e2f9af345cb0bd69b3fc89b17e88"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "ec0f842b57a23b8536f9672c0c3eeb6831c9e9951be5862141ee029c6ff51994e9c3a046343ae985286acb3ab35766a770507fbaf35735aafc269fb28cf4fad4"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "2187703d3e99f7f8b86f5d3280b3a247721752c38ef0dab42962729bf3ef6d88aff5eb34c6349e4b3f9e524d77ff1433"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "38f298fca66df6f9421b7cc92cfa13a537c49f57aa3651dd680684ca452fd764bc2e51e0d00b5774eb45b6126ebcf0da"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "2a57abc1c0ab88009c34b48f4135ce4e23974fc37deb33b99e4310cb8f0ff0a4"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "8b0f573a05168383121e9590c73c3263b43e9fc8f84b6813034baf07841d23661a965aa0abd348bc1c5b0166c9d3e50b896c8462b9d9381d60a7d1c08a10c9fe"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-bulkhead@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-bulkhead",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "dfd76f43ef9c2d7912a99c128af344bb"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "eb8ba5861207fcaec13468eab5a4dbe1d9e9e66f"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "d718b601cedd94946c7572caafac1d93f5c9695bad61e0e4b6518e3f5f7c6ccc"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "00b42a5110c37bcef4df56a807882f1d6919ceb9fc53e0daca2564258d7dafd299925f2f5ef9ac65c076c2757a934f48e88028f7bf839a956d44350ecfd4d28e"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "03455782043e549dcb307f728281cfc8ecb4a8d6dd96d944db0d8cdb9bf80bed43cef1370b65f32e71dc52505a0803f1"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "af46a0541107931e8f5f7995d0f40f35914c66b8944f56417aff9605d29f888f571a1afcca1ea81f384eb747cd350e40"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "b00fd36b17bfb3db6b0ee095f9980af4829df095fdf326f78b0a26163a4d3916"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "de367c0a1d1bfe4c38333f8668567416adee1eba420e80c4524842180da9e2dc09579d4b2063edbab2da1e468f1fd093e42adfe174b0afa372cd33f421f9146c"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-bulkhead@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-core",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "876d87ec308d8636105e17577dc32ec0"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "917315545f2ae0221ef3d6c27337b9ba6cba2702"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "a15d25c4709a4c12432cd0a4f620e37a00a82dbe112f5d1a7a68b31325ffc978"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "0b297e68f9e4542a724d507697c5476568dc8459156e70dc2e4b3fa812be7a6d070c603a58ba9eb1e2331df78479da71a44ada6a4d303f6f0ab224cb24bb2f07"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "73498053467091de64ba6cdb62948e268afba62386a03fabcee6aafcfde6ed152bcec726c1f7d78d5b9ee7a1c34008fe"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "d1adb2a7e58982ff23beafd2aebfd2b3769d37caa965a1542d8d1c6d3cc1499117d874fa2e95c8e4b1c98033ecc37656"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "db568c467b698f1e695e75982105fbce261f91ba528539cc3ff10c67e81562b5"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "635fd7c97582d1deaf7b3fc74ff38d796656fd110e881d3cf793aafd30d73e649a25e58f7575bf8ce54e85291061871c21bbf31c19db937902b31a5de27f0054"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-circuitbreaker@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-circuitbreaker",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "5e142f710747b6d4746413aca6757222"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "10b06bc2b679f5682f5528b0058ba1a166734db5"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "31ab1d15570357271b8c28d82b2f412c5f36a81ac253145aa32177c4f087efdc"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "b5d23f8ddabb8d22585e93db1d5ed0b11cb2807c1279b45c74988eaf621e87324cd9a74deaad8b17c6b5a7219f2a17b32550be478c0621cb9fea762f3f5d867c"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "826513581ccb029b95c9fb4b579035131a3166e6d99381b7084875fe2997545dfc41956f9449f3f4963d233b71f9d647"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "6f25185fccf89be43a7aef0349ce69a272ef09bc179d8394932bf473cd17650d143cdc6a24a3aaeb77bb806be018b630"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "6de361abc2ecbde73d99917ee11cc808c12f72f4a4c0da8682835675da985f4b"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "3baa1529e89d34844eab621f170ff4ea78771f15bdda9a5ff50ae1095b3d1c579b4ca45bc169c654f8934118325bd82ea6cdb3977d06d76218b2c128591b9a44"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-circuitbreaker@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-retry@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-retry",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "0cdac2f0d96184c09dfe3e4f1705e963"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "7072ed9351dc3a38a7c5a4a1ca21d3355e1f6453"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "13cd52c89b69b9dbd68188877f16bdbeb3ae524d351a2d947f31ae07684c420a"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "1e60cc69111eee4fe1d18d9c36e1baad62cc6ea06aa065cdce461fbd3cdc8c625f4ef818750def5b31469a80af2f8f52d4441aa946205b3203cafceed55655c0"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "a1373917623fd647255c0c29533604d69d4f8395b8b7c50c95830447871d52d983df4a16a58990f9f7d6c242fdbb2903"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "b405c2ddefb6b78aa8d936c5c581e62cfdefc719c892da1625d82a624a6ac5afc60aa78251ccccbf056e8b6b4a4ce766"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "320682e81e53f54397c029244f5b1ee1b0cd589f88e57b00643e300c924f4623"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "9bc37b4a7fc968fc2c2f6f17b1083208b95a82aa5f826974a110cd9b057040071f02b850b32099f7657b20e36198da8eec5dd46e203a574338428d2f84d0845e"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-retry@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-ratelimiter@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-ratelimiter",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "6a450ca57c1c0172ffc32c2355d4885d"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "4017079c1f73b0cc73fcc53a25306f3f8743e64c"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "09a3c33cced3e1135cefda8667914b32b7304429c509b07fca771bd92d0c1780"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "d50e1bcb0700963bfe2b4802301cdf2156a553f29caae07aa8192a44e0a2abac703fa190b1527a9aeae1412ae9215d701b494220ee3f3edfdeb9d3b3652f71ae"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "6ee2786d1c40380381393adb6beef91b978bc9ba66647b16316ab448e3c97e2eb486521ebfdb965c5db6aae7c72e0fb6"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "189831d7d92301ca5f1211909d8787cb4a2fa6d9f267e3af9b0d9900dfe718ec75130d26110c21b34c59674e1f2720e4"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "8ac8f08bc4c21b1dcff1e8561364e5c7149523cdd658cecc426eb9fcfc4114d0"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "c078763d56a7190c102719fac6c012bd4c4d6e4e1b61c8201a8ed9909b4c7736c9d681163a0c46d99251ac1d2186d158ffd6539666bccf8b5ac759825dc2f755"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-ratelimiter@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-timelimiter@2.4.0?type=jar",
-      "group" : "io.github.resilience4j",
-      "name" : "resilience4j-timelimiter",
-      "version" : "2.4.0",
-      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "2d421c59f3f87eaee243997f529cf5b4"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "28351433fa75cccb0e0c8154676a427b5b4a3340"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "946237017a5f52a878cfad8227c3eb6b957482be30d25a409cb8004e13237d38"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "74e100e06388785058cd506459a0190bef879953dfd2ae2e3f16dcc83e76c5ecff62880d8ac7b96fcdf4087e863f4f3423b44290010a15a5b64c60808d2544f1"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "586453333996b3d2b8150277eb41dbb7e2146b8e2a877e7cf8932cdddfe8a0e7c690335ba6e53e7051b0265a5016ecfa"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "b99c965e83e8f57bded1e66856b1278525947bea15c905dda5e13333ab9b82ebc5d0c27f14e6a8961ee32a0861995772"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "8709bedf51af90c9ee3c31b64fb893a199ef5defe54670507825b15551312737"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "865aa0e62b990fda80679824ae9ba32b631fe6cd72ea437201e0ce43bbae1b3a5c23fcdfe7454736822a7e6a38ba68456494f694775fc7b06a1077847357e988"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0",
-            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-timelimiter@2.4.0?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://resilience4j.readme.io"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/resilience4j/resilience4j.git"
-        }
-      ]
-    },
-    {
-      "type" : "library",
       "bom-ref" : "pkg:maven/jakarta.xml.bind/jakarta.xml.bind-api@4.0.5?type=jar",
       "publisher" : "Eclipse Foundation",
       "group" : "jakarta.xml.bind",
@@ -17234,215 +16428,6 @@
     },
     {
       "type" : "library",
-      "bom-ref" : "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
-      "group" : "software.amazon.awssdk",
-      "name" : "apache-client",
-      "version" : "2.55.11",
-      "description" : "The Amazon Web Services SDK for Java provides Java APIs for building software on AWS' cost-effective, scalable, and reliable infrastructure products. The AWS Java SDK allows developers to code against APIs for all of Amazon's infrastructure web services (Amazon S3, Amazon EC2, Amazon SQS, Amazon Relational Database Service, Amazon AutoScaling, etc).",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "48ed8846dee1e255aac07bdd75f78f5f"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "aefc7c689f44d87985d5e0764841cbe70c8e0a2c"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "027afc1098f35c5dd0f7acdfb1c4bc0b2eb99d53690d6b48dd415590e8b93e19"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "b9904a7037b10da359131b12a1fdf9f07a51b03c67b37cd259dea680fffb47c32d10af7ce27d3709b11ab40a55912277f267c711b937f9460337edf2ff5aa7d8"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "f320c0f81a55f886362174da59bbcc5657d5ccf4e8fc0a4d8b54c1146f6a1f47138f8a027582fa78bb503105669d9bae"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "b9177e0faf59f514f5c226b0e5767000652ec73135c821b52334e4175654de18cb5fa7fcfd9a47ae95f6fb3170b73052"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "1825295b027862b45ebfabf4d70356986826bd6223b7cf72c29a1e1516c8f333"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "5860cb6cf15b17480bd2eefc4cb73b2fd91e476d6ee92a963e770b0bf564c2d9dc19a21d5aa984860703158ea17a19bb051ac7672540e6e6625bad2ba86ec036"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "https://aws.amazon.com/sdkforjava/http-clients/apache-client"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/aws/aws-sdk-java-v2/http-clients/apache-client"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/org.apache.httpcomponents/httpclient@4.5.13?type=jar",
-      "publisher" : "The Apache Software Foundation",
-      "group" : "org.apache.httpcomponents",
-      "name" : "httpclient",
-      "version" : "4.5.13",
-      "description" : "Apache HttpComponents Client",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "40d6b9075fbd28fa10292a45a0db9457"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "e5f6cae5ca7ecaac1ec2827a9e2d65ae2869cada"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "6fe9026a566c6a5001608cf3fc32196641f6c1e5e1986d1037ccdbd5f31ef743"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "3567739186e551f84cad3e4b6b270c5b8b19aba297675a96bcdff3663ff7d20d188611d21f675fe5ff1bfd7d8ca31362070910d7b92ab1b699872a120aa6f089"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "093ac3e2dde58e34aa70309c7305eb3c9b5be2509a9293f1672494da55479a86bd112e83326746dc7a32855472952b99"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "cd6882e7868624164e460f2f3ea01466f863c0dcb902b031c656b57356f563be83b29530df41d88d634ed3d01fc9964d"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "710b1d8d7dae0b8e4270756694ca9c83d64965f42d3b4170c609b14d47c2762c"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "276fa6a6599dc89382d658115695cf4da6b0d39b34e9c349c17a5dbd64122eaee553bb9ed75c0378ec4a83be157c8aa39370662de3c9b8fd55ebc1dd608383e6"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/org.apache.httpcomponents/httpclient@4.5.13?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "http://hc.apache.org/httpcomponents-client"
-        },
-        {
-          "type" : "distribution-intake",
-          "url" : "https://repository.apache.org/service/local/staging/deploy/maven2"
-        },
-        {
-          "type" : "issue-tracker",
-          "url" : "http://issues.apache.org/jira/browse/HTTPCLIENT"
-        },
-        {
-          "type" : "mailing-list",
-          "url" : "http://mail-archives.apache.org/mod_mbox/hc-httpclient-users/"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/apache/httpcomponents-client/tree/4.5.13/httpclient"
-        }
-      ]
-    },
-    {
-      "type" : "library",
-      "bom-ref" : "pkg:maven/org.apache.httpcomponents/httpcore@4.4.16?type=jar",
-      "publisher" : "The Apache Software Foundation",
-      "group" : "org.apache.httpcomponents",
-      "name" : "httpcore",
-      "version" : "4.4.16",
-      "description" : "Apache HttpComponents Core (blocking I/O)",
-      "scope" : "required",
-      "hashes" : [
-        {
-          "alg" : "MD5",
-          "content" : "28d2cd9bf8789fd2ec774fb88436ebd1"
-        },
-        {
-          "alg" : "SHA-1",
-          "content" : "51cf043c87253c9f58b539c9f7e44c8894223850"
-        },
-        {
-          "alg" : "SHA-256",
-          "content" : "6c9b3dd142a09dc468e23ad39aad6f75a0f2b85125104469f026e52a474e464f"
-        },
-        {
-          "alg" : "SHA-512",
-          "content" : "168026436a6bcf5e96c0c59606638abbdc30de4b405ae55afde70fdf2895e267a3d48bba6bdadc5a89f38e31da3d9a9dc91e1cab7ea76f5e04322cf1ec63b838"
-        },
-        {
-          "alg" : "SHA-384",
-          "content" : "ba9ceaee1a37ca3201d6a1315ecb0327b495489efd0baa155c219c475df8d3eb69fe77ab0026563db406497626da6562"
-        },
-        {
-          "alg" : "SHA3-384",
-          "content" : "b9dc44dcc7cc86d5036f26d54c4003a2d72808ae7b07a0808bb53505c6d4281b5ad213eb1f3d0fef1113dec57cb0dfe1"
-        },
-        {
-          "alg" : "SHA3-256",
-          "content" : "fd8ab51846476c6c18822151c9ec07b39a9633010b5d20ea937fc6910407bc64"
-        },
-        {
-          "alg" : "SHA3-512",
-          "content" : "b42fa528242981a9d70e4f68ab75a24292df5112c44c21b6f18cb9201ce747885ba1d4dc69bc3d14d0da46a6c2638f937c11bc45749abeb55dc89ddada90cdda"
-        }
-      ],
-      "licenses" : [
-        {
-          "license" : {
-            "id" : "Apache-2.0"
-          }
-        }
-      ],
-      "purl" : "pkg:maven/org.apache.httpcomponents/httpcore@4.4.16?type=jar",
-      "externalReferences" : [
-        {
-          "type" : "website",
-          "url" : "http://hc.apache.org/httpcomponents-core-ga"
-        },
-        {
-          "type" : "distribution-intake",
-          "url" : "https://repository.apache.org/service/local/staging/deploy/maven2"
-        },
-        {
-          "type" : "issue-tracker",
-          "url" : "http://issues.apache.org/jira/browse/HTTPCORE"
-        },
-        {
-          "type" : "mailing-list",
-          "url" : "http://mail-archives.apache.org/mod_mbox/hc-httpclient-users/"
-        },
-        {
-          "type" : "vcs",
-          "url" : "https://github.com/apache/httpcomponents-core/tree/4.4.16/httpcore"
-        }
-      ]
-    },
-    {
-      "type" : "library",
       "bom-ref" : "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar",
       "publisher" : "The Netty Project",
       "group" : "io.netty",
@@ -20326,6 +19311,812 @@
     },
     {
       "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-spring-boot4",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "d2147ad8ae8e906dfb15cd6fc6deecf9"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "0a16e2320a02e8875a74220cc82133cc6c745e3a"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "72f7d1f0c4d1bb743c283412fe9b241e5b9baad62493bccf8d5895c32fb0b06e"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "948c85e9c1765f813b4962a1f8a159203fe2fb8c0c6eb89cf501b69cfa0ca11c0eb6b802b68831143a602266b269480d3e1569fd45532b1e29a493849e09f225"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "98c063b7a9cdb98159d3c02d4202faeebc792f0a3278a366701a31386c13614c2aebb4e38a98eb9bd3aeb3d9c1438661"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "e62b28ddef40503056b9f2f4e64eb37336f0aa1df71d4ddf995dda1f4e2c9864bfcb06a27a5ce507e4d09f357dbd2c2d"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "d0257443a81054a6ca6e448b14fccd178ed68fdf2bfacf2afc3310818d12dfea"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "d583250796f223ba4c01cc2f1a6674b05d32adf53fdf66278ffffbddb6c110437a455582e633409bf6a656c46ca38a3ee57d82ee440ee710d42b98552575a6b3"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-spring6@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-spring6",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "840f230888c55a79951820ab58bd785f"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "814c2111a8dd7c1cb582d297fc783ab997929964"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "802b1e3d8f63a531d3e125271ddf4eb15a4e5a6cdb9e4b03803e07fcb13213ff"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "2947053d854fca9187b444e8ac364a98417eeb08fc2e141c99ab8500d711a3753e232527df85b4042a761223ecf8e55387efe69442916aeaf17c9822d3306f34"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "2c8df4ea28def386749997218eed40574c8404492141fb8b25f73cf85cb678132965667eb6c8db2af1064e855e044125"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "8f43554d743c371d57465847cdbb95c76fbbd0b3a36a31e65bea4a431e81c6c9bd74832c6eae0e5ea469d5122c031a0f"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "a11510ec6fa2caaf426255da44a8b0dad4a4fb1d536361832a319c77695d5955"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "c5dd7b9e27cc7897fddab609ad12daa76a240f13df436c6ddd42b7a94c9b5dce736470b273030b9dda4444a806c65fd79bbefad0206a1c4d9d4c554b334635b0"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-spring6@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-annotations@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-annotations",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "96738d8503d5fe3b3fcac884fab33ba7"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "c4cce893cb14ef9115297f1d7795e3fcfa0ed3ec"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "3689c9c3916be17b1a5867143c3017331e379050267bb8b0301b4303ec1d1fb4"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "6dbada3d89fe92939670c6c9393c6c4a43e166b54b35b27b705317af552c2f2f5bc488a3be672a476832f9f3b0b37b50177a088878eb62d88c5d3bcddd84e10c"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "457d635fac8bc7b11e93de2f12b568401cda7675cb04ae4588e6317de8308336277c1e21f82ca0c9b11f76410748756f"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "1a65e7d536fb1bbcf0d2fb148a010f589df90125525ec133cf2d749ac7bb4bc1f6b5229de07312a390432530a63a6d38"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "0feecc3b7441087e80bd756d290aba5364d922408bb00d76813d62f2e88306e0"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "006740ba779ce6e7f4fc13152783be54a423de9865f5c6e9ef84e4841d7dc4e2e4b00003c7813a3010ae170fc2196eaf7e13f1de3767a731e45dd88b093a64ed"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-annotations@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-consumer@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-consumer",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "0d1988f8020168da025360d61b392be5"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "5f508acd8ee26fbb4d5311602aa0c13a3116bfd4"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "631f7cb6c30b0fa1a6e4d75c1204c1b2f8a7d4b26b287004b8fa485c5de392ee"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "bac2b5543d17a25369ed531a952960ac67054775df5f88c91ec21982ab4656ca94cade227095fa81134d2bf0605cbe499ef4e2b8443de40a173c789727cc0a09"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "50ec8a816a62cf0c17390512822f67990f5abd9dc91aad2e132b8b5021789e264e142603e2bf9713791efdec7fc0a38c"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "3e1093cd55769f6495f7d0cad0a911266804b0a04406c9e779b0a393325b6298383d68685cb120dee007b077673d11f5"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "a290f8b565ff746afbac73de42d5aa0c467d2274eb3596471b77aad2ecf4df65"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "5f9c5d019a1d8fa3962551092beba56401a84680699af2c25ae4d216f4445a29d96ab60f5b55b1f468c0a3c666bd67b0c7f60daad213d3fa2875b23f773ee1b6"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-consumer@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-circularbuffer@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-circularbuffer",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "67cda808aec5db2599b199be7c0cea58"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "20caef75179a95ca2e411318aadee89d8f34a5e6"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "b90ba559ea8a553172184513ba47f191776bd4bdcb67d13e58fd34e1131c3db7"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "c765dfc5b95931698495f7d262aef6cff49103f4fc6217a3da0c90cc92b307f0ed13a4c7e6bd8bcccfe6ebba8e3c151314a4364f104c2492bac130a0717a54de"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "38c6f7448a450efc23e391f1ccd024111b4053fae57990b5d65c2752f9e1920991f1e9e9519cb7313d29198d95eeb002"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "63f3f9cfd31134b2c551d9452b1b21ad396c431ae31f18e2013610a9e1291901d308b0a3832f0234a916f2362a8f96fb"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "63d0758a60c73368db00aa9dde6ef6a1be750cb34421dce74d36cbadc04ad506"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "acebab4cb1613072565f0b3a95da35319d4424f3044844b7a26da623f869302e5c776786ac4fe17dc6434c4c5f9390fdf4203b7c3d52f032cc0f5c7263d3bf46"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-circularbuffer@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-framework-common@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-framework-common",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "d8de7618acdffc1deb636e059a546d94"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "1dcca4d0d8ce498f2090bcd0d1881c498eb9f900"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "7f0e2f7f981276940172603357d7243e8461bbb8fe0dff3ebdb6ff1809d4bb79"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "75d2e866cf4c5d3bdca77bc97a377a3a8557c6bace69a3591b67cbdfb6481180e96d106f1cb770f092670a99e504995b076dc6eb51864a91b435043e0d79180c"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "d566d07b94362ed9e9682b6f9234aee96defd4f4c9c1413d73d96b4430d1c7f8a4d97bc10d2e527c11ffe363c2ec5043"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "3ade4fe166b9cfe62d7966c84fe25754330e96cd8a6345c607905d5dc4a33f417460666c879184fd1b7866ab40241cc0"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "f7f5f6217f2525138e95a37c8734ad1f9ddb91fbca61db3c19222324410ded82"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "8eda94ecd4a19a6da99bf25c4ef8f08cd0d512006eff8880a9086a094d99fdb07a64cf5e4fd354ddf094ccd055cc221fd2f6cb50f330b4ea90022eb48775daa4"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-framework-common@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-micrometer",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "b89d1f870641d912bbb350339b63bd94"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "4d81d22237b84c5c075f805a0c7d4640bbd7ca33"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "728613147bbbc0c329f69f5423b760778322e2f9af345cb0bd69b3fc89b17e88"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "ec0f842b57a23b8536f9672c0c3eeb6831c9e9951be5862141ee029c6ff51994e9c3a046343ae985286acb3ab35766a770507fbaf35735aafc269fb28cf4fad4"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "2187703d3e99f7f8b86f5d3280b3a247721752c38ef0dab42962729bf3ef6d88aff5eb34c6349e4b3f9e524d77ff1433"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "38f298fca66df6f9421b7cc92cfa13a537c49f57aa3651dd680684ca452fd764bc2e51e0d00b5774eb45b6126ebcf0da"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "2a57abc1c0ab88009c34b48f4135ce4e23974fc37deb33b99e4310cb8f0ff0a4"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "8b0f573a05168383121e9590c73c3263b43e9fc8f84b6813034baf07841d23661a965aa0abd348bc1c5b0166c9d3e50b896c8462b9d9381d60a7d1c08a10c9fe"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-bulkhead@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-bulkhead",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "dfd76f43ef9c2d7912a99c128af344bb"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "eb8ba5861207fcaec13468eab5a4dbe1d9e9e66f"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "d718b601cedd94946c7572caafac1d93f5c9695bad61e0e4b6518e3f5f7c6ccc"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "00b42a5110c37bcef4df56a807882f1d6919ceb9fc53e0daca2564258d7dafd299925f2f5ef9ac65c076c2757a934f48e88028f7bf839a956d44350ecfd4d28e"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "03455782043e549dcb307f728281cfc8ecb4a8d6dd96d944db0d8cdb9bf80bed43cef1370b65f32e71dc52505a0803f1"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "af46a0541107931e8f5f7995d0f40f35914c66b8944f56417aff9605d29f888f571a1afcca1ea81f384eb747cd350e40"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "b00fd36b17bfb3db6b0ee095f9980af4829df095fdf326f78b0a26163a4d3916"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "de367c0a1d1bfe4c38333f8668567416adee1eba420e80c4524842180da9e2dc09579d4b2063edbab2da1e468f1fd093e42adfe174b0afa372cd33f421f9146c"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-bulkhead@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-core",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "876d87ec308d8636105e17577dc32ec0"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "917315545f2ae0221ef3d6c27337b9ba6cba2702"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "a15d25c4709a4c12432cd0a4f620e37a00a82dbe112f5d1a7a68b31325ffc978"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "0b297e68f9e4542a724d507697c5476568dc8459156e70dc2e4b3fa812be7a6d070c603a58ba9eb1e2331df78479da71a44ada6a4d303f6f0ab224cb24bb2f07"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "73498053467091de64ba6cdb62948e268afba62386a03fabcee6aafcfde6ed152bcec726c1f7d78d5b9ee7a1c34008fe"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "d1adb2a7e58982ff23beafd2aebfd2b3769d37caa965a1542d8d1c6d3cc1499117d874fa2e95c8e4b1c98033ecc37656"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "db568c467b698f1e695e75982105fbce261f91ba528539cc3ff10c67e81562b5"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "635fd7c97582d1deaf7b3fc74ff38d796656fd110e881d3cf793aafd30d73e649a25e58f7575bf8ce54e85291061871c21bbf31c19db937902b31a5de27f0054"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-circuitbreaker@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-circuitbreaker",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "5e142f710747b6d4746413aca6757222"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "10b06bc2b679f5682f5528b0058ba1a166734db5"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "31ab1d15570357271b8c28d82b2f412c5f36a81ac253145aa32177c4f087efdc"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "b5d23f8ddabb8d22585e93db1d5ed0b11cb2807c1279b45c74988eaf621e87324cd9a74deaad8b17c6b5a7219f2a17b32550be478c0621cb9fea762f3f5d867c"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "826513581ccb029b95c9fb4b579035131a3166e6d99381b7084875fe2997545dfc41956f9449f3f4963d233b71f9d647"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "6f25185fccf89be43a7aef0349ce69a272ef09bc179d8394932bf473cd17650d143cdc6a24a3aaeb77bb806be018b630"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "6de361abc2ecbde73d99917ee11cc808c12f72f4a4c0da8682835675da985f4b"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "3baa1529e89d34844eab621f170ff4ea78771f15bdda9a5ff50ae1095b3d1c579b4ca45bc169c654f8934118325bd82ea6cdb3977d06d76218b2c128591b9a44"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-circuitbreaker@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-retry@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-retry",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "0cdac2f0d96184c09dfe3e4f1705e963"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "7072ed9351dc3a38a7c5a4a1ca21d3355e1f6453"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "13cd52c89b69b9dbd68188877f16bdbeb3ae524d351a2d947f31ae07684c420a"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "1e60cc69111eee4fe1d18d9c36e1baad62cc6ea06aa065cdce461fbd3cdc8c625f4ef818750def5b31469a80af2f8f52d4441aa946205b3203cafceed55655c0"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "a1373917623fd647255c0c29533604d69d4f8395b8b7c50c95830447871d52d983df4a16a58990f9f7d6c242fdbb2903"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "b405c2ddefb6b78aa8d936c5c581e62cfdefc719c892da1625d82a624a6ac5afc60aa78251ccccbf056e8b6b4a4ce766"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "320682e81e53f54397c029244f5b1ee1b0cd589f88e57b00643e300c924f4623"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "9bc37b4a7fc968fc2c2f6f17b1083208b95a82aa5f826974a110cd9b057040071f02b850b32099f7657b20e36198da8eec5dd46e203a574338428d2f84d0845e"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-retry@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-ratelimiter@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-ratelimiter",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "6a450ca57c1c0172ffc32c2355d4885d"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "4017079c1f73b0cc73fcc53a25306f3f8743e64c"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "09a3c33cced3e1135cefda8667914b32b7304429c509b07fca771bd92d0c1780"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "d50e1bcb0700963bfe2b4802301cdf2156a553f29caae07aa8192a44e0a2abac703fa190b1527a9aeae1412ae9215d701b494220ee3f3edfdeb9d3b3652f71ae"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "6ee2786d1c40380381393adb6beef91b978bc9ba66647b16316ab448e3c97e2eb486521ebfdb965c5db6aae7c72e0fb6"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "189831d7d92301ca5f1211909d8787cb4a2fa6d9f267e3af9b0d9900dfe718ec75130d26110c21b34c59674e1f2720e4"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "8ac8f08bc4c21b1dcff1e8561364e5c7149523cdd658cecc426eb9fcfc4114d0"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "c078763d56a7190c102719fac6c012bd4c4d6e4e1b61c8201a8ed9909b4c7736c9d681163a0c46d99251ac1d2186d158ffd6539666bccf8b5ac759825dc2f755"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-ratelimiter@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.resilience4j/resilience4j-timelimiter@2.4.0?type=jar",
+      "group" : "io.github.resilience4j",
+      "name" : "resilience4j-timelimiter",
+      "version" : "2.4.0",
+      "description" : "Resilience4j is a lightweight, easy-to-use fault tolerance library designed for Java8 and functional programming",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "2d421c59f3f87eaee243997f529cf5b4"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "28351433fa75cccb0e0c8154676a427b5b4a3340"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "946237017a5f52a878cfad8227c3eb6b957482be30d25a409cb8004e13237d38"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "74e100e06388785058cd506459a0190bef879953dfd2ae2e3f16dcc83e76c5ecff62880d8ac7b96fcdf4087e863f4f3423b44290010a15a5b64c60808d2544f1"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "586453333996b3d2b8150277eb41dbb7e2146b8e2a877e7cf8932cdddfe8a0e7c690335ba6e53e7051b0265a5016ecfa"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "b99c965e83e8f57bded1e66856b1278525947bea15c905dda5e13333ab9b82ebc5d0c27f14e6a8961ee32a0861995772"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "8709bedf51af90c9ee3c31b64fb893a199ef5defe54670507825b15551312737"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "865aa0e62b990fda80679824ae9ba32b631fe6cd72ea437201e0ce43bbae1b3a5c23fcdfe7454736822a7e6a38ba68456494f694775fc7b06a1077847357e988"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0",
+            "url" : "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.github.resilience4j/resilience4j-timelimiter@2.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://resilience4j.readme.io"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/resilience4j/resilience4j.git"
+        }
+      ]
+    },
+    {
+      "type" : "library",
       "bom-ref" : "pkg:maven/io.github.pinpols.batch/batch-worker@1.0.0?type=pom",
       "group" : "io.github.pinpols.batch",
       "name" : "batch-worker",
@@ -21957,6 +21748,80 @@
     },
     {
       "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.httpcomponents/httpcore@4.4.16?type=jar",
+      "publisher" : "The Apache Software Foundation",
+      "group" : "org.apache.httpcomponents",
+      "name" : "httpcore",
+      "version" : "4.4.16",
+      "description" : "Apache HttpComponents Core (blocking I/O)",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "28d2cd9bf8789fd2ec774fb88436ebd1"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "51cf043c87253c9f58b539c9f7e44c8894223850"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "6c9b3dd142a09dc468e23ad39aad6f75a0f2b85125104469f026e52a474e464f"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "168026436a6bcf5e96c0c59606638abbdc30de4b405ae55afde70fdf2895e267a3d48bba6bdadc5a89f38e31da3d9a9dc91e1cab7ea76f5e04322cf1ec63b838"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "ba9ceaee1a37ca3201d6a1315ecb0327b495489efd0baa155c219c475df8d3eb69fe77ab0026563db406497626da6562"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "b9dc44dcc7cc86d5036f26d54c4003a2d72808ae7b07a0808bb53505c6d4281b5ad213eb1f3d0fef1113dec57cb0dfe1"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "fd8ab51846476c6c18822151c9ec07b39a9633010b5d20ea937fc6910407bc64"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "b42fa528242981a9d70e4f68ab75a24292df5112c44c21b6f18cb9201ce747885ba1d4dc69bc3d14d0da46a6c2638f937c11bc45749abeb55dc89ddada90cdda"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.httpcomponents/httpcore@4.4.16?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://hc.apache.org/httpcomponents-core-ga"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://repository.apache.org/service/local/staging/deploy/maven2"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "http://issues.apache.org/jira/browse/HTTPCORE"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/hc-httpclient-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/apache/httpcomponents-core/tree/4.4.16/httpcore"
+        }
+      ]
+    },
+    {
+      "type" : "library",
       "bom-ref" : "pkg:maven/org.apache.httpcomponents/httpcore-nio@4.4.16?type=jar",
       "publisher" : "The Apache Software Foundation",
       "group" : "org.apache.httpcomponents",
@@ -22026,6 +21891,80 @@
         {
           "type" : "vcs",
           "url" : "https://github.com/apache/httpcomponents-core/tree/4.4.16/httpcore-nio"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.apache.httpcomponents/httpclient@4.5.13?type=jar",
+      "publisher" : "The Apache Software Foundation",
+      "group" : "org.apache.httpcomponents",
+      "name" : "httpclient",
+      "version" : "4.5.13",
+      "description" : "Apache HttpComponents Client",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "40d6b9075fbd28fa10292a45a0db9457"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "e5f6cae5ca7ecaac1ec2827a9e2d65ae2869cada"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "6fe9026a566c6a5001608cf3fc32196641f6c1e5e1986d1037ccdbd5f31ef743"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "3567739186e551f84cad3e4b6b270c5b8b19aba297675a96bcdff3663ff7d20d188611d21f675fe5ff1bfd7d8ca31362070910d7b92ab1b699872a120aa6f089"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "093ac3e2dde58e34aa70309c7305eb3c9b5be2509a9293f1672494da55479a86bd112e83326746dc7a32855472952b99"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "cd6882e7868624164e460f2f3ea01466f863c0dcb902b031c656b57356f563be83b29530df41d88d634ed3d01fc9964d"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "710b1d8d7dae0b8e4270756694ca9c83d64965f42d3b4170c609b14d47c2762c"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "276fa6a6599dc89382d658115695cf4da6b0d39b34e9c349c17a5dbd64122eaee553bb9ed75c0378ec4a83be157c8aa39370662de3c9b8fd55ebc1dd608383e6"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.apache.httpcomponents/httpclient@4.5.13?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://hc.apache.org/httpcomponents-client"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://repository.apache.org/service/local/staging/deploy/maven2"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "http://issues.apache.org/jira/browse/HTTPCLIENT"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "http://mail-archives.apache.org/mod_mbox/hc-httpclient-users/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/apache/httpcomponents-client/tree/4.5.13/httpclient"
         }
       ]
     },
@@ -26293,8 +26232,6 @@
         "pkg:maven/io.micrometer/micrometer-core@1.18.0?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-opentelemetry@4.2.0?type=jar",
         "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-logback-appender-1.0@2.34.0-alpha?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
         "pkg:maven/org.apache.kafka/kafka-clients@4.4.0?type=jar"
       ]
     },
@@ -27597,115 +27534,12 @@
       ]
     },
     {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.github.resilience4j/resilience4j-spring6@2.4.0?type=jar",
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
-        "pkg:maven/org.springframework/spring-core@7.1.0?type=jar",
-        "pkg:maven/org.springframework/spring-context@7.1.0?type=jar",
-        "pkg:maven/org.springframework.boot/spring-boot-autoconfigure@4.2.0?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-spring6@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.github.resilience4j/resilience4j-annotations@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-consumer@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-framework-common@2.4.0?type=jar",
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-annotations@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-consumer@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-circularbuffer@2.4.0?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-circularbuffer@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-framework-common@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.github.resilience4j/resilience4j-circuitbreaker@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-ratelimiter@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-retry@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-bulkhead@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-timelimiter@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-circuitbreaker@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-ratelimiter@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-retry@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-bulkhead@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-timelimiter@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
-      "dependsOn" : [
-        "pkg:maven/io.micrometer/micrometer-core@1.18.0?type=jar",
-        "pkg:maven/io.micrometer/micrometer-observation@1.18.0?type=jar",
-        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-bulkhead@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-circuitbreaker@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-retry@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-ratelimiter@2.4.0?type=jar",
-        "pkg:maven/io.github.resilience4j/resilience4j-timelimiter@2.4.0?type=jar"
-      ]
-    },
-    {
       "ref" : "pkg:maven/io.github.pinpols.batch/batch-test-support@1.0.0?type=jar",
       "dependsOn" : [
         "pkg:maven/io.github.pinpols.batch/batch-common@1.0.0?type=jar",
+        "pkg:maven/org.flywaydb/flyway-core@12.11.0?type=jar",
+        "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/apache5-client@2.55.11?type=jar",
         "pkg:maven/org.springframework/spring-test@7.1.0?type=jar",
         "pkg:maven/org.junit.jupiter/junit-jupiter-api@6.1.3?type=jar",
         "pkg:maven/org.assertj/assertj-core@3.27.7?type=jar",
@@ -27943,8 +27777,6 @@
         "pkg:maven/org.postgresql/postgresql@42.7.13?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-flyway@4.2.0?type=jar",
         "pkg:maven/org.flywaydb/flyway-database-postgresql@12.11.0?type=jar",
-        "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
         "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
       ]
     },
@@ -28239,30 +28071,6 @@
       ]
     },
     {
-      "ref" : "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
-      "dependsOn" : [
-        "pkg:maven/software.amazon.awssdk/http-client-spi@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/metrics-spi@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/utils@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/annotations@2.55.11?type=jar",
-        "pkg:maven/org.apache.httpcomponents/httpclient@4.5.13?type=jar",
-        "pkg:maven/org.apache.httpcomponents/httpcore@4.4.16?type=jar",
-        "pkg:maven/commons-codec/commons-codec@1.22.1?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/org.apache.httpcomponents/httpclient@4.5.13?type=jar",
-      "dependsOn" : [
-        "pkg:maven/org.apache.httpcomponents/httpcore@4.4.16?type=jar",
-        "pkg:maven/commons-logging/commons-logging@1.4.0?type=jar",
-        "pkg:maven/commons-codec/commons-codec@1.22.1?type=jar"
-      ]
-    },
-    {
-      "ref" : "pkg:maven/org.apache.httpcomponents/httpcore@4.4.16?type=jar",
-      "dependsOn" : [ ]
-    },
-    {
       "ref" : "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar",
       "dependsOn" : [
         "pkg:maven/io.netty/netty-resolver-dns-classes-macos@4.2.20.Final?type=jar"
@@ -28306,9 +28114,12 @@
         "pkg:maven/org.flywaydb/flyway-database-postgresql@12.11.0?type=jar",
         "pkg:maven/org.postgresql/postgresql@42.7.13?type=jar",
         "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/apache5-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/sts@2.55.11?type=jar",
         "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
         "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
       ]
     },
@@ -28327,6 +28138,112 @@
       "ref" : "pkg:maven/com.bucket4j/bucket4j_jdk17-redis-common@8.20.0?type=jar",
       "dependsOn" : [
         "pkg:maven/com.bucket4j/bucket4j_jdk17-core@8.20.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-spring-boot4@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.github.resilience4j/resilience4j-spring6@2.4.0?type=jar",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
+        "pkg:maven/org.springframework/spring-core@7.1.0?type=jar",
+        "pkg:maven/org.springframework/spring-context@7.1.0?type=jar",
+        "pkg:maven/org.springframework.boot/spring-boot-autoconfigure@4.2.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-spring6@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.github.resilience4j/resilience4j-annotations@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-consumer@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-framework-common@2.4.0?type=jar",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-annotations@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-consumer@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-circularbuffer@2.4.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-circularbuffer@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-framework-common@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.github.resilience4j/resilience4j-circuitbreaker@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-ratelimiter@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-retry@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-bulkhead@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-timelimiter@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-circuitbreaker@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-ratelimiter@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-retry@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-bulkhead@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-timelimiter@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.github.resilience4j/resilience4j-core@2.4.0?type=jar",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.github.resilience4j/resilience4j-micrometer@2.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.micrometer/micrometer-core@1.18.0?type=jar",
+        "pkg:maven/io.micrometer/micrometer-observation@1.18.0?type=jar",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-bulkhead@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-circuitbreaker@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-retry@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-ratelimiter@2.4.0?type=jar",
+        "pkg:maven/io.github.resilience4j/resilience4j-timelimiter@2.4.0?type=jar"
       ]
     },
     {
@@ -28352,7 +28269,6 @@
         "pkg:maven/org.springframework.kafka/spring-kafka@4.2.0?type=jar",
         "pkg:maven/io.micrometer/micrometer-core@1.18.0?type=jar",
         "pkg:maven/org.mybatis.spring.boot/mybatis-spring-boot-starter@4.1.0?type=jar",
-        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
         "pkg:maven/io.netty/netty-resolver-dns-native-macos@4.2.20.Final?classifier=osx-aarch_64&type=jar"
       ]
     },
@@ -28374,7 +28290,10 @@
         "pkg:maven/org.springframework.boot/spring-boot-starter-flyway@4.2.0?type=jar",
         "pkg:maven/org.flywaydb/flyway-database-postgresql@12.11.0?type=jar",
         "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/apache5-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/sts@2.55.11?type=jar",
+        "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
+        "pkg:maven/org.bouncycastle/bcpg-jdk18on@1.86?type=jar",
         "pkg:maven/org.apache.poi/poi-ooxml@5.5.1?type=jar",
         "pkg:maven/org.apache.commons/commons-compress@1.28.0?type=jar",
         "pkg:maven/com.univocity/univocity-parsers@2.9.1?type=jar",
@@ -28399,7 +28318,10 @@
         "pkg:maven/org.springframework.boot/spring-boot-starter-flyway@4.2.0?type=jar",
         "pkg:maven/org.flywaydb/flyway-database-postgresql@12.11.0?type=jar",
         "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/apache5-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/sts@2.55.11?type=jar",
+        "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
+        "pkg:maven/org.bouncycastle/bcpg-jdk18on@1.86?type=jar",
         "pkg:maven/org.apache.poi/poi-ooxml@5.5.1?type=jar",
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
         "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
@@ -28439,7 +28361,8 @@
         "pkg:maven/org.springframework.boot/spring-boot-starter-flyway@4.2.0?type=jar",
         "pkg:maven/org.flywaydb/flyway-database-postgresql@12.11.0?type=jar",
         "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/apache5-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/sts@2.55.11?type=jar",
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
         "pkg:maven/com.github.mwiede/jsch@0.2.26?type=jar",
         "pkg:maven/org.eclipse.angus/angus-mail@2.0.5?type=jar",
@@ -28921,6 +28844,8 @@
         "pkg:maven/org.asynchttpclient/async-http-client@3.0.14?type=jar",
         "pkg:maven/org.bitbucket.b_c/jose4j@0.9.7?type=jar",
         "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.86?type=jar",
+        "pkg:maven/org.bouncycastle/bcpg-jdk18on@1.86?type=jar",
+        "pkg:maven/com.github.jsqlparser/jsqlparser@5.4?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-actuator@4.2.0?type=jar",
         "pkg:maven/io.micrometer/micrometer-registry-prometheus@1.18.0?type=jar",
         "pkg:maven/org.springframework.boot/spring-boot-starter-jdbc@4.2.0?type=jar",
@@ -28933,7 +28858,8 @@
         "pkg:maven/org.springframework.ai/spring-ai-starter-model-openai@2.1.0?type=jar",
         "pkg:maven/org.springframework.ai/spring-ai-starter-model-anthropic@2.1.0?type=jar",
         "pkg:maven/software.amazon.awssdk/s3@2.55.11?type=jar",
-        "pkg:maven/software.amazon.awssdk/apache-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/apache5-client@2.55.11?type=jar",
+        "pkg:maven/software.amazon.awssdk/sts@2.55.11?type=jar",
         "pkg:maven/org.apache.poi/poi-ooxml@5.5.1?type=jar",
         "pkg:maven/com.twelvemonkeys.imageio/imageio-webp@3.15.3?type=jar",
         "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1?type=jar",
@@ -29052,9 +28978,21 @@
       ]
     },
     {
+      "ref" : "pkg:maven/org.apache.httpcomponents/httpcore@4.4.16?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
       "ref" : "pkg:maven/org.apache.httpcomponents/httpcore-nio@4.4.16?type=jar",
       "dependsOn" : [
         "pkg:maven/org.apache.httpcomponents/httpcore@4.4.16?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.apache.httpcomponents/httpclient@4.5.13?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.apache.httpcomponents/httpcore@4.4.16?type=jar",
+        "pkg:maven/commons-logging/commons-logging@1.4.0?type=jar",
+        "pkg:maven/commons-codec/commons-codec@1.22.1?type=jar"
       ]
     },
     {

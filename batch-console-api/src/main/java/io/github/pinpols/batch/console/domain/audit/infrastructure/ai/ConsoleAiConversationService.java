@@ -26,7 +26,6 @@ import lombok.RequiredArgsConstructor;
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.model.PageResponse;
-import io.github.pinpols.batch.common.page.CursorCodec;
 import io.github.pinpols.batch.common.service.BatchObjectCryptoService;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.common.utils.ConsoleTextSanitizer;
@@ -43,6 +42,7 @@ import io.github.pinpols.batch.console.domain.audit.param.ConsoleAiConversationA
 import io.github.pinpols.batch.console.domain.audit.query.ConsoleAiConversationPageByOwnerQuery;
 import io.github.pinpols.batch.console.domain.audit.query.ConsoleAiConversationTurnsQuery;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiSensitiveDataRedactor;
+import io.github.pinpols.batch.console.shared.query.CursorCodec;
 
 /** 按租户和所有者隔离持久化 AI 会话。 */
 @Service

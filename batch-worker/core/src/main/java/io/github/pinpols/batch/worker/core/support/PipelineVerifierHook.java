@@ -15,11 +15,11 @@ import io.github.pinpols.batch.common.enums.DictEnum;
 import io.github.pinpols.batch.common.enums.JobType;
 import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.utils.EmptyValues;
-import io.github.pinpols.batch.common.verifier.ContentVerifier;
-import io.github.pinpols.batch.common.verifier.ContentVerifierRegistry;
-import io.github.pinpols.batch.common.verifier.VerifyContext;
-import io.github.pinpols.batch.common.verifier.VerifyResult;
 import io.github.pinpols.batch.worker.core.infrastructure.PipelineRuntimeKeys;
+import io.github.pinpols.batch.worker.core.verifier.ContentVerifier;
+import io.github.pinpols.batch.worker.core.verifier.ContentVerifierRegistry;
+import io.github.pinpols.batch.worker.core.verifier.VerifyContext;
+import io.github.pinpols.batch.worker.core.verifier.VerifyResult;
 
 /**
  * ADR-030 §C：worker pipeline 成功路径运行 ContentVerifier 的统一钩子。

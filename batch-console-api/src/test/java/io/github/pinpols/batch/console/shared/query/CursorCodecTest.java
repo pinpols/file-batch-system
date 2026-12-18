@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.common.page;
+package io.github.pinpols.batch.console.shared.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

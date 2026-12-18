@@ -91,7 +91,6 @@ class RuntimeConfigImportDispatchE2eIT extends AbstractIntegrationTest {
     @Import(SecretPayloadProtector.class)
     @ComponentScan(
             basePackages = {
-                "io.github.pinpols.batch.common.resilience",
                 "io.github.pinpols.batch.console.application",
                 "io.github.pinpols.batch.console.config",
                 "io.github.pinpols.batch.console.domain",

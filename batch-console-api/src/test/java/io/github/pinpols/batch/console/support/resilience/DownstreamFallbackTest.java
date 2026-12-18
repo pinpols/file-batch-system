@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.common.resilience;
+package io.github.pinpols.batch.console.support.resilience;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
