@@ -4,10 +4,9 @@
 
 高可靠、多租户的分布式批处理调度与编排平台。将控制面与执行面彻底解耦：平台专注状态机、DAG 编排、可靠派发与全链路观测，业务执行由租户自托管 Worker（多语言 SDK）水平承载，同时提供开箱即用的标准文件流水线 Worker。
 
+[![PR Gate](https://github.com/pinpols/file-batch-system/actions/workflows/pr-gate.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/pr-gate.yml?query=branch%3Amain)
 [![Full CI](https://github.com/pinpols/file-batch-system/actions/workflows/full-ci-gate.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/full-ci-gate.yml?query=branch%3Amain)
-[![CodeQL](https://github.com/pinpols/file-batch-system/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/codeql.yml?query=branch%3Amain)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![JDK](https://img.shields.io/badge/JDK-21-blue.svg)](https://adoptium.net/)
+[![Daily Strict](https://github.com/pinpols/file-batch-system/actions/workflows/daily-sim-strict-validation.yml/badge.svg?branch=main)](https://github.com/pinpols/file-batch-system/actions/workflows/daily-sim-strict-validation.yml?query=branch%3Amain)
 
 [快速开始](#快速开始) · [架构与执行模型](#架构与执行模型) · [租户 SDK](#租户自托管-sdk) · [文档导航](#文档导航) · [前端控制台](https://github.com/pinpols/batch-console)
 
