@@ -6,8 +6,10 @@
 import http.server
 import json
 import os
+import shutil
 import stat
 import subprocess
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -15,6 +17,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE_RELEASE = ROOT / "scripts/deploy/compose-release.sh"
+RELEASE_MANIFEST = ROOT / "scripts/deploy/release_manifest.py"
+RELEASE_STATE = ROOT / "scripts/deploy/release_state.py"
+PYTHON_RUNTIME = ROOT / "scripts/lib/python-runtime.sh"
+COMPOSE_CD_WORKFLOW = ROOT / ".github/workflows/compose-cd.yml"
+COMPOSE_CD_PROD_WORKFLOW = ROOT / ".github/workflows/compose-cd-production.yml"
 SAMPLE_MANIFEST = ROOT / "deploy/release/release-manifest.example.json"
 
 
@@ -268,6 +275,79 @@ class ComposeReleaseStagedRolloutTest(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_release_bundle_unpack_contains_state_tool_and_consistent_digests(self) -> None:
+        staging_workflow = COMPOSE_CD_WORKFLOW.read_text(encoding="utf-8")
+        prod_workflow = COMPOSE_CD_PROD_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("scripts/deploy/release_state.py", staging_workflow)
+        self.assertIn("tar -xzf release/platform-release.tar.gz -C release/extracted", prod_workflow)
+        self.assertNotIn("[[ -f release/release-manifest.json && -f release/platform-release.tar.gz ]]", prod_workflow)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bundle_dir = tmp / "bundle"
+            (bundle_dir / "backend/scripts/deploy").mkdir(parents=True)
+            (bundle_dir / "backend/scripts/lib").mkdir(parents=True)
+            (bundle_dir / "backend/deploy/docker/compose").mkdir(parents=True)
+            (bundle_dir / "frontend").mkdir(parents=True)
+
+            shutil.copy2(SAMPLE_MANIFEST, bundle_dir / "release-manifest.json")
+            for script in (COMPOSE_RELEASE, RELEASE_MANIFEST, RELEASE_STATE):
+                shutil.copy2(script, bundle_dir / "backend/scripts/deploy" / script.name)
+            shutil.copy2(PYTHON_RUNTIME, bundle_dir / "backend/scripts/lib/python-runtime.sh")
+            for compose_name in ("app.yml", "app.deploy.yml", "app.external.deploy.yml"):
+                shutil.copy2(
+                    ROOT / "deploy/docker/compose" / compose_name,
+                    bundle_dir / "backend/deploy/docker/compose" / compose_name,
+                )
+            (bundle_dir / "frontend/docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+            (bundle_dir / "frontend/docker-compose.deploy.yml").write_text("services: {}\n", encoding="utf-8")
+
+            archive = tmp / "platform-release.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                tf.add(bundle_dir, arcname=".")
+
+            staging_unpack = tmp / "staging-unpack"
+            prod_unpack = tmp / "prod-unpack"
+            for dest in (staging_unpack, prod_unpack):
+                dest.mkdir()
+                with tarfile.open(archive, "r:gz") as tf:
+                    tf.extractall(dest, filter="data")
+
+            staging_manifest = json.loads((staging_unpack / "release-manifest.json").read_text(encoding="utf-8"))
+            prod_manifest = json.loads((prod_unpack / "release-manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(staging_manifest["images"], prod_manifest["images"])
+            self.assertTrue((prod_unpack / "backend/scripts/deploy/release_state.py").is_file())
+
+            validate_proc = subprocess.run(
+                ["python3", str(prod_unpack / "backend/scripts/deploy/release_manifest.py"), "validate", str(prod_unpack / "release-manifest.json")],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(validate_proc.returncode, 0, msg=validate_proc.stdout + validate_proc.stderr)
+
+            log_file = tmp / "docker.log"
+            env = self._base_env(tmp, log_file)
+            env["BATCH_RELEASE_FRONTEND_COMPOSE_FILE"] = str(prod_unpack / "frontend/docker-compose.yml")
+            env["BATCH_RELEASE_FRONTEND_DEPLOY_COMPOSE_FILE"] = str(prod_unpack / "frontend/docker-compose.deploy.yml")
+
+            deploy_proc = subprocess.run(
+                [
+                    "bash",
+                    str(prod_unpack / "backend/scripts/deploy/compose-release.sh"),
+                    "deploy",
+                    str(prod_unpack / "release-manifest.json"),
+                    "production",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(deploy_proc.returncode, 0, msg=deploy_proc.stdout + deploy_proc.stderr)
+            state = json.loads((tmp / "state/production/release-state.json").read_text(encoding="utf-8"))
+            self.assertEqual(state["releaseId"], staging_manifest["releaseId"])
 
 
 if __name__ == "__main__":
