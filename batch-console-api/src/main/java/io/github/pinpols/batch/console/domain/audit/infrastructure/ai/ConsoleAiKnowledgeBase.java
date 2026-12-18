@@ -60,6 +60,10 @@ public class ConsoleAiKnowledgeBase {
     private static final Pattern H2_SPLIT_PATTERN = Pattern.compile("(?m)(?=^##\\s+)");
     private static final Pattern SAFE_SOURCE_NAME_PATTERN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.md$");
 
+    /** 仅对平台级角色（ROLE_ADMIN / ROLE_AUDITOR）开放检索的平台运维与工程治理语料。 */
+    private static final Set<String> PLATFORM_ONLY_SOURCES =
+            Set.of("07-cluster-stuck.md", "10-engineering-governance.md");
+
     private final ObjectProvider<EmbeddingModel> embeddingModelProvider;
     private final ConsoleAiProperties properties;
     private final ResourcePatternResolver resourceResolver = new PathMatchingResourcePatternResolver();
@@ -83,10 +87,19 @@ public class ConsoleAiKnowledgeBase {
     /** 按检索路由决策执行知识检索；当决策要求跳过时直接返回空，确保零 EmbeddingModel 向量出站请求。 */
     public List<Snippet> retrieve(
             String query, String contextHint, ConsoleAiRetrievalPolicy.RetrievalDecision decision) {
+        return retrieve(query, contextHint, decision, true);
+    }
+
+    /** 按检索路由决策与角色权限执行知识检索；普通租户角色自动排除平台运维/治理类知识文档。 */
+    public List<Snippet> retrieve(
+            String query,
+            String contextHint,
+            ConsoleAiRetrievalPolicy.RetrievalDecision decision,
+            boolean allowPlatformKnowledge) {
         if (decision != null && !decision.shouldRetrieve()) {
             return List.of();
         }
-        return retrieve(query, contextHint);
+        return retrieve(query, contextHint, allowPlatformKnowledge);
     }
 
     /**
@@ -94,21 +107,29 @@ public class ConsoleAiKnowledgeBase {
      * 当 EmbeddingModel 可用时执行向量 + 词法 RRF 混合检索，兼顾语义理解与精确错误码/表名命中。
      */
     public List<Snippet> retrieve(String query, String contextHint) {
+        return retrieve(query, contextHint, true);
+    }
+
+    private List<Snippet> retrieve(String query, String contextHint, boolean allowPlatformKnowledge) {
         ConsoleAiProperties.Rag rag = properties.getRag();
         boolean knowledgeRetrievalIsUnavailable = !rag.isEnabled() || EmptyValues.isBlank(query);
         if (knowledgeRetrievalIsUnavailable) {
             return List.of();
         }
         int limit = Math.max(rag.getTopK(), 1);
-        List<Snippet> lexicalHits = retrieveByLexical(query, contextHint, rag, limit * 2);
+        List<Snippet> lexicalHits = retrieveByLexical(query, contextHint, rag, limit * 2, allowPlatformKnowledge);
         EmbeddingModel model = embeddingModelProvider.getIfAvailable();
         if (model != null) {
-            List<Snippet> vectorHits = retrieveByVector(query, model, rag, limit * 2);
+            List<Snippet> vectorHits = retrieveByVector(query, model, rag, limit * 2, allowPlatformKnowledge);
             if (vectorHits != null) {
                 return fuseHybrid(vectorHits, lexicalHits, limit);
             }
         }
         return lexicalHits.size() <= limit ? lexicalHits : lexicalHits.subList(0, limit);
+    }
+
+    static boolean isSourceAllowed(String source, boolean allowPlatformKnowledge) {
+        return allowPlatformKnowledge || !PLATFORM_ONLY_SOURCES.contains(source);
     }
 
     private List<Snippet> fuseHybrid(List<Snippet> vectorHits, List<Snippet> lexicalHits, int limit) {
@@ -144,7 +165,11 @@ public class ConsoleAiKnowledgeBase {
     }
 
     private List<Snippet> retrieveByVector(
-            String query, EmbeddingModel model, ConsoleAiProperties.Rag rag, int candidateLimit) {
+            String query,
+            EmbeddingModel model,
+            ConsoleAiProperties.Rag rag,
+            int candidateLimit,
+            boolean allowPlatformKnowledge) {
         List<Chunk> chunks = ensureIndex(model);
         if (chunks.isEmpty()) {
             return null;
@@ -157,11 +182,12 @@ public class ConsoleAiKnowledgeBase {
             return null;
         }
         return chunks.stream()
+                .filter(chunk -> isSourceAllowed(chunk.source(), allowPlatformKnowledge))
                 .map(chunk -> {
                     String source = chunk.source();
                     String text = chunk.text();
                     float[] chunkVector = chunk.vector();
-                    double similarity = cosine(queryVector, chunkVector);
+                    double similarity = VectorSimilarity.cosine(queryVector, chunkVector);
                     return new Snippet(source, text, similarity);
                 })
                 .filter(snippet -> snippet.score() >= rag.getMinScore())
@@ -171,7 +197,11 @@ public class ConsoleAiKnowledgeBase {
     }
 
     private List<Snippet> retrieveByLexical(
-            String query, String contextHint, ConsoleAiProperties.Rag rag, int candidateLimit) {
+            String query,
+            String contextHint,
+            ConsoleAiProperties.Rag rag,
+            int candidateLimit,
+            boolean allowPlatformKnowledge) {
         List<LexicalSection> sections = ensureLexicalIndex();
         if (EmptyValues.isEmpty(sections)) {
             return List.of();
@@ -188,6 +218,7 @@ public class ConsoleAiKnowledgeBase {
         Map<String, Double> hintTerms = EmptyValues.hasText(contextHint) ? extractWeightedTerms(contextHint) : Map.of();
         int limit = Math.max(candidateLimit, 1);
         return sections.stream()
+                .filter(section -> isSourceAllowed(section.source(), allowPlatformKnowledge))
                 .map(section -> {
                     double baseScore = scoreLexical(section, queryTerms, totalQueryWeight);
                     double boostedScore = baseScore >= LEXICAL_MIN_SCORE && EmptyValues.isNotEmpty(hintTerms)
@@ -480,24 +511,6 @@ public class ConsoleAiKnowledgeBase {
             SwallowedExceptionLogger.info(ConsoleAiKnowledgeBase.class, "catch:read-resource-failed", ex);
             return null;
         }
-    }
-
-    private static double cosine(float[] a, float[] b) {
-        if (a == null || b == null || a.length == 0 || a.length != b.length) {
-            return 0.0;
-        }
-        double dot = 0;
-        double normA = 0;
-        double normB = 0;
-        for (int i = 0; i < a.length; i++) {
-            dot += (double) a[i] * b[i];
-            normA += (double) a[i] * a[i];
-            normB += (double) b[i] * b[i];
-        }
-        if (normA == 0 || normB == 0) {
-            return 0.0;
-        }
-        return dot / (Math.sqrt(normA) * Math.sqrt(normB));
     }
 
     /**

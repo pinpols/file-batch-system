@@ -5,7 +5,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -47,7 +46,6 @@ import io.github.pinpols.batch.common.utils.Preconditions;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiObjectContextResolver;
 import io.github.pinpols.batch.console.application.audit.ConsoleAiTools;
 import io.github.pinpols.batch.console.application.contract.request.auth.AiChatRequest;
-import io.github.pinpols.batch.console.application.contract.request.auth.AiPageContextRequest;
 import io.github.pinpols.batch.console.application.observability.ConsoleQueryApplicationService;
 import io.github.pinpols.batch.console.application.ops.ConsoleClusterDiagnosticService;
 import io.github.pinpols.batch.console.config.ConsoleAiClients;
@@ -164,8 +162,26 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
                 return thread;
             });
 
+    private volatile ConsoleAiProviderCaller cachedProviderCaller;
+    private volatile ConsoleAiConversationAccessCoordinator cachedConversationCoordinator;
+
     private ConsoleAiProviderCaller providerCaller() {
-        return new ConsoleAiProviderCaller(aiProperties, modelCallExecutor);
+        ConsoleAiProviderCaller caller = cachedProviderCaller;
+        if (caller == null) {
+            caller = new ConsoleAiProviderCaller(aiProperties, modelCallExecutor);
+            cachedProviderCaller = caller;
+        }
+        return caller;
+    }
+
+    private ConsoleAiConversationAccessCoordinator conversationCoordinator() {
+        ConsoleAiConversationAccessCoordinator coordinator = cachedConversationCoordinator;
+        if (coordinator == null) {
+            coordinator = new ConsoleAiConversationAccessCoordinator(
+                    conversationService, attachmentService, auditService, objectContextResolverProvider);
+            cachedConversationCoordinator = coordinator;
+        }
+        return coordinator;
     }
 
     @PreDestroy
@@ -284,7 +300,13 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
     private AiPromptGateResult evaluatePrompt(
             AiChatRequest request, ConsoleRequestMetadata metadata, String tenantId, String prompt) {
         AiPromptGateResult result = promptGuard.check(prompt);
-        if (result.decision() != AiPromptDecision.REJECTED_SCOPE || !promptGuard.isContextualFollowUp(prompt)) {
+        if (result.decision() != AiPromptDecision.REJECTED_SCOPE) {
+            return result;
+        }
+        if (hasVerifiedObjectContext(tenantId, request)) {
+            return promptGuard.check(prompt, true);
+        }
+        if (!promptGuard.isContextualFollowUp(prompt)) {
             return result;
         }
         String conversationId = request.getSessionId();
@@ -296,6 +318,16 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             return AiPromptGateResult.approved(AiPromptCategory.PLATFORM, prompt);
         }
         return result;
+    }
+
+    private boolean hasVerifiedObjectContext(String tenantId, AiChatRequest request) {
+        ConsoleAiObjectContextResolver resolver = objectContextResolverProvider.getIfAvailable();
+        if (resolver == null) {
+            return false;
+        }
+        return resolver.resolve(tenantId, request.getPageContext(), request.getContext())
+                .filter(resolved -> EmptyValues.hasText(resolved.promptSnapshot()))
+                .isPresent();
     }
 
     private AiChatResponse rejectChat(
@@ -354,13 +386,16 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         String retrievalHint = retrievalDecision.shouldRetrieve()
                 ? ConsoleAiPromptAssembler.buildRetrievalHint(pageType, skills)
                 : null;
-        // 统一走带 RetrievalDecision 的 retrieve 重载，确保生产路径与单测路径完全一致，跳过时零向量出站。
+        // 统一走带 RetrievalDecision 与角色权限的 retrieve 重载：跳过时零向量出站，租户角色不检索平台治理语料。
+        boolean platformKnowledgeAllowed = adminAuthorized || authorizationService.isCurrentUserPlatformRole();
         List<ConsoleAiKnowledgeBase.Snippet> snippets =
-                knowledgeBase.retrieve(outboundPrompt, retrievalHint, retrievalDecision);
+                knowledgeBase.retrieve(outboundPrompt, retrievalHint, retrievalDecision, platformKnowledgeAllowed);
         // L3:按租户绑定只读诊断工具(模型按需拉取实时工作流/job 状态与日志);未启用或不可用则为 null。
         ConsoleAiTools tools = resolveTools(tenantId, adminAuthorized);
         boolean toolsEnabled = tools != null;
-        TurnAuthOrigin authOrigin = resolveTurnAuthOrigin(adminAuthorized, toolsEnabled, resolvedObject);
+        ConsoleAiConversationAccessCoordinator.TurnAuthOrigin authOrigin =
+                ConsoleAiConversationAccessCoordinator.resolveTurnAuthOrigin(
+                        adminAuthorized, toolsEnabled, resolvedObject);
         ConsoleAiConversationService.StartedTurn persistedTurn = null;
         if (aiProperties.getPersistence().isEnabled()) {
             persistedTurn = beginPersistedTurn(request, requestMetadata, tenantId, prompt, authOrigin);
@@ -368,7 +403,8 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
         }
         List<ConsoleAiTurnEntity> authorizedHistory = persistedTurn == null
                 ? List.of()
-                : filterAuthorizedHistoryTurns(tenantId, persistedTurn.history(), adminAuthorized);
+                : conversationCoordinator()
+                        .filterAuthorizedHistoryTurns(tenantId, persistedTurn.history(), adminAuthorized);
         String outboundContextJson = ConsoleAiPromptAssembler.redactOutboundContextIdentifiers(contextJson);
         ConsoleAiPromptAssembler.PromptAssemblyContext promptAssemblyContext =
                 ConsoleAiPromptAssembler.PromptAssemblyContext.builder()
@@ -560,7 +596,7 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             ConsoleRequestMetadata metadata,
             String tenantId,
             String prompt,
-            TurnAuthOrigin authOrigin) {
+            ConsoleAiConversationAccessCoordinator.TurnAuthOrigin authOrigin) {
         ConsoleAiTurnStartInput turnInput = ConsoleAiTurnStartInput.builder()
                 .tenantId(tenantId)
                 .ownerUserId(metadata.operatorId())
@@ -603,94 +639,29 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
     public List<ConsoleAiApplicationService.ConversationSummary> conversations(
             String tenantId, String ownerUserId, int limit) {
         assertRequestIdentity(tenantId, ownerUserId);
-        List<ConsoleAiConversationService.ConversationView> conversationViews =
-                conversationService.list(tenantId, ownerUserId, limit);
-        return conversationViews.stream()
-                .map(DefaultConsoleAiApplicationService::toConversationSummary)
-                .toList();
+        return conversationCoordinator().conversations(tenantId, ownerUserId, limit);
     }
 
     @Override
     public PageResponse<ConsoleAiApplicationService.ConversationSummary> conversationPage(
             String tenantId, String ownerUserId, String cursor, int limit) {
         assertRequestIdentity(tenantId, ownerUserId);
-        PageResponse<ConsoleAiConversationService.ConversationView> page =
-                conversationService.page(tenantId, ownerUserId, cursor, limit);
-        List<ConsoleAiApplicationService.ConversationSummary> conversationSummaries = page.items().stream()
-                .map(DefaultConsoleAiApplicationService::toConversationSummary)
-                .toList();
-        return PageResponse.cursor(conversationSummaries, page.pageSize(), page.nextCursor());
-    }
-
-    private static ConsoleAiApplicationService.ConversationSummary toConversationSummary(
-            ConsoleAiConversationService.ConversationView view) {
-        String safeTitle = ConsoleAiSensitiveDataRedactor.redact(view.title());
-        return new ConsoleAiApplicationService.ConversationSummary(
-                view.id(), safeTitle, view.contextVersion(), view.createdAt(), view.updatedAt(), view.expiresAt());
+        return conversationCoordinator().conversationPage(tenantId, ownerUserId, cursor, limit);
     }
 
     @Override
     public List<ConsoleAiApplicationService.TurnSummary> turns(
             String tenantId, String ownerUserId, String conversationId, Long beforeTurnNo, int limit) {
         assertRequestIdentity(tenantId, ownerUserId);
-        boolean adminAuthorized = isCurrentUserAdmin();
-        List<ConsoleAiConversationService.TurnView> turnViews =
-                conversationService.turns(tenantId, ownerUserId, conversationId, beforeTurnNo, limit);
-        for (ConsoleAiConversationService.TurnView view : turnViews) {
-            if (!isTurnAuthorizedForReader(
-                    tenantId, view.authScope(), view.resourceType(), view.resourceId(), adminAuthorized)) {
-                throw BizException.of(ResultCode.FORBIDDEN, ResultCode.FORBIDDEN.detailKey());
-            }
-        }
-        return turnViews.stream()
-                .map(view -> toTurnSummary(tenantId, conversationId, view))
-                .toList();
+        return conversationCoordinator()
+                .turns(tenantId, ownerUserId, conversationId, beforeTurnNo, limit, isCurrentUserAdmin());
     }
 
     @Override
     public ConsoleAiApplicationService.ClientTurnSummary turnByClientId(
             String tenantId, String ownerUserId, UUID clientTurnId) {
         assertRequestIdentity(tenantId, ownerUserId);
-        boolean adminAuthorized = isCurrentUserAdmin();
-        ConsoleAiConversationService.ClientTurnView view =
-                conversationService.byClientTurnId(tenantId, ownerUserId, clientTurnId);
-        ConsoleAiConversationService.TurnView turn = view.turn();
-        if (!isTurnAuthorizedForReader(
-                tenantId, turn.authScope(), turn.resourceType(), turn.resourceId(), adminAuthorized)) {
-            throw BizException.of(ResultCode.FORBIDDEN, ResultCode.FORBIDDEN.detailKey());
-        }
-        String summaryConversationId = view.conversationId();
-        String turnConversationId = view.conversationId();
-        ConsoleAiApplicationService.TurnSummary turnSummary = toTurnSummary(tenantId, turnConversationId, turn);
-        return new ConsoleAiApplicationService.ClientTurnSummary(summaryConversationId, turnSummary);
-    }
-
-    private ConsoleAiApplicationService.TurnSummary toTurnSummary(
-            String tenantId, String conversationId, ConsoleAiConversationService.TurnView view) {
-        List<ConsoleAiAttachmentUseCase.AttachmentView> turnAttachments =
-                attachmentService.byTurn(tenantId, conversationId, view.turnNo());
-        List<ConsoleAiApplicationService.AttachmentSummary> attachments = turnAttachments.stream()
-                .map(item -> new ConsoleAiApplicationService.AttachmentSummary(
-                        item.id(), item.mediaType(), item.byteSize(), item.width(), item.height()))
-                .toList();
-        String safePrompt = ConsoleAiSensitiveDataRedactor.redact(view.prompt());
-        String safeResponse = ConsoleAiSensitiveDataRedactor.redact(view.response());
-        return ConsoleAiApplicationService.TurnSummary.builder()
-                .turnNo(view.turnNo())
-                .clientTurnId(view.clientTurnId())
-                .contextVersion(view.contextVersion())
-                .prompt(safePrompt)
-                .response(safeResponse)
-                .status(view.status())
-                .promptDecision(view.promptDecision())
-                .modelName(view.modelName())
-                .promptTokens(view.promptTokens())
-                .completionTokens(view.completionTokens())
-                .estimatedCostUsd(view.estimatedCostUsd())
-                .createdAt(view.createdAt())
-                .completedAt(view.completedAt())
-                .attachments(attachments)
-                .build();
+        return conversationCoordinator().turnByClientId(tenantId, ownerUserId, clientTurnId, isCurrentUserAdmin());
     }
 
     @Override
@@ -703,248 +674,27 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
     public ConsoleAiApplicationService.ConversationShareSummary createShare(
             String tenantId, String ownerUserId, String conversationId, Integer expireDays) {
         assertRequestIdentity(tenantId, ownerUserId);
-        ConsoleAiConversationService.ShareView view =
-                conversationService.createShare(tenantId, ownerUserId, conversationId, expireDays);
-        recordShareAudit(ShareAuditEvent.builder()
-                .tenantId(tenantId)
-                .operatorId(ownerUserId)
-                .conversationId(conversationId)
-                .shareToken(view.shareToken())
-                .category("SHARE_CREATE")
-                .decision("APPROVED")
-                .build());
-        return toShareSummary(view);
+        return conversationCoordinator().createShare(tenantId, ownerUserId, conversationId, expireDays);
     }
 
     @Override
     public List<ConsoleAiApplicationService.ConversationShareSummary> listShares(
             String tenantId, String ownerUserId, String conversationId) {
         assertRequestIdentity(tenantId, ownerUserId);
-        return conversationService.listShares(tenantId, ownerUserId, conversationId).stream()
-                .map(DefaultConsoleAiApplicationService::toShareSummary)
-                .toList();
+        return conversationCoordinator().listShares(tenantId, ownerUserId, conversationId);
     }
 
     @Override
     public void revokeShare(String tenantId, String ownerUserId, String conversationId, String shareToken) {
         assertRequestIdentity(tenantId, ownerUserId);
-        conversationService.revokeShare(tenantId, ownerUserId, conversationId, shareToken);
-        recordShareAudit(ShareAuditEvent.builder()
-                .tenantId(tenantId)
-                .operatorId(ownerUserId)
-                .conversationId(conversationId)
-                .shareToken(shareToken)
-                .category("SHARE_REVOKE")
-                .decision("APPROVED")
-                .build());
+        conversationCoordinator().revokeShare(tenantId, ownerUserId, conversationId, shareToken);
     }
 
     @Override
     public ConsoleAiApplicationService.SharedConversationDetail sharedConversation(String tenantId, String shareToken) {
         ConsoleRequestMetadata metadata = assertTenantIdentity(tenantId);
-        ConsoleAiConversationService.SharedConversationView view;
-        try {
-            view = conversationService.getSharedConversation(tenantId, shareToken);
-        } catch (BizException ex) {
-            ShareAuditEvent rejectedEvent = ShareAuditEvent.builder()
-                    .tenantId(tenantId)
-                    .operatorId(metadata.operatorId())
-                    .shareToken(shareToken)
-                    .category("SHARE_READ")
-                    .decision("REJECTED_ACCESS")
-                    .refusalReason(ex.getMessageKey())
-                    .build();
-            recordShareAudit(rejectedEvent);
-            throw ex;
-        }
-        if (view == null || !Objects.equals(tenantId, view.tenantId())) {
-            throw BizException.of(ResultCode.FORBIDDEN, ResultCode.FORBIDDEN.detailKey());
-        }
-        boolean receiverIsAdmin = isCurrentUserAdmin();
-        if (!isSharedConversationAuthorized(tenantId, view.turns(), receiverIsAdmin)) {
-            recordShareAudit(ShareAuditEvent.builder()
-                    .tenantId(tenantId)
-                    .operatorId(metadata.operatorId())
-                    .shareToken(shareToken)
-                    .category("SHARE_READ")
-                    .decision("REJECTED_ACCESS")
-                    .refusalReason("share_receiver_privilege_insufficient")
-                    .build());
-            throw BizException.of(ResultCode.FORBIDDEN, ResultCode.FORBIDDEN.detailKey());
-        }
-        String safeTitle = ConsoleAiSensitiveDataRedactor.redact(view.title());
-        List<ConsoleAiApplicationService.SharedTurnSummary> turns = view.turns().stream()
-                .map(DefaultConsoleAiApplicationService::toSharedTurnSummary)
-                .toList();
-        return new ConsoleAiApplicationService.SharedConversationDetail(
-                view.shareToken(),
-                view.tenantId(),
-                safeTitle,
-                view.sharedBy(),
-                view.createdAt(),
-                view.expiresAt(),
-                turns);
-    }
-
-    private record TurnAuthOrigin(String authScope, String resourceType, String resourceId) {}
-
-    /**
-     * 生成持久化在轮次独立列上的最小授权来源信息：
-     * <ul>
-     *   <li>{@code ADMIN}：管理员权限下启用诊断工具或绑定业务对象产生，仅限实时具备 ROLE_ADMIN 的主体读取；
-     *   <li>{@code TENANT}：普通租户业务上下文产生，同租户已授权 AI 用户可读（带对象引用时二次复核对象可见性）；
-     *   <li>{@code PUBLIC}：纯公开帮助文档问答（无业务工具且无业务对象），同租户已授权 AI 用户可读。
-     * </ul>
-     */
-    private static TurnAuthOrigin resolveTurnAuthOrigin(
-            boolean adminAuthorized,
-            boolean toolsEnabled,
-            ConsoleAiObjectContextResolver.ResolvedObjectContext resolvedObject) {
-        String resourceType = null;
-        String resourceId = null;
-        if (resolvedObject != null && resolvedObject.diagnosis() != null) {
-            if (EmptyValues.hasText(resolvedObject.diagnosis().objectType())) {
-                resourceType = resolvedObject.diagnosis().objectType().trim().toUpperCase(Locale.ROOT);
-            }
-            if (EmptyValues.hasText(resolvedObject.diagnosis().objectId())) {
-                resourceId = resolvedObject.diagnosis().objectId().trim();
-            }
-        }
-        boolean hasBusinessContext = toolsEnabled || resolvedObject != null;
-        if (!hasBusinessContext) {
-            return new TurnAuthOrigin("PUBLIC", null, null);
-        }
-        return new TurnAuthOrigin(adminAuthorized ? "ADMIN" : "TENANT", resourceType, resourceId);
-    }
-
-    private List<ConsoleAiTurnEntity> filterAuthorizedHistoryTurns(
-            String tenantId, List<ConsoleAiTurnEntity> history, boolean adminAuthorized) {
-        if (EmptyValues.isEmpty(history)) {
-            return history;
-        }
-        return history.stream()
-                .filter(turn -> turn != null
-                        && isTurnAuthorizedForReader(
-                                tenantId,
-                                turn.getAuthScope(),
-                                turn.getResourceType(),
-                                turn.getResourceId(),
-                                adminAuthorized))
-                .toList();
-    }
-
-    private boolean isSharedConversationAuthorized(
-            String tenantId, List<ConsoleAiConversationService.TurnView> turns, boolean receiverIsAdmin) {
-        if (EmptyValues.isEmpty(turns)) {
-            return receiverIsAdmin;
-        }
-        for (ConsoleAiConversationService.TurnView turn : turns) {
-            if (turn == null) {
-                continue;
-            }
-            if (!isTurnAuthorizedForReader(
-                    tenantId, turn.authScope(), turn.resourceType(), turn.resourceId(), receiverIsAdmin)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * 统一重验读取者对历史/分享/续问轮次的实时权限：
-     * <ul>
-     *   <li>{@code PUBLIC}：同租户已授权 AI 用户可读；
-     *   <li>{@code TENANT}：同租户已授权 AI 用户可读，若记录了业务对象引用且解析器可用，二次复核该对象在当前租户仍可见；
-     *   <li>{@code ADMIN} 与历史未标记轮次（{@code authScope == null}）：无法证明对普通/已降权用户安全，统一 fail-closed 仅放行实时 {@code ROLE_ADMIN}。
-     * </ul>
-     */
-    private boolean isTurnAuthorizedForReader(
-            String tenantId, String authScope, String resourceType, String resourceId, boolean readerIsAdmin) {
-        if (readerIsAdmin) {
-            return true;
-        }
-        if ("PUBLIC".equals(authScope)) {
-            return true;
-        }
-        if ("TENANT".equals(authScope)) {
-            boolean hasType = EmptyValues.hasText(resourceType);
-            boolean hasId = EmptyValues.hasText(resourceId);
-            if (hasType || hasId) {
-                if (!hasType || !hasId) {
-                    return false;
-                }
-                ConsoleAiObjectContextResolver resolver = objectContextResolverProvider.getIfAvailable();
-                if (resolver == null) {
-                    // 绑定了业务对象但对象授权解析器不可用时 fail-closed，拒绝展示。
-                    return false;
-                }
-                AiPageContextRequest checkContext = new AiPageContextRequest();
-                checkContext.setObjectType(resourceType);
-                checkContext.setObjectId(resourceId);
-                return resolver.resolve(tenantId, checkContext, null).isPresent();
-            }
-            return true;
-        }
-        // ADMIN 或未标记授权来源的历史旧轮次（null）对非管理员/已降权用户一律 fail-closed 拒绝。
-        return false;
-    }
-
-    private static ConsoleAiApplicationService.SharedTurnSummary toSharedTurnSummary(
-            ConsoleAiConversationService.TurnView turn) {
-        String safePrompt = ConsoleAiSensitiveDataRedactor.redact(turn.prompt());
-        String safeResponse = ConsoleAiSensitiveDataRedactor.redact(turn.response());
-        return new ConsoleAiApplicationService.SharedTurnSummary(
-                turn.turnNo(),
-                safePrompt,
-                safeResponse,
-                turn.status(),
-                turn.promptDecision(),
-                turn.modelName(),
-                turn.createdAt(),
-                turn.completedAt());
-    }
-
-    private void recordShareAudit(ShareAuditEvent event) {
-        String tokenDigest = EmptyValues.hasText(event.shareToken()) ? hash(event.shareToken()) : null;
-        AiAuditCommand command = AiAuditCommand.builder()
-                .tenantId(event.tenantId())
-                .requestId(UUID.randomUUID().toString())
-                .sessionId(event.conversationId())
-                .operatorId(event.operatorId())
-                .promptCategory(event.category())
-                .promptDecision(event.decision())
-                .promptHash(tokenDigest)
-                .refusalReason(
-                        EmptyValues.hasText(event.refusalReason())
-                                ? ConsoleTextSanitizer.safeInput(event.refusalReason(), REFUSAL_REASON_MAX_LENGTH)
-                                : null)
-                .costStatus("UNPRICED")
-                .createdAt(BatchDateTimeSupport.utcNow())
-                .build();
-        auditService.record(command);
-    }
-
-    @Builder
-    private record ShareAuditEvent(
-            String tenantId,
-            String operatorId,
-            String conversationId,
-            String shareToken,
-            String category,
-            String decision,
-            String refusalReason) {}
-
-    private static ConsoleAiApplicationService.ConversationShareSummary toShareSummary(
-            ConsoleAiConversationService.ShareView view) {
-        String safeTitle = ConsoleAiSensitiveDataRedactor.redact(view.title());
-        return new ConsoleAiApplicationService.ConversationShareSummary(
-                view.shareToken(),
-                view.conversationId(),
-                safeTitle,
-                view.sharedBy(),
-                view.maxTurnNo(),
-                view.createdAt(),
-                view.expiresAt());
+        return conversationCoordinator()
+                .sharedConversation(tenantId, metadata.operatorId(), shareToken, isCurrentUserAdmin());
     }
 
     @Override

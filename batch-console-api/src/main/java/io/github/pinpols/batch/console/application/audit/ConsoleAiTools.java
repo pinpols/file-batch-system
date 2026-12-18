@@ -1,18 +1,14 @@
 package io.github.pinpols.batch.console.application.audit;
 
-import java.lang.reflect.Method;
-import java.lang.reflect.Parameter;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.springframework.ai.tool.annotation.Tool;
@@ -75,14 +71,15 @@ public class ConsoleAiTools {
     private static final String TARGET_TRACE = "TRACE";
     private static final String DEFAULT_CALENDAR_CODE = "DEFAULT";
     private static final int BATCH_DAY_SNAPSHOT_LIMIT = 5;
-    private static final int DEFAULT_MAX_OUTPUT_CHARS = 2400;
+    static final int DEFAULT_MAX_OUTPUT_CHARS = 2400;
     private static final String ADMIN_DIAGNOSTIC_DENIED_MESSAGE = "无权访问集群或实例深度诊断工具：仅管理员（ROLE_ADMIN）可调用该能力。";
 
     /**
      * 按类内所有 {@link Tool} 与 {@link ToolParam} 声明自动生成的 JSON Schema 近似文本，
      * 供预算遥测统一估算注册工具定义带来的基础 prompt Token 开销，随工具增减自动同步。
      */
-    private static final String DECLARED_TOOL_SCHEMA_DESCRIPTOR = buildDeclaredToolSchemaDescriptor();
+    private static final String DECLARED_TOOL_SCHEMA_DESCRIPTOR =
+            ConsoleAiToolSchemaBuilder.build(ConsoleAiTools.class);
 
     private final String tenantId;
     private final ConsoleQueryApplicationService queryService;
@@ -96,12 +93,28 @@ public class ConsoleAiTools {
     private final AtomicReference<Consumer<ConsoleAiApplicationService.StreamStatus>> statusListener =
             new AtomicReference<>();
 
+    public ConsoleAiTools(AiToolExecutionConfig config) {
+        this.tenantId = config.getTenantId();
+        this.queryService = config.getQueryService();
+        this.diagnosticService = config.getDiagnosticService();
+        this.workflowExecutionQueryService = config.getWorkflowExecutionQueryService();
+        this.maxRows = Math.max(config.getMaxRows(), 1);
+        this.adminAuthorized = config.isAdminAuthorized();
+        this.maxOutputChars = new AtomicInteger(Math.max(config.getMaxOutputChars(), 1));
+    }
+
     public ConsoleAiTools(
             String tenantId,
             ConsoleQueryApplicationService queryService,
             ConsoleClusterDiagnosticService diagnosticService,
             int maxRows) {
-        this(tenantId, queryService, diagnosticService, null, maxRows, true, DEFAULT_MAX_OUTPUT_CHARS);
+        this(AiToolExecutionConfig.builder()
+                .tenantId(tenantId)
+                .queryService(queryService)
+                .diagnosticService(diagnosticService)
+                .maxRows(maxRows)
+                .adminAuthorized(true)
+                .build());
     }
 
     public ConsoleAiTools(
@@ -110,7 +123,13 @@ public class ConsoleAiTools {
             ConsoleClusterDiagnosticService diagnosticService,
             int maxRows,
             boolean adminAuthorized) {
-        this(tenantId, queryService, diagnosticService, null, maxRows, adminAuthorized, DEFAULT_MAX_OUTPUT_CHARS);
+        this(AiToolExecutionConfig.builder()
+                .tenantId(tenantId)
+                .queryService(queryService)
+                .diagnosticService(diagnosticService)
+                .maxRows(maxRows)
+                .adminAuthorized(adminAuthorized)
+                .build());
     }
 
     public ConsoleAiTools(
@@ -119,14 +138,14 @@ public class ConsoleAiTools {
             ConsoleClusterDiagnosticService diagnosticService,
             WorkflowExecutionQueryService workflowExecutionQueryService,
             int maxRows) {
-        this(
-                tenantId,
-                queryService,
-                diagnosticService,
-                workflowExecutionQueryService,
-                maxRows,
-                true,
-                DEFAULT_MAX_OUTPUT_CHARS);
+        this(AiToolExecutionConfig.builder()
+                .tenantId(tenantId)
+                .queryService(queryService)
+                .diagnosticService(diagnosticService)
+                .workflowExecutionQueryService(workflowExecutionQueryService)
+                .maxRows(maxRows)
+                .adminAuthorized(true)
+                .build());
     }
 
     public ConsoleAiTools(
@@ -136,14 +155,14 @@ public class ConsoleAiTools {
             WorkflowExecutionQueryService workflowExecutionQueryService,
             int maxRows,
             boolean adminAuthorized) {
-        this(
-                tenantId,
-                queryService,
-                diagnosticService,
-                workflowExecutionQueryService,
-                maxRows,
-                adminAuthorized,
-                DEFAULT_MAX_OUTPUT_CHARS);
+        this(AiToolExecutionConfig.builder()
+                .tenantId(tenantId)
+                .queryService(queryService)
+                .diagnosticService(diagnosticService)
+                .workflowExecutionQueryService(workflowExecutionQueryService)
+                .maxRows(maxRows)
+                .adminAuthorized(adminAuthorized)
+                .build());
     }
 
     public ConsoleAiTools(
@@ -154,13 +173,15 @@ public class ConsoleAiTools {
             int maxRows,
             boolean adminAuthorized,
             int maxOutputChars) {
-        this.tenantId = tenantId;
-        this.queryService = queryService;
-        this.diagnosticService = diagnosticService;
-        this.workflowExecutionQueryService = workflowExecutionQueryService;
-        this.maxRows = Math.max(maxRows, 1);
-        this.adminAuthorized = adminAuthorized;
-        this.maxOutputChars = new AtomicInteger(Math.max(maxOutputChars, 1));
+        this(AiToolExecutionConfig.builder()
+                .tenantId(tenantId)
+                .queryService(queryService)
+                .diagnosticService(diagnosticService)
+                .workflowExecutionQueryService(workflowExecutionQueryService)
+                .maxRows(maxRows)
+                .adminAuthorized(adminAuthorized)
+                .maxOutputChars(maxOutputChars)
+                .build());
     }
 
     /** 配置单次工具调用返回文本的最大字符预算。 */
@@ -198,40 +219,24 @@ public class ConsoleAiTools {
         return bounded;
     }
 
-    private static String buildDeclaredToolSchemaDescriptor() {
-        List<Method> toolMethods = new ArrayList<>();
-        for (Method method : ConsoleAiTools.class.getDeclaredMethods()) {
-            if (method.isAnnotationPresent(Tool.class)) {
-                toolMethods.add(method);
+    /** 统一只读工具执行模板：上报流式阶段 → 执行业务查询 → 字符预算截断并记录遥测。 */
+    private String executeTool(String step, String targetType, String targetId, Supplier<String> action) {
+        emitToolStatus(step, targetType, targetId);
+        return boundOutput(action.get());
+    }
+
+    /** 管理员深度诊断工具执行模板：统一校验 ROLE_ADMIN 与诊断服务装配状态。 */
+    private String executeAdminDiagnosticTool(
+            String step, String targetType, String targetId, String unavailableMessage, Supplier<String> action) {
+        return executeTool(step, targetType, targetId, () -> {
+            if (!adminAuthorized) {
+                return ADMIN_DIAGNOSTIC_DENIED_MESSAGE;
             }
-        }
-        toolMethods.sort(Comparator.comparing(Method::getName));
-        StringBuilder schema = new StringBuilder();
-        for (Method method : toolMethods) {
-            Tool tool = method.getAnnotation(Tool.class);
-            schema.append("{\"type\":\"function\",\"function\":{\"name\":\"")
-                    .append(method.getName())
-                    .append("\",\"description\":\"")
-                    .append(tool.description())
-                    .append("\",\"parameters\":{\"type\":\"object\",\"properties\":{");
-            Parameter[] params = method.getParameters();
-            for (int i = 0; i < params.length; i++) {
-                Parameter param = params[i];
-                ToolParam toolParam = param.getAnnotation(ToolParam.class);
-                if (i > 0) {
-                    schema.append(',');
-                }
-                schema.append('"')
-                        .append(param.getName())
-                        .append("\":{\"type\":\"")
-                        .append(param.getType().getSimpleName().toLowerCase(Locale.ROOT))
-                        .append("\",\"description\":\"")
-                        .append(toolParam == null ? "" : toolParam.description())
-                        .append("\"}");
+            if (diagnosticService == null) {
+                return unavailableMessage;
             }
-            schema.append("}}}}\n");
-        }
-        return schema.toString();
+            return action.get();
+        });
     }
 
     /** 绑定流式阶段监听器，工具被模型触发时实时上报查询阶段供前端可视化展示。 */
@@ -359,103 +364,92 @@ public class ConsoleAiTools {
                     + "Outbox 投递健康、终态实例遗留活跃子项。用于解读『任务卡住 / stuck / 不推进 / 定时任务不跑 / "
                     + "worker 失联 / 事件积压』等集群面问题,判断卡点在哪一层并给处置建议。无需任何参数。")
     public String getClusterDiagnostics() {
-        emitToolStatus("getClusterDiagnostics", null, null);
-        if (!adminAuthorized) {
-            return boundOutput(ADMIN_DIAGNOSTIC_DENIED_MESSAGE);
-        }
-        if (diagnosticService == null) {
-            return boundOutput("集群诊断服务当前不可用(诊断能力未装配)。");
-        }
-        ConsoleClusterDiagnosticResponse diagnostics = diagnosticService.diagnose(tenantId);
-        if (diagnostics == null) {
-            return boundOutput("集群诊断当前无数据(可能诊断服务未就绪或该租户无相关记录)。");
-        }
-        ConsoleShedLockStatusResponse shedLock = diagnostics.shedLock();
-        ConsoleWorkerConsistencyResponse workers = diagnostics.workers();
-        ConsoleOutboxHealthResponse outbox = diagnostics.outbox();
-        ConsoleTerminalChildrenHealthResponse terminal = diagnostics.terminalChildren();
-        String rendered = "[集群诊断] 当前租户只读快照(固定阈值,超阈即判不健康)\n"
-                + "ShedLock 定时任务租约: totalLocks="
-                + value(shedLock.totalLocks())
-                + " activeLocks="
-                + value(shedLock.activeLocks())
-                + "\nWorker 一致性: healthy="
-                + value(workers.healthy())
-                + " onlineWorkers="
-                + value(workers.onlineWorkers())
-                + " drainingWorkers="
-                + value(workers.drainingWorkers())
-                + " offlineWorkers="
-                + value(workers.offlineWorkers())
-                + " staleOnlineWorkers="
-                + value(workers.staleOnlineWorkers())
-                + " drainingPastDeadlineWorkers="
-                + value(workers.drainingPastDeadlineWorkers())
-                + " decommissionedWorkersWithActiveTasks="
-                + value(workers.decommissionedWorkersWithActiveTasks())
-                + " invalidCapabilityTags="
-                + value(workers.invalidCapabilityTags())
-                + " runningInstances="
-                + value(workers.runningInstances())
-                + "\nOutbox 投递: healthy="
-                + value(outbox.healthy())
-                + " pendingEvents="
-                + value(outbox.pendingEvents())
-                + " activeEvents="
-                + value(outbox.activeEvents())
-                + " stalePublishingEvents="
-                + value(outbox.stalePublishingEvents())
-                + "\n终态子项 (terminalChildren): healthy="
-                + value(terminal.healthy())
-                + " terminalInstancesWithActiveChildren="
-                + value(terminal.terminalInstancesWithActiveChildren());
-        return boundOutput(rendered);
+        return executeAdminDiagnosticTool("getClusterDiagnostics", null, null, "集群诊断服务当前不可用(诊断能力未装配)。", () -> {
+            ConsoleClusterDiagnosticResponse diagnostics = diagnosticService.diagnose(tenantId);
+            if (diagnostics == null) {
+                return "集群诊断当前无数据(可能诊断服务未就绪或该租户无相关记录)。";
+            }
+            ConsoleShedLockStatusResponse shedLock = diagnostics.shedLock();
+            ConsoleWorkerConsistencyResponse workers = diagnostics.workers();
+            ConsoleOutboxHealthResponse outbox = diagnostics.outbox();
+            ConsoleTerminalChildrenHealthResponse terminal = diagnostics.terminalChildren();
+            return "[集群诊断] 当前租户只读快照(固定阈值,超阈即判不健康)\n"
+                    + "ShedLock 定时任务租约: totalLocks="
+                    + value(shedLock.totalLocks())
+                    + " activeLocks="
+                    + value(shedLock.activeLocks())
+                    + "\nWorker 一致性: healthy="
+                    + value(workers.healthy())
+                    + " onlineWorkers="
+                    + value(workers.onlineWorkers())
+                    + " drainingWorkers="
+                    + value(workers.drainingWorkers())
+                    + " offlineWorkers="
+                    + value(workers.offlineWorkers())
+                    + " staleOnlineWorkers="
+                    + value(workers.staleOnlineWorkers())
+                    + " drainingPastDeadlineWorkers="
+                    + value(workers.drainingPastDeadlineWorkers())
+                    + " decommissionedWorkersWithActiveTasks="
+                    + value(workers.decommissionedWorkersWithActiveTasks())
+                    + " invalidCapabilityTags="
+                    + value(workers.invalidCapabilityTags())
+                    + " runningInstances="
+                    + value(workers.runningInstances())
+                    + "\nOutbox 投递: healthy="
+                    + value(outbox.healthy())
+                    + " pendingEvents="
+                    + value(outbox.pendingEvents())
+                    + " activeEvents="
+                    + value(outbox.activeEvents())
+                    + " stalePublishingEvents="
+                    + value(outbox.stalePublishingEvents())
+                    + "\n终态子项 (terminalChildren): healthy="
+                    + value(terminal.healthy())
+                    + " terminalInstancesWithActiveChildren="
+                    + value(terminal.terminalInstancesWithActiveChildren());
+        });
     }
 
     @Tool(description = "深度诊断指定 job 实例的分区、任务、Outbox、Worker 容量和异常发现项。" + "用户询问某个实例卡住、长时间运行或失败根因时调用；只读，不执行重跑或修复。")
     public String diagnoseJobInstance(@ToolParam(description = "job 实例 id(数字)") long jobInstanceId) {
-        emitToolStatus("diagnoseJobInstance", TARGET_JOB_INSTANCE, String.valueOf(jobInstanceId));
-        if (!adminAuthorized) {
-            return boundOutput(ADMIN_DIAGNOSTIC_DENIED_MESSAGE);
-        }
-        if (diagnosticService == null) {
-            return boundOutput("实例诊断服务当前不可用。");
-        }
-        ConsoleInstanceDiagnosisResponse diagnosis;
-        try {
-            diagnosis = diagnosticService.instanceDiagnosis(tenantId, jobInstanceId);
-        } catch (BizException ex) {
-            if (ex.getCode() == ResultCode.NOT_FOUND) {
-                return boundOutput("未找到实例诊断数据:objectRef=JOB_INST_REF");
-            }
-            throw ex;
-        }
-        if (diagnosis == null) {
-            return boundOutput("未找到实例诊断数据:objectRef=JOB_INST_REF");
-        }
-        String findings = EmptyValues.isEmpty(diagnosis.findings())
-                ? "无异常发现"
-                : diagnosis.findings().stream()
-                        .map(finding -> finding.severity()
-                                + ":"
-                                + finding.reasonCode()
-                                + " "
-                                + ConsoleAiSensitiveDataRedactor.redact(finding.message())
-                                + " 建议="
-                                + formatRedactedSuggestedActions(finding.suggestedActions()))
-                        .collect(Collectors.joining("\n"));
-        String status = diagnosis.instance() == null
-                ? "-"
-                : String.valueOf(diagnosis.instance().instanceStatus());
-        String onlineWorkersForGroup = diagnosis.summary() == null
-                ? "-"
-                : String.valueOf(diagnosis.summary().onlineWorkersForGroup());
-        String rendered = """
-            [实例诊断] objectRef=JOB_INST_REF healthy=%s status=%s onlineWorkersForGroup=%s
-            %s
-            """.formatted(diagnosis.healthy(), status, onlineWorkersForGroup, findings)
-                .stripTrailing();
-        return boundOutput(rendered);
+        return executeAdminDiagnosticTool(
+                "diagnoseJobInstance", TARGET_JOB_INSTANCE, String.valueOf(jobInstanceId), "实例诊断服务当前不可用。", () -> {
+                    ConsoleInstanceDiagnosisResponse diagnosis;
+                    try {
+                        diagnosis = diagnosticService.instanceDiagnosis(tenantId, jobInstanceId);
+                    } catch (BizException ex) {
+                        if (ex.getCode() == ResultCode.NOT_FOUND) {
+                            return "未找到实例诊断数据:objectRef=JOB_INST_REF";
+                        }
+                        throw ex;
+                    }
+                    if (diagnosis == null) {
+                        return "未找到实例诊断数据:objectRef=JOB_INST_REF";
+                    }
+                    String findings = EmptyValues.isEmpty(diagnosis.findings())
+                            ? "无异常发现"
+                            : diagnosis.findings().stream()
+                                    .map(finding -> finding.severity()
+                                            + ":"
+                                            + finding.reasonCode()
+                                            + " "
+                                            + ConsoleAiSensitiveDataRedactor.redact(finding.message())
+                                            + " 建议="
+                                            + formatRedactedSuggestedActions(finding.suggestedActions()))
+                                    .collect(Collectors.joining("\n"));
+                    String status = diagnosis.instance() == null
+                            ? "-"
+                            : String.valueOf(diagnosis.instance().instanceStatus());
+                    String onlineWorkersForGroup = diagnosis.summary() == null
+                            ? "-"
+                            : String.valueOf(diagnosis.summary().onlineWorkersForGroup());
+                    return """
+                            [实例诊断] objectRef=JOB_INST_REF healthy=%s status=%s onlineWorkersForGroup=%s
+                            %s
+                            """.formatted(diagnosis.healthy(), status, onlineWorkersForGroup, findings)
+                            .stripTrailing();
+                });
     }
 
     private static String formatRedactedSuggestedActions(List<String> suggestedActions) {

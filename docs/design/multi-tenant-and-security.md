@@ -278,12 +278,28 @@ flowchart TB
 - AI 只消费授权结果。业务运行、规则诊断、统计分析、报表出数和文件交付必须在 AI 关闭或故障时独立完成。附加解释不得成为前置依赖。涉及启动策略变化先按 ADR-045 决策流程处理。
 - 分级、风险证据、角色测试与断开模型后的验收见[诊断方案 §4.5–4.6](../plans/console-ai-diagnostic-harness-2026-12-12.md#外发数据分级)。以下组件清单不代表上述控制已全部落实。
 
-### 11.3 当前实现
+### 11.3 分层纵深防御与当前实现
 
-| 控制面组件 | 位置 |
+AI 对话通道按 5 层纵深防御运行，前置输入守卫负责低成本拦截滥用与省 token，真正的数据与执行安全底线由后端鉴权、隔离与脱敏承担：
+
+| 防御层 | 职责 | 当前实现组件 |
+|---|---|---|
+| **L1 接入与配额** | 角色鉴权、租户开关、租户级限流、输入/输出预算 | `ConsoleAiAuthorizationService`、租户级 `SlidingWindowRateLimiter`、`ConsoleAiBudgetService` |
+| **L2 前置输入守卫** | 开关/长度、提示词注入与明文凭据拦截、离题拦截、领域判定（词表责任链 + 服务端核验对象上下文 + 可选 `EmbeddingModel` 语义路由兜底 + 历史续问） | `ConsoleAiPromptGuard`（责任链 + `ai-guard-rules.yml`）、`EmbeddingConsoleAiSemanticScopeMatcher`、`ConsoleAiContextSanitizer` |
+| **L3 数据隔离与入模脱敏** | 租户二次查库对象快照（策略注册表）、RAG 语料按平台/租户角色隔离、检索路由与预算裁剪、入 Embedding/LLM 前统一脱敏 | `ConsoleAiObjectContextResolver`（`AiObjectContextProvider` 策略注册表）、`ConsoleAiKnowledgeBase`、`ConsoleAiRetrievalRouter`、`ConsoleAiBudgetTrimmer`、`ConsoleAiSensitiveDataRedactor` |
+| **L4 模型边界与工具白名单** | System Prompt 角色边界、全只读工具强制绑定当前租户、管理员工具独立实时鉴权与统一执行模板 | `ConsoleAiPromptAssembler`、`ConsoleAiTools`（`AiToolExecutionConfig` + 统一模板方法） |
+| **L5 输出脱敏与全链路审计** | SSE 分片脱敏（含跨 chunk 拼接凭据脱敏）、流式实时撤权、历史/分享 fail-closed 权限复核、放行与拒绝全量审计落库 | `DefaultConsoleAiApplicationService`、`ConsoleAiConversationAccessCoordinator`、`DefaultConsoleAiAuditService`（写 `console_ai_audit_log` 表，V11） |
+
+> 配套文档站鉴权：`DocsAccessPolicy` + `ConsoleAuthController.check` 对 `/docs/*` 实施两层路径鉴权——`user-guide/` 面向所有已登录控制台用户开放，架构/设计/运维/验收/计划等内部文档仅平台角色（`ADMIN` / `OPERATOR` / `AUDITOR`）可访问（未授权返回 `403`）。
+
+核心控制面枚举与守卫细则：
+
+| 控制面组件 | 位置与说明 |
 |---|---|
-| `ConsoleAiPromptGuard` | `batch-console-api/.../service/ConsoleAiPromptGuard.java`（关键字阻断 + 长度限制 + 域分类） |
-| `ConsoleAiAuthorizationService` | `batch-console-api/.../service/ConsoleAiAuthorizationService.java` |
+| `ConsoleAiPromptGuard` | `batch-console-api/.../service/ConsoleAiPromptGuard.java`（全量扫描硬注入与非语境敏感词；JSON/YAML 带引号明文凭据拦截并放行占位符；区分凭据运维/报错排查与索取明文；绑定真实对象时允许口语化排障但仍拦离题与违规） |
+| `ConsoleAiAuthorizationService` | `batch-console-api/.../service/ConsoleAiAuthorizationService.java`（含 `isCurrentUserPlatformRole()` 判定） |
+| `ConsoleAiKnowledgeBase` | `batch-console-api/.../infrastructure/ai/ConsoleAiKnowledgeBase.java`（词法与向量检索统一按角色过滤平台治理语料） |
+| `DocsAccessPolicy` | `batch-console-api/.../infrastructure/security/DocsAccessPolicy.java`（文档站两层路径权限判定） |
 | `DefaultConsoleAiAuditService` | `batch-console-api/.../infrastructure/DefaultConsoleAiAuditService.java`（写 `console_ai_audit_log` 表，V11） |
 | `AiPromptGateResult` | `batch-console-api/.../support/AiPromptGateResult.java` |
 | 阻断策略枚举 | `AiPromptDecision`（`APPROVED` / `REJECTED_DISABLED` / `REJECTED_SAFETY` / `REJECTED_SCOPE`） |
