@@ -41,6 +41,8 @@ PR 的 import/export/atomic Worker 分片试用 [Google Cloud Central 镜像](..
 |---|---|---|
 | [docker-image-build.yml](docker-image-build.yml) | 手动、workflow_call | Docker Bake 构建应用及工具箱镜像；publish=false 默认只构建，显式发布时推送 GHCR 并输出不可变 digest 镜像集 |
 | [compose-cd.yml](compose-cd.yml) | 仅手动，执行限制到 main | 固定双仓 SHA、构建并组装 digest manifest；deploy_staging=true 才连接配置的 Docker 主机部署，并执行 smoke/E2E/Lighthouse 与失败回滚 |
+| [compose-cd-production.yml](compose-cd-production.yml) | 仅手动，执行限制到 main | 校验已通过 staging 全套验收的 compose-cd.yml run 与不可变 manifest（禁止重构建），经 production Environment 审批后晋级同一组 digest，执行生产只读 smoke 并在失败时自动回滚 |
+| [compose-cd-rollback.yml](compose-cd-rollback.yml) | 仅手动，执行限制到 main | 对 staging 或 production 执行受控一键回滚至上一稳定 manifest（需二次确认短语并勾选 Flyway 不可逆声明），回滚后校验健康与版本接口 |
 | [prepare-platform-release.yml](prepare-platform-release.yml) | 手动选择 patch/minor/major | 使用 GitHub App 准备双仓统一版本的 Release PR；创建 PR，不自动合并或发布 |
 | [label-automerge.yml](label-automerge.yml) | PR labeled/synchronize/reopened/ready_for_review | 仅对同仓非草稿且带 automerge 标签的 PR 登记 GitHub 原生 squash auto-merge；等待平台 required checks，具有合并写入能力 |
 

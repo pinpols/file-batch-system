@@ -8,6 +8,8 @@
   失败时尝试恢复上一份稳定 manifest。
 - `.github/workflows/compose-cd.yml`：手动固定前后端 main SHA，复用镜像构建工作流；可选部署
   staging，并在部署 smoke、Playwright 或 Lighthouse 失败时恢复上一稳定 release set。
+- `.github/workflows/compose-cd-production.yml`：消费已通过 staging 全套验收的 release bundle，经 `production` Environment 审批后晋级同一组 digest，执行生产 smoke 并在失败时自动回滚。
+- `.github/workflows/compose-cd-rollback.yml`：对 staging 或 production 执行受控回滚至上一稳定 manifest（强制二次确认短语与 Flyway 不可逆迁移确认）。
 - `render-helm-values` 子命令：生成 Helm `image.references` 逐镜像 digest values；不会写入环境配置或 Secret。
 
 GitOps ops 仓模板见 `deploy/gitops/ops-repo-template/`；真实 promotion PR、Argo CD 同步和

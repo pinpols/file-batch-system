@@ -1,4 +1,6 @@
 {
+  ".github/workflows/compose-cd-production.yml|filesystem-remove": 3,
+  ".github/workflows/compose-cd-rollback.yml|filesystem-remove": 1,
   ".github/workflows/compose-cd.yml|filesystem-remove": 3,
   ".github/workflows/daily-sim-strict-validation.yml|docker-delete": 1,
   ".github/workflows/daily-sim-strict-validation.yml|filesystem-remove": 1,

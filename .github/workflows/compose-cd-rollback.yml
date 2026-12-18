@@ -1,0 +1,172 @@
+name: Platform / Compose rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: Target Compose environment to roll back to previous stable manifest
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      confirm_phrase:
+        description: Type 'ROLLBACK staging' or 'ROLLBACK production' to confirm
+        required: true
+        type: string
+      confirm_db_irreversible_acknowledged:
+        description: Acknowledge image rollback does NOT revert Flyway migrations or external side effects
+        required: true
+        default: false
+        type: boolean
+      release_bundle_id:
+        description: Retained releaseId directory on host containing compose-release.sh (leave empty to auto-resolve from previous stable state)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compose-cd-rollback-${{ inputs.target_environment }}
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Rollback / 01 restore previous stable release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ inputs.target_environment }}
+    steps:
+      - name: Validate rollback guardrails and host configuration
+        env:
+          DISPATCH_REF: ${{ github.ref }}
+          TARGET_ENV: ${{ inputs.target_environment }}
+          CONFIRM_PHRASE: ${{ inputs.confirm_phrase }}
+          CONFIRM_DB_ACK: ${{ inputs.confirm_db_irreversible_acknowledged }}
+          RELEASE_BUNDLE_ID: ${{ inputs.release_bundle_id }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_ROOT: ${{ vars.DEPLOY_ROOT }}
+          DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE }}
+        run: |
+          set -euo pipefail
+          [[ "$DISPATCH_REF" == refs/heads/main ]] || {
+            echo "::error::Rollback workflow may only be dispatched from main."
+            exit 2
+          }
+          [[ "$TARGET_ENV" == "staging" || "$TARGET_ENV" == "production" ]] || {
+            echo "::error::Unsupported target_environment: $TARGET_ENV"
+            exit 2
+          }
+          [[ "$CONFIRM_PHRASE" == "ROLLBACK $TARGET_ENV" ]] || {
+            echo "::error::confirm_phrase must exactly equal 'ROLLBACK $TARGET_ENV'."
+            exit 2
+          }
+          [[ "$CONFIRM_DB_ACK" == "true" ]] || {
+            echo "::error::confirm_db_irreversible_acknowledged must be checked."
+            exit 2
+          }
+          if [[ -n "$RELEASE_BUNDLE_ID" && ! "$RELEASE_BUNDLE_ID" =~ ^[A-Za-z0-9._-]{8,96}$ ]]; then
+            echo "::error::Invalid release_bundle_id."
+            exit 2
+          fi
+          is_normalized_absolute_path() {
+            local path="$1"
+            [[ "$path" == /* && "$path" != / && "$path" != */ ]] || return 1
+            local -a segments
+            IFS=/ read -r -a segments <<< "$path"
+            local segment
+            for segment in "${segments[@]}"; do
+              [[ -n "$segment" && "$segment" != . && "$segment" != .. ]] || return 1
+            done
+          }
+          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::Invalid DEPLOY_SSH_HOST"; exit 2; }
+          if [[ ! "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]] || ((DEPLOY_PORT < 1 || DEPLOY_PORT > 65535)); then
+            echo "::error::Invalid DEPLOY_SSH_PORT"
+            exit 2
+          fi
+          [[ "$DEPLOY_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]] || { echo "::error::Invalid DEPLOY_SSH_USER"; exit 2; }
+          [[ -n "$DEPLOY_KEY" && -n "$DEPLOY_KNOWN_HOSTS" ]] || { echo "::error::SSH key and pinned known_hosts are required"; exit 2; }
+          if [[ ! "$DEPLOY_ROOT" =~ ^/[A-Za-z0-9/_-]+$ ]] || ! is_normalized_absolute_path "$DEPLOY_ROOT"; then
+            echo "::error::DEPLOY_ROOT must be a normalized dedicated absolute path"
+            exit 2
+          fi
+          if [[ ! "$DEPLOY_ENV_FILE" =~ ^/[A-Za-z0-9/_.-]+$ ]] || ! is_normalized_absolute_path "$DEPLOY_ENV_FILE"; then
+            echo "::error::DEPLOY_ENV_FILE must be a normalized absolute host path"
+            exit 2
+          fi
+
+      - name: Execute host rollback over verified SSH
+        env:
+          TARGET_ENV: ${{ inputs.target_environment }}
+          RELEASE_BUNDLE_ID: ${{ inputs.release_bundle_id }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_ROOT: ${{ vars.DEPLOY_ROOT }}
+          DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE }}
+        run: |
+          set -euo pipefail
+          key_file="$RUNNER_TEMP/deploy-key"
+          known_hosts_file="$RUNNER_TEMP/known_hosts"
+          printf '%s\n' "$DEPLOY_KEY" > "$key_file"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$known_hosts_file"
+          chmod 600 "$key_file" "$known_hosts_file"
+          ssh_opts=(-i "$key_file" -p "$DEPLOY_PORT" -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts_file")
+          remote="$DEPLOY_USER@$DEPLOY_HOST"
+          # shellcheck disable=SC2029
+          ssh "${ssh_opts[@]}" "$remote" "bash -s" -- \
+            "$DEPLOY_ROOT" "$DEPLOY_ENV_FILE" "$TARGET_ENV" "$RELEASE_BUNDLE_ID" <<'REMOTE'
+          set -euo pipefail
+          deploy_root="$1"
+          deploy_env_file="$2"
+          target_env="$3"
+          bundle_id="$4"
+          state_dir="$deploy_root/state/$target_env"
+          if [[ -z "$bundle_id" ]]; then
+            prev_manifest="$state_dir/previous.json"
+            [[ -f "$prev_manifest" ]] || {
+              echo "ERROR: previous.json not found at $prev_manifest" >&2
+              exit 1
+            }
+            bundle_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["releaseId"])' "$prev_manifest")
+          fi
+          release_dir="$deploy_root/releases/$bundle_id"
+          [[ -x "$release_dir/backend/scripts/deploy/compose-release.sh" || -f "$release_dir/backend/scripts/deploy/compose-release.sh" ]] || {
+            echo "ERROR: release bundle not found at $release_dir" >&2
+            exit 1
+          }
+          BATCH_RELEASE_ENV_FILE="$deploy_env_file" \
+            BATCH_RELEASE_STATE_DIR="$deploy_root/state" \
+            BATCH_RELEASE_COMPOSE_MODE=external \
+            BATCH_RELEASE_PROJECT_NAME="batch-platform-$target_env" \
+            BATCH_RELEASE_FRONTEND_COMPOSE_FILE="$release_dir/frontend/docker-compose.yml" \
+            BATCH_RELEASE_FRONTEND_DEPLOY_COMPOSE_FILE="$release_dir/frontend/docker-compose.deploy.yml" \
+            bash "$release_dir/backend/scripts/deploy/compose-release.sh" rollback "$target_env"
+          REMOTE
+          rm -f "$key_file" "$known_hosts_file"
+
+      - name: Verify service health after rollback
+        env:
+          TARGET_ENV: ${{ inputs.target_environment }}
+          STAGING_URL: ${{ vars.STAGING_URL }}
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          set -euo pipefail
+          target_url="$STAGING_URL"
+          if [[ "$TARGET_ENV" == "production" ]]; then
+            target_url="$PRODUCTION_URL"
+          fi
+          [[ "$target_url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^[:space:]]*)?$ ]] || {
+            echo "::error::Target environment HTTPS URL is missing or invalid."
+            exit 2
+          }
+          curl --fail --silent --show-error --max-time 15 "$target_url/healthz" >/dev/null
+          curl --fail --silent --show-error --max-time 15 "$target_url/version.json" | jq -e '.gitSha | length > 0' >/dev/null

@@ -1,6 +1,6 @@
 # 前后端持续部署路线：Compose CD → Kubernetes GitOps
 
-> 状态：前后端 digest 构建、统一 release manifest 与手动 staging CD 工作流已实现；staging 主机/Environment 尚未接入，production 晋级尚未实现
+> 状态：前后端 digest 构建、统一 release manifest、手动 staging CD、production 晋级与独立回滚工作流均已实现；staging / production 主机与 GitHub Environments 仍待外部环境接入
 > 适用仓库：file-batch-system + batch-console
 > 决策：当前优先 Docker Compose CD；Helm / Kubernetes / Argo CD 保留为后续高可用路线。
 
@@ -36,8 +36,8 @@
 
 当前 `.github/workflows/compose-cd.yml` 只允许从后端 `main` 手动触发，前端提交必须是前端 `main`
 可达的完整 SHA。默认只构建并上传 release bundle；显式启用 `deploy_staging` 后才连接 staging。
-这属于受控首阶段，不会因普通 main push 自动部署。production 还没有可执行晋级工作流，不能把
-staging 的构建或部署结果描述成生产发布能力。
+生产晋级由 `.github/workflows/compose-cd-production.yml` 承接，严格校验来源 `staging_run_id` 必须为 `main` 上已通过部署、smoke、E2E 与 Lighthouse 的 `compose-cd.yml` 运行，消费同一不可变 bundle（不重新构建）并经 `production` Environment 人工审批后晋级。
+独立回滚由 `.github/workflows/compose-cd-rollback.yml` 承接，要求输入确认短语 `ROLLBACK <env>` 并确认镜像回滚不撤销 Flyway 迁移。上述工作流在 GitHub Environments 与目标主机接入前不会触发实际部署。
 
 ## 3. 统一 release manifest
 
@@ -81,9 +81,12 @@ staging 自动部署后至少执行：
 
 ## 6. production 与回滚
 
-production workflow 绑定 GitHub production Environment，并要求人工审批。
+production 晋级由 `.github/workflows/compose-cd-production.yml` 实现，绑定 GitHub `production` Environment 并要求人工审批与 `confirm_db_compatibility=true`：
 
-步骤：读取 staging 已通过 manifest → 保存当前 production manifest → SSH → pull digest → Compose up -d --no-build → health/version/digest verify → 成功后登记 stable；失败则恢复上一 manifest 并再次健康检查。
+1. **来源强校验**：校验 `staging_run_id` 为 `main` 上已成功完成的 `compose-cd.yml`，且 `Deploy / 05 deploy staging`、`Deploy / 06 staging smoke`、`Deploy / 07 staging E2E`、`Deploy / 08 staging Lighthouse` 全部 `success`；
+2. **不可变消费**：直接下载该 staging 运行上传的 `platform-release-<release_id>` artifact，并用 `release_manifest.py validate` 校验 schema 与 `releaseId`，严禁在生产晋级时重构建或拉取 `latest`；
+3. **部署与校验**：经 `production` Environment 审批后，通过 pinned `known_hosts` SSH 上传 bundle 并调用 `compose-release.sh deploy <manifest> production`（自动保存 `previous.json`、拉取 digest、启动并校验容器 `RepoDigests`），随后执行 `PRODUCTION_URL` 的 `/healthz`、`/version.json` SHA 与安全响应头校验；
+4. **失败回滚与独立回滚**：生产 smoke 失败时自动执行 `compose-release.sh rollback production` 恢复 `previous.json`；人工应急回滚走 `.github/workflows/compose-cd-rollback.yml`（需输入 `ROLLBACK <env>` 并确认 Flyway 不可逆边界）。镜像回滚不撤销已应用的 Flyway 迁移或外部副作用，涉及 schema 变更的发布必须保持 N/N-1 向后兼容并提前备份。
 
 ## 7. Phase 2：Kubernetes + Helm + GitOps
 
@@ -121,8 +124,9 @@ Phase 2 继续复用 Phase 1 的 build-once、digest 晋级、release set、stag
 - [x] staging 部署后检查 frontend health/version，运行前端 Playwright、视觉、跨浏览器 smoke 与 Lighthouse。
 - [ ] 环境配置完成并至少成功演练一次后，再决定是否将 staging 部署改为 main 合并后自动触发。
 - [x] 保存上一 stable manifest，实现失败自动回滚。
-- [ ] production 只允许晋级 staging 已通过的同一 release set。
-- [ ] production 发布后再次 health/version/digest verify。
+- [x] production 晋级工作流（`.github/workflows/compose-cd-production.yml`）只允许晋级 staging 已通过的同一 release set，并含生产 smoke 与失败自动回滚。
+- [x] 独立受控回滚工作流（`.github/workflows/compose-cd-rollback.yml`），含二次确认短语、Flyway 不可逆声明与回滚后健康/版本校验。
+- [ ] 在真实 `production` Environment 与主机接入后完成首次晋级与回滚演练。
 - [x] Actions Summary 记录 release id、前后端 SHA 与前端 digest；部署结果由 workflow/job 状态和远端 JSONL 审计记录。
 
 ### P1：可靠性与安全
