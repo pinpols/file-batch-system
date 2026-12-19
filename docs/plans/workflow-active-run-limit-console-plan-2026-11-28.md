@@ -22,4 +22,4 @@
 | W2 · Console API 与前端 | ✅ 分别随后端 #1481、前端 #412 合入，已完成 2026-11-28 本地验收：后端列表/详情 DTO 新增 `maxActiveRunsPerBizDate`，新增 `PATCH /api/console/workflow-definitions/{id}/active-run-limit`（`WorkflowActiveRunLimitApplicationService`，`READ COMMITTED` + `FOR NO KEY UPDATE` + 槽位空洞检测 + 降额 `409` + 同事务 `console_operation_audit` + 缓存失效与实时事件），已同步 `docs/api/console-api.openapi.yaml` 与中英文错误翻译；配对前端已重新生成 `src/types/api.generated.ts`，接入 `workflowApi.updateActiveRunLimit` 及 `WorkflowDefinitionList.vue` 展示/编辑弹窗与 `409` 冲突提示。 | 后端 `WorkflowActiveRunLimitIntegrationTest` 1/1、控制器单测 23/23 通过；前端 `gen:api:check`（in sync）、`typecheck`（0 错误）与 `workflow.test.ts` 通过。目标环境真实角色交互和 W3 滚动发布仍待执行。 |
 | W3 · 滚动发布 | 先部署数据库能力和运行角色授权，再升级全部可写 Orchestrator，最后开放 Console 写入口并发布前端。 | 混合 Orchestrator 版本期间保持写入口关闭；恢复旧 Orchestrator 前先关闭写入口并等待在途改额完成。通过目标环境确认运行角色、版本和滚动过程。 |
 
-本方案采用降额冲突立即返回 `409`、字段首期仅作为当前运行配置的产品口径。实施完成后，更新 ADR-050 的实际配置入口说明、Console 操作说明、验证记录和 [待办状态](todo-master.md#2026-11-28三项后端整改)。
+本方案采用降额冲突立即返回 `409`、字段首期仅作为当前运行配置的产品口径。实施完成后，更新 ADR-050 的实际配置入口说明、Console 操作说明、验证记录和 [待办状态](todo-master.md)。
