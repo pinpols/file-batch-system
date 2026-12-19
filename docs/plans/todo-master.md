@@ -20,9 +20,9 @@
 
 | 编号 | 端 | 优先级 | 当前状态 | 已合入代码与剩余关闭条件 |
 |---|---|---|---|---|
-| **OPS-20261219-01** | 双仓 | P0 | ⏳ 待联验 | O1 已合入当日 `dry_run=false` 全状态实例 + 按 `workflow_node_run` 逐 `JOB` 节点判重的 `uninstantiatedPlannedJobs` 与 `openBatchDayCount`；O2 已修复等待/待回执失效路由并接通 `/api/console/queries/file-dispatches` 服务端分页筛选与 `dispatchStatus=ACKED` 枚举。**剩余**：双日历/前日遗留对账，以及值班员/只读双角色 7 张卡片全链路联验。 |
-| **OPS-20261219-02** | 双仓 | P1 | ⏳ 待联验 | O3 已隔离 `slaBreaches` 与普通 `openAlerts`；O4 已补齐 A20 `DispatchReceiptPollIntegrationTest`，并直连 `batch.result_version` 聚合 `succeededPendingEffective`/`completedEffective`（排除 `PENDING`/`SUPERSEDED`/`ARCHIVED`）接入首页真实日结就绪度。**剩余**：普通告警/违约四样本对照及驱动真实 `BatchDaySettleScheduler` 的跨日签收联验。 |
-| **OPS-20261219-03** | 双仓 | P1 | ⏳ 待校准与演练 | O5 已接入真实开放批窗、近 7 天均值与前端估算依据标注（`avgJobMinutes`/`onlineMaxConcurrentSlots`/默认兜底提示）；O6 已固化 `ConsoleRecoveryDecisionCatalog` 与前端 `RecoveryPlaybookCard`。**剩余**：目标拓扑 5 组场景排空误差校准，以及跨班恢复、权限边界与防重发演练记录。 |
+| **OPS-20261219-01** | 双仓 | P0 | ✅ 本机真实 PG + Chromium 已联验（留目标集群复核） | 代码已合入（后端 `#1628`/`#1629` + 本轮修复 `BatchDayMapper.xml` 缺失 `wnr.tenant_id` 生产 SQL 缺陷，前端 `#516`/`#517`）；`ConsoleOpsSummaryOperabilityIntegrationTest`（真实 PG 17）与 `e2e/operability-o2-o6-cards.spec.ts`（`ROLE_TENANT_USER`/`ROLE_AUDITOR` 双角色 Chromium）均已通过，证据见 [2026-12-19 联验报告](../verifications/operability-and-ai-fault-isolation-local-acceptance-2026-12-19.md)。剩余仅目标集群拓扑上线前复核。 |
+| **OPS-20261219-02** | 双仓 | P1 | ✅ 本机真实 PG + 结算/A20 已联验（留目标集群复核） | 代码已合入；真实 PG 17 验证 O3 四样本告警隔离、O4 `result_version`（`EFFECTIVE`/`PENDING`/`SUPERSEDED`/无版本）精确聚合，`DispatchReceiptPollIntegrationTest`（3/3）与 `BatchDaySettleSchedulerTest` + `BatchDayFenceLockModeIntegrationTest`（22/22）全部通过，证据见 [2026-12-19 联验报告](../verifications/operability-and-ai-fault-isolation-local-acceptance-2026-12-19.md)。剩余仅目标集群跨日上线前复核。 |
+| **OPS-20261219-03** | 双仓 | P1 | ✅ 本机五组校准与双角色联验已通过（留目标拓扑与真人跨班演练） | O5 五组场景排空估算公式零偏差校准通过、前端依据标注已验；O6 确定性恢复指引与只读权限边界已验（见 [2026-12-19 联验报告](../verifications/operability-and-ai-fault-isolation-local-acceptance-2026-12-19.md)）。剩余目标集群排空误差校准与真人跨班交接演练留档。 |
 
 <a id="诊断-harness-交付顺序"></a>
 
@@ -32,7 +32,7 @@
 
 | 编号 | 端 | 优先级 | 当前状态 | 剩余关闭条件 |
 |---|---|---|---|---|
-| **AI-REL-03** | 后端 | P0 | 🔒 外部阻塞 | 在目标压测环境按 [runbook §6.1](../runbook/console-ai-diagnosis-harness.md) 执行 AI 关闭对照组 vs 故障注入实验组的调度/报表/文件/回执 SLO 对照与回退演练。 |
+| **AI-REL-03** | 后端 | P0 | ✅ 本机故障注入对照与回退演练已过（🔒 目标压测环境 15 分钟长稳复核） | 本机已完成并发超时/503 故障注入与紧急回退对照（`ConsoleAiDiagnosisFaultIsolationTest` 6/6，40 并发事实卡 100% 一致且 P95 < 2s、回退后 `MODEL_RANKED=0`，见 [2026-12-19 联验报告](../verifications/operability-and-ai-fault-isolation-local-acceptance-2026-12-19.md)）；剩余在目标压测环境按 [runbook §6.1](../runbook/console-ai-diagnosis-harness.md) 执行 ≥15 分钟全链路 SLO 对照。 |
 | **AI-H04** | 双仓 | P1 | ⏳ 待人工盲评 | 以真实脱敏值班工单完成人工盲评，决定是否放行 `ranking-enabled=true` 受控试点。 |
 | **AI-RAG-02** | 后端 | P1 | 🔒 外部阻塞 | 纯文本与带工具调用轮次本地均已校准落入 `0.7..1.3`；剩余上线后与外部模型供应商真实账单最终对账。 |
 | **AI-SEC-12** | 后端 | P1 | 🔒 外部阻塞 | 安全/法务/运维按 [runbook §6.2](../runbook/console-ai-diagnosis-harness.md) 签署供应商零留存、区域合规、出口白名单与密钥轮换清单。 |
