@@ -91,11 +91,13 @@ class OrchestratorGracefulShutdownTest {
         shutdown.startDraining("manual-enable");
 
         OrchestratorGracefulShutdown.DrainStatus busy = shutdown.status();
+        assertThat(shutdown.inFlightLaunches()).isEqualTo(1);
         assertThat(busy.draining()).isTrue();
         assertThat(busy.inFlightLaunches()).isEqualTo(1);
         assertThat(busy.drained()).isFalse();
 
         shutdown.exitLaunch();
+        assertThat(shutdown.inFlightLaunches()).isZero();
         OrchestratorGracefulShutdown.DrainStatus done = shutdown.status();
         assertThat(done.draining()).isTrue();
         assertThat(done.inFlightLaunches()).isZero();
