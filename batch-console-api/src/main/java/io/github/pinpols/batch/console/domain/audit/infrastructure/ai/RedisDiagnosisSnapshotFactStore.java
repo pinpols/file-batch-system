@@ -9,6 +9,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 
 import lombok.extern.slf4j.Slf4j;
 
+import io.github.pinpols.batch.common.logging.LogSanitizer;
 import io.github.pinpols.batch.common.redis.BatchRedisKeys;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisSnapshotRegistry;
@@ -40,7 +41,10 @@ public final class RedisDiagnosisSnapshotFactStore implements ConsoleAiDiagnosis
         try {
             redisTemplate.opsForValue().set(redisKey, payload, ttl);
         } catch (RuntimeException ex) {
-            log.warn("Failed to persist diagnosis snapshot execution fact to Redis: key={}", redisKey, ex);
+            log.warn(
+                    "Failed to persist diagnosis snapshot execution fact to Redis: key={}",
+                    LogSanitizer.value(redisKey),
+                    ex);
         }
     }
 
@@ -54,7 +58,10 @@ public final class RedisDiagnosisSnapshotFactStore implements ConsoleAiDiagnosis
             String payload = redisTemplate.opsForValue().get(redisKey);
             return decode(payload);
         } catch (RuntimeException ex) {
-            log.warn("Failed to read diagnosis snapshot execution fact from Redis: key={}", redisKey, ex);
+            log.warn(
+                    "Failed to read diagnosis snapshot execution fact from Redis: key={}",
+                    LogSanitizer.value(redisKey),
+                    ex);
             return Optional.empty();
         }
     }
