@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.application.ops;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.util.List;
@@ -72,12 +73,17 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
         long criticalAlerts = alertEventMapper.countBySeverityAndStatus(resolvedTenantId, "CRITICAL", "OPEN");
         AlertMetrics alerts = new AlertMetrics(openAlerts, criticalAlerts);
 
+        LocalDate todayBizDate = BatchDateTimeSupport.utcNow()
+                .atZone(timezoneProvider.defaultZone())
+                .toLocalDate();
         long runningJobs =
                 jobInstanceMapper.countByStatuses(resolvedTenantId, List.of(JobInstanceStatus.RUNNING.code()));
-        long notStartedJobs = jobInstanceMapper.countByStatuses(
-                resolvedTenantId, List.of(JobInstanceStatus.CREATED.code(), JobInstanceStatus.READY.code()));
-        long waitingJobs =
-                jobInstanceMapper.countByStatuses(resolvedTenantId, List.of(JobInstanceStatus.WAITING.code()));
+        long notStartedJobs = jobInstanceMapper.countByStatusesOnBizDate(
+                resolvedTenantId,
+                todayBizDate,
+                List.of(JobInstanceStatus.CREATED.code(), JobInstanceStatus.READY.code()));
+        long waitingJobs = jobInstanceMapper.countByStatusesOnBizDate(
+                resolvedTenantId, todayBizDate, List.of(JobInstanceStatus.WAITING.code()));
         long failedJobs = jobInstanceMapper.countByStatuses(
                 resolvedTenantId, List.of(JobInstanceStatus.FAILED.code(), JobInstanceStatus.PARTIAL_FAILED.code()));
         long slaBreaches = jobInstanceMapper.countSlaBreaches(
@@ -108,8 +114,10 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
                 fileDispatchRecordMapper.countByQuery(FileDispatchRecordQuery.ofDispatchAndReceiptStatus(
                         resolvedTenantId, FileDispatchStatus.SENT.code(), FileReceiptStatus.PENDING.code()));
 
+        long onlineMaxConcurrentSlots =
+                workerRegistryMapper.sumMaxConcurrentByStatus(resolvedTenantId, WorkerRegistryStatus.ONLINE.code());
         int backlogCount = (int) Math.min(Integer.MAX_VALUE, runningJobs + notStartedJobs + waitingJobs);
-        int maxSlots = (int) Math.min(Integer.MAX_VALUE, onlineWorkers);
+        int maxSlots = (int) Math.min(Integer.MAX_VALUE, onlineMaxConcurrentSlots);
         DigestAssessment digest = IntakeDigestEstimator.assess(backlogCount, maxSlots, 2, minutesUntilDailyCutoff());
         IntakeDigestSummary intakeDigest = new IntakeDigestSummary(
                 digest.level().name(),

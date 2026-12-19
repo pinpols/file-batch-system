@@ -2,6 +2,7 @@ package io.github.pinpols.batch.worker.dispatchs.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -35,6 +36,7 @@ import io.github.pinpols.batch.worker.dispatchs.domain.DispatchJobContext;
 import io.github.pinpols.batch.worker.dispatchs.domain.DispatchPayload;
 import io.github.pinpols.batch.worker.dispatchs.domain.DispatchStageResult;
 import io.github.pinpols.batch.worker.dispatchs.infrastructure.channel.DispatchResult;
+import io.github.pinpols.batch.worker.dispatchs.param.FileDispatchReceiptPollAckParam;
 import io.github.pinpols.batch.worker.dispatchs.stage.AckDispatchStep;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -215,6 +217,102 @@ class DispatchReceiptPollIntegrationTest extends AbstractIntegrationTest {
             assertThat(dispatchStatus(jdbc, tenantId, fileId, channelCode)).isEqualTo("ACKED");
             assertThat(fileStatus(jdbc, fileId)).isEqualTo("DISPATCHED");
             assertThat(acknowledgedReceiptCount()).isEqualTo(acknowledgedBefore + 1.0);
+        } finally {
+            scheduler.shutdown();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("A20 真实 PG 验收: 跨日待回执保持 PENDING，重发后旧 attempt 迟到回执被数据库严格隔离返回 0 行")
+    void shouldIsolateCrossDayPendingAndStaleAttemptLateReceiptInPostgres() throws Exception {
+        AtomicBoolean attempt2Acked = new AtomicBoolean(false);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/receipt", exchange -> {
+            String query = exchange.getRequestURI().getRawQuery();
+            boolean ack = query != null && query.contains("attempt-2") && attempt2Acked.get();
+            byte[] body = ("{\"acknowledged\":" + ack + ",\"receiptCode\":\"rcp-attempt-2\"}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream response = exchange.getResponseBody()) {
+                response.write(body);
+            }
+        });
+        server.start();
+        DispatchReceiptPollProperties properties = new DispatchReceiptPollProperties();
+        properties.setBackoffBaseSeconds(0);
+        BatchSecurityProperties security = new BatchSecurityProperties();
+        security.setBypassMode(true);
+        DispatchReceiptPollScheduler scheduler = new DispatchReceiptPollScheduler(
+                properties,
+                dispatchRepository,
+                new ObjectMapper(),
+                fileRecords,
+                new SimpleMeterRegistry(),
+                security,
+                transactionManager);
+        scheduler.initializeMeters();
+        try {
+            JdbcTemplate jdbc = new JdbcTemplate(
+                    new DriverManagerDataSource(platformJdbcUrl(), platformJdbcUsername(), platformJdbcPassword()));
+            String suffix = UUID.randomUUID().toString();
+            String tenantId = "a20-" + suffix;
+            String channelCode = "ch-" + suffix;
+            String staleRequestId = "req-attempt-1-" + suffix;
+            String latestRequestId = "req-attempt-2-" + suffix;
+            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort() + "/receipt";
+
+            Long fileId = seedPendingDispatch(jdbc, tenantId, channelCode, staleRequestId, endpoint, suffix);
+            // 模拟跨日（25 小时前）发出并经历重发升级为 attempt=2 + 独立 external_request_id
+            String upgradeAttemptSql = """
+                    update batch.file_dispatch_record
+                    set dispatch_attempt = 2,
+                        external_request_id = ?,
+                        dispatched_at = now() - interval '25 hours'
+                    where tenant_id = ? and file_id = ? and channel_code = ?
+                    """;
+            jdbc.update(upgradeAttemptSql, latestRequestId, tenantId, fileId, channelCode);
+
+            // 1. 跨日对端仍未确认 → 真实数据库保持 SENT + PENDING，文件保持 DISPATCHING
+            scheduler.poll();
+            String selectDispatchSql = """
+                    select dispatch_status, receipt_status, receipt_code, external_request_id, dispatch_attempt
+                    from batch.file_dispatch_record where tenant_id = ? and file_id = ? and channel_code = ?
+                    """;
+            Map<String, Object> crossDayPending = jdbc.queryForMap(selectDispatchSql, tenantId, fileId, channelCode);
+            assertThat(crossDayPending)
+                    .containsEntry("dispatch_status", "SENT")
+                    .containsEntry("receipt_status", "PENDING")
+                    .containsEntry("external_request_id", latestRequestId)
+                    .containsEntry("dispatch_attempt", 2);
+            assertThat(fileStatus(jdbc, fileId)).isEqualTo("DISPATCHING");
+
+            // 2. 旧 attempt=1 的迟到回执直接尝试写库 → PostgreSQL 按 (external_request_id, dispatch_attempt) 严格拦截返回 0 行
+            int staleRows = dispatchRepository.markReceiptPollAcked(FileDispatchReceiptPollAckParam.builder()
+                    .tenantId(tenantId)
+                    .fileId(fileId)
+                    .channelCode(channelCode)
+                    .externalRequestId(staleRequestId)
+                    .dispatchAttempt(1)
+                    .claimToken("stale-claim")
+                    .receiptCode("rcp-stale-1")
+                    .dispatchStatus("ACKED")
+                    .receiptStatus("SUCCESS")
+                    .build());
+            assertThat(staleRows).isZero();
+            Map<String, Object> afterStale = jdbc.queryForMap(selectDispatchSql, tenantId, fileId, channelCode);
+            assertThat(afterStale).containsEntry("dispatch_status", "SENT").containsEntry("receipt_status", "PENDING");
+
+            // 3. 最新 attempt=2 对端确认后，真实轮询推进数据库至 ACKED + SUCCESS + DISPATCHED
+            attempt2Acked.set(true);
+            scheduler.poll();
+            Map<String, Object> afterLatestAck = jdbc.queryForMap(selectDispatchSql, tenantId, fileId, channelCode);
+            assertThat(afterLatestAck)
+                    .containsEntry("dispatch_status", "ACKED")
+                    .containsEntry("receipt_status", "SUCCESS")
+                    .containsEntry("receipt_code", "rcp-attempt-2")
+                    .containsEntry("dispatch_attempt", 2);
+            assertThat(fileStatus(jdbc, fileId)).isEqualTo("DISPATCHED");
         } finally {
             scheduler.shutdown();
             server.stop(0);

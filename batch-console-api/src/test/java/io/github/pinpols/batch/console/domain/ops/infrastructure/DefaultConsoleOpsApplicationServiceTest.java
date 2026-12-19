@@ -59,11 +59,16 @@ class DefaultConsoleOpsApplicationServiceTest {
                 .thenReturn(2L);
         when(jobInstanceMapper.countByStatuses("tenant-a", List.of(JobInstanceStatus.RUNNING.code())))
                 .thenReturn(7L);
-        when(jobInstanceMapper.countByStatuses(
-                        "tenant-a", List.of(JobInstanceStatus.CREATED.code(), JobInstanceStatus.READY.code())))
+        when(jobInstanceMapper.countByStatusesOnBizDate(
+                        eq("tenant-a"),
+                        any(),
+                        eq(List.of(JobInstanceStatus.CREATED.code(), JobInstanceStatus.READY.code()))))
                 .thenReturn(12L);
-        when(jobInstanceMapper.countByStatuses("tenant-a", List.of(JobInstanceStatus.WAITING.code())))
+        when(jobInstanceMapper.countByStatusesOnBizDate(
+                        eq("tenant-a"), any(), eq(List.of(JobInstanceStatus.WAITING.code()))))
                 .thenReturn(4L);
+        when(workerRegistryMapper.sumMaxConcurrentByStatus("tenant-a", WorkerRegistryStatus.ONLINE.code()))
+                .thenReturn(36L);
         when(fileDispatchRecordMapper.countByQuery(FileDispatchRecordQuery.ofDispatchAndReceiptStatus(
                         "tenant-a", FileDispatchStatus.SENT.code(), FileReceiptStatus.PENDING.code())))
                 .thenReturn(2L);

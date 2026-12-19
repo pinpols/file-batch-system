@@ -55,6 +55,13 @@
           and status = #{status}
     </select>
 
+    <select id="sumMaxConcurrentByStatus" resultType="long">
+        select coalesce(sum(max_concurrent), 0)
+        from batch.worker_registry
+        where tenant_id = #{tenantId}
+          and status = #{status}
+    </select>
+
     <!-- ADR-035 P4 "我的 Worker":SDK 自托管 worker 按租户列出,heartbeat 倒序。 -->
     <select id="selectSelfHostedByTenant" resultMap="WorkerRegistryResultMap">
         select id, tenant_id, worker_code, worker_group, port,
