@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -24,13 +25,16 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
+import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisSnapshotRegistry;
 import io.github.pinpols.batch.console.domain.audit.application.contract.request.ConsoleAiDiagnosisFeedbackRequest;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.ConsoleAiDiagnosisFeedbackResponse;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.ConsoleAiDiagnosisSummaryResponse;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFeedbackRating;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisFeedbackReasonCode;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisOutcome;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisScenario;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceSnapshot;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiDiagnosisFeedbackEntity;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiAuditLogMapper;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiDiagnosisFeedbackMapper;
@@ -188,5 +192,59 @@ class ConsoleAiDiagnosisGovernanceServiceTest {
 
         verify(feedbackMapper).setTenantContext("ta");
         verify(auditLogMapper).setTenantContext("ta");
+    }
+
+    @Test
+    @DisplayName("R5: 反馈落库严格采用服务端诊断快照登记的 modelInvoked/degraded，忽略客户端伪造值")
+    void shouldUseServerAuthoritativeExecutionFactsInsteadOfClientReportedFlags() {
+        ConsoleAiDiagnosisFeedbackMapper feedbackMapper = mock(ConsoleAiDiagnosisFeedbackMapper.class);
+        ConsoleAiAuditLogMapper auditLogMapper = mock(ConsoleAiAuditLogMapper.class);
+        ConsoleAiDiagnosisSnapshotRegistry registry = new ConsoleAiDiagnosisSnapshotRegistry(FIXED_CLOCK);
+
+        EvidenceSnapshot serverSnapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.JOB_FAILED,
+                "S-server-001",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of());
+        registry.recordOutcome(
+                "ta", new DiagnosisOutcome(serverSnapshot, List.of(), List.of(), true, "DEGRADED", false));
+
+        ConsoleAiDiagnosisGovernanceService service = new ConsoleAiDiagnosisGovernanceService(
+                feedbackMapper, auditLogMapper, providerOf(null), providerOf(FIXED_CLOCK), providerOf(registry));
+
+        // 客户端试图伪造 modelInvoked=true, degraded=false，但服务端权威记录为 modelInvoked=false, degraded=true
+        ConsoleAiDiagnosisFeedbackRequest forgedForKnown = new ConsoleAiDiagnosisFeedbackRequest(
+                DiagnosisScenario.JOB_FAILED,
+                DiagnosisTargetType.JOB_INSTANCE,
+                "S-server-001",
+                DiagnosisFeedbackRating.HELPFUL,
+                DiagnosisFeedbackReasonCode.ACCURATE_ROOT_CAUSE,
+                true,
+                false);
+        service.recordFeedback("ta", "op-1", Set.of(ConsoleRoles.ADMIN), forgedForKnown);
+
+        // 客户端伪造不存在的快照引用，强制落库 false/false
+        ConsoleAiDiagnosisFeedbackRequest forgedUnknown = new ConsoleAiDiagnosisFeedbackRequest(
+                DiagnosisScenario.JOB_FAILED,
+                DiagnosisTargetType.JOB_INSTANCE,
+                "S-forged-999",
+                DiagnosisFeedbackRating.HELPFUL,
+                DiagnosisFeedbackReasonCode.ACCURATE_ROOT_CAUSE,
+                true,
+                true);
+        service.recordFeedback("ta", "op-1", Set.of(ConsoleRoles.ADMIN), forgedUnknown);
+
+        ArgumentCaptor<ConsoleAiDiagnosisFeedbackEntity> captor =
+                ArgumentCaptor.forClass(ConsoleAiDiagnosisFeedbackEntity.class);
+        verify(feedbackMapper, times(2)).upsert(captor.capture());
+        List<ConsoleAiDiagnosisFeedbackEntity> saved = captor.getAllValues();
+        assertThat(saved.get(0).isModelInvoked()).isFalse();
+        assertThat(saved.get(0).isDegraded()).isTrue();
+        assertThat(saved.get(1).isModelInvoked()).isFalse();
+        assertThat(saved.get(1).isDegraded()).isFalse();
     }
 }

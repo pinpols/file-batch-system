@@ -459,24 +459,29 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             throw exception;
         }
 
-        // 模型调用:失败 / 超时 → 优雅降级(友好提示 + FAILED 审计),不 fail-closed 冒泡成 500。
-        if (observer != null) {
-            if (prepared.diagnosis() != null) {
-                observer.onStatus(new StreamStatus(
-                        "CONTEXT_RESOLVE",
-                        "resolveObjectContext",
-                        prepared.diagnosis().objectType(),
-                        prepared.diagnosis().objectId()));
-            }
-            if (prepared.tools() != null) {
-                prepared.tools().attachStatusListener(observer::onStatus);
-            }
-            observer.onStatus(new StreamStatus("MODEL_GENERATING", "generatingAnswer", null, null));
-        }
+        // 模型调用与预留后置状态推送统一纳入结算生命周期，避免客户端提前断开或状态事件写入失败导致预留预算与轮次泄漏。
         ChatResponse chatResponse;
         String modelName;
         ConsoleAiProviderCaller.ModelCallResult modelCall;
+        boolean modelCallInvoked = false;
         try {
+            if (observer != null) {
+                if (observer.isCancelled()) {
+                    throw new CancellationException("AI stream cancelled before model invocation");
+                }
+                if (prepared.diagnosis() != null) {
+                    observer.onStatus(new StreamStatus(
+                            "CONTEXT_RESOLVE",
+                            "resolveObjectContext",
+                            prepared.diagnosis().objectType(),
+                            prepared.diagnosis().objectId()));
+                }
+                if (prepared.tools() != null) {
+                    prepared.tools().attachStatusListener(observer::onStatus);
+                }
+                observer.onStatus(new StreamStatus("MODEL_GENERATING", "generatingAnswer", null, null));
+            }
+            modelCallInvoked = true;
             modelCall = providerCaller()
                     .callModel(
                             prepared.clients(),
@@ -491,7 +496,13 @@ public class DefaultConsoleAiApplicationService implements ConsoleAiApplicationS
             chatResponse = modelCall.response();
             modelName = ConsoleAiProviderCaller.resolveModelName(chatResponse, modelCall.provider());
         } catch (Exception exception) {
-            ConsoleAiCostService.CostResult failedCost = costService.settleReserved(reservation);
+            ConsoleAiCostService.CostResult failedCost;
+            if (modelCallInvoked) {
+                failedCost = costService.settleReserved(reservation);
+            } else {
+                costService.release(reservation);
+                failedCost = new ConsoleAiCostService.CostResult(BigDecimal.ZERO, "RELEASED");
+            }
             if (exception instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }

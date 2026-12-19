@@ -12,11 +12,13 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
+import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisSnapshotRegistry;
 import io.github.pinpols.batch.console.domain.audit.application.ConsoleAiDiagnosisGovernanceUseCase;
 import io.github.pinpols.batch.console.domain.audit.application.contract.request.ConsoleAiDiagnosisFeedbackRequest;
 import io.github.pinpols.batch.console.domain.audit.application.contract.response.ConsoleAiDiagnosisFeedbackResponse;
@@ -63,16 +65,30 @@ public class ConsoleAiDiagnosisGovernanceService implements ConsoleAiDiagnosisGo
     private final ConsoleAiAuditLogMapper auditLogMapper;
     private final ConsoleAiCostService costService;
     private final Clock clock;
+    private final ConsoleAiDiagnosisSnapshotRegistry snapshotRegistry;
 
     public ConsoleAiDiagnosisGovernanceService(
             ConsoleAiDiagnosisFeedbackMapper feedbackMapper,
             ConsoleAiAuditLogMapper auditLogMapper,
             ObjectProvider<ConsoleAiCostService> costServiceProvider,
             ObjectProvider<Clock> clockProvider) {
+        this(feedbackMapper, auditLogMapper, costServiceProvider, clockProvider, null);
+    }
+
+    @Autowired
+    public ConsoleAiDiagnosisGovernanceService(
+            ConsoleAiDiagnosisFeedbackMapper feedbackMapper,
+            ConsoleAiAuditLogMapper auditLogMapper,
+            ObjectProvider<ConsoleAiCostService> costServiceProvider,
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ConsoleAiDiagnosisSnapshotRegistry> snapshotRegistryProvider) {
         this.feedbackMapper = Objects.requireNonNull(feedbackMapper, "feedbackMapper must not be null");
         this.auditLogMapper = Objects.requireNonNull(auditLogMapper, "auditLogMapper must not be null");
         this.costService = costServiceProvider == null ? null : costServiceProvider.getIfAvailable();
         this.clock = clockProvider == null ? Clock.systemUTC() : clockProvider.getIfAvailable(Clock::systemUTC);
+        ConsoleAiDiagnosisSnapshotRegistry resolvedRegistry =
+                snapshotRegistryProvider == null ? null : snapshotRegistryProvider.getIfAvailable();
+        this.snapshotRegistry = resolvedRegistry == null ? ConsoleAiDiagnosisSnapshotRegistry.NOOP : resolvedRegistry;
     }
 
     @Override
@@ -84,6 +100,11 @@ public class ConsoleAiDiagnosisGovernanceService implements ConsoleAiDiagnosisGo
         Objects.requireNonNull(request, "request must not be null");
         validateFeedbackContract(request, actorRoles);
         feedbackMapper.setTenantContext(tenantId);
+        // R5: 模型调用与降级标志以服务端诊断快照登记记录为准，不信任客户端上报值，防止治理统计口径失真。
+        ConsoleAiDiagnosisSnapshotRegistry.ExecutionFact serverFact =
+                snapshotRegistry.find(tenantId, request.snapshotRef()).orElse(null);
+        boolean authoritativeModelInvoked = serverFact != null && serverFact.modelInvoked();
+        boolean authoritativeDegraded = serverFact != null && serverFact.degraded();
         ConsoleAiDiagnosisFeedbackEntity entity = ConsoleAiDiagnosisFeedbackEntity.builder()
                 .tenantId(tenantId)
                 .operatorId(operatorId)
@@ -92,8 +113,8 @@ public class ConsoleAiDiagnosisGovernanceService implements ConsoleAiDiagnosisGo
                 .snapshotRef(request.snapshotRef())
                 .rating(request.rating().name())
                 .reasonCode(request.reasonCode().name())
-                .modelInvoked(request.modelInvoked())
-                .degraded(request.degraded())
+                .modelInvoked(authoritativeModelInvoked)
+                .degraded(authoritativeDegraded)
                 .build();
         feedbackMapper.upsert(entity);
         return new ConsoleAiDiagnosisFeedbackResponse(

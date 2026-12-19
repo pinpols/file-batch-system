@@ -18,6 +18,7 @@ import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisMetrics;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
+import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisSnapshotRegistry;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ControlledDiagnosisOutboundGate;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultConsoleAiDiagnosisOrchestrator;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultDiagnosisAuthorizationPort;
@@ -297,6 +298,24 @@ public class ConsoleAiDiagnosisConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean(ConsoleAiDiagnosisSnapshotRegistry.class)
+    public ConsoleAiDiagnosisSnapshotRegistry consoleAiDiagnosisSnapshotRegistry(ObjectProvider<Clock> clockProvider) {
+        Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemUTC);
+        return new ConsoleAiDiagnosisSnapshotRegistry(effectiveClock);
+    }
+
+    ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
+            DiagnosisAuthorizationPort authorizationPort,
+            DiagnosisFactCollector factCollector,
+            DiagnosisOutboundGate outboundGate,
+            DiagnosisKernelComponents kernelComponents,
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider) {
+        return consoleAiDiagnosisOrchestrator(
+                authorizationPort, factCollector, outboundGate, kernelComponents, clockProvider, metricsProvider, null);
+    }
+
+    @Bean
     @ConditionalOnMissingBean(ConsoleAiDiagnosisOrchestrator.class)
     public ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
             DiagnosisAuthorizationPort authorizationPort,
@@ -304,10 +323,14 @@ public class ConsoleAiDiagnosisConfiguration {
             DiagnosisOutboundGate outboundGate,
             DiagnosisKernelComponents kernelComponents,
             ObjectProvider<Clock> clockProvider,
-            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider) {
+            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider,
+            ObjectProvider<ConsoleAiDiagnosisSnapshotRegistry> snapshotRegistryProvider) {
         Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemUTC);
         ConsoleAiDiagnosisMetrics effectiveMetrics =
                 metricsProvider == null ? ConsoleAiDiagnosisMetrics.NOOP : metricsProvider.getIfAvailable();
+        ConsoleAiDiagnosisSnapshotRegistry effectiveRegistry = snapshotRegistryProvider == null
+                ? ConsoleAiDiagnosisSnapshotRegistry.NOOP
+                : snapshotRegistryProvider.getIfAvailable();
         return new DefaultConsoleAiDiagnosisOrchestrator(
                 authorizationPort,
                 factCollector,
@@ -318,7 +341,8 @@ public class ConsoleAiDiagnosisConfiguration {
                 kernelComponents.rankingPort(),
                 kernelComponents.rankingValidator(),
                 effectiveClock,
-                effectiveMetrics);
+                effectiveMetrics,
+                effectiveRegistry);
     }
 
     record DiagnosisKernelComponents(

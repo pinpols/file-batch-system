@@ -149,8 +149,10 @@ public class TenantConfigPackageExcelApplyService {
         ApplyStats channelStats = applyChannels(result.validChannels(), ctx);
         ApplyStats jobStats = applyJobs(result.validJobs(), ctx);
         applyJobMonitoringPolicies(result.validJobMonitoringPolicies(), ctx);
-        ApplyStats wfStats = applyWorkflows(result.validWfDefs(), result.validWfNodes(), result.validWfEdges(), ctx);
-        applyWorkflowMonitoringPolicies(result.validWorkflowMonitoringPolicies(), ctx);
+        Map<String, Long> appliedWorkflowDefIds = new LinkedHashMap<>();
+        ApplyStats wfStats = applyWorkflows(
+                result.validWfDefs(), result.validWfNodes(), result.validWfEdges(), appliedWorkflowDefIds, ctx);
+        applyWorkflowMonitoringPolicies(result.validWorkflowMonitoringPolicies(), appliedWorkflowDefIds, ctx);
         invalidateRuntimeCaches(
                 ctx.tenantId(), resourceQueueStats, businessCalendarStats, batchWindowStats, jobStats, wfStats);
         return new ApplyCounts(
@@ -656,7 +658,8 @@ public class TenantConfigPackageExcelApplyService {
         }
     }
 
-    private void applyWorkflowMonitoringPolicies(List<Map<String, String>> rows, ApplyContext ctx) {
+    private void applyWorkflowMonitoringPolicies(
+            List<Map<String, String>> rows, Map<String, Long> appliedWorkflowDefIds, ApplyContext ctx) {
         if (EmptyValues.isEmpty(rows)) {
             return;
         }
@@ -664,22 +667,19 @@ public class TenantConfigPackageExcelApplyService {
         for (Map<String, String> row : rows) {
             String workflowCode = normalize(row.get(COL_WORKFLOW_CODE));
             Integer version = parseInteger(row.get(COL_WORKFLOW_VERSION));
-            WorkflowDefinitionEntity definition =
-                    workflowDefinitionMapper.selectByUniqueKey(ctx.tenantId(), workflowCode, version);
-            if (definition == null) {
-                definition = workflowDefinitionMapper.selectLatestByCode(ctx.tenantId(), workflowCode);
-            }
-            if (definition == null) {
+            Long targetDefinitionId = resolveWorkflowMonitoringTargetDefinitionId(
+                    ctx.tenantId(), workflowCode, version, appliedWorkflowDefIds);
+            if (targetDefinitionId == null) {
                 throw invalidParsedRow(
                         WORKFLOW_MONITORING_POLICY_SHEET,
                         List.of("workflow_code + workflow_version does not exist for tenant: " + workflowCode
                                 + KEY_SEP_COLON + version));
             }
             WorkflowMonitoringPolicyEntity existing =
-                    workflowMonitoringPolicyMapper.selectByDefinition(ctx.tenantId(), definition.getId());
+                    workflowMonitoringPolicyMapper.selectByDefinition(ctx.tenantId(), targetDefinitionId);
             WorkflowMonitoringPolicyEntity policy = new WorkflowMonitoringPolicyEntity();
             policy.setTenantId(ctx.tenantId());
-            policy.setWorkflowDefinitionId(definition.getId());
+            policy.setWorkflowDefinitionId(targetDefinitionId);
             policy.setSoftRuntimeSeconds(valueOrExisting(
                     row,
                     COL_SOFT_RUNTIME_SECONDS,
@@ -717,6 +717,30 @@ public class TenantConfigPackageExcelApplyService {
                     TenantConfigPackageExcelApplyService::resolveMonitoringSeverity));
             workflowMonitoringPolicyMapper.upsert(policy);
         }
+    }
+
+    private Long resolveWorkflowMonitoringTargetDefinitionId(
+            String tenantId, String workflowCode, Integer sourceVersion, Map<String, Long> appliedWorkflowDefIds) {
+        if (sourceVersion != null) {
+            String sourceKey = workflowCode + KEY_SEP_COLON + sourceVersion;
+            Long mappedDefId = appliedWorkflowDefIds.get(sourceKey);
+            if (mappedDefId != null) {
+                return mappedDefId;
+            }
+        }
+        // 未在本包同步导入该工作流定义时，回退至租户内最新定义（与 applyWorkflow 定位策略保持一致），找不到再按显式版本查。
+        WorkflowDefinitionEntity latest = workflowDefinitionMapper.selectLatestByCode(tenantId, workflowCode);
+        if (latest != null) {
+            return latest.getId();
+        }
+        if (sourceVersion != null) {
+            WorkflowDefinitionEntity exact =
+                    workflowDefinitionMapper.selectByUniqueKey(tenantId, workflowCode, sourceVersion);
+            if (exact != null) {
+                return exact.getId();
+            }
+        }
+        return null;
     }
 
     private static <T> T valueOrExisting(
@@ -872,6 +896,7 @@ public class TenantConfigPackageExcelApplyService {
             List<Map<String, String>> defRows,
             List<Map<String, String>> nodeRows,
             List<Map<String, String>> edgeRows,
+            Map<String, Long> appliedWorkflowDefIds,
             ApplyContext ctx) {
         Map<String, List<Map<String, String>>> nodesByWf = nodeRows.stream()
                 .collect(Collectors.groupingBy(r ->
@@ -883,7 +908,7 @@ public class TenantConfigPackageExcelApplyService {
         int inserted = 0;
         int updated = 0;
         for (Map<String, String> row : defRows) {
-            if (applyWorkflow(row, graphRows, ctx)) {
+            if (applyWorkflow(row, graphRows, appliedWorkflowDefIds, ctx)) {
                 inserted++;
             } else {
                 updated++;
@@ -896,7 +921,11 @@ public class TenantConfigPackageExcelApplyService {
             Map<String, List<Map<String, String>>> nodesByWorkflow,
             Map<String, List<Map<String, String>>> edgesByWorkflow) {}
 
-    private boolean applyWorkflow(Map<String, String> row, WorkflowGraphRows graphRows, ApplyContext ctx) {
+    private boolean applyWorkflow(
+            Map<String, String> row,
+            WorkflowGraphRows graphRows,
+            Map<String, Long> appliedWorkflowDefIds,
+            ApplyContext ctx) {
         String sourceWorkflowCode = normalize(row.get(COL_WORKFLOW_CODE));
         String sourceVersionText = normalize(row.get(COL_VERSION));
         int sourceVersion = Integer.parseInt(sourceVersionText);
@@ -950,6 +979,7 @@ public class TenantConfigPackageExcelApplyService {
         }
         Long defId = saved.getId();
         String wfKey = sourceWorkflowCode + KEY_SEP_COLON + sourceVersion;
+        appliedWorkflowDefIds.put(wfKey, defId);
         applyWfNodes(ctx.tenantId(), defId, graphRows.nodesByWorkflow().getOrDefault(wfKey, List.of()));
         applyWfEdges(ctx.tenantId(), defId, graphRows.edgesByWorkflow().getOrDefault(wfKey, List.of()));
         cacheInvalidationService.evictWorkflowDefinition(ctx.tenantId(), targetWorkflowCode);

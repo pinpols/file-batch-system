@@ -13,8 +13,8 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.metadata.Usage;
@@ -172,53 +172,83 @@ public final class SpringAiDiagnosisRankingAdapter implements DiagnosisRankingPo
 
     private InvocationAttempt invokeModelWithTimeout(String snapshotRef, String userPayload) {
         long timeoutMillis = Math.max(1L, rankingTimeout.toMillis());
-        AtomicBoolean callStarted = new AtomicBoolean(false);
+        AtomicReference<CallState> callState = new AtomicReference<>(CallState.PREPARING);
         Future<ModelCallOutput> future;
         try {
-            future = executorService.submit(() -> executeSingleModelCall(userPayload, callStarted));
+            future = executorService.submit(() -> executeSingleModelCall(userPayload, callState));
         } catch (RuntimeException exception) {
             log.warn("Failed to schedule diagnosis ranking call snapshotRef={}", snapshotRef, exception);
             return new InvocationAttempt(false, null);
         }
         try {
-            return new InvocationAttempt(true, future.get(timeoutMillis, TimeUnit.MILLISECONDS));
+            ModelCallOutput output = future.get(timeoutMillis, TimeUnit.MILLISECONDS);
+            boolean invoked = wasModelInvoked(callState);
+            return new InvocationAttempt(invoked, output);
         } catch (TimeoutException exception) {
+            // 超时先尝试将 PREPARING 原子置为 CANCELLED，与后台线程进入 INVOKING 严格互斥，避免释放预算后仍发起远程调用。
+            callState.compareAndSet(CallState.PREPARING, CallState.CANCELLED);
             future.cancel(true);
             log.warn("Diagnosis ranking model call timed out after {}ms snapshotRef={}", timeoutMillis, snapshotRef);
-            return new InvocationAttempt(callStarted.get(), null);
+            boolean invoked = wasModelInvoked(callState);
+            return new InvocationAttempt(invoked, null);
         } catch (InterruptedException exception) {
+            callState.compareAndSet(CallState.PREPARING, CallState.CANCELLED);
             future.cancel(true);
             Thread.currentThread().interrupt();
             log.warn("Diagnosis ranking model call interrupted snapshotRef={}", snapshotRef);
-            return new InvocationAttempt(callStarted.get(), null);
+            boolean invoked = wasModelInvoked(callState);
+            return new InvocationAttempt(invoked, null);
         } catch (ExecutionException exception) {
+            callState.compareAndSet(CallState.PREPARING, CallState.CANCELLED);
             future.cancel(true);
             log.warn("Diagnosis ranking model call failed snapshotRef={}", snapshotRef, exception.getCause());
-            return new InvocationAttempt(callStarted.get(), null);
+            boolean invoked = wasModelInvoked(callState);
+            return new InvocationAttempt(invoked, null);
         } catch (RuntimeException exception) {
+            callState.compareAndSet(CallState.PREPARING, CallState.CANCELLED);
             future.cancel(true);
             log.warn("Unexpected diagnosis ranking call error snapshotRef={}", snapshotRef, exception);
-            return new InvocationAttempt(callStarted.get(), null);
+            boolean invoked = wasModelInvoked(callState);
+            return new InvocationAttempt(invoked, null);
         }
     }
 
-    private ModelCallOutput executeSingleModelCall(String userPayload, AtomicBoolean callStarted) {
+    private ModelCallOutput executeSingleModelCall(String userPayload, AtomicReference<CallState> callState) {
         ChatClient.ChatClientRequestSpec requestSpec = chatClient.prompt();
         requestSpec = requestSpec.system(SYSTEM_PROMPT);
         requestSpec = requestSpec.user(userPayload);
         ChatClient.CallResponseSpec responseSpec = requestSpec.call();
-        // 仅在请求对象构建完毕、即将发起真正远程调用前标记已外发，本地构造失败保持 modelInvoked=false（释放预留预算）。
-        callStarted.set(true);
-        ChatResponse chatResponse = responseSpec.chatResponse();
-        if (chatResponse != null) {
+        // 仅在请求对象构建完毕且外层尚未超时取消时才进入 INVOKING；若外层已置 CANCELLED，立即中止，绝不发起远程调用。
+        if (!callState.compareAndSet(CallState.PREPARING, CallState.INVOKING)) {
+            return null;
+        }
+        try {
+            ChatResponse chatResponse = responseSpec.chatResponse();
+            if (chatResponse == null) {
+                // Spring AI 2.1 CallResponseSpec 不可重复消费，空响应直接返回 null 进入确定性降级，不再二次调用 content()。
+                return new ModelCallOutput(null, null);
+            }
             String text =
                     chatResponse.getResult() == null || chatResponse.getResult().getOutput() == null
                             ? null
                             : chatResponse.getResult().getOutput().getText();
             ModelRankingResult.RankingUsage usage = extractUsage(chatResponse);
             return new ModelCallOutput(text, usage);
+        } finally {
+            callState.compareAndSet(CallState.INVOKING, CallState.COMPLETED);
         }
-        return new ModelCallOutput(responseSpec.content(), null);
+    }
+
+    private static boolean wasModelInvoked(AtomicReference<CallState> callState) {
+        CallState state = callState.get();
+        return state == CallState.INVOKING || state == CallState.COMPLETED;
+    }
+
+    private enum CallState {
+        PREPARING,
+        INVOKING,
+        CANCELLED,
+        COMPLETED
     }
 
     private ModelRankingResult.RankingUsage extractUsage(ChatResponse chatResponse) {
