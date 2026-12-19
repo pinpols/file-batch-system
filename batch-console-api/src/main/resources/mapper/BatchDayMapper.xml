@@ -259,4 +259,32 @@
         order by bdi.biz_date desc, bdi.id desc
         limit 1
     </select>
+
+    <select id="countOpenBatchDays" resultType="long">
+        select count(1)
+        from batch.batch_day_instance bdi
+        where bdi.tenant_id = #{tenantId}
+          and bdi.day_status = 'OPEN'
+    </select>
+
+    <select id="countUninstantiatedScheduledOccurrences" resultType="long">
+        select count(1)
+        from batch.scheduled_occurrence occurrence
+        left join batch.trigger_request request
+          on request.tenant_id = occurrence.tenant_id
+         and request.request_id = occurrence.request_id
+         and request.workflow_definition_id = occurrence.workflow_definition_id
+         and request.biz_date is not distinct from occurrence.biz_date
+         and request.dry_run = false
+        left join batch.workflow_run run
+          on run.tenant_id = request.tenant_id
+         and run.trigger_request_id = request.id
+         and run.workflow_definition_id = occurrence.workflow_definition_id
+         and run.biz_date is not distinct from occurrence.biz_date
+         and run.dry_run = false
+        where occurrence.tenant_id = #{tenantId}
+          and occurrence.biz_date = #{bizDate}
+          and occurrence.occurrence_status != 'SUPERSEDED'
+          and run.id is null
+    </select>
 </mapper>

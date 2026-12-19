@@ -385,6 +385,7 @@ SELECT (:{?console_role} OR :{?trigger_role} OR :{?orchestrator_role}) AS has_an
               FROM pg_attribute
              WHERE attrelid = 'batch.resource_tag'::regclass AND attnum > 0 AND NOT attisdropped) sequences
      WHERE sequence_name IS NOT NULL \gexec
+    SELECT format('GRANT SELECT ON batch.result_version TO %I', :'console_role') \gexec
     SELECT format('GRANT SELECT ON batch.retry_schedule TO %I', :'console_role') \gexec
     SELECT format('GRANT SELECT ON batch.scheduled_occurrence TO %I', :'console_role') \gexec
     SELECT format('GRANT SELECT ON batch.scheduled_occurrence_coverage TO %I', :'console_role') \gexec

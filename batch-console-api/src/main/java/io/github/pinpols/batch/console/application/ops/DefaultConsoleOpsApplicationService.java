@@ -80,14 +80,21 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
 
         Instant nowUtc = BatchDateTimeSupport.utcNow();
         OpenBatchDayWindowView openWindow = batchDayMapper.selectLatestOpenWindow(resolvedTenantId);
+        long openBatchDayCount = batchDayMapper.countOpenBatchDays(resolvedTenantId);
         LocalDate activeBizDate = openWindow != null && openWindow.bizDate() != null
                 ? openWindow.bizDate()
                 : nowUtc.atZone(timezoneProvider.defaultZone()).toLocalDate();
         List<String> allStatusCodes = Arrays.stream(JobInstanceStatus.values())
                 .map(JobInstanceStatus::code)
                 .toList();
-        long bizDateTotalJobs =
+        long instantiatedJobsOnBizDate =
                 jobInstanceMapper.countByStatusesOnBizDate(resolvedTenantId, activeBizDate, allStatusCodes);
+        long uninstantiatedPlannedJobs =
+                batchDayMapper.countUninstantiatedScheduledOccurrences(resolvedTenantId, activeBizDate);
+        long bizDateTotalJobs = instantiatedJobsOnBizDate + uninstantiatedPlannedJobs;
+        long succeededPendingEffective =
+                jobInstanceMapper.countSucceededPendingEffectiveOnBizDate(resolvedTenantId, activeBizDate);
+        long completedEffective = jobInstanceMapper.countCompletedEffectiveOnBizDate(resolvedTenantId, activeBizDate);
         long runningJobs =
                 jobInstanceMapper.countByStatuses(resolvedTenantId, List.of(JobInstanceStatus.RUNNING.code()));
         long notStartedJobs = jobInstanceMapper.countByStatusesOnBizDate(
@@ -107,7 +114,17 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
                         JobInstanceStatus.RUNNING.code(),
                         JobInstanceStatus.PARTIAL_FAILED.code()));
         JobMetrics jobs = new JobMetrics(
-                activeBizDate, bizDateTotalJobs, runningJobs, notStartedJobs, waitingJobs, failedJobs, slaBreaches);
+                activeBizDate,
+                bizDateTotalJobs,
+                uninstantiatedPlannedJobs,
+                openBatchDayCount,
+                succeededPendingEffective,
+                completedEffective,
+                runningJobs,
+                notStartedJobs,
+                waitingJobs,
+                failedJobs,
+                slaBreaches);
 
         long onlineWorkers = workerRegistryMapper.countByStatus(resolvedTenantId, WorkerRegistryStatus.ONLINE.code());
         long drainingWorkers =
@@ -131,6 +148,9 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
                 workerRegistryMapper.sumMaxConcurrentByStatus(resolvedTenantId, WorkerRegistryStatus.ONLINE.code());
         Double recentAvgSeconds =
                 jobInstanceMapper.selectRecentAvgDurationSeconds(resolvedTenantId, nowUtc.minus(Duration.ofDays(7)));
+        boolean usedDefaultAvgDuration =
+                recentAvgSeconds == null || !Double.isFinite(recentAvgSeconds) || recentAvgSeconds <= 0.0;
+        boolean usedDefaultCutoff = openWindow == null || openWindow.cutoffAt() == null;
         int avgJobMinutes = resolveAvgJobMinutes(recentAvgSeconds);
         int minutesToCutoff = resolveMinutesToCutoff(nowUtc, openWindow);
         int backlogCount = (int) Math.min(Integer.MAX_VALUE, runningJobs + notStartedJobs + waitingJobs);
@@ -142,7 +162,11 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
                 digest.estimatedDrainMinutes(),
                 digest.minutesToCutoff(),
                 digest.pressurePct(),
-                digest.suggestBackpressureReview());
+                digest.suggestBackpressureReview(),
+                avgJobMinutes,
+                usedDefaultAvgDuration,
+                usedDefaultCutoff,
+                maxSlots);
 
         OpsSummaryMetrics metrics = new OpsSummaryMetrics(
                 pendingApprovals, alerts, jobs, workers, outbox, sentPendingReceiptCount, intakeDigest);
@@ -186,6 +210,10 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
                 .sentPendingReceiptCount(metrics.sentPendingReceiptCount())
                 .activeBizDate(metrics.jobs().activeBizDate())
                 .bizDateTotalJobs(metrics.jobs().bizDateTotalJobs())
+                .uninstantiatedPlannedJobs(metrics.jobs().uninstantiatedPlannedJobs())
+                .openBatchDayCount(metrics.jobs().openBatchDayCount())
+                .succeededPendingEffective(metrics.jobs().succeededPendingEffective())
+                .completedEffective(metrics.jobs().completedEffective())
                 .intakeDigest(metrics.intakeDigest())
                 .build();
     }
@@ -204,6 +232,10 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
     private record JobMetrics(
             LocalDate activeBizDate,
             long bizDateTotalJobs,
+            long uninstantiatedPlannedJobs,
+            long openBatchDayCount,
+            long succeededPendingEffective,
+            long completedEffective,
             long runningJobs,
             long notStartedJobs,
             long waitingJobs,

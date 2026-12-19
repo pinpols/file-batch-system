@@ -69,13 +69,20 @@ class DefaultConsoleOpsApplicationServiceTest {
                 .thenReturn(2L);
         when(jobInstanceMapper.countByStatuses("tenant-a", List.of(JobInstanceStatus.RUNNING.code())))
                 .thenReturn(7L);
+        when(batchDayMapper.countOpenBatchDays("tenant-a")).thenReturn(2L);
+        when(batchDayMapper.countUninstantiatedScheduledOccurrences("tenant-a", tenantBizDate))
+                .thenReturn(20L);
         when(jobInstanceMapper.countByStatusesOnBizDate(
                         "tenant-a",
                         tenantBizDate,
                         Arrays.stream(JobInstanceStatus.values())
                                 .map(JobInstanceStatus::code)
                                 .toList()))
-                .thenReturn(34L);
+                .thenReturn(80L);
+        when(jobInstanceMapper.countSucceededPendingEffectiveOnBizDate("tenant-a", tenantBizDate))
+                .thenReturn(2L);
+        when(jobInstanceMapper.countCompletedEffectiveOnBizDate("tenant-a", tenantBizDate))
+                .thenReturn(55L);
         when(jobInstanceMapper.countByStatusesOnBizDate(
                         "tenant-a",
                         tenantBizDate,
@@ -146,8 +153,16 @@ class DefaultConsoleOpsApplicationServiceTest {
         assertThat(response.outboxDeliveryFailures()).isEqualTo(13L);
         assertThat(response.sentPendingReceiptCount()).isEqualTo(2L);
         assertThat(response.activeBizDate()).isEqualTo(tenantBizDate);
-        assertThat(response.bizDateTotalJobs()).isEqualTo(34L);
+        assertThat(response.bizDateTotalJobs()).isEqualTo(100L);
+        assertThat(response.uninstantiatedPlannedJobs()).isEqualTo(20L);
+        assertThat(response.openBatchDayCount()).isEqualTo(2L);
+        assertThat(response.succeededPendingEffective()).isEqualTo(2L);
+        assertThat(response.completedEffective()).isEqualTo(55L);
         assertThat(response.intakeDigest()).isNotNull();
         assertThat(response.intakeDigest().backlogCount()).isEqualTo(23);
+        assertThat(response.intakeDigest().avgJobMinutes()).isEqualTo(5);
+        assertThat(response.intakeDigest().usedDefaultAvgDuration()).isFalse();
+        assertThat(response.intakeDigest().usedDefaultCutoff()).isFalse();
+        assertThat(response.intakeDigest().onlineMaxConcurrentSlots()).isEqualTo(36);
     }
 }

@@ -232,10 +232,40 @@
         from batch.job_instance
         where tenant_id = #{tenantId}
           and biz_date = #{bizDate}
+          and dry_run = false
           and instance_status in
         <foreach collection="statuses" item="status" open="(" close=")" separator=",">
             #{status}
         </foreach>
+    </select>
+
+    <select id="countSucceededPendingEffectiveOnBizDate" resultType="long">
+        select count(distinct ji.id)
+        from batch.job_instance ji
+        join batch.result_version rv
+          on rv.tenant_id = ji.tenant_id
+         and rv.job_instance_id = ji.id
+        where ji.tenant_id = #{tenantId}
+          and ji.biz_date = #{bizDate}
+          and ji.dry_run = false
+          and ji.instance_status = 'SUCCESS'
+          and rv.status = 'PENDING'
+    </select>
+
+    <select id="countCompletedEffectiveOnBizDate" resultType="long">
+        select count(1)
+        from batch.job_instance ji
+        where ji.tenant_id = #{tenantId}
+          and ji.biz_date = #{bizDate}
+          and ji.dry_run = false
+          and ji.instance_status = 'SUCCESS'
+          and not exists (
+              select 1
+              from batch.result_version rv
+              where rv.tenant_id = ji.tenant_id
+                and rv.job_instance_id = ji.id
+                and rv.status = 'PENDING'
+          )
     </select>
 
     <select id="selectRecentAvgDurationSeconds" resultType="java.lang.Double">

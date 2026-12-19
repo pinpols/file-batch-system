@@ -789,6 +789,14 @@
             "batch-console-api/src/main/resources/mapper/ConsoleResourceTagMapper.xml"
           ]
         },
+        "batch.result_version": {
+          "privileges": [
+            "SELECT"
+          ],
+          "sources": [
+            "batch-console-api/src/main/resources/mapper/JobInstanceMapper.xml"
+          ]
+        },
         "batch.retry_schedule": {
           "privileges": [
             "SELECT"
@@ -1056,6 +1064,7 @@
           ],
           "sources": [
             "batch-console-api/src/main/java/io/github/pinpols/batch/console/domain/workflow/query/WorkflowNodeRunQuery.java",
+            "batch-console-api/src/main/resources/mapper/BatchDayMapper.xml",
             "batch-console-api/src/main/resources/mapper/DailyProgressMapper.xml",
             "batch-console-api/src/main/resources/mapper/JobExecutionMapper.xml",
             "batch-console-api/src/main/resources/mapper/JobInstanceMapper.xml",
