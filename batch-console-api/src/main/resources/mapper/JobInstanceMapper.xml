@@ -259,12 +259,20 @@
           and ji.biz_date = #{bizDate}
           and ji.dry_run = false
           and ji.instance_status = 'SUCCESS'
-          and not exists (
-              select 1
-              from batch.result_version rv
-              where rv.tenant_id = ji.tenant_id
-                and rv.job_instance_id = ji.id
-                and rv.status = 'PENDING'
+          and (
+              exists (
+                  select 1
+                  from batch.result_version rv
+                  where rv.tenant_id = ji.tenant_id
+                    and rv.job_instance_id = ji.id
+                    and rv.status = 'EFFECTIVE'
+              )
+              or not exists (
+                  select 1
+                  from batch.result_version rv
+                  where rv.tenant_id = ji.tenant_id
+                    and rv.job_instance_id = ji.id
+              )
           )
     </select>
 

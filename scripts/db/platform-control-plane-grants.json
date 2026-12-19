@@ -1044,6 +1044,7 @@
             "UPDATE"
           ],
           "sources": [
+            "batch-console-api/src/main/resources/mapper/BatchDayMapper.xml",
             "batch-console-api/src/main/resources/mapper/WorkflowDefinitionMapper.xml",
             "batch-console-api/src/main/resources/mapper/WorkflowNodeMapper.xml"
           ]

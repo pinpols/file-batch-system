@@ -270,6 +270,10 @@
     <select id="countUninstantiatedScheduledOccurrences" resultType="long">
         select count(1)
         from batch.scheduled_occurrence occurrence
+        join batch.workflow_node wn
+          on wn.tenant_id = occurrence.tenant_id
+         and wn.workflow_definition_id = occurrence.workflow_definition_id
+         and wn.node_type = 'JOB'
         left join batch.trigger_request request
           on request.tenant_id = occurrence.tenant_id
          and request.request_id = occurrence.request_id
