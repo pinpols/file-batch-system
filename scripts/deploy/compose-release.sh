@@ -327,38 +327,59 @@ drain_orchestrator_if_configured() {
   local base_url="${BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL:-}"
   [[ -z "$base_url" ]] && return 0
   require_command curl
-  local drain_url="${base_url%/}/internal/orchestrator/drain"
+  local drain_base="${base_url%/}/internal/orchestrator/drain"
+  local enable_url="${drain_base}/enable"
+  local status_url="${drain_base}/status"
   local fail_open="${BATCH_RELEASE_DRAIN_FAIL_OPEN:-0}"
   local -a curl_headers=()
   if [[ -n "${BATCH_RELEASE_INTERNAL_SECRET:-}" ]]; then
     curl_headers+=(-H "X-Internal-Secret: ${BATCH_RELEASE_INTERNAL_SECRET}")
   fi
-  echo "draining orchestrator before controlled replacement: $drain_url"
-  if ! curl --fail --silent --show-error --max-time 10 -X POST "${curl_headers[@]}" "$drain_url" >/dev/null 2>&1; then
+  echo "draining orchestrator before controlled replacement: $enable_url"
+  if ! curl --fail --silent --show-error --max-time 10 -X POST "${curl_headers[@]}" "$enable_url" >/dev/null 2>&1; then
     if [[ "$fail_open" == "1" ]]; then
-      echo "WARN: orchestrator drain endpoint unreachable ($drain_url); continuing because BATCH_RELEASE_DRAIN_FAIL_OPEN=1" >&2
+      echo "WARN: orchestrator drain enable endpoint unreachable ($enable_url); continuing because BATCH_RELEASE_DRAIN_FAIL_OPEN=1" >&2
       return 0
     fi
-    echo "ERROR: orchestrator drain endpoint unreachable ($drain_url); refusing forced replacement" >&2
+    echo "ERROR: orchestrator drain enable endpoint unreachable ($enable_url); refusing forced replacement" >&2
     return 1
   fi
   local timeout="${BATCH_RELEASE_DRAIN_TIMEOUT:-60}"
   local deadline=$((SECONDS + timeout))
   while ((SECONDS < deadline)); do
     local body
-    body="$(curl --fail --silent --max-time 10 "${curl_headers[@]}" "$drain_url" 2>/dev/null || true)"
-    if [[ -n "$body" ]] && "$PYTHON_BIN" - "$body" <<'PY'
+    body="$(curl --fail --silent --max-time 10 "${curl_headers[@]}" "$status_url" 2>/dev/null || true)"
+    if [[ -n "$body" ]]; then
+      local check_rc=0
+      "$PYTHON_BIN" - "$body" <<'PY' || check_rc=$?
 import json
 import sys
 
-data = json.loads(sys.argv[1])
-payload = data.get("data", data) if isinstance(data, dict) else {}
-in_flight = payload.get("inFlightLaunches", payload.get("activeCount", 0))
-sys.exit(0 if int(in_flight or 0) == 0 else 1)
+try:
+    data = json.loads(sys.argv[1])
+except Exception:
+    sys.exit(2)
+payload = data.get("data", data) if isinstance(data, dict) else None
+if not isinstance(payload, dict):
+    sys.exit(2)
+draining = payload.get("draining")
+in_flight = payload.get("inFlightLaunches")
+drained = payload.get("drained")
+if draining is not True or type(in_flight) is not int or in_flight < 0:
+    sys.exit(2)
+if drained is not None and type(drained) is not bool:
+    sys.exit(2)
+is_done = (in_flight == 0) and (drained is True if drained is not None else True)
+sys.exit(0 if is_done else 1)
 PY
-    then
-      echo "orchestrator drain complete"
-      return 0
+      if ((check_rc == 0)); then
+        echo "orchestrator drain complete"
+        return 0
+      fi
+      if ((check_rc == 2)); then
+        echo "ERROR: orchestrator drain status payload missing required fields (draining=true, int inFlightLaunches) from $status_url" >&2
+        return 1
+      fi
     fi
     sleep 2
   done
@@ -368,6 +389,19 @@ PY
   fi
   echo "ERROR: orchestrator drain wait reached ${timeout}s; pausing release instead of forcing replacement" >&2
   return 1
+}
+
+resume_orchestrator_if_configured() {
+  local base_url="${BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL:-}"
+  [[ -z "$base_url" ]] && return 0
+  require_command curl
+  local disable_url="${base_url%/}/internal/orchestrator/drain/disable"
+  local -a curl_headers=()
+  if [[ -n "${BATCH_RELEASE_INTERNAL_SECRET:-}" ]]; then
+    curl_headers+=(-H "X-Internal-Secret: ${BATCH_RELEASE_INTERNAL_SECRET}")
+  fi
+  echo "resuming orchestrator after controlled replacement: $disable_url"
+  curl --fail --silent --show-error --max-time 10 -X POST "${curl_headers[@]}" "$disable_url" >/dev/null
 }
 
 run_pre_migration() {
@@ -536,7 +570,11 @@ activate_manifest() {
   fi
 
   if [[ "$allow_rollback" == true ]]; then
-    if ! drain_orchestrator_if_configured; then
+    if [[ "$release_mode" == "COORDINATED" || "$release_mode" == "MAINTENANCE" ]] && [[ -z "${BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL:-}" ]]; then
+      echo "ERROR: $release_mode mode requires BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL to quiesce and drain orchestrator" >&2
+      rollout_ok=false
+      failure_reason="$release_mode mode requires BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL"
+    elif ! drain_orchestrator_if_configured; then
       rollout_ok=false
       failure_reason="orchestrator drain failed or timed out"
     fi
@@ -553,11 +591,23 @@ activate_manifest() {
   fi
 
   if [[ "$rollout_ok" == true ]]; then
-    if [[ "$track_state" == true ]]; then
-      if [[ "$release_mode" == "CANARY" ]]; then
-        state_transition "$state_file" "CANARY" "canary track promoted into Compose wave"
-        state_transition "$state_file" "VERIFYING" "awaiting canary verification before full promotion"
+    if [[ "$release_mode" == "CANARY" ]]; then
+      if [[ "$track_state" == true ]]; then
+        state_transition "$state_file" "CANARY" "canary mode entered"
+        state_transition "$state_file" "VERIFYING" "awaiting canary verification evidence before full promotion"
       fi
+      local canary_verified="${BATCH_RELEASE_CANARY_VERIFIED:-0}"
+      local canary_evidence="${BATCH_RELEASE_CANARY_EVIDENCE_FILE:-}"
+      if [[ "$canary_verified" != "1" || -z "$canary_evidence" || ! -s "$canary_evidence" ]]; then
+        echo "ERROR: CANARY mode refuses automatic full promotion without explicit canary verification evidence (set BATCH_RELEASE_CANARY_VERIFIED=1 and a non-empty BATCH_RELEASE_CANARY_EVIDENCE_FILE)" >&2
+        rollout_ok=false
+        failure_reason="canary verification evidence missing; refusing automatic full promotion"
+      fi
+    fi
+  fi
+
+  if [[ "$rollout_ok" == true ]]; then
+    if [[ "$track_state" == true ]]; then
       state_transition "$state_file" "PROMOTING" "staged controlled replacement (order=${rollout_order})"
     fi
     if ! rollout_service_waves "$manifest" "$rollout_order"; then
@@ -571,25 +621,33 @@ activate_manifest() {
       state_transition "$state_file" "POSTCHECK" "verifying container digests and health endpoints"
     fi
     if verify_release "$manifest"; then
-      cp "$manifest" "$state_dir/releases/$release_id.json"
-      cp "$manifest" "$state_dir/stable.json"
-      append_audit "$state_dir" "$environment" "$release_id" PASSED
-      retain_manifests "$state_dir"
-      if [[ "$track_state" == true ]]; then
-        case "$release_mode" in
-          COORDINATED)
+      if [[ "$release_mode" == "COORDINATED" || "$release_mode" == "MAINTENANCE" ]]; then
+        if [[ "$track_state" == true ]]; then
+          if [[ "$release_mode" == "COORDINATED" ]]; then
             state_transition "$state_file" "RESUMING" "resuming coordinated release entrypoints"
-            ;;
-          MAINTENANCE)
+          else
             state_transition "$state_file" "MAINTENANCE_EXITING" "exiting maintenance window"
-            ;;
-        esac
-        state_transition "$state_file" "COMPLETED" "release verified and persisted as stable"
+          fi
+        fi
+        if ! resume_orchestrator_if_configured; then
+          rollout_ok=false
+          failure_reason="orchestrator drain disable failed during resume"
+        fi
       fi
-      echo "release deployed: environment=$environment releaseId=$release_id mode=$release_mode order=$rollout_order"
-      return 0
+      if [[ "$rollout_ok" == true ]]; then
+        cp "$manifest" "$state_dir/releases/$release_id.json"
+        cp "$manifest" "$state_dir/stable.json"
+        append_audit "$state_dir" "$environment" "$release_id" PASSED
+        retain_manifests "$state_dir"
+        if [[ "$track_state" == true ]]; then
+          state_transition "$state_file" "COMPLETED" "release verified and persisted as stable"
+        fi
+        echo "release deployed: environment=$environment releaseId=$release_id mode=$release_mode order=$rollout_order"
+        return 0
+      fi
+    else
+      failure_reason="postcheck health verification failed"
     fi
-    failure_reason="postcheck health verification failed"
   fi
 
   capture_failure_snapshot "$state_dir"
@@ -664,24 +722,41 @@ verify_command() {
 rollback_command() {
   local environment="$1"
   validate_environment "$environment"
-  local state_dir manifest state_file
+  local state_dir manifest state_file stable_manifest
   state_dir="$(release_state_dir "$environment")"
   manifest="$state_dir/previous.json"
+  stable_manifest="$state_dir/stable.json"
   state_file="$(release_state_file "$state_dir")"
   precheck "$manifest"
   acquire_deploy_lock "$state_dir"
+  local target_release_id source_release_id=""
+  target_release_id="$(manifest_value "$manifest" "releaseId")"
+  if [[ -f "$stable_manifest" ]]; then
+    source_release_id="$(manifest_value "$stable_manifest" "releaseId")"
+  fi
+  local expected_current="${BATCH_RELEASE_EXPECTED_CURRENT_RELEASE_ID:-}"
+  if [[ -n "$expected_current" && "$source_release_id" != "$expected_current" ]]; then
+    echo "ERROR: current stable releaseId (${source_release_id:-<none>}) does not match expected (${expected_current}); refusing rollback" >&2
+    return 1
+  fi
   if [[ -f "$state_file" ]]; then
-    "$PYTHON_BIN" "$STATE_TOOL" transition \
-      --state-file "$state_file" \
-      --to "ROLLING_BACK" \
-      --note "manual rollback requested" >/dev/null 2>&1 || true
+    local -a rb_args=(
+      "$PYTHON_BIN" "$STATE_TOOL" begin-rollback
+      --state-file "$state_file"
+      --target-release-id "$target_release_id"
+      --note "rollback requested (${source_release_id:-unknown} -> ${target_release_id})"
+    )
+    if [[ -n "$source_release_id" ]]; then
+      rb_args+=(--source-release-id "$source_release_id")
+    fi
+    "${rb_args[@]}" >/dev/null
   fi
   if activate_manifest "$manifest" "$environment" "$state_dir" false false; then
     if [[ -f "$state_file" ]]; then
       "$PYTHON_BIN" "$STATE_TOOL" transition \
         --state-file "$state_file" \
         --to "ROLLED_BACK" \
-        --note "manual rollback verified" >/dev/null 2>&1 || true
+        --note "rollback verified (active=${target_release_id})" >/dev/null
     fi
     return 0
   fi
@@ -689,7 +764,7 @@ rollback_command() {
     "$PYTHON_BIN" "$STATE_TOOL" transition \
       --state-file "$state_file" \
       --to "RECOVERY_REQUIRED" \
-      --note "manual rollback failed" >/dev/null 2>&1 || true
+      --note "rollback failed (target=${target_release_id})" >/dev/null
   fi
   return 1
 }

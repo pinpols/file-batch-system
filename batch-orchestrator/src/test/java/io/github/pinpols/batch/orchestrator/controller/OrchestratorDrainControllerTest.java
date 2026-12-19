@@ -35,23 +35,27 @@ class OrchestratorDrainControllerTest {
     }
 
     @Test
-    @DisplayName("查询排空状态时返回成功,并透出当前未排空的状态标记")
+    @DisplayName("查询排空状态时返回成功,并透出当前未排空的状态标记与在途启动数")
     void shouldReturnDrainStatus() throws Exception {
-        when(drainService.status()).thenReturn(new DrainStatus(false, null, "none"));
+        when(drainService.status()).thenReturn(new DrainStatus(false, null, "none", 2, false));
 
         mockMvc.perform(get("/internal/orchestrator/drain/status"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.draining").value(false));
+                .andExpect(jsonPath("$.draining").value(false))
+                .andExpect(jsonPath("$.inFlightLaunches").value(2))
+                .andExpect(jsonPath("$.drained").value(false));
     }
 
     @Test
     @DisplayName("开启排空时返回成功并透出已排空标记,同时以人工原因启动排空流程")
     void shouldEnableDrain() throws Exception {
-        when(drainService.enable()).thenReturn(new DrainStatus(true, null, "manual-enable"));
+        when(drainService.enable()).thenReturn(new DrainStatus(true, null, "manual-enable", 0, true));
 
         mockMvc.perform(post("/internal/orchestrator/drain/enable"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.draining").value(true));
+                .andExpect(jsonPath("$.draining").value(true))
+                .andExpect(jsonPath("$.inFlightLaunches").value(0))
+                .andExpect(jsonPath("$.drained").value(true));
 
         verify(drainService).enable();
     }
@@ -59,11 +63,13 @@ class OrchestratorDrainControllerTest {
     @Test
     @DisplayName("关闭排空时返回成功并透出未排空标记,同时以人工原因停止排空流程")
     void shouldDisableDrain() throws Exception {
-        when(drainService.disable()).thenReturn(new DrainStatus(false, null, "manual-disable"));
+        when(drainService.disable()).thenReturn(new DrainStatus(false, null, "manual-disable", 0, false));
 
         mockMvc.perform(post("/internal/orchestrator/drain/disable"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.draining").value(false));
+                .andExpect(jsonPath("$.draining").value(false))
+                .andExpect(jsonPath("$.inFlightLaunches").value(0))
+                .andExpect(jsonPath("$.drained").value(false));
 
         verify(drainService).disable();
     }

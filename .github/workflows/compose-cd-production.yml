@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compose-cd-production
+  group: compose-cd-env-production
   cancel-in-progress: false
 
 jobs:
@@ -311,5 +311,5 @@ jobs:
           release_dir="$DEPLOY_ROOT/releases/$RELEASE_ID"
           # shellcheck disable=SC2029
           ssh "${ssh_opts[@]}" "$remote" \
-            "BATCH_RELEASE_ENV_FILE='$DEPLOY_ENV_FILE' BATCH_RELEASE_STATE_DIR='$DEPLOY_ROOT/state' BATCH_RELEASE_COMPOSE_MODE=external BATCH_RELEASE_PROJECT_NAME=batch-platform-production BATCH_RELEASE_FRONTEND_COMPOSE_FILE='$release_dir/frontend/docker-compose.yml' BATCH_RELEASE_FRONTEND_DEPLOY_COMPOSE_FILE='$release_dir/frontend/docker-compose.deploy.yml' bash '$release_dir/backend/scripts/deploy/compose-release.sh' rollback production"
+            "BATCH_RELEASE_ENV_FILE='$DEPLOY_ENV_FILE' BATCH_RELEASE_STATE_DIR='$DEPLOY_ROOT/state' BATCH_RELEASE_COMPOSE_MODE=external BATCH_RELEASE_PROJECT_NAME=batch-platform-production BATCH_RELEASE_EXPECTED_CURRENT_RELEASE_ID='$RELEASE_ID' BATCH_RELEASE_FRONTEND_COMPOSE_FILE='$release_dir/frontend/docker-compose.yml' BATCH_RELEASE_FRONTEND_DEPLOY_COMPOSE_FILE='$release_dir/frontend/docker-compose.deploy.yml' bash '$release_dir/backend/scripts/deploy/compose-release.sh' rollback production"
           rm -f "$key_file" "$known_hosts_file"

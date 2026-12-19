@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compose-cd-staging
+  group: compose-cd-env-staging
   cancel-in-progress: false
 
 jobs:

@@ -24,6 +24,8 @@ public final class DocsAccessPolicy {
 
     private static final String DOCS_ROOT = "/docs";
     private static final String DOCS_PREFIX = "/docs/";
+    private static final String INTERNAL_SUBPATH = "/internal";
+    private static final String INTERNAL_SUBPATH_PREFIX = "/internal/";
     private static final String USER_GUIDE_SUBPATH = "/frontend/user-guide";
     private static final String USER_GUIDE_SUBPATH_PREFIX = "/frontend/user-guide/";
     private static final String ASSETS_SUBPATH_PREFIX = "/assets/";
@@ -63,6 +65,10 @@ public final class DocsAccessPolicy {
             return false;
         }
         String subPath = normalizedPath.substring(DOCS_ROOT.length());
+        String lowerSubPath = subPath.toLowerCase(Locale.ROOT);
+        if (INTERNAL_SUBPATH.equals(lowerSubPath) || lowerSubPath.startsWith(INTERNAL_SUBPATH_PREFIX)) {
+            return false;
+        }
         if (PUBLIC_SUBPATHS.contains(subPath)) {
             return true;
         }

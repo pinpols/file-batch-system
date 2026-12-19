@@ -127,6 +127,60 @@ class ReleaseStateMachineTest(unittest.TestCase):
             self.assertEqual(payload["failedStage"], "VERIFYING")
             self.assertEqual(payload["failureReason"], "dlq spike")
 
+    def test_post_completed_rollback_success_and_failure_lifecycle(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            state_file = Path(td) / "release-state.json"
+            self.assertEqual(
+                _run_state(
+                    "init",
+                    "--state-file",
+                    str(state_file),
+                    "--environment",
+                    "production",
+                    "--release-id",
+                    "rel-v2",
+                ).returncode,
+                0,
+            )
+            for target in ("PRECHECK", "PROMOTING", "POSTCHECK", "COMPLETED"):
+                self.assertEqual(
+                    _run_state("transition", "--state-file", str(state_file), "--to", target).returncode,
+                    0,
+                )
+
+            rb_start = _run_state(
+                "begin-rollback",
+                "--state-file",
+                str(state_file),
+                "--target-release-id",
+                "rel-v1",
+                "--note",
+                "smoke failed after deploy",
+            )
+            self.assertEqual(rb_start.returncode, 0, msg=rb_start.stderr)
+            in_prog = json.loads(state_file.read_text(encoding="utf-8"))
+            self.assertEqual(in_prog["state"], "ROLLING_BACK")
+            self.assertEqual(in_prog["rollbackFromReleaseId"], "rel-v2")
+            self.assertEqual(in_prog["rollbackToReleaseId"], "rel-v1")
+            self.assertEqual(in_prog["rollbackStatus"], "IN_PROGRESS")
+
+            rb_done = _run_state("transition", "--state-file", str(state_file), "--to", "ROLLED_BACK")
+            self.assertEqual(rb_done.returncode, 0, msg=rb_done.stderr)
+            done = json.loads(state_file.read_text(encoding="utf-8"))
+            self.assertEqual(done["state"], "ROLLED_BACK")
+            self.assertEqual(done["releaseId"], "rel-v1")
+            self.assertEqual(done["rollbackStatus"], "SUCCEEDED")
+
+            illegal = _run_state(
+                "begin-rollback",
+                "--state-file",
+                str(state_file),
+                "--target-release-id",
+                "rel-v0",
+            )
+            self.assertNotEqual(illegal.returncode, 0)
+            self.assertIn("illegal release state transition", illegal.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

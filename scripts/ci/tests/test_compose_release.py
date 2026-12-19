@@ -22,6 +22,13 @@ RELEASE_STATE = ROOT / "scripts/deploy/release_state.py"
 PYTHON_RUNTIME = ROOT / "scripts/lib/python-runtime.sh"
 COMPOSE_CD_WORKFLOW = ROOT / ".github/workflows/compose-cd.yml"
 COMPOSE_CD_PROD_WORKFLOW = ROOT / ".github/workflows/compose-cd-production.yml"
+COMPOSE_CD_ROLLBACK_WORKFLOW = ROOT / ".github/workflows/compose-cd-rollback.yml"
+ORCHESTRATOR_DRAIN_CONTROLLER = (
+    ROOT / "batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/controller/OrchestratorDrainController.java"
+)
+ORCHESTRATOR_DRAIN_SERVICE = (
+    ROOT / "batch-orchestrator/src/main/java/io/github/pinpols/batch/orchestrator/application/service/OrchestratorDrainService.java"
+)
 SAMPLE_MANIFEST = ROOT / "deploy/release/release-manifest.example.json"
 
 
@@ -131,56 +138,105 @@ class ComposeReleaseStagedRolloutTest(unittest.TestCase):
             self.assertEqual(state["rolloutOrder"], "control-first")
 
     def test_worker_first_and_coordinated_mode_transitions(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            log_file = tmp / "docker.log"
-            env = self._base_env(tmp, log_file)
-            env["BATCH_RELEASE_MODE"] = "COORDINATED"
-            env["BATCH_RELEASE_ROLLOUT_ORDER"] = "worker-first"
+        seen_calls: list[tuple[str, str]] = []
 
-            proc = subprocess.run(
-                ["bash", str(COMPOSE_RELEASE), "deploy", str(SAMPLE_MANIFEST), "production"],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
-            lines = log_file.read_text(encoding="utf-8").splitlines()
-            up_lines = [line for line in lines if " up -d --no-build " in line]
-            self.assertEqual(len(up_lines), 3)
-            self.assertTrue(
-                up_lines[0].endswith(
-                    "worker-import worker-export worker-process worker-dispatch worker-atomic"
+        class CoordinatedDrainHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: object) -> None:
+                return
+
+            def do_POST(self) -> None:
+                seen_calls.append(("POST", self.path))
+                draining = self.path.endswith("/enable")
+                body = json.dumps({"draining": draining, "inFlightLaunches": 0, "drained": draining}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self) -> None:
+                seen_calls.append(("GET", self.path))
+                body = json.dumps({"draining": True, "inFlightLaunches": 0, "drained": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), CoordinatedDrainHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                log_file = tmp / "docker.log"
+                env = self._base_env(tmp, log_file)
+                env["BATCH_RELEASE_MODE"] = "COORDINATED"
+                env["BATCH_RELEASE_ROLLOUT_ORDER"] = "worker-first"
+
+                no_drain = subprocess.run(
+                    ["bash", str(COMPOSE_RELEASE), "deploy", str(SAMPLE_MANIFEST), "production"],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
                 )
-            )
-            self.assertTrue(up_lines[1].endswith("orchestrator trigger"))
-            self.assertTrue(up_lines[2].endswith("console-api frontend"))
+                self.assertNotEqual(no_drain.returncode, 0)
+                self.assertIn("requires BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL", no_drain.stderr)
 
-            status_proc = subprocess.run(
-                ["bash", str(COMPOSE_RELEASE), "status", "production"],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(status_proc.returncode, 0, msg=status_proc.stderr)
-            state = json.loads(status_proc.stdout)
-            self.assertEqual(state["state"], "COMPLETED")
-            visited = [entry["to"] for entry in state["history"]]
-            self.assertEqual(
-                visited,
-                [
-                    "CREATED",
-                    "PRECHECK",
-                    "QUIESCING",
-                    "DRAINING",
-                    "PROMOTING",
-                    "POSTCHECK",
-                    "RESUMING",
-                    "COMPLETED",
-                ],
-            )
+                shutil.rmtree(tmp / "state", ignore_errors=True)
+                env["BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL"] = f"http://127.0.0.1:{server.server_port}"
+                env["BATCH_RELEASE_DRAIN_TIMEOUT"] = "10"
+
+                proc = subprocess.run(
+                    ["bash", str(COMPOSE_RELEASE), "deploy", str(SAMPLE_MANIFEST), "production"],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+                self.assertIn(("POST", "/internal/orchestrator/drain/enable"), seen_calls)
+                self.assertIn(("GET", "/internal/orchestrator/drain/status"), seen_calls)
+                self.assertIn(("POST", "/internal/orchestrator/drain/disable"), seen_calls)
+                lines = log_file.read_text(encoding="utf-8").splitlines()
+                up_lines = [line for line in lines if " up -d --no-build " in line]
+                self.assertEqual(len(up_lines), 3)
+                self.assertTrue(
+                    up_lines[0].endswith(
+                        "worker-import worker-export worker-process worker-dispatch worker-atomic"
+                    )
+                )
+                self.assertTrue(up_lines[1].endswith("orchestrator trigger"))
+                self.assertTrue(up_lines[2].endswith("console-api frontend"))
+
+                status_proc = subprocess.run(
+                    ["bash", str(COMPOSE_RELEASE), "status", "production"],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(status_proc.returncode, 0, msg=status_proc.stderr)
+                state = json.loads(status_proc.stdout)
+                self.assertEqual(state["state"], "COMPLETED")
+                visited = [entry["to"] for entry in state["history"]]
+                self.assertEqual(
+                    visited,
+                    [
+                        "CREATED",
+                        "PRECHECK",
+                        "QUIESCING",
+                        "DRAINING",
+                        "PROMOTING",
+                        "POSTCHECK",
+                        "RESUMING",
+                        "COMPLETED",
+                    ],
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
 
     def test_lock_conflict_rejects_concurrent_deploy(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -234,7 +290,7 @@ class ComposeReleaseStagedRolloutTest(unittest.TestCase):
 
             def do_POST(self) -> None:
                 seen_methods.append(("POST", self.path, self.headers.get("X-Internal-Secret", "")))
-                body = json.dumps({"draining": True, "inFlightLaunches": 0}).encode("utf-8")
+                body = json.dumps({"draining": True, "inFlightLaunches": 0, "drained": True}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -243,7 +299,7 @@ class ComposeReleaseStagedRolloutTest(unittest.TestCase):
 
             def do_GET(self) -> None:
                 seen_methods.append(("GET", self.path, self.headers.get("X-Internal-Secret", "")))
-                body = json.dumps({"draining": True, "inFlightLaunches": 0}).encode("utf-8")
+                body = json.dumps({"draining": True, "inFlightLaunches": 0, "drained": True}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -270,11 +326,160 @@ class ComposeReleaseStagedRolloutTest(unittest.TestCase):
                     check=False,
                 )
                 self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
-                self.assertIn(("POST", "/internal/orchestrator/drain", "test-secret"), seen_methods)
-                self.assertIn(("GET", "/internal/orchestrator/drain", "test-secret"), seen_methods)
+                self.assertIn(("POST", "/internal/orchestrator/drain/enable", "test-secret"), seen_methods)
+                self.assertIn(("GET", "/internal/orchestrator/drain/status", "test-secret"), seen_methods)
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_drain_contract_matches_controller_and_fails_closed_on_missing_fields(self) -> None:
+        controller_src = ORCHESTRATOR_DRAIN_CONTROLLER.read_text(encoding="utf-8")
+        service_src = ORCHESTRATOR_DRAIN_SERVICE.read_text(encoding="utf-8")
+        script_src = COMPOSE_RELEASE.read_text(encoding="utf-8")
+
+        self.assertIn('@RequestMapping("/internal/orchestrator/drain")', controller_src)
+        self.assertIn('@PostMapping("/enable")', controller_src)
+        self.assertIn('@GetMapping("/status")', controller_src)
+        self.assertIn('@PostMapping("/disable")', controller_src)
+        self.assertIn("int inFlightLaunches", service_src)
+        self.assertIn("boolean drained", service_src)
+        self.assertIn("${drain_base}/enable", script_src)
+        self.assertIn("${drain_base}/status", script_src)
+        self.assertIn("/internal/orchestrator/drain/disable", script_src)
+
+        class MissingFieldsHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: object) -> None:
+                return
+
+            def do_POST(self) -> None:
+                body = json.dumps({"draining": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self) -> None:
+                body = json.dumps({"draining": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MissingFieldsHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                log_file = tmp / "docker.log"
+                env = self._base_env(tmp, log_file)
+                env["BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL"] = f"http://127.0.0.1:{server.server_port}"
+                env["BATCH_RELEASE_DRAIN_TIMEOUT"] = "4"
+
+                proc = subprocess.run(
+                    ["bash", str(COMPOSE_RELEASE), "deploy", str(SAMPLE_MANIFEST), "staging"],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("missing required fields", proc.stderr)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_canary_mode_refuses_automatic_full_promotion_without_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            log_file = tmp / "docker.log"
+            env = self._base_env(tmp, log_file)
+            env["BATCH_RELEASE_MODE"] = "CANARY"
+
+            proc = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "deploy", str(SAMPLE_MANIFEST), "staging"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("CANARY mode refuses automatic full promotion", proc.stderr)
+            lines = log_file.read_text(encoding="utf-8").splitlines() if log_file.exists() else []
+            self.assertFalse(any(" up -d " in line for line in lines), msg=f"unexpected rollout: {lines}")
+            state = json.loads((tmp / "state/staging/release-state.json").read_text(encoding="utf-8"))
+            self.assertEqual(state["state"], "PAUSED")
+            self.assertEqual(state["failedStage"], "VERIFYING")
+
+    def test_rollback_after_completed_deploy_transitions_state_and_checks_expected_release(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            log_file = tmp / "docker.log"
+            env = self._base_env(tmp, log_file)
+
+            manifest_v1 = tmp / "manifest-v1.json"
+            manifest_v2 = tmp / "manifest-v2.json"
+            base = json.loads(SAMPLE_MANIFEST.read_text(encoding="utf-8"))
+            m1 = dict(base, releaseId="cd-v1-aaaaaaaaaaaa")
+            m2 = dict(base, releaseId="cd-v2-bbbbbbbbbbbb")
+            manifest_v1.write_text(json.dumps(m1), encoding="utf-8")
+            manifest_v2.write_text(json.dumps(m2), encoding="utf-8")
+
+            p1 = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "deploy", str(manifest_v1), "production"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p1.returncode, 0, msg=p1.stdout + p1.stderr)
+            p2 = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "deploy", str(manifest_v2), "production"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p2.returncode, 0, msg=p2.stdout + p2.stderr)
+
+            mismatch_env = dict(env, BATCH_RELEASE_EXPECTED_CURRENT_RELEASE_ID="cd-other-00000000")
+            bad_rb = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "rollback", "production"],
+                env=mismatch_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad_rb.returncode, 0)
+            self.assertIn("does not match expected", bad_rb.stderr)
+
+            ok_env = dict(env, BATCH_RELEASE_EXPECTED_CURRENT_RELEASE_ID="cd-v2-bbbbbbbbbbbb")
+            rb = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "rollback", "production"],
+                env=ok_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(rb.returncode, 0, msg=rb.stdout + rb.stderr)
+            state = json.loads((tmp / "state/production/release-state.json").read_text(encoding="utf-8"))
+            self.assertEqual(state["state"], "ROLLED_BACK")
+            self.assertEqual(state["releaseId"], "cd-v1-aaaaaaaaaaaa")
+            self.assertEqual(state["rollbackFromReleaseId"], "cd-v2-bbbbbbbbbbbb")
+            self.assertEqual(state["rollbackToReleaseId"], "cd-v1-aaaaaaaaaaaa")
+            self.assertEqual(state["rollbackStatus"], "SUCCEEDED")
+
+    def test_workflows_share_environment_concurrency_group(self) -> None:
+        staging_wf = COMPOSE_CD_WORKFLOW.read_text(encoding="utf-8")
+        prod_wf = COMPOSE_CD_PROD_WORKFLOW.read_text(encoding="utf-8")
+        rollback_wf = COMPOSE_CD_ROLLBACK_WORKFLOW.read_text(encoding="utf-8")
+
+        self.assertIn("group: compose-cd-env-staging", staging_wf)
+        self.assertIn("group: compose-cd-env-production", prod_wf)
+        self.assertIn("group: compose-cd-env-${{ inputs.target_environment }}", rollback_wf)
+        self.assertIn("BATCH_RELEASE_EXPECTED_CURRENT_RELEASE_ID='$RELEASE_ID'", prod_wf)
 
     def test_release_bundle_unpack_contains_state_tool_and_consistent_digests(self) -> None:
         staging_workflow = COMPOSE_CD_WORKFLOW.read_text(encoding="utf-8")

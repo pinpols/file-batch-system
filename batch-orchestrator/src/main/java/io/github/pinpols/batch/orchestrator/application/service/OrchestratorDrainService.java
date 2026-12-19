@@ -41,9 +41,23 @@ public class OrchestratorDrainService {
         }
     }
 
-    private static DrainStatus toDrainStatus(OrchestratorGracefulShutdown.DrainStatus status) {
-        return new DrainStatus(status.draining(), status.drainingSince(), status.reason());
+    public void enterLaunch() {
+        gracefulShutdown.enterLaunch();
     }
 
-    public record DrainStatus(boolean draining, Instant drainingSince, String reason) {}
+    public void exitLaunch() {
+        gracefulShutdown.exitLaunch();
+    }
+
+    private static DrainStatus toDrainStatus(OrchestratorGracefulShutdown.DrainStatus status) {
+        return new DrainStatus(
+                status.draining(),
+                status.drainingSince(),
+                status.reason(),
+                status.inFlightLaunches(),
+                status.drained());
+    }
+
+    public record DrainStatus(
+            boolean draining, Instant drainingSince, String reason, int inFlightLaunches, boolean drained) {}
 }

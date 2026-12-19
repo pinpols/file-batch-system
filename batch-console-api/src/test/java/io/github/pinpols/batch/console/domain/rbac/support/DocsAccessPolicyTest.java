@@ -66,6 +66,14 @@ class DocsAccessPolicyTest {
                     .isFalse();
             assertThat(DocsAccessPolicy.isAllowed(docsUrl("/frontend/runbook/"), actor))
                     .isFalse();
+            assertThat(DocsAccessPolicy.isAllowed(docsUrl("/internal"), actor)).isFalse();
+            assertThat(DocsAccessPolicy.isAllowed(docsUrl("/internal/"), actor)).isFalse();
+            assertThat(DocsAccessPolicy.isAllowed(docsUrl("/internal/assets/@localSearchIndexroot.abc123.js"), actor))
+                    .isFalse();
+            assertThat(DocsAccessPolicy.isAllowed(docsUrl("/internal/hashmap.json"), actor))
+                    .isFalse();
+            assertThat(DocsAccessPolicy.isAllowed(docsUrl("/internal/backend/runbook/credential-matrix"), actor))
+                    .isFalse();
         }
     }
 
@@ -81,6 +89,11 @@ class DocsAccessPolicyTest {
             assertThat(DocsAccessPolicy.isAllowed(docsUrl("/architecture-diagrams/"), actor))
                     .isTrue();
             assertThat(DocsAccessPolicy.isAllowed(docsUrl("/frontend/engineering/"), actor))
+                    .isTrue();
+            assertThat(DocsAccessPolicy.isAllowed(docsUrl("/internal/"), actor)).isTrue();
+            assertThat(DocsAccessPolicy.isAllowed(docsUrl("/internal/assets/@localSearchIndexroot.abc123.js"), actor))
+                    .isTrue();
+            assertThat(DocsAccessPolicy.isAllowed(docsUrl("/internal/backend/runbook/credential-matrix"), actor))
                     .isTrue();
         }
     }
