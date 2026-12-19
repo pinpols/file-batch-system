@@ -27,6 +27,9 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.beans.factory.ObjectProvider;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -417,7 +420,10 @@ class ConsoleAiDiagnosisFaultIsolationTest {
         when(requestSpec.system(anyString())).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
-        when(responseSpec.content()).thenAnswer(invocation -> behavior.get().get());
+        when(responseSpec.chatResponse()).thenAnswer(invocation -> {
+            String text = behavior.get().get();
+            return text == null ? null : new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
+        });
         return chatClient;
     }
 

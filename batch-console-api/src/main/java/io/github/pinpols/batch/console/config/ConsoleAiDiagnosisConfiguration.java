@@ -304,24 +304,8 @@ public class ConsoleAiDiagnosisConfiguration {
         return new ConsoleAiDiagnosisSnapshotRegistry(effectiveClock);
     }
 
-    ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
-            DiagnosisAuthorizationPort authorizationPort,
-            DiagnosisFactCollector factCollector,
-            DiagnosisOutboundGate outboundGate,
-            DiagnosisKernelComponents kernelComponents,
-            ObjectProvider<Clock> clockProvider,
-            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider) {
-        return consoleAiDiagnosisOrchestrator(
-                authorizationPort, factCollector, outboundGate, kernelComponents, clockProvider, metricsProvider, null);
-    }
-
     @Bean
-    @ConditionalOnMissingBean(ConsoleAiDiagnosisOrchestrator.class)
-    public ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
-            DiagnosisAuthorizationPort authorizationPort,
-            DiagnosisFactCollector factCollector,
-            DiagnosisOutboundGate outboundGate,
-            DiagnosisKernelComponents kernelComponents,
+    DiagnosisRuntimeSupport diagnosisRuntimeSupport(
             ObjectProvider<Clock> clockProvider,
             ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider,
             ObjectProvider<ConsoleAiDiagnosisSnapshotRegistry> snapshotRegistryProvider) {
@@ -331,6 +315,32 @@ public class ConsoleAiDiagnosisConfiguration {
         ConsoleAiDiagnosisSnapshotRegistry effectiveRegistry = snapshotRegistryProvider == null
                 ? ConsoleAiDiagnosisSnapshotRegistry.NOOP
                 : snapshotRegistryProvider.getIfAvailable();
+        return new DiagnosisRuntimeSupport(effectiveClock, effectiveMetrics, effectiveRegistry);
+    }
+
+    ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
+            DiagnosisAuthorizationPort authorizationPort,
+            DiagnosisFactCollector factCollector,
+            DiagnosisOutboundGate outboundGate,
+            DiagnosisKernelComponents kernelComponents,
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider) {
+        return consoleAiDiagnosisOrchestrator(
+                authorizationPort,
+                factCollector,
+                outboundGate,
+                kernelComponents,
+                diagnosisRuntimeSupport(clockProvider, metricsProvider, null));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(ConsoleAiDiagnosisOrchestrator.class)
+    public ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
+            DiagnosisAuthorizationPort authorizationPort,
+            DiagnosisFactCollector factCollector,
+            DiagnosisOutboundGate outboundGate,
+            DiagnosisKernelComponents kernelComponents,
+            DiagnosisRuntimeSupport runtimeSupport) {
         return new DefaultConsoleAiDiagnosisOrchestrator(
                 authorizationPort,
                 factCollector,
@@ -340,9 +350,9 @@ public class ConsoleAiDiagnosisConfiguration {
                 outboundGate,
                 kernelComponents.rankingPort(),
                 kernelComponents.rankingValidator(),
-                effectiveClock,
-                effectiveMetrics,
-                effectiveRegistry);
+                runtimeSupport.clock(),
+                runtimeSupport.metrics(),
+                runtimeSupport.snapshotRegistry());
     }
 
     record DiagnosisKernelComponents(
@@ -351,4 +361,7 @@ public class ConsoleAiDiagnosisConfiguration {
             DiagnosisProjectionBuilder projectionBuilder,
             DiagnosisRankingPort rankingPort,
             DiagnosisRankingValidator rankingValidator) {}
+
+    record DiagnosisRuntimeSupport(
+            Clock clock, ConsoleAiDiagnosisMetrics metrics, ConsoleAiDiagnosisSnapshotRegistry snapshotRegistry) {}
 }

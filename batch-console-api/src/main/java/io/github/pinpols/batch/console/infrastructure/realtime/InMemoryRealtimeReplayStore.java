@@ -72,7 +72,7 @@ public class InMemoryRealtimeReplayStore implements RealtimeReplayStore {
         List<ConsoleRealtimeStreamEnvelope> snapshot;
         synchronized (deque) {
             evictExpired(deque, now, ttl);
-            if (deque.isEmpty()) {
+            if (EmptyValues.isEmpty(deque)) {
                 buffers.remove(bufferKey(tenantId, stream), deque);
                 return new ReplayBatch(List.of(), false);
             }
@@ -121,7 +121,7 @@ public class InMemoryRealtimeReplayStore implements RealtimeReplayStore {
 
     private static void evictExpired(Deque<BufferedEnvelope> deque, Instant now, Duration ttl) {
         Instant cutoff = now.minus(ttl);
-        while (!deque.isEmpty() && deque.peekFirst().recordedAt().isBefore(cutoff)) {
+        while (EmptyValues.isNotEmpty(deque) && deque.peekFirst().recordedAt().isBefore(cutoff)) {
             deque.removeFirst();
         }
     }

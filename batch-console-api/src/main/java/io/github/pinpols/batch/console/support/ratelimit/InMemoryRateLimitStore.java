@@ -9,6 +9,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import io.github.pinpols.batch.common.utils.EmptyValues;
+
 /**
  * 进程内滑动窗口限流存储（B2 端口第二实现）：用于单实例或无 Redis 测试场景。
  * 默认不启用（生产与多副本继续走 {@link RedisRateLimitStore}），仅在显式配置
@@ -39,7 +41,7 @@ public class InMemoryRateLimitStore implements RateLimitStore {
                     continue;
                 }
                 bucket.evictBefore(windowStart);
-                if (bucket.isExpired(now) && bucket.isEmpty()) {
+                if (bucket.isExpired(now) && bucket.hasNoEntries()) {
                     bucket.refreshExpiry(expiresAt);
                 }
                 if (bucket.size() >= limit) {
@@ -60,7 +62,7 @@ public class InMemoryRateLimitStore implements RateLimitStore {
             String key = entry.getKey();
             WindowBucket bucket = entry.getValue();
             synchronized (bucket) {
-                if (bucket.isExpired(now) || bucket.isEmpty()) {
+                if (bucket.isExpired(now) || bucket.hasNoEntries()) {
                     if (buckets.remove(key, bucket)) {
                         removed++;
                     }
@@ -94,8 +96,8 @@ public class InMemoryRateLimitStore implements RateLimitStore {
             entries.headMap(windowStart, true).clear();
         }
 
-        boolean isEmpty() {
-            return entries.isEmpty();
+        boolean hasNoEntries() {
+            return EmptyValues.isEmpty(entries);
         }
 
         boolean isExpired(long now) {
