@@ -21,6 +21,11 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /** {@link FilesystemObjectStore} 单测：覆盖 §4 三大难点 + traversal + 异常映射 + presign sign/verify。 */
 @DisplayName("文件系统对象存储:验证读写往返、切片范围读取无损、列举分页与扫描上限、临时与隐藏文件过滤、长度校验、路径穿越拒绝、异常映射与预签名签验")
@@ -316,6 +321,47 @@ class FilesystemObjectStoreTest {
             assertThat(paths.filter(
                             path -> path.getFileName().toString().contains(FilesystemObjectStore.TEMP_SUFFIX_MARKER)))
                     .isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("复制回退清理临时文件也失败时仍拒绝发布并净化临时文件日志")
+    void shouldLogSanitizedCleanupFailure_whenCopyTempCleanupFails(@TempDir Path root) throws Exception {
+        Path destDir = root.resolve(BUCKET).resolve("dest");
+        FilesystemObjectStore.AtomicFileMover readOnlyDirMove = (source, target, options) -> {
+            Files.setPosixFilePermissions(target.getParent(), PosixFilePermissions.fromString("r-x------"));
+            throw new AtomicMoveNotSupportedException(source.toString(), target.toString(), "test");
+        };
+        FilesystemObjectStore store = new FilesystemObjectStore(
+                root.toString(), DOWNLOAD_BASE_URL, SECRET, Duration.ofMinutes(5), 200_000, readOnlyDirMove);
+        Path bucketDir = root.resolve(BUCKET);
+        Files.createDirectories(bucketDir);
+        Files.write(bucketDir.resolve("source.txt"), "atomic-only".getBytes(StandardCharsets.UTF_8));
+
+        Logger logger = (Logger) LoggerFactory.getLogger(FilesystemObjectStore.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThatThrownBy(() -> store.copy(BUCKET, "source.txt", "dest/evil\nforged.txt"))
+                    .isInstanceOf(ObjectStoreException.class)
+                    .hasMessageContaining("requires atomic move");
+
+            assertThat(appender.list).anySatisfy(event -> {
+                assertThat(event.getFormattedMessage())
+                        .contains("failed to cleanup temp file")
+                        .contains("dest/evil_forged.txt")
+                        .contains("AccessDeniedException")
+                        .doesNotContain("\n")
+                        .doesNotContain("\r");
+                assertThat(event.getThrowableProxy()).isNull();
+            });
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+            if (Files.isDirectory(destDir)) {
+                Files.setPosixFilePermissions(destDir, PosixFilePermissions.fromString("rwx------"));
+            }
         }
     }
 

@@ -19,9 +19,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 import io.github.pinpols.batch.common.config.S3StorageProperties;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -172,6 +176,46 @@ class S3ObjectStoreExceptionMappingTest {
 
         verify(s3Client).abortMultipartUpload(any(AbortMultipartUploadRequest.class));
         verify(s3Client, never()).completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
+    }
+
+    @Test
+    @DisplayName("分片上传失败且中止分片也失败时仍传播原始失败并净化中止日志")
+    void shouldLogSanitizedAbortFailure_whenPartUploadAndAbortBothFail() {
+        S3ObjectStore multipartStore = new S3ObjectStore(s3Client, presigner, multipartProperties());
+        when(s3Client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+                .thenReturn(CreateMultipartUploadResponse.builder()
+                        .uploadId("upload-1\nforged-line")
+                        .build());
+        when(s3Client.uploadPart(any(UploadPartRequest.class), any(RequestBody.class)))
+                .thenThrow(new RuntimeException("part failed"));
+        when(s3Client.abortMultipartUpload(any(AbortMultipartUploadRequest.class)))
+                .thenThrow(new RuntimeException("abort failed\nforged-exception"));
+
+        Logger logger = (Logger) LoggerFactory.getLogger(S3ObjectStore.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            byte[] data = new byte[6 * 1024 * 1024];
+            assertThatThrownBy(() -> multipartStore.put(
+                            "bucket", "large.csv", new ByteArrayInputStream(data), data.length, "text/csv"))
+                    .isInstanceOf(ObjectStoreException.class);
+
+            assertThat(appender.list)
+                    .filteredOn(event -> event.getFormattedMessage().contains("s3 multipart abort failed"))
+                    .singleElement()
+                    .satisfies(event -> {
+                        assertThat(event.getFormattedMessage())
+                                .contains("upload-1_forged-line")
+                                .contains("RuntimeException: abort failed forged-exception")
+                                .doesNotContain("\n")
+                                .doesNotContain("\r");
+                        assertThat(event.getThrowableProxy()).isNull();
+                    });
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test
