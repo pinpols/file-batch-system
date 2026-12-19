@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -312,6 +313,93 @@ class ConsoleAiDiagnosisFaultIsolationTest {
                                     ConsoleAiDiagnosisMetrics.Outcome.MODEL_RANKED.name())
                             .count())
                     .isEqualTo(1.0);
+        }
+    }
+
+    @Test
+    @DisplayName("AI-REL-03 本地隔离故障注入对照与紧急回退演练: 并发超时/503 饱和下事实卡 P95 < 2s、零漂移且回退后 MODEL_RANKED=0")
+    void shouldMeetSloControlBaselineUnderFaultInjectionAndRollbackCleanly() throws Exception {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        DiagnosisOutcome controlBaseline = computeControlBaseline(clock);
+        SimpleMeterRegistry experimentRegistry = new SimpleMeterRegistry();
+
+        AtomicInteger faultSeq = new AtomicInteger();
+        ChatClient faultyClient = fakeChatClient(new AtomicReference<>(() -> {
+            int n = faultSeq.incrementAndGet();
+            if (n % 2 == 0) {
+                throw new IllegalStateException("HTTP 503 upstream overloaded");
+            }
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            return validRankingJson(controlBaseline);
+        }));
+
+        ConsoleAiProperties.Diagnosis diagProps = enabledDiagnosisProperties(2, 3, Duration.ofSeconds(60));
+        ControlledDiagnosisOutboundGate gate = new ControlledDiagnosisOutboundGate(diagProps, clock);
+
+        try (SpringAiDiagnosisRankingAdapter adapter =
+                new SpringAiDiagnosisRankingAdapter(faultyClient, objectMapper, Duration.ofMillis(120))) {
+            DefaultConsoleAiDiagnosisOrchestrator experiment =
+                    buildOrchestrator(clock, gate, adapter, experimentRegistry);
+
+            // 实验组：并发 16 个故障排序请求饱和槽位并触发熔断，同时并发 40 个只读事实卡请求测量 P95
+            ExecutorService pool = Executors.newFixedThreadPool(12);
+            try {
+                List<Future<DiagnosisOutcome>> rankingFutures = new ArrayList<>();
+                for (int i = 0; i < 16; i++) {
+                    rankingFutures.add(pool.submit(
+                            () -> experiment.diagnoseWithOptionalRanking(sampleRequest(clock.instant()), true)));
+                }
+                List<Future<Long>> factLatenciesMs = new ArrayList<>();
+                for (int i = 0; i < 40; i++) {
+                    factLatenciesMs.add(pool.submit(() -> {
+                        long startNs = System.nanoTime();
+                        DiagnosisOutcome outcome = experiment.diagnoseFacts(sampleRequest(clock.instant()));
+                        assertMatchesControlBaseline(outcome, controlBaseline);
+                        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
+                    }));
+                }
+
+                for (Future<DiagnosisOutcome> f : rankingFutures) {
+                    DiagnosisOutcome outcome = f.get(10, TimeUnit.SECONDS);
+                    assertMatchesControlBaseline(outcome, controlBaseline);
+                }
+                List<Long> sortedLatencies = new ArrayList<>();
+                for (Future<Long> f : factLatenciesMs) {
+                    sortedLatencies.add(f.get(10, TimeUnit.SECONDS));
+                }
+                sortedLatencies.sort(Long::compareTo);
+                long p95Ms = sortedLatencies.get((int) Math.ceil(sortedLatencies.size() * 0.95) - 1);
+                assertThat(p95Ms).isLessThan(2000L);
+            } finally {
+                pool.shutdownNow();
+            }
+
+            // 紧急回退演练：切 ranking-enabled=false 后 MODEL_RANKED 计数严格为 0
+            SimpleMeterRegistry rollbackRegistry = new SimpleMeterRegistry();
+            ConsoleAiProperties.Diagnosis rollbackProps = new ConsoleAiProperties.Diagnosis();
+            rollbackProps.setRankingEnabled(false);
+            DefaultConsoleAiDiagnosisOrchestrator rolledBack = buildOrchestrator(
+                    clock,
+                    new ControlledDiagnosisOutboundGate(rollbackProps, clock),
+                    new DisabledDiagnosisRankingAdapter(),
+                    rollbackRegistry);
+            for (int i = 0; i < 10; i++) {
+                DiagnosisOutcome afterRollback =
+                        rolledBack.diagnoseWithOptionalRanking(sampleRequest(clock.instant()), true);
+                assertMatchesControlBaseline(afterRollback, controlBaseline);
+                assertThat(afterRollback.modelInvoked()).isFalse();
+            }
+            assertThat(rollbackRegistry
+                            .find(ConsoleAiDiagnosisMetrics.REQUESTS_METRIC)
+                            .tag(
+                                    ConsoleAiDiagnosisMetrics.TAG_OUTCOME,
+                                    ConsoleAiDiagnosisMetrics.Outcome.MODEL_RANKED.name())
+                            .counter())
+                    .isNull();
         }
     }
 

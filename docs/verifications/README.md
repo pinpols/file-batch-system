@@ -7,6 +7,7 @@
 
 | 文档 | 范围 |
 |---|---|
+| [operability-and-ai-fault-isolation-local-acceptance-2026-12-19.md](operability-and-ai-fault-isolation-local-acceptance-2026-12-19.md) | 业务可运营性专项（`OPS-20261219-01/02/03`：O1/O3/O4/O5 真实 PG 17 联验、A20 与日结调度联验、O2/O5 双角色 Chromium E2E）与 `AI-REL-03` 本地隔离故障注入对照/回退演练，并捕获修复 `BatchDayMapper.xml` 生产 SQL 缺陷；不替代目标集群长稳压测与合规签审 |
 | [launch-capacity-p0-p1-p2-2026-12-18.md](launch-capacity-p0-p1-p2-2026-12-18.md) | 宿主 JAR 诊断口径下的 P0（1,500 + 10,000 请求 12 阶段闭合与 `pg_stat_statements` 画像）、P1（Trigger 200 rps 四组单变量对照）及 P2 批次 1（`job_instance` 37 分区裁剪与后台重复键扫描降频 1,500 请求 A/B：12.66→17.21/s，launch 498→332 ms）；不替代 Docker `benchmark.yml` 或生产多宿主基线 |
 | [full-scenario-local-acceptance-2026-12-17.md](full-scenario-local-acceptance-2026-12-17.md) | 本机非 bypass（`bypass-mode=false`）全场景验收（A01–A32 本机可执行项）与 1,500 请求 @25 rps 受控容量/排空验证：修复后端配置包重复导入版本撞库、前端 tooltip 遮挡与契约漂移后，后端 6 大核心恢复/隔离场景 164/164 PASS、三租户覆盖包 36/36 + 触发矩阵 8/8（44/44）全部 SUCCESS、前端受影响专项全绿；不替代 staging G01–G09 签收 |
 | [console-ai-live-provider-eval-2026-12-16.md](console-ai-live-provider-eval-2026-12-16.md) | 本机真实外部模型（`deepseek-v4.1-flash-economy`）60 例诊断排序评测、Token 预算偏差校准与本地 `batch-console-api` 流式/RAG/工具/审计/成本全链路冒烟；不替代目标环境压测与合规签审 |

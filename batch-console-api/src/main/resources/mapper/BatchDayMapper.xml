@@ -294,8 +294,7 @@
               or not exists (
                   select 1
                   from batch.workflow_node_run wnr
-                  where wnr.tenant_id = occurrence.tenant_id
-                    and wnr.workflow_run_id = run.id
+                  where wnr.workflow_run_id = run.id
                     and wnr.node_code = wn.node_code
                     and wnr.job_instance_id is not null
               )
