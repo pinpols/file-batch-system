@@ -41,7 +41,12 @@ public final class MinioObjectStoreContainer extends GenericContainer<MinioObjec
         withEnv("MINIO_ROOT_USER", accessKey);
         withEnv("MINIO_ROOT_PASSWORD", secretKey);
         withCommand("server", "/bitnami/minio/data", "--console-address", ":9001");
-        waitingFor(Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(2)));
+        // 等待 S3 API 端口 HTTP /minio/health/ready 返回 200，避免仅凭 TCP 端口监听放行时
+        // Bitnami MinIO 尚未完成就绪初始化导致后续 S3 PUT/DELETE 偶发 405/503（V7-TEST-5）。
+        waitingFor(Wait.forHttp("/minio/health/ready")
+                .forPort(MINIO_API_PORT)
+                .forStatusCode(200)
+                .withStartupTimeout(Duration.ofMinutes(2)));
     }
 
     @Override

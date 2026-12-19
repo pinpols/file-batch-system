@@ -69,14 +69,9 @@
 
 ---
 
-## 四、低优先级微调（P3，按需顺手收口）
+## 四、低优先级微调（P3）
 
-| 编号 / 来源 | 端 | 说明 |
-|---|---|---|
-| **前端表单 P3**（[2026-12-18 表单审查](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-12-18-frontend-form-ui-audit.md)） | 前端 | `AlertRoutingPanel`「匹配条件」3 字段在双列下第 3 项半行（待扩展条件字段时一并排布）；少量整页自定义提示类（`.mt-hint`/`.initial-setup__hint`）按需收口为全局 `.field-hint`。 |
-| **前端字体合规 P3**（[2026-12-18 字体审查](https://github.com/pinpols/batch-console/blob/main/docs/reports/2026-12-18-frontend-font-compliance-audit.md)） | 前端 | P1/P2 已完成（显式商业字体名与 16 处手写声明已清零）；仅当未来直接导出对外商用中文成品时再评估按 `unicode-range` 引入 OFL 开源中文字体。 |
-| **V7-TEST-5**（[hardening-backlog](hardening-backlog.md#待办v7-活清单)） | 后端 | 本地 MinIO Testcontainer 偶发 S3 405（CI 未复现）；下次复现保留容器日志与端口映射定位根因，不凭推测加重试。 |
-| **V6-DBA-P1-1/2 · 索引治理** | 后端 | 按真实生产观察窗口与查询计划驱动，不直接按旧候选建索引；规则见 [索引整改方案](database-index-review-remediation-2026-10-18.md)。 |
+> ✅ **2026-12-19 已全部清零**：前端表单 P3（`AlertRoutingPanel` `:columns="3"` 与 `MaintenanceSettings`/`InitialTenantSetup` 提示收口 `.field-hint`）、前端字体合规 P3（确认 `downloadSvg()` 零商业字库名且不引入多 MB 中文字库）、`V7-TEST-5`（`MinioObjectStoreContainer` 升级为 `Wait.forHttp("/minio/health/ready")` 并通过真实容器回归）均已关闭；`V6-DBA-P1-1/2` 索引观察窗口属生产负载驱动项，已归入下方第五节。
 
 ---
 
@@ -84,6 +79,8 @@
 
 | 分类 | 事项 | 触发条件 / 决策理由 |
 |---|---|---|
+| 🟡 暂缓 | `V6-DBA-P1-1/2` 索引治理观察窗口（`IDX-03`–`08`） | `IDX-01`/`IDX-02` 已关闭；其余候选须基于真实生产 `pg_stat_user_indexes` 观察窗口与代表性负载 `EXPLAIN (ANALYZE, BUFFERS)` 驱动，不在空库盲目建删索引（[索引整改方案](database-index-review-remediation-2026-10-18.md)） |
+| 🟡 暂缓 | 对外导出成品的开源中文字体（前端字体合规 P3） | P1 已清理商业字库名，`downloadSvg()` 仅含开源/通用无衬线栈；仅未来新增对外商用中文 PDF/宣传图需求时再按 `unicode-range` 评估 |
 | 🟡 暂缓 | `ADR-024` 冷热分层、`ADR-027` 资源亲和、`ADR-022 v0.2` 7年影子表 + 对象锁、`LIC-2` SBOM 嵌入 artifact | 数据量/备份/异构集群/7年监管或客户 SBOM 要求明确触发后再立项 |
 | 🟡 暂缓 | `BF-20261119-02` 控制面按租户分片（No-Go） | 单 PG CPU 持续 > 80% 或压缩 launch 事务后单租户仍不足 12 run/s 时重评（[分片评估](control-plane-sharding-assessment-2026-11-19.md)） |
 | 🟡 暂缓 | `BE-AI-REV-4/6/7` & `FE-AI-REV-4/6`（AI 大文件拆分、历史诊断持久化、双语语料）、Phase 3 AI 直接写操作/HITL | 改动对应功能时顺手拆分；结构化诊断快照仅运行时返回；AI 维持只读排障副驾驶 |

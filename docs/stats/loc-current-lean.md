@@ -1,19 +1,19 @@
 # 精简代码量统计 — 当前快照
 
-> 口径：git 跟踪文件；排除 `docs/`、构建产物、生成物、依赖目录和 Flyway migration；主指标为 **Lean logical LOC**，用语句/块/配置项计数削弱格式化换行带来的膨胀。生成来源：HEAD `26c20924a`。
+> 口径：git 跟踪文件；排除 `docs/`、构建产物、生成物、依赖目录和 Flyway migration；主指标为 **Lean logical LOC**，用语句/块/配置项计数削弱格式化换行带来的膨胀。生成来源：HEAD `3c8b6bbad`。
 
 ## 总览
 
 | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---:|---:|---:|---:|
-| 6,695 | 887,381 | 469,947 | 53.0% |
+| 6,695 | 887,386 | 469,947 | 53.0% |
 
 ## 按用途
 
 | Group | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---|---:|---:|---:|---:|
 | test | 2,064 | 439,593 | 241,285 | 54.9% |
-| prod | 3,689 | 352,391 | 169,247 | 48.0% |
+| prod | 3,689 | 352,396 | 169,247 | 48.0% |
 | script | 762 | 75,872 | 46,692 | 61.5% |
 | config | 68 | 10,569 | 7,909 | 74.8% |
 | infra-config | 35 | 6,292 | 4,575 | 72.7% |
@@ -23,7 +23,7 @@
 
 | Language | Files | Physical LOC | Lean logical LOC | Lean/Physical |
 |---|---:|---:|---:|---:|
-| Java | 5,080 | 687,648 | 368,408 | 53.6% |
+| Java | 5,080 | 687,653 | 368,408 | 53.6% |
 | Python | 385 | 61,229 | 33,842 | 55.3% |
 | Shell | 222 | 37,928 | 30,193 | 79.6% |
 | YAML | 111 | 15,963 | 12,457 | 78.0% |
