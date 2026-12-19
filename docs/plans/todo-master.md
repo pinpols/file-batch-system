@@ -51,9 +51,9 @@
 
 | 编号 | 优先级 | 状态 | 关闭条件 |
 |---|---|---|---|
-| OPS-20261219-01 | P0 | 待整改 | O1、O2 按租户、日历和业务日核对应办集合，修复等待及回执入口。七个卡片的授权、筛选和列表回查通过。 |
-| OPS-20261219-02 | P1 | 待整改及联验 | O3、O4 分开统计 SLA 与普通告警。核对本次生效版本、跨日签收及真实结算结果，旧回执不覆盖新投递。 |
-| OPS-20261219-03 | P1 | 待校准及演练 | O5、O6 说明预警估算依据，核对实际排空时间。完成跨班恢复、权限和重复交付验证，记录用户任务成功率及耗时。 |
+| OPS-20261219-01 | P0 | 代码已合入，待联验（后端 #1628/#1629、前端 #516/#517） | O1 已合入当日 `dry_run=false` 全状态实例 + 按 `workflow_node_run` 逐 `JOB` 节点判重的 `uninstantiatedPlannedJobs` 与 `openBatchDayCount`；O2 已修复等待/待回执两个失效路由并接通 `/api/console/queries/file-dispatches` 服务端分页筛选与 `dispatchStatus=ACKED` 枚举。待补双日历/前日遗留对账及值班员/只读角色 7 张卡片全链路联验。 |
+| OPS-20261219-02 | P1 | 代码已合入，待联验（后端 #1628/#1629、前端 #515/#516/#517） | O3 已隔离 `slaBreaches` 与普通 `openAlerts`；O4 已补齐 A20 `DispatchReceiptPollIntegrationTest`，并直连 `batch.result_version` 聚合 `succeededPendingEffective`/`completedEffective`（排除 `PENDING`/`SUPERSEDED`/`ARCHIVED`）接入首页真实日结就绪度。待补普通告警/违约四样本对照及驱动真实 `BatchDaySettleScheduler` 的跨日签收联验。 |
+| OPS-20261219-03 | P1 | 代码已合入，待校准与演练（后端 #1628/#1629、前端 #515/#516/#517） | O5 已接入真实开放批窗、近 7 天均值与前端估算依据标注（`avgJobMinutes`/`onlineMaxConcurrentSlots`/默认兜底提示）；O6 已固化 `ConsoleRecoveryDecisionCatalog` 与前端 `RecoveryPlaybookCard`。待在目标拓扑下校准排空误差并完成跨班恢复、权限边界与防重发演练记录。 |
 
 ## 2026-12-12：AI 设计审查待办
 
