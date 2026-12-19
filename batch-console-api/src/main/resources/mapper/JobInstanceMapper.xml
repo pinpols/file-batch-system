@@ -238,6 +238,17 @@
         </foreach>
     </select>
 
+    <select id="selectRecentAvgDurationSeconds" resultType="java.lang.Double">
+        select avg(extract(epoch from (finished_at - started_at)))
+        from batch.job_instance
+        where tenant_id = #{tenantId}
+          and instance_status = 'SUCCESS'
+          and started_at is not null
+          and finished_at is not null
+          and finished_at &gt;= #{since}
+          and finished_at &gt;= started_at
+    </select>
+
     <select id="countSlaBreaches" resultType="long">
         select count(1)
         from batch.job_instance

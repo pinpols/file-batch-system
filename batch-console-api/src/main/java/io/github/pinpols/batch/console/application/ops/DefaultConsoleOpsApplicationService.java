@@ -1,6 +1,7 @@
 package io.github.pinpols.batch.console.application.ops;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
@@ -19,7 +20,9 @@ import io.github.pinpols.batch.common.enums.WorkerRegistryStatus;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.domain.file.mapper.FileDispatchRecordMapper;
 import io.github.pinpols.batch.console.domain.file.query.FileDispatchRecordQuery;
+import io.github.pinpols.batch.console.domain.job.mapper.BatchDayMapper;
 import io.github.pinpols.batch.console.domain.job.mapper.JobInstanceMapper;
+import io.github.pinpols.batch.console.domain.job.view.OpenBatchDayWindowView;
 import io.github.pinpols.batch.console.domain.notification.mapper.AlertEventMapper;
 import io.github.pinpols.batch.console.domain.ops.application.IntakeDigestEstimator;
 import io.github.pinpols.batch.console.domain.ops.application.IntakeDigestEstimator.DigestAssessment;
@@ -52,6 +55,7 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
     private final OutboxDeliveryLogMapper outboxDeliveryLogMapper;
     private final AlertEventMapper alertEventMapper;
     private final FileDispatchRecordMapper fileDispatchRecordMapper;
+    private final BatchDayMapper batchDayMapper;
     private final BatchTimezoneProvider timezoneProvider;
     private final ConsoleQueryCacheService cacheService;
 
@@ -73,17 +77,19 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
         long criticalAlerts = alertEventMapper.countBySeverityAndStatus(resolvedTenantId, "CRITICAL", "OPEN");
         AlertMetrics alerts = new AlertMetrics(openAlerts, criticalAlerts);
 
-        LocalDate todayBizDate = BatchDateTimeSupport.utcNow()
-                .atZone(timezoneProvider.defaultZone())
-                .toLocalDate();
+        Instant nowUtc = BatchDateTimeSupport.utcNow();
+        OpenBatchDayWindowView openWindow = batchDayMapper.selectLatestOpenWindow(resolvedTenantId);
+        LocalDate activeBizDate = openWindow != null && openWindow.bizDate() != null
+                ? openWindow.bizDate()
+                : nowUtc.atZone(timezoneProvider.defaultZone()).toLocalDate();
         long runningJobs =
                 jobInstanceMapper.countByStatuses(resolvedTenantId, List.of(JobInstanceStatus.RUNNING.code()));
         long notStartedJobs = jobInstanceMapper.countByStatusesOnBizDate(
                 resolvedTenantId,
-                todayBizDate,
+                activeBizDate,
                 List.of(JobInstanceStatus.CREATED.code(), JobInstanceStatus.READY.code()));
         long waitingJobs = jobInstanceMapper.countByStatusesOnBizDate(
-                resolvedTenantId, todayBizDate, List.of(JobInstanceStatus.WAITING.code()));
+                resolvedTenantId, activeBizDate, List.of(JobInstanceStatus.WAITING.code()));
         long failedJobs = jobInstanceMapper.countByStatuses(
                 resolvedTenantId, List.of(JobInstanceStatus.FAILED.code(), JobInstanceStatus.PARTIAL_FAILED.code()));
         long slaBreaches = jobInstanceMapper.countSlaBreaches(
@@ -116,9 +122,13 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
 
         long onlineMaxConcurrentSlots =
                 workerRegistryMapper.sumMaxConcurrentByStatus(resolvedTenantId, WorkerRegistryStatus.ONLINE.code());
+        Double recentAvgSeconds =
+                jobInstanceMapper.selectRecentAvgDurationSeconds(resolvedTenantId, nowUtc.minus(Duration.ofDays(7)));
+        int avgJobMinutes = resolveAvgJobMinutes(recentAvgSeconds);
+        int minutesToCutoff = resolveMinutesToCutoff(nowUtc, openWindow);
         int backlogCount = (int) Math.min(Integer.MAX_VALUE, runningJobs + notStartedJobs + waitingJobs);
         int maxSlots = (int) Math.min(Integer.MAX_VALUE, onlineMaxConcurrentSlots);
-        DigestAssessment digest = IntakeDigestEstimator.assess(backlogCount, maxSlots, 2, minutesUntilDailyCutoff());
+        DigestAssessment digest = IntakeDigestEstimator.assess(backlogCount, maxSlots, avgJobMinutes, minutesToCutoff);
         IntakeDigestSummary intakeDigest = new IntakeDigestSummary(
                 digest.level().name(),
                 digest.backlogCount(),
@@ -132,8 +142,19 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
         return toResponse(resolvedTenantId, metrics);
     }
 
-    private int minutesUntilDailyCutoff() {
-        ZonedDateTime now = BatchDateTimeSupport.utcNow().atZone(timezoneProvider.defaultZone());
+    private int resolveAvgJobMinutes(Double recentAvgSeconds) {
+        if (recentAvgSeconds == null || !Double.isFinite(recentAvgSeconds) || recentAvgSeconds <= 0.0) {
+            return 2;
+        }
+        return Math.max(1, (int) Math.ceil(recentAvgSeconds / 60.0));
+    }
+
+    private int resolveMinutesToCutoff(Instant nowUtc, OpenBatchDayWindowView openWindow) {
+        if (openWindow != null && openWindow.cutoffAt() != null) {
+            long diffSeconds = Duration.between(nowUtc, openWindow.cutoffAt()).getSeconds();
+            return (int) Math.max(0L, diffSeconds / 60L);
+        }
+        ZonedDateTime now = nowUtc.atZone(timezoneProvider.defaultZone());
         ZonedDateTime cutoff = now.with(LocalTime.of(23, 0));
         long diffSeconds = Duration.between(now, cutoff).getSeconds();
         return (int) Math.max(0L, diffSeconds / 60L);

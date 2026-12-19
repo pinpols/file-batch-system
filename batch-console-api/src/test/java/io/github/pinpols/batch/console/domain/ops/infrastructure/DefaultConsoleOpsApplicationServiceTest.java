@@ -7,6 +7,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.function.Supplier;
@@ -22,7 +24,9 @@ import io.github.pinpols.batch.common.enums.WorkerRegistryStatus;
 import io.github.pinpols.batch.console.application.ops.DefaultConsoleOpsApplicationService;
 import io.github.pinpols.batch.console.domain.file.mapper.FileDispatchRecordMapper;
 import io.github.pinpols.batch.console.domain.file.query.FileDispatchRecordQuery;
+import io.github.pinpols.batch.console.domain.job.mapper.BatchDayMapper;
 import io.github.pinpols.batch.console.domain.job.mapper.JobInstanceMapper;
+import io.github.pinpols.batch.console.domain.job.view.OpenBatchDayWindowView;
 import io.github.pinpols.batch.console.domain.notification.mapper.AlertEventMapper;
 import io.github.pinpols.batch.console.domain.ops.mapper.ApprovalCommandMapper;
 import io.github.pinpols.batch.console.domain.ops.mapper.OutboxDeliveryLogMapper;
@@ -46,6 +50,11 @@ class DefaultConsoleOpsApplicationServiceTest {
         OutboxDeliveryLogMapper outboxDeliveryLogMapper = mock(OutboxDeliveryLogMapper.class);
         AlertEventMapper alertEventMapper = mock(AlertEventMapper.class);
         FileDispatchRecordMapper fileDispatchRecordMapper = mock(FileDispatchRecordMapper.class);
+        BatchDayMapper batchDayMapper = mock(BatchDayMapper.class);
+        LocalDate tenantBizDate = LocalDate.of(2026, 12, 18);
+        when(batchDayMapper.selectLatestOpenWindow("tenant-a"))
+                .thenReturn(
+                        new OpenBatchDayWindowView(tenantBizDate, Instant.now().plusSeconds(3600)));
         BatchTimezoneProvider timezoneProvider = mock(BatchTimezoneProvider.class);
         when(timezoneProvider.defaultZone()).thenReturn(ZoneId.of("Asia/Shanghai"));
         ConsoleQueryCacheService cacheService = mock(ConsoleQueryCacheService.class);
@@ -60,13 +69,15 @@ class DefaultConsoleOpsApplicationServiceTest {
         when(jobInstanceMapper.countByStatuses("tenant-a", List.of(JobInstanceStatus.RUNNING.code())))
                 .thenReturn(7L);
         when(jobInstanceMapper.countByStatusesOnBizDate(
-                        eq("tenant-a"),
-                        any(),
-                        eq(List.of(JobInstanceStatus.CREATED.code(), JobInstanceStatus.READY.code()))))
+                        "tenant-a",
+                        tenantBizDate,
+                        List.of(JobInstanceStatus.CREATED.code(), JobInstanceStatus.READY.code())))
                 .thenReturn(12L);
         when(jobInstanceMapper.countByStatusesOnBizDate(
-                        eq("tenant-a"), any(), eq(List.of(JobInstanceStatus.WAITING.code()))))
+                        "tenant-a", tenantBizDate, List.of(JobInstanceStatus.WAITING.code())))
                 .thenReturn(4L);
+        when(jobInstanceMapper.selectRecentAvgDurationSeconds(eq("tenant-a"), any()))
+                .thenReturn(300.0);
         when(workerRegistryMapper.sumMaxConcurrentByStatus("tenant-a", WorkerRegistryStatus.ONLINE.code()))
                 .thenReturn(36L);
         when(fileDispatchRecordMapper.countByQuery(FileDispatchRecordQuery.ofDispatchAndReceiptStatus(
@@ -105,6 +116,7 @@ class DefaultConsoleOpsApplicationServiceTest {
                 outboxDeliveryLogMapper,
                 alertEventMapper,
                 fileDispatchRecordMapper,
+                batchDayMapper,
                 timezoneProvider,
                 cacheService);
 
