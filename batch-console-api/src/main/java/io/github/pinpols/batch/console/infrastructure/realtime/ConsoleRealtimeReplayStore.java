@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ import io.github.pinpols.batch.console.domain.observability.realtime.ConsoleReal
 import io.github.pinpols.batch.console.domain.observability.realtime.RealtimeReplayStore;
 
 @Service
+@ConditionalOnProperty(name = "batch.console.realtime.bus", havingValue = "redis", matchIfMissing = true)
 @RequiredArgsConstructor
 @Slf4j
 public class ConsoleRealtimeReplayStore implements RealtimeReplayStore {

@@ -15,6 +15,8 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,7 +33,12 @@ import io.github.pinpols.batch.common.config.S3StorageProperties;
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.storage.BatchObjectStore;
+import io.github.pinpols.batch.common.storage.ObjectListing;
+import io.github.pinpols.batch.common.storage.ObjectSummary;
+import io.github.pinpols.batch.console.domain.file.application.contract.request.ConsoleFileCompleteChunksRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.PresignDownloadFileRequest;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileChunkUploadResponse;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileChunksStatusResponse;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileOperationResponse;
 import io.github.pinpols.batch.console.domain.file.mapper.FileRecordMapper;
 import io.github.pinpols.batch.console.domain.file.mapper.FileTemplateConfigMapper;
@@ -210,6 +217,43 @@ class DefaultConsoleFileApplicationServiceTest {
                 .isInstanceOf(BizException.class)
                 .extracting(e -> ((BizException) e).getCode())
                 .isEqualTo(ResultCode.STATE_CONFLICT);
+    }
+
+    @Test
+    @DisplayName("分片上传链路支持列举已传分片、单片写入与合并提交，缺参或空文件编号按参数错误拒绝")
+    void shouldSupportChunkedUploadListPutCompleteAndRejectInvalidInput() {
+        when(tenantGuard.resolveTenant("t1")).thenReturn("t1");
+        when(fileRecordMapper.selectFileRecordById("t1", 7L))
+                .thenReturn(new FileRecordStorageView(
+                        7L, "t1", "big.csv", "text/csv", "S3", "uploads/t1/big.csv", null, null));
+
+        String chunk0Key = ConsoleFileChunkUploadSupport.chunkKey("t1", 7L, 0);
+        when(objectStore.list(
+                        eq("default-bucket"),
+                        eq(ConsoleFileChunkUploadSupport.chunkPrefix("t1", 7L)),
+                        eq(null),
+                        any(Integer.class)))
+                .thenReturn(new ObjectListing(List.of(new ObjectSummary(chunk0Key, 6L, Instant.EPOCH, null)), null));
+        ConsoleFileChunksStatusResponse status = service.listUploadedChunks("t1", 7L);
+        assertThat(status.uploadedChunks()).containsExactly(0);
+
+        MockMultipartFile chunk0 = new MockMultipartFile("file", "part0", "text/csv", "hello-".getBytes());
+        ConsoleFileChunkUploadResponse uploaded = service.uploadChunk("t1", 7L, 0, 1, chunk0);
+        assertThat(uploaded.chunkIndex()).isZero();
+        assertThat(uploaded.size()).isEqualTo(6L);
+
+        ConsoleFileOperationResponse completed =
+                service.completeChunks("t1", 7L, new ConsoleFileCompleteChunksRequest(1, null));
+        assertThat(completed.status()).isEqualTo("UPLOADED");
+
+        assertThatThrownBy(() -> service.completeChunks("t1", 7L, null))
+                .isInstanceOf(BizException.class)
+                .extracting(e -> ((BizException) e).getCode())
+                .isEqualTo(ResultCode.INVALID_ARGUMENT);
+        assertThatThrownBy(() -> service.listUploadedChunks("t1", null))
+                .isInstanceOf(BizException.class)
+                .extracting(e -> ((BizException) e).getCode())
+                .isEqualTo(ResultCode.INVALID_ARGUMENT);
     }
 
     private static final class CloseTrackingMultipartFile implements MultipartFile {

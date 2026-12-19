@@ -24,6 +24,9 @@ public final class BatchRedisKeys {
     /** Console 登录会话 key 前缀。 */
     public static final String CONSOLE_AUTH_SESSION_PREFIX = "batch:console:auth:session:";
 
+    /** Console AI 诊断快照执行事实 Redis 键前缀（多节点共享）。 */
+    public static final String CONSOLE_AI_DIAGNOSIS_SNAPSHOT_PREFIX = "batch:console:ai:diagnosis:snapshot:";
+
     /** Orchestrator Redis 成员集合 key；共享 Redis 的不同部署必须使用不同值。 */
     public static final String ORCHESTRATOR_MEMBERS = "batch:orchestrator:members";
 

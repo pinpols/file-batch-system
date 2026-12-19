@@ -1041,6 +1041,50 @@ class DefaultConsoleAiApplicationServiceTest {
                                 "MODEL_GENERATING", "generatingAnswer", null, null));
     }
 
+    @Test
+    @DisplayName("O1: 预算预留后 SSE 发送状态事件失败时必释放预留预算并收尾失败轮次，不泄漏额度")
+    void shouldReleaseReservedBudgetAndFinalizeTurnWhenSseStatusWriteFailsAfterReserve() {
+        when(requestMetadataResolver.current()).thenReturn(meta("tenant-1", "req-sse", "trace-sse"));
+        when(promptGuard.check(any())).thenReturn(AiPromptGateResult.approved(AiPromptCategory.PLATFORM, "normalized"));
+        when(knowledgeBase.retrieve(any(), any(), any(), anyBoolean())).thenReturn(List.of());
+        ChatClient chatClient = mock(ChatClient.class);
+        when(chatClientsProvider.getIfAvailable())
+                .thenReturn(new ConsoleAiClients(new ConsoleAiClients.ProviderClient("openai", chatClient), null));
+
+        ConsoleAiApplicationService.StreamObserver brokenObserver = new ConsoleAiApplicationService.StreamObserver() {
+            @Override
+            public void onDelta(String text) {}
+
+            @Override
+            public void onStatus(ConsoleAiApplicationService.StreamStatus status) {
+                throw new IllegalStateException("SSE client disconnected");
+            }
+
+            @Override
+            public boolean isCancelled() {
+                return false;
+            }
+
+            @Override
+            public boolean hasEmitted() {
+                return false;
+            }
+
+            @Override
+            public Mono<Void> cancellationSignal() {
+                return Mono.never();
+            }
+        };
+
+        AiChatResponse response = service.prepareStream(request("tenant-1", "系统目前正常吗"), "idem-sse-disconnect")
+                .execute(brokenObserver);
+
+        assertThat(response.getAnswer()).isNotBlank();
+        verify(costService).release(any());
+        verify(costService, never()).settleReserved(any());
+        verify(chatClient, never()).prompt();
+    }
+
     private ChatClient.CallResponseSpec stubProviderClient(ChatClient chatClient) {
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
         ChatClient.CallResponseSpec callSpec = mock(ChatClient.CallResponseSpec.class);
