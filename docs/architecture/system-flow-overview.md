@@ -70,6 +70,17 @@ flowchart LR
 
 业务数据库与平台状态库分开。Worker 可经明确的数据源和租户隔离访问业务库及文件元数据，不能直接推进 Workflow/Job/Task 核心状态；SDK 不获得平台库写权限。
 
+### 业务完成的判断依据
+
+以每日对账文件为例，值班人员按租户、业务日和原始请求定位同一笔运行，再根据业务问题选择证据。
+
+| 业务问题 | 核对依据 | 异常时的下一步 |
+|---|---|---|
+| 请求是否已受理 | 原请求、触发 Outbox 和关联的根运行 | 响应丢失先按原身份查询。已受理但未启动时查积压和准入条件，避免换键重复提交。 |
+| 本次产物能否使用 | 对需要版本管理的产物，核对本次实例关联的结果版本、质量判定和生效状态 | 部分失败可能保留上一版有效结果。先核对版本归属，再决定补跑失败部分或走审批。 |
+| 文件是否交付 | 按渠道约定核对发送状态、外部请求号和本次投递的回执 | 异步待确认时先查对端。外部结果未知时避免直接重发整批。 |
+| 当天能否结算 | 核对批次日应办项、覆盖范围、在途和失败记录 | 按业务日查缺项。渠道要求回执时，另行核对签收证据，不能仅凭批次日已结算认定对端收妥。 |
+
 ### 1.4 Trigger → Orchestrator 异步路径（ADR-010，固化无开关）
 
 trigger → orchestrator 调度链走 outbox + Kafka 异步模式（2026-05-02 固化，原同步 HTTP 桥已删除）：
@@ -427,10 +438,12 @@ flowchart TB
 |---|---|---|
 | PREPARE | 校验 `file_record` 存在 + 加载 `channel_config` | 每轮第 1 步 |
 | DISPATCH | 调对应 channel adapter 投递（LOCAL=cp / SFTP=scp / OSS=PUT / API=POST 等） | PREPARE 后 |
-| ACK | 等回执（按 `receipt_policy`：NONE/SYNC/ASYNC） | DISPATCH 成功后 |
-| COMPLETE | 写 `file_dispatch_record.dispatch_status=ACKED`，`file_record.file_status=DISPATCHED` | ACK 成功后（happy path 终点）|
+| ACK | 按渠道策略处理确认。异步待确认时保留 `SENT` 和 `PENDING`，允许阶段成功 | DISPATCH 成功后 |
+| COMPLETE | 记录本轮完成审计。异步回执仍待确认时，任务可完成，文件不会在此步标记为 `DISPATCHED` | ACK 阶段成功后 |
 | **RETRY** | 明确允许时重新投递；成功转 ACK，失败按结果结束或转 COMPENSATE | DISPATCH 或 ACK 请求重试；未知外部结果先核对 |
 | **COMPENSATE** | 标记投递补偿结果、文件失败并记录审计；不承诺撤销外部副作用 | 重试失败或不满足重试条件时的分支；本轮终点 |
+
+上图展示即时确认路径。异步渠道的后续确认独立于任务完成。启用[回执轮询](worker-plugins.md)且查询条件满足时，确认后才将对应投递更新为 `ACKED` 并将文件更新为 `DISPATCHED`。未配置轮询地址、关闭轮询或超出查询时效时，需要另行核对。
 
 > 以下示例展示 task 层重试产生的三次尝试（`retry_max_count=2`），不表示 COMPENSATE 在同一 Pipeline 内自动跳回 PREPARE：
 > ```

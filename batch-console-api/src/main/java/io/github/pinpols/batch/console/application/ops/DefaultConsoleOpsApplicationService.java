@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
+import java.util.Arrays;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -82,6 +83,11 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
         LocalDate activeBizDate = openWindow != null && openWindow.bizDate() != null
                 ? openWindow.bizDate()
                 : nowUtc.atZone(timezoneProvider.defaultZone()).toLocalDate();
+        List<String> allStatusCodes = Arrays.stream(JobInstanceStatus.values())
+                .map(JobInstanceStatus::code)
+                .toList();
+        long bizDateTotalJobs =
+                jobInstanceMapper.countByStatusesOnBizDate(resolvedTenantId, activeBizDate, allStatusCodes);
         long runningJobs =
                 jobInstanceMapper.countByStatuses(resolvedTenantId, List.of(JobInstanceStatus.RUNNING.code()));
         long notStartedJobs = jobInstanceMapper.countByStatusesOnBizDate(
@@ -100,7 +106,8 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
                         JobInstanceStatus.READY.code(),
                         JobInstanceStatus.RUNNING.code(),
                         JobInstanceStatus.PARTIAL_FAILED.code()));
-        JobMetrics jobs = new JobMetrics(runningJobs, notStartedJobs, waitingJobs, failedJobs, slaBreaches);
+        JobMetrics jobs = new JobMetrics(
+                activeBizDate, bizDateTotalJobs, runningJobs, notStartedJobs, waitingJobs, failedJobs, slaBreaches);
 
         long onlineWorkers = workerRegistryMapper.countByStatus(resolvedTenantId, WorkerRegistryStatus.ONLINE.code());
         long drainingWorkers =
@@ -177,6 +184,8 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
                 .outboxRetryBacklog(metrics.outbox().outboxRetryBacklog())
                 .outboxDeliveryFailures(metrics.outbox().outboxDeliveryFailures())
                 .sentPendingReceiptCount(metrics.sentPendingReceiptCount())
+                .activeBizDate(metrics.jobs().activeBizDate())
+                .bizDateTotalJobs(metrics.jobs().bizDateTotalJobs())
                 .intakeDigest(metrics.intakeDigest())
                 .build();
     }
@@ -193,7 +202,13 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
     private record AlertMetrics(long openAlerts, long criticalAlerts) {}
 
     private record JobMetrics(
-            long runningJobs, long notStartedJobs, long waitingJobs, long failedJobs, long slaBreaches) {}
+            LocalDate activeBizDate,
+            long bizDateTotalJobs,
+            long runningJobs,
+            long notStartedJobs,
+            long waitingJobs,
+            long failedJobs,
+            long slaBreaches) {}
 
     private record WorkerMetrics(long onlineWorkers, long drainingWorkers, long offlineWorkers) {}
 

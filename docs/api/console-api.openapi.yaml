@@ -20191,6 +20191,13 @@ components:
         sentPendingReceiptCount:
           type: integer
           format: int64
+        activeBizDate:
+          type: string
+          format: date
+          nullable: true
+        bizDateTotalJobs:
+          type: integer
+          format: int64
         intakeDigest:
           type: object
           nullable: true

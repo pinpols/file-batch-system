@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -68,6 +69,13 @@ class DefaultConsoleOpsApplicationServiceTest {
                 .thenReturn(2L);
         when(jobInstanceMapper.countByStatuses("tenant-a", List.of(JobInstanceStatus.RUNNING.code())))
                 .thenReturn(7L);
+        when(jobInstanceMapper.countByStatusesOnBizDate(
+                        "tenant-a",
+                        tenantBizDate,
+                        Arrays.stream(JobInstanceStatus.values())
+                                .map(JobInstanceStatus::code)
+                                .toList()))
+                .thenReturn(34L);
         when(jobInstanceMapper.countByStatusesOnBizDate(
                         "tenant-a",
                         tenantBizDate,
@@ -137,6 +145,8 @@ class DefaultConsoleOpsApplicationServiceTest {
         assertThat(response.outboxRetryBacklog()).isEqualTo(11L);
         assertThat(response.outboxDeliveryFailures()).isEqualTo(13L);
         assertThat(response.sentPendingReceiptCount()).isEqualTo(2L);
+        assertThat(response.activeBizDate()).isEqualTo(tenantBizDate);
+        assertThat(response.bizDateTotalJobs()).isEqualTo(34L);
         assertThat(response.intakeDigest()).isNotNull();
         assertThat(response.intakeDigest().backlogCount()).isEqualTo(23);
     }
