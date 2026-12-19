@@ -1054,6 +1054,7 @@
             "SELECT"
           ],
           "sources": [
+            "batch-console-api/src/main/resources/mapper/BatchDayMapper.xml",
             "batch-console-api/src/main/resources/mapper/JobExecutionMapper.xml",
             "batch-console-api/src/main/resources/mapper/WorkflowExecutionMapper.xml",
             "batch-console-api/src/main/resources/mapper/WorkflowNodeRunMapper.xml"
