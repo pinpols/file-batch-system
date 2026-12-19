@@ -10,6 +10,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -18,6 +19,7 @@ import io.github.pinpols.batch.common.exception.BizException;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisMetrics;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisOrchestrator;
+import io.github.pinpols.batch.console.application.audit.diagnosis.ConsoleAiDiagnosisSnapshotRegistry;
 import io.github.pinpols.batch.console.application.audit.diagnosis.ControlledDiagnosisOutboundGate;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultConsoleAiDiagnosisOrchestrator;
 import io.github.pinpols.batch.console.application.audit.diagnosis.DefaultDiagnosisAuthorizationPort;
@@ -41,6 +43,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisProj
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.ConsoleAiCostService;
+import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.RedisDiagnosisSnapshotFactStore;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
@@ -297,17 +300,54 @@ public class ConsoleAiDiagnosisConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean(ConsoleAiDiagnosisOrchestrator.class)
-    public ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
+    @ConditionalOnMissingBean(ConsoleAiDiagnosisSnapshotRegistry.class)
+    public ConsoleAiDiagnosisSnapshotRegistry consoleAiDiagnosisSnapshotRegistry(
+            ObjectProvider<Clock> clockProvider, ObjectProvider<StringRedisTemplate> redisTemplateProvider) {
+        Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemUTC);
+        StringRedisTemplate redisTemplate =
+                redisTemplateProvider == null ? null : redisTemplateProvider.getIfAvailable();
+        ConsoleAiDiagnosisSnapshotRegistry.SharedStore sharedStore =
+                redisTemplate == null ? null : new RedisDiagnosisSnapshotFactStore(redisTemplate);
+        return new ConsoleAiDiagnosisSnapshotRegistry(effectiveClock, sharedStore);
+    }
+
+    @Bean
+    DiagnosisRuntimeSupport diagnosisRuntimeSupport(
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider,
+            ObjectProvider<ConsoleAiDiagnosisSnapshotRegistry> snapshotRegistryProvider) {
+        Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemUTC);
+        ConsoleAiDiagnosisMetrics effectiveMetrics =
+                metricsProvider == null ? ConsoleAiDiagnosisMetrics.NOOP : metricsProvider.getIfAvailable();
+        ConsoleAiDiagnosisSnapshotRegistry effectiveRegistry = snapshotRegistryProvider == null
+                ? ConsoleAiDiagnosisSnapshotRegistry.NOOP
+                : snapshotRegistryProvider.getIfAvailable();
+        return new DiagnosisRuntimeSupport(effectiveClock, effectiveMetrics, effectiveRegistry);
+    }
+
+    ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
             DiagnosisAuthorizationPort authorizationPort,
             DiagnosisFactCollector factCollector,
             DiagnosisOutboundGate outboundGate,
             DiagnosisKernelComponents kernelComponents,
             ObjectProvider<Clock> clockProvider,
             ObjectProvider<ConsoleAiDiagnosisMetrics> metricsProvider) {
-        Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemUTC);
-        ConsoleAiDiagnosisMetrics effectiveMetrics =
-                metricsProvider == null ? ConsoleAiDiagnosisMetrics.NOOP : metricsProvider.getIfAvailable();
+        return consoleAiDiagnosisOrchestrator(
+                authorizationPort,
+                factCollector,
+                outboundGate,
+                kernelComponents,
+                diagnosisRuntimeSupport(clockProvider, metricsProvider, null));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(ConsoleAiDiagnosisOrchestrator.class)
+    public ConsoleAiDiagnosisOrchestrator consoleAiDiagnosisOrchestrator(
+            DiagnosisAuthorizationPort authorizationPort,
+            DiagnosisFactCollector factCollector,
+            DiagnosisOutboundGate outboundGate,
+            DiagnosisKernelComponents kernelComponents,
+            DiagnosisRuntimeSupport runtimeSupport) {
         return new DefaultConsoleAiDiagnosisOrchestrator(
                 authorizationPort,
                 factCollector,
@@ -317,8 +357,9 @@ public class ConsoleAiDiagnosisConfiguration {
                 outboundGate,
                 kernelComponents.rankingPort(),
                 kernelComponents.rankingValidator(),
-                effectiveClock,
-                effectiveMetrics);
+                runtimeSupport.clock(),
+                runtimeSupport.metrics(),
+                runtimeSupport.snapshotRegistry());
     }
 
     record DiagnosisKernelComponents(
@@ -327,4 +368,7 @@ public class ConsoleAiDiagnosisConfiguration {
             DiagnosisProjectionBuilder projectionBuilder,
             DiagnosisRankingPort rankingPort,
             DiagnosisRankingValidator rankingValidator) {}
+
+    record DiagnosisRuntimeSupport(
+            Clock clock, ConsoleAiDiagnosisMetrics metrics, ConsoleAiDiagnosisSnapshotRegistry snapshotRegistry) {}
 }

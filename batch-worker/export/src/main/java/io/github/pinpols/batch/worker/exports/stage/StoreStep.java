@@ -2,6 +2,7 @@ package io.github.pinpols.batch.worker.exports.stage;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -311,9 +312,13 @@ public class StoreStep implements ExportStageStep {
         Path encryptedPath = temporaryFile.path();
         boolean completed = false;
         try {
-            byte[] plaintext = Files.readAllBytes(generatedFile);
-            byte[] ciphertext = OpenPgpCryptoSupport.encrypt(plaintext, publicKey, armor);
-            Files.write(encryptedPath, ciphertext);
+            String fileName = generatedFile.getFileName() == null
+                    ? null
+                    : generatedFile.getFileName().toString();
+            try (InputStream plainIn = Files.newInputStream(generatedFile);
+                    OutputStream cipherOut = Files.newOutputStream(encryptedPath)) {
+                OpenPgpCryptoSupport.encryptStream(plainIn, cipherOut, publicKey, armor, fileName);
+            }
             context.getAttributes().put("contentEncryptionEnabled", Boolean.TRUE);
             context.getAttributes().put("encryptionKeyRef", cryptoService.resolveKeyRef(security));
             context.getAttributes().put("encryptionObjectVersion", "OPENPGP");

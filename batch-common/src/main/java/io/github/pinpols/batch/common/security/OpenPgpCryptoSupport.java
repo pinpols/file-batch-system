@@ -56,14 +56,37 @@ public final class OpenPgpCryptoSupport {
         if (plaintext == null) {
             throw new IllegalArgumentException("plaintext must not be null");
         }
+        ByteArrayOutputStream encryptedBuffer = new ByteArrayOutputStream();
+        encryptStream(
+                new ByteArrayInputStream(plaintext), encryptedBuffer, armoredPublicKey, armor, PGPLiteralData.CONSOLE);
+        return encryptedBuffer.toByteArray();
+    }
+
+    /**
+     * 流式 OpenPGP 加密（恒定缓冲区内存占用，避免大文件整包读入堆内存）。
+     *
+     * <p>不关闭调用方传入的 {@code plaintextIn} 与 {@code ciphertextOut}；若启用 ASCII Armor，仅关闭内部
+     * {@link ArmoredOutputStream} 以刷新尾部校验块。
+     */
+    public static void encryptStream(
+            InputStream plaintextIn,
+            OutputStream ciphertextOut,
+            String armoredPublicKey,
+            boolean armor,
+            String fileName) {
+        if (plaintextIn == null) {
+            throw new IllegalArgumentException("plaintextIn must not be null");
+        }
+        if (ciphertextOut == null) {
+            throw new IllegalArgumentException("ciphertextOut must not be null");
+        }
         if (!EmptyValues.hasText(armoredPublicKey)) {
             throw new IllegalArgumentException("pgpPublicKey is required for PGP encryption");
         }
+        String effectiveName = EmptyValues.hasText(fileName) ? fileName.trim() : PGPLiteralData.CONSOLE;
         try {
             PGPPublicKey encryptionKey = readEncryptionPublicKey(armoredPublicKey);
-            byte[] literalBytes = wrapLiteralData(plaintext);
-            ByteArrayOutputStream encryptedBuffer = new ByteArrayOutputStream();
-            OutputStream targetOut = armor ? new ArmoredOutputStream(encryptedBuffer) : encryptedBuffer;
+            OutputStream targetOut = armor ? new ArmoredOutputStream(ciphertextOut) : ciphertextOut;
 
             BcPGPDataEncryptorBuilder encryptorBuilder = new BcPGPDataEncryptorBuilder(
                             SymmetricKeyAlgorithmTags.AES_256)
@@ -72,14 +95,22 @@ public final class OpenPgpCryptoSupport {
             PGPEncryptedDataGenerator generator = new PGPEncryptedDataGenerator(encryptorBuilder);
             generator.addMethod(new BcPublicKeyKeyEncryptionMethodGenerator(encryptionKey));
 
-            try (OutputStream cipherOut = generator.open(targetOut, literalBytes.length)) {
-                cipherOut.write(literalBytes);
+            PGPLiteralDataGenerator literalGenerator = new PGPLiteralDataGenerator();
+            try (OutputStream cipherOut = generator.open(targetOut, new byte[BUFFER_SIZE]);
+                    OutputStream literalOut = literalGenerator.open(
+                            cipherOut, PGPLiteralData.BINARY, effectiveName, new Date(), new byte[BUFFER_SIZE])) {
+                byte[] buffer = new byte[BUFFER_SIZE];
+                int read;
+                while ((read = plaintextIn.read(buffer)) >= 0) {
+                    if (read > 0) {
+                        literalOut.write(buffer, 0, read);
+                    }
+                }
             } finally {
                 if (armor) {
                     targetOut.close();
                 }
             }
-            return encryptedBuffer.toByteArray();
         } catch (PGPException | IOException ex) {
             throw new IllegalStateException("PGP encryption failed: " + ex.getMessage(), ex);
         }
@@ -90,11 +121,25 @@ public final class OpenPgpCryptoSupport {
         if (EmptyValues.isEmpty(ciphertext)) {
             throw new IllegalArgumentException("ciphertext must not be empty");
         }
+        ByteArrayOutputStream plaintextOut = new ByteArrayOutputStream();
+        decryptStream(new ByteArrayInputStream(ciphertext), plaintextOut, armoredPrivateKey, passphrase);
+        return plaintextOut.toByteArray();
+    }
+
+    /** 流式 OpenPGP 解密（自动识别二进制或 ASCII Armor，强制校验完整性保护包 MDC）。 */
+    public static void decryptStream(
+            InputStream ciphertextIn, OutputStream plaintextOut, String armoredPrivateKey, char[] passphrase) {
+        if (ciphertextIn == null) {
+            throw new IllegalArgumentException("ciphertextIn must not be null");
+        }
+        if (plaintextOut == null) {
+            throw new IllegalArgumentException("plaintextOut must not be null");
+        }
         if (!EmptyValues.hasText(armoredPrivateKey)) {
             throw new IllegalArgumentException("pgpPrivateKey is required for PGP decryption");
         }
         char[] effectivePassphrase = passphrase == null ? new char[0] : passphrase;
-        try (InputStream decodedIn = PGPUtil.getDecoderStream(new ByteArrayInputStream(ciphertext))) {
+        try (InputStream decodedIn = PGPUtil.getDecoderStream(ciphertextIn)) {
             JcaPGPObjectFactory pgpFactory = new JcaPGPObjectFactory(decodedIn);
             Object first = pgpFactory.nextObject();
             PGPEncryptedDataList encryptedList =
@@ -126,15 +171,13 @@ public final class OpenPgpCryptoSupport {
                 throw new IllegalArgumentException("no matching PGP private key found for encrypted payload");
             }
 
-            byte[] plaintext;
             try (InputStream clearStream =
                     matchedData.getDataStream(new BcPublicKeyDataDecryptorFactory(decryptKeyPair))) {
-                plaintext = extractPlaintext(clearStream);
+                extractPlaintextToStream(clearStream, plaintextOut);
             }
             if (matchedData.isIntegrityProtected() && !matchedData.verify()) {
                 throw new IllegalStateException("PGP integrity check failed (MDC mismatch)");
             }
-            return plaintext;
         } catch (IllegalArgumentException | IllegalStateException ex) {
             throw ex;
         } catch (PGPException | IOException ex) {
@@ -142,17 +185,8 @@ public final class OpenPgpCryptoSupport {
         }
     }
 
-    private static byte[] wrapLiteralData(byte[] plaintext) throws IOException {
-        ByteArrayOutputStream literalOut = new ByteArrayOutputStream();
-        PGPLiteralDataGenerator literalGenerator = new PGPLiteralDataGenerator();
-        try (OutputStream out = literalGenerator.open(
-                literalOut, PGPLiteralData.BINARY, PGPLiteralData.CONSOLE, plaintext.length, new Date())) {
-            out.write(plaintext);
-        }
-        return literalOut.toByteArray();
-    }
-
-    private static byte[] extractPlaintext(InputStream clearStream) throws IOException, PGPException {
+    private static void extractPlaintextToStream(InputStream clearStream, OutputStream out)
+            throws IOException, PGPException {
         JcaPGPObjectFactory plainFactory = new JcaPGPObjectFactory(clearStream);
         Object message = plainFactory.nextObject();
         if (message instanceof PGPCompressedData compressed) {
@@ -160,14 +194,15 @@ public final class OpenPgpCryptoSupport {
             message = compressedFactory.nextObject();
         }
         if (message instanceof PGPLiteralData literal) {
-            try (InputStream dataIn = literal.getInputStream();
-                    ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            try (InputStream dataIn = literal.getInputStream()) {
                 byte[] buffer = new byte[BUFFER_SIZE];
                 int read;
                 while ((read = dataIn.read(buffer)) >= 0) {
-                    out.write(buffer, 0, read);
+                    if (read > 0) {
+                        out.write(buffer, 0, read);
+                    }
                 }
-                return out.toByteArray();
+                return;
             }
         }
         throw new IllegalArgumentException("unsupported OpenPGP inner packet: "

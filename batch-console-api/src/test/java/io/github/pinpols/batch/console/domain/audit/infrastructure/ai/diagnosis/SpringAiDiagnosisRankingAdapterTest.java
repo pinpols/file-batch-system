@@ -20,8 +20,10 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.DefaultUsage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -65,7 +67,7 @@ class SpringAiDiagnosisRankingAdapterTest {
                   ]
                 }
                 """;
-        when(responseSpec.content()).thenReturn(jsonPayload);
+        when(responseSpec.chatResponse()).thenReturn(chatResponseOf(jsonPayload));
 
         try (SpringAiDiagnosisRankingAdapter adapter =
                 new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, Duration.ofSeconds(2))) {
@@ -124,9 +126,10 @@ class SpringAiDiagnosisRankingAdapterTest {
         when(requestSpec.system(anyString())).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
-        when(responseSpec.content()).thenAnswer(invocation -> {
+        when(responseSpec.chatResponse()).thenAnswer(invocation -> {
             blocker.await(5, TimeUnit.SECONDS);
-            return "{\"rankedChecks\":[{\"checkId\":\"C1\",\"reason\":\"late\",\"evidenceRefs\":[\"E1\"]}]}";
+            return chatResponseOf(
+                    "{\"rankedChecks\":[{\"checkId\":\"C1\",\"reason\":\"late\",\"evidenceRefs\":[\"E1\"]}]}");
         });
 
         try (SpringAiDiagnosisRankingAdapter adapter =
@@ -150,7 +153,7 @@ class SpringAiDiagnosisRankingAdapterTest {
         when(requestSpec.system(anyString())).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
-        when(responseSpec.content()).thenThrow(new IllegalStateException("upstream connection reset"));
+        when(responseSpec.chatResponse()).thenThrow(new IllegalStateException("upstream connection reset"));
 
         try (SpringAiDiagnosisRankingAdapter adapter =
                 new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, Duration.ofSeconds(2))) {
@@ -174,7 +177,7 @@ class SpringAiDiagnosisRankingAdapterTest {
         when(requestSpec.system(anyString())).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
-        when(responseSpec.content()).thenAnswer(invocation -> {
+        when(responseSpec.chatResponse()).thenAnswer(invocation -> {
             int current = active.incrementAndGet();
             peak.accumulateAndGet(current, Math::max);
             try {
@@ -187,7 +190,8 @@ class SpringAiDiagnosisRankingAdapterTest {
                         // 故意吞掉中断以复现不响应中断的底层客户端
                     }
                 }
-                return "{\"rankedChecks\":[{\"checkId\":\"C1\",\"reason\":\"slow\",\"evidenceRefs\":[\"E1\"]}]}";
+                return chatResponseOf(
+                        "{\"rankedChecks\":[{\"checkId\":\"C1\",\"reason\":\"slow\",\"evidenceRefs\":[\"E1\"]}]}");
             } finally {
                 active.decrementAndGet();
             }
@@ -249,6 +253,77 @@ class SpringAiDiagnosisRankingAdapterTest {
         }
     }
 
+    @Test
+    @DisplayName("R1: 请求构造阶段阻塞导致外层超时取消后，后台线程恢复时绝不发起远程模型调用")
+    void shouldNeverInvokeRemoteChatResponseAfterTimeoutCancelsDuringPreparation() throws Exception {
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec responseSpec = mock(ChatClient.CallResponseSpec.class);
+        CountDownLatch enteredBuild = new CountDownLatch(1);
+        CountDownLatch releaseBuild = new CountDownLatch(1);
+        CountDownLatch workerDone = new CountDownLatch(1);
+        AtomicInteger remoteCalls = new AtomicInteger(0);
+
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenAnswer(invocation -> {
+            enteredBuild.countDown();
+            try {
+                releaseBuild.await(2, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                // 模拟忽略中断并在外层超时返回后继续向下执行
+            } finally {
+                workerDone.countDown();
+            }
+            return responseSpec;
+        });
+        when(responseSpec.chatResponse()).thenAnswer(invocation -> {
+            remoteCalls.incrementAndGet();
+            return chatResponseOf(
+                    "{\"rankedChecks\":[{\"checkId\":\"C1\",\"reason\":\"late\",\"evidenceRefs\":[\"E1\"]}]}");
+        });
+
+        try (SpringAiDiagnosisRankingAdapter adapter =
+                new SpringAiDiagnosisRankingAdapter(chatClient, objectMapper, Duration.ofMillis(80), 1, "openai")) {
+            var outcome = adapter.rankWithOutcome(sampleProjection());
+            assertThat(enteredBuild.await(1, TimeUnit.SECONDS)).isTrue();
+            assertThat(outcome.modelInvoked()).isFalse();
+            assertThat(outcome.result()).isEmpty();
+            releaseBuild.countDown();
+            assertThat(workerDone.await(2, TimeUnit.SECONDS)).isTrue();
+            // 给后台线程短暂时间走完 CAS 分支
+            Thread.sleep(50L);
+            assertThat(remoteCalls.get()).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("R4: 真实 Spring AI ChatClient 收到空 ChatResponse 时直接确定性降级，不重复消费调用链")
+    void shouldDegradeCleanlyOnNullChatResponseWithRealChatClient() {
+        AtomicInteger modelCalls = new AtomicInteger(0);
+        ChatModel emptyModel = new ChatModel() {
+            @Override
+            public ChatResponse call(Prompt prompt) {
+                modelCalls.incrementAndGet();
+                return null;
+            }
+        };
+        ChatClient realClient = ChatClient.builder(emptyModel).build();
+
+        try (SpringAiDiagnosisRankingAdapter adapter =
+                new SpringAiDiagnosisRankingAdapter(realClient, objectMapper, Duration.ofSeconds(2), 1, "openai")) {
+            var outcome = adapter.rankWithOutcome(sampleProjection());
+            assertThat(outcome.modelInvoked()).isTrue();
+            assertThat(outcome.result()).isEmpty();
+            assertThat(modelCalls.get()).isEqualTo(1);
+        }
+    }
+
+    private static ChatResponse chatResponseOf(String content) {
+        return new ChatResponse(List.of(new Generation(new AssistantMessage(content))));
+    }
+
     private static ChatClient mockClientReturning(String content) {
         ChatClient chatClient = mock(ChatClient.class);
         ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
@@ -257,7 +332,7 @@ class SpringAiDiagnosisRankingAdapterTest {
         when(requestSpec.system(anyString())).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
-        when(responseSpec.content()).thenReturn(content);
+        when(responseSpec.chatResponse()).thenReturn(chatResponseOf(content));
         return chatClient;
     }
 
