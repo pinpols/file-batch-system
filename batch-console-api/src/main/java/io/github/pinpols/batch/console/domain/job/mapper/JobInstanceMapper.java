@@ -24,6 +24,11 @@ public interface JobInstanceMapper {
             @Param("bizDate") LocalDate bizDate,
             @Param("statuses") List<String> statuses);
 
+    long countSucceededPendingEffectiveOnBizDate(
+            @Param("tenantId") String tenantId, @Param("bizDate") LocalDate bizDate);
+
+    long countCompletedEffectiveOnBizDate(@Param("tenantId") String tenantId, @Param("bizDate") LocalDate bizDate);
+
     Double selectRecentAvgDurationSeconds(@Param("tenantId") String tenantId, @Param("since") Instant since);
 
     long countSlaBreaches(@Param("tenantId") String tenantId, @Param("activeStatuses") List<String> activeStatuses);

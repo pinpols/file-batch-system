@@ -20352,6 +20352,18 @@ components:
         bizDateTotalJobs:
           type: integer
           format: int64
+        uninstantiatedPlannedJobs:
+          type: integer
+          format: int64
+        openBatchDayCount:
+          type: integer
+          format: int64
+        succeededPendingEffective:
+          type: integer
+          format: int64
+        completedEffective:
+          type: integer
+          format: int64
         intakeDigest:
           type: object
           nullable: true
@@ -20362,6 +20374,10 @@ components:
             minutesToCutoff: { type: integer }
             pressurePct: { type: integer }
             suggestBackpressureReview: { type: boolean }
+            avgJobMinutes: { type: integer }
+            usedDefaultAvgDuration: { type: boolean }
+            usedDefaultCutoff: { type: boolean }
+            onlineMaxConcurrentSlots: { type: integer }
       required:
         - tenantId
         - pendingApprovals

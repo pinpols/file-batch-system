@@ -23,6 +23,10 @@ public record ConsoleOpsSummaryResponse(
         long sentPendingReceiptCount,
         LocalDate activeBizDate,
         long bizDateTotalJobs,
+        long uninstantiatedPlannedJobs,
+        long openBatchDayCount,
+        long succeededPendingEffective,
+        long completedEffective,
         IntakeDigestSummary intakeDigest) {
 
     public record IntakeDigestSummary(
@@ -31,5 +35,9 @@ public record ConsoleOpsSummaryResponse(
             int estimatedDrainMinutes,
             int minutesToCutoff,
             int pressurePct,
-            boolean suggestBackpressureReview) {}
+            boolean suggestBackpressureReview,
+            int avgJobMinutes,
+            boolean usedDefaultAvgDuration,
+            boolean usedDefaultCutoff,
+            int onlineMaxConcurrentSlots) {}
 }

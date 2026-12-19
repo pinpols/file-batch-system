@@ -50,4 +50,9 @@ public interface BatchDayMapper {
             @Param("bizDate") LocalDate bizDate);
 
     OpenBatchDayWindowView selectLatestOpenWindow(@Param("tenantId") String tenantId);
+
+    long countOpenBatchDays(@Param("tenantId") String tenantId);
+
+    long countUninstantiatedScheduledOccurrences(
+            @Param("tenantId") String tenantId, @Param("bizDate") LocalDate bizDate);
 }
