@@ -2,6 +2,7 @@ package io.github.pinpols.batch.orchestrator.infrastructure;
 
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.boot.availability.AvailabilityChangeEvent;
 import org.springframework.boot.availability.ReadinessState;
@@ -36,6 +37,7 @@ public class OrchestratorGracefulShutdown
 
     private final KafkaListenerEndpointRegistry listenerRegistry;
     private final AtomicBoolean draining = new AtomicBoolean(false);
+    private final AtomicInteger inFlightLaunches = new AtomicInteger(0);
     private volatile Instant drainingSince;
     private volatile String reason;
 
@@ -45,7 +47,8 @@ public class OrchestratorGracefulShutdown
     private ApplicationEventPublisher eventPublisher;
 
     /** 对外稳定的 drain 状态契约。 */
-    public record DrainStatus(boolean draining, Instant drainingSince, String reason) {}
+    public record DrainStatus(
+            boolean draining, Instant drainingSince, String reason, int inFlightLaunches, boolean drained) {}
 
     public OrchestratorGracefulShutdown(KafkaListenerEndpointRegistry listenerRegistry) {
         this.listenerRegistry = listenerRegistry;
@@ -134,7 +137,21 @@ public class OrchestratorGracefulShutdown
         return draining.get();
     }
 
+    public void enterLaunch() {
+        inFlightLaunches.incrementAndGet();
+    }
+
+    public void exitLaunch() {
+        inFlightLaunches.updateAndGet(current -> current > 0 ? current - 1 : 0);
+    }
+
+    public int inFlightLaunches() {
+        return inFlightLaunches.get();
+    }
+
     public DrainStatus status() {
-        return new DrainStatus(draining.get(), drainingSince, reason);
+        boolean isDraining = draining.get();
+        int inFlight = inFlightLaunches.get();
+        return new DrainStatus(isDraining, drainingSince, reason, inFlight, isDraining && inFlight == 0);
     }
 }
