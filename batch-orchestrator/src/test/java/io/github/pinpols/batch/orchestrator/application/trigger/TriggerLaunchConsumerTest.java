@@ -3,6 +3,7 @@ package io.github.pinpols.batch.orchestrator.application.trigger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -75,6 +76,7 @@ class TriggerLaunchConsumerTest {
         TriggerConsumerProperties properties = new TriggerConsumerProperties();
         properties.getErrorHandler().setRetryBackoffMs(1234L);
         when(gracefulShutdown.isDraining()).thenReturn(false);
+        lenient().when(gracefulShutdown.tryEnterLaunch()).thenReturn(true);
         consumer = new TriggerLaunchConsumer(
                 launchApplicationService,
                 gracefulShutdown,

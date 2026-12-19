@@ -105,6 +105,24 @@ class OrchestratorGracefulShutdownTest {
     }
 
     @Test
+    @DisplayName("P1: 排空准入与 startDraining 原子互斥，已排空后 tryEnterLaunch 必拒绝且不污染在途计数")
+    void shouldAtomicallyRejectTryEnterLaunchOnceDrainingAndKeepStatusLinearizable() {
+        assertThat(shutdown.tryEnterLaunch()).isTrue();
+        assertThat(shutdown.inFlightLaunches()).isEqualTo(1);
+
+        shutdown.startDraining("manual-enable");
+        assertThat(shutdown.tryEnterLaunch()).isFalse();
+        assertThat(shutdown.inFlightLaunches()).isEqualTo(1);
+        assertThat(shutdown.status().drained()).isFalse();
+
+        shutdown.exitLaunch();
+        assertThat(shutdown.status().drained()).isTrue();
+        assertThat(shutdown.tryEnterLaunch()).isFalse();
+        assertThat(shutdown.status().inFlightLaunches()).isZero();
+        assertThat(shutdown.status().drained()).isTrue();
+    }
+
+    @Test
     @DisplayName("应用上下文关闭事件触发排空,并以上下文关闭作为排空原因")
     void shouldDrainOnContextClosed() {
         ContextClosedEvent event = mock(ContextClosedEvent.class);

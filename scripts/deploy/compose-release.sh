@@ -555,6 +555,7 @@ activate_manifest() {
   local pre_migrate="${BATCH_RELEASE_PRE_MIGRATE:-0}"
   local rollout_ok=true
   local failure_reason=""
+  local skip_auto_rollback=false
 
   if [[ "$track_state" == true ]]; then
     case "$release_mode" in
@@ -573,6 +574,7 @@ activate_manifest() {
     if [[ "$release_mode" == "COORDINATED" || "$release_mode" == "MAINTENANCE" ]] && [[ -z "${BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL:-}" ]]; then
       echo "ERROR: $release_mode mode requires BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL to quiesce and drain orchestrator" >&2
       rollout_ok=false
+      skip_auto_rollback=true
       failure_reason="$release_mode mode requires BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL"
     elif ! drain_orchestrator_if_configured; then
       rollout_ok=false
@@ -601,6 +603,7 @@ activate_manifest() {
       if [[ "$canary_verified" != "1" || -z "$canary_evidence" || ! -s "$canary_evidence" ]]; then
         echo "ERROR: CANARY mode refuses automatic full promotion without explicit canary verification evidence (set BATCH_RELEASE_CANARY_VERIFIED=1 and a non-empty BATCH_RELEASE_CANARY_EVIDENCE_FILE)" >&2
         rollout_ok=false
+        skip_auto_rollback=true
         failure_reason="canary verification evidence missing; refusing automatic full promotion"
       fi
     fi
@@ -657,18 +660,24 @@ activate_manifest() {
   fi
 
   local auto_rollback="${BATCH_RELEASE_ALLOW_AUTO_ROLLBACK:-1}"
-  if [[ "$allow_rollback" == true && "$auto_rollback" == "1" && -f "$state_dir/previous.json" ]]; then
+  if [[ "$allow_rollback" == true && "$skip_auto_rollback" == false && "$auto_rollback" == "1" && -f "$state_dir/previous.json" ]]; then
     echo "deployment failed; restoring previous stable release" >&2
+    local prev_release_id
+    prev_release_id="$(manifest_value "$state_dir/previous.json" "releaseId")"
     if [[ "$track_state" == true ]]; then
-      state_transition "$state_file" "ROLLING_BACK" "auto-rolling back to previous.json"
+      "$PYTHON_BIN" "$STATE_TOOL" begin-rollback \
+        --state-file "$state_file" \
+        --target-release-id "$prev_release_id" \
+        --source-release-id "$release_id" \
+        --note "auto-rolling back (${release_id} -> ${prev_release_id})" >/dev/null
     fi
     if activate_manifest "$state_dir/previous.json" "$environment" "$state_dir" false false; then
       if [[ "$track_state" == true ]]; then
-        state_transition "$state_file" "ROLLED_BACK" "auto-rollback verified"
+        state_transition "$state_file" "ROLLED_BACK" "auto-rollback verified (active=${prev_release_id})"
       fi
     else
       if [[ "$track_state" == true ]]; then
-        state_transition "$state_file" "RECOVERY_REQUIRED" "auto-rollback failed; manual recovery required"
+        state_transition "$state_file" "RECOVERY_REQUIRED" "auto-rollback failed (target=${prev_release_id}); manual recovery required"
       fi
     fi
   fi

@@ -554,6 +554,109 @@ class ComposeReleaseStagedRolloutTest(unittest.TestCase):
             state = json.loads((tmp / "state/production/release-state.json").read_text(encoding="utf-8"))
             self.assertEqual(state["releaseId"], staging_manifest["releaseId"])
 
+    def test_canary_missing_evidence_with_existing_previous_pauses_without_rollback_or_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            log_file = tmp / "docker.log"
+            env = self._base_env(tmp, log_file)
+
+            base = json.loads(SAMPLE_MANIFEST.read_text(encoding="utf-8"))
+            manifest_v1 = tmp / "manifest-v1.json"
+            manifest_v2 = tmp / "manifest-v2.json"
+            manifest_v1.write_text(json.dumps(dict(base, releaseId="cd-v1-aaaaaaaaaaaa")), encoding="utf-8")
+            manifest_v2.write_text(json.dumps(dict(base, releaseId="cd-v2-bbbbbbbbbbbb")), encoding="utf-8")
+
+            p1 = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "deploy", str(manifest_v1), "staging"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p1.returncode, 0, msg=p1.stdout + p1.stderr)
+            log_file.write_text("", encoding="utf-8")
+
+            canary_env = dict(env, BATCH_RELEASE_MODE="CANARY", BATCH_RELEASE_ALLOW_AUTO_ROLLBACK="1")
+            p2 = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "deploy", str(manifest_v2), "staging"],
+                env=canary_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p2.returncode, 0)
+            self.assertIn("CANARY mode refuses automatic full promotion", p2.stderr)
+
+            state = json.loads((tmp / "state/staging/release-state.json").read_text(encoding="utf-8"))
+            self.assertEqual(state["state"], "PAUSED")
+            self.assertEqual(state["failedStage"], "VERIFYING")
+            states_seen = [entry["to"] for entry in state["history"]]
+            self.assertNotIn("ROLLING_BACK", states_seen)
+            self.assertNotIn("RECOVERY_REQUIRED", states_seen)
+            stable = json.loads((tmp / "state/staging/stable.json").read_text(encoding="utf-8"))
+            self.assertEqual(stable["releaseId"], "cd-v1-aaaaaaaaaaaa")
+
+    def test_auto_rollback_success_records_restored_previous_release_id(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            log_file = tmp / "docker.log"
+            env = self._base_env(tmp, log_file)
+
+            base = json.loads(SAMPLE_MANIFEST.read_text(encoding="utf-8"))
+            manifest_v1 = tmp / "manifest-v1.json"
+            manifest_v2 = tmp / "manifest-v2.json"
+            manifest_v1.write_text(json.dumps(dict(base, releaseId="cd-v1-aaaaaaaaaaaa")), encoding="utf-8")
+            manifest_v2.write_text(json.dumps(dict(base, releaseId="cd-v2-bbbbbbbbbbbb")), encoding="utf-8")
+
+            p1 = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "deploy", str(manifest_v1), "staging"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p1.returncode, 0, msg=p1.stdout + p1.stderr)
+
+            # 仅让 v2 首次 postcheck 健康探针失败，触发自动回滚到 v1；回滚验证放行
+            fail_once_flag = tmp / "fail-v2-once"
+            fail_once_flag.write_text("1", encoding="utf-8")
+            curl_stub = Path(env["PATH"].split(":")[0]) / "curl"
+            curl_stub.write_text(
+                f"""#!/usr/bin/env bash
+if [[ -f "{fail_once_flag}" ]]; then
+  sleep 1.2
+  rm -f "{fail_once_flag}"
+  exit 22
+fi
+exit 0
+""",
+                encoding="utf-8",
+            )
+            curl_stub.chmod(0o755)
+
+            rb_env = dict(
+                env,
+                BATCH_RELEASE_ALLOW_AUTO_ROLLBACK="1",
+                BATCH_RELEASE_HEALTH_TIMEOUT="1",
+                BATCH_RELEASE_HEALTH_URLS="http://127.0.0.1:18080/actuator/health",
+            )
+            p2 = subprocess.run(
+                ["bash", str(COMPOSE_RELEASE), "deploy", str(manifest_v2), "staging"],
+                env=rb_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p2.returncode, 0)
+            state = json.loads((tmp / "state/staging/release-state.json").read_text(encoding="utf-8"))
+            self.assertEqual(state["state"], "ROLLED_BACK")
+            self.assertEqual(state["releaseId"], "cd-v1-aaaaaaaaaaaa")
+            self.assertEqual(state["rollbackFromReleaseId"], "cd-v2-bbbbbbbbbbbb")
+            self.assertEqual(state["rollbackToReleaseId"], "cd-v1-aaaaaaaaaaaa")
+            self.assertEqual(state["rollbackStatus"], "SUCCEEDED")
+            stable = json.loads((tmp / "state/staging/stable.json").read_text(encoding="utf-8"))
+            self.assertEqual(stable["releaseId"], "cd-v1-aaaaaaaaaaaa")
+
 
 if __name__ == "__main__":
     unittest.main()
