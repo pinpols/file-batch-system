@@ -128,6 +128,7 @@ class LaunchApplicationServiceTest {
     @DisplayName("旧版 Job 根启动消息只确认并拒绝，不回退创建 JobInstance")
     void shouldDropLegacyJobRootMessageFromTrustedQueue() {
         when(gracefulShutdown.isDraining()).thenReturn(false);
+        when(gracefulShutdown.tryEnterLaunch()).thenReturn(true);
         TriggerLaunchConsumer consumer = new TriggerLaunchConsumer(
                 service,
                 gracefulShutdown,

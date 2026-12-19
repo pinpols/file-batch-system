@@ -41,6 +41,13 @@ public class OrchestratorDrainService {
         }
     }
 
+    /** 原子准入：未排空时登记在途计数，已排空时直接拒绝，消除 check-then-act 竞态。 */
+    public void acquireLaunchAdmission() {
+        if (!gracefulShutdown.tryEnterLaunch()) {
+            throw BizException.of(ResultCode.STATE_CONFLICT, "error.orchestrator.draining");
+        }
+    }
+
     public void enterLaunch() {
         gracefulShutdown.enterLaunch();
     }

@@ -1,7 +1,6 @@
 package io.github.pinpols.batch.orchestrator.infrastructure;
 
 import java.time.Instant;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.boot.availability.AvailabilityChangeEvent;
@@ -35,9 +34,12 @@ import io.github.pinpols.batch.orchestrator.config.OrchestratorKafkaConsumerConf
 public class OrchestratorGracefulShutdown
         implements ApplicationListener<ContextClosedEvent>, ApplicationEventPublisherAware {
 
+    private static final int DRAINING_BIT = Integer.MIN_VALUE;
+    private static final int IN_FLIGHT_MASK = Integer.MAX_VALUE;
+
     private final KafkaListenerEndpointRegistry listenerRegistry;
-    private final AtomicBoolean draining = new AtomicBoolean(false);
-    private final AtomicInteger inFlightLaunches = new AtomicInteger(0);
+    // 最高位表示 draining，低 31 位表示在途 launch 计数；准入、退出、开启排空与状态读取均在单一原子字上线性化，消除排空准入并发竞态。
+    private final AtomicInteger state = new AtomicInteger(0);
     private volatile Instant drainingSince;
     private volatile String reason;
 
@@ -76,14 +78,14 @@ public class OrchestratorGracefulShutdown
     }
 
     public synchronized void startDraining(String source) {
-        if (draining.get()) {
+        if (isDraining()) {
             return;
         }
         beginDrainState(source);
         try {
             triggerLaunchListener().pause();
         } catch (RuntimeException ex) {
-            draining.set(false);
+            clearDrainFlag();
             drainingSince = null;
             reason = "drain-pause-failed";
             throw ex;
@@ -94,11 +96,11 @@ public class OrchestratorGracefulShutdown
     }
 
     public synchronized void stopDraining(String source) {
-        if (!draining.get()) {
+        if (!isDraining()) {
             return;
         }
         triggerLaunchListener().resume();
-        draining.set(false);
+        clearDrainFlag();
         drainingSince = null;
         reason = source;
         log.info("Orchestrator drain cancelled: source={}", source);
@@ -117,7 +119,11 @@ public class OrchestratorGracefulShutdown
     private void beginDrainState(String source) {
         drainingSince = BatchDateTimeSupport.utcNow();
         reason = source;
-        draining.set(true);
+        state.updateAndGet(current -> current | DRAINING_BIT);
+    }
+
+    private void clearDrainFlag() {
+        state.updateAndGet(current -> current & IN_FLIGHT_MASK);
     }
 
     private void publishReadiness(ReadinessState state) {
@@ -134,24 +140,53 @@ public class OrchestratorGracefulShutdown
     }
 
     public boolean isDraining() {
-        return draining.get();
+        return (state.get() & DRAINING_BIT) != 0;
+    }
+
+    /**
+     * 原子检查排空状态并登记在途 launch；若已进入排空则返回 {@code false} 且不增加在途计数。
+     */
+    public boolean tryEnterLaunch() {
+        while (true) {
+            int current = state.get();
+            if ((current & DRAINING_BIT) != 0) {
+                return false;
+            }
+            int inFlight = current & IN_FLIGHT_MASK;
+            if (inFlight == IN_FLIGHT_MASK) {
+                throw new IllegalStateException("inFlightLaunches overflow");
+            }
+            if (state.compareAndSet(current, current + 1)) {
+                return true;
+            }
+        }
     }
 
     public void enterLaunch() {
-        inFlightLaunches.incrementAndGet();
+        state.updateAndGet(current -> {
+            int inFlight = current & IN_FLIGHT_MASK;
+            if (inFlight == IN_FLIGHT_MASK) {
+                throw new IllegalStateException("inFlightLaunches overflow");
+            }
+            return (current & DRAINING_BIT) | (inFlight + 1);
+        });
     }
 
     public void exitLaunch() {
-        inFlightLaunches.updateAndGet(current -> current > 0 ? current - 1 : 0);
+        state.updateAndGet(current -> {
+            int inFlight = current & IN_FLIGHT_MASK;
+            return inFlight > 0 ? (current & DRAINING_BIT) | (inFlight - 1) : current;
+        });
     }
 
     public int inFlightLaunches() {
-        return inFlightLaunches.get();
+        return state.get() & IN_FLIGHT_MASK;
     }
 
     public DrainStatus status() {
-        boolean isDraining = draining.get();
-        int inFlight = inFlightLaunches.get();
+        int snapshot = state.get();
+        boolean isDraining = (snapshot & DRAINING_BIT) != 0;
+        int inFlight = snapshot & IN_FLIGHT_MASK;
         return new DrainStatus(isDraining, drainingSince, reason, inFlight, isDraining && inFlight == 0);
     }
 }

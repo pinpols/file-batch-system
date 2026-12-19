@@ -66,6 +66,7 @@ class TriggerLaunchRetryExhaustionReproTest {
         when(launchService.launchFromTrustedQueue(any())).thenThrow(failure);
         OrchestratorGracefulShutdown gracefulShutdown = mock(OrchestratorGracefulShutdown.class);
         when(gracefulShutdown.isDraining()).thenReturn(false);
+        when(gracefulShutdown.tryEnterLaunch()).thenReturn(true);
 
         TriggerLaunchConsumer consumer = new TriggerLaunchConsumer(
                 launchService, gracefulShutdown, meterRegistry, properties, new BatchKafkaTopicNamespace(""));
