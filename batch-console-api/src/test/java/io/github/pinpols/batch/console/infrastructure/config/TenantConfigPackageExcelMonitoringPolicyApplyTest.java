@@ -709,6 +709,125 @@ class TenantConfigPackageExcelMonitoringPolicyApplyTest {
         assertThat(captor.getValue().getNodeParams()).contains("\"channelCode\":\"BANK-SFTP\"");
     }
 
+    @Test
+    @DisplayName("R2: 目标租户已有 V1/V2 时导入 V1 工作流与监控策略，监控策略绑定到实际更新的 V2 定义 ID 而非旧 V1")
+    void shouldBindWorkflowMonitoringPolicyToAppliedDefinitionIdWhenLatestVersionDiffersFromExcelVersion() {
+        WorkflowDefinitionEntity existingV2 = new WorkflowDefinitionEntity();
+        existingV2.setId(202L);
+        existingV2.setWorkflowCode("WF_DAILY");
+        existingV2.setVersion(2);
+        existingV2.setEnabled(true);
+
+        when(workflowDefinitionMapper.selectLatestByCode("tenant-a", "WF_DAILY"))
+                .thenReturn(existingV2);
+        when(workflowDefinitionMapper.updateAndBumpVersion(any())).thenReturn(1);
+        when(workflowNodeMapper.selectByQuery(any(WorkflowNodeQuery.class))).thenReturn(List.of());
+        when(workflowEdgeMapper.selectByQuery(any(WorkflowEdgeQuery.class))).thenReturn(List.of());
+
+        Map<String, String> workflowRow = Map.of(
+                "workflow_code", "WF_DAILY",
+                "workflow_name", "Daily WF",
+                "workflow_type", "DAG",
+                "version", "1");
+        Map<String, String> monitoringRow = Map.of(
+                "workflow_code",
+                "WF_DAILY",
+                "workflow_version",
+                "1",
+                COL_SOFT_RUNTIME_SECONDS,
+                "1800",
+                COL_SOFT_RUNTIME_SEVERITY,
+                "WARN",
+                COL_START_GRACE_SECONDS,
+                "300",
+                COL_START_GRACE_SEVERITY,
+                "WARN",
+                COL_COMPLETION_DEADLINE_LOCAL_TIME,
+                "06:30",
+                COL_COMPLETION_DEADLINE_DAY_OFFSET,
+                "0",
+                COL_COMPLETION_DEADLINE_SEVERITY,
+                "CRITICAL");
+
+        SheetResult empty = new SheetResult("empty", 0, List.of(), List.of());
+        SheetResult workflows = new SheetResult("workflow_definition", 1, List.of(workflowRow), List.of());
+        SheetResult wfPolicies = new SheetResult("workflow_monitoring_policy", 1, List.of(monitoringRow), List.of());
+        PackageValidationResult input = new PackageValidationResult(
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                workflows,
+                empty,
+                empty,
+                wfPolicies,
+                List.of());
+
+        service.applyAll(input, context());
+
+        ArgumentCaptor<WorkflowMonitoringPolicyEntity> policyCaptor =
+                ArgumentCaptor.forClass(WorkflowMonitoringPolicyEntity.class);
+        verify(workflowMonitoringPolicyMapper).upsert(policyCaptor.capture());
+        assertThat(policyCaptor.getValue().getWorkflowDefinitionId()).isEqualTo(202L);
+        assertThat(policyCaptor.getValue().getSoftRuntimeSeconds()).isEqualTo(1800);
+        verify(workflowDefinitionMapper, never()).selectByUniqueKey("tenant-a", "WF_DAILY", 1);
+    }
+
+    @Test
+    @DisplayName("R2-followup: 仅独立导入工作流监控策略时严格按显式 workflow_version 精确绑定，不静默漂移到最新版本")
+    void shouldBindStandaloneWorkflowMonitoringPolicyStrictlyByExplicitVersionWithoutDriftingToLatest() {
+        WorkflowDefinitionEntity existingV1 = new WorkflowDefinitionEntity();
+        existingV1.setId(101L);
+        existingV1.setWorkflowCode("WF_DAILY");
+        existingV1.setVersion(1);
+        existingV1.setEnabled(true);
+
+        when(workflowDefinitionMapper.selectByUniqueKey("tenant-a", "WF_DAILY", 1))
+                .thenReturn(existingV1);
+
+        Map<String, String> monitoringRow = Map.of(
+                "workflow_code",
+                "WF_DAILY",
+                "workflow_version",
+                "1",
+                COL_SOFT_RUNTIME_SECONDS,
+                "1200",
+                COL_SOFT_RUNTIME_SEVERITY,
+                "WARN");
+
+        SheetResult empty = new SheetResult("empty", 0, List.of(), List.of());
+        SheetResult wfPolicies = new SheetResult("workflow_monitoring_policy", 1, List.of(monitoringRow), List.of());
+        PackageValidationResult input = new PackageValidationResult(
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                empty,
+                wfPolicies,
+                List.of());
+
+        service.applyAll(input, context());
+
+        ArgumentCaptor<WorkflowMonitoringPolicyEntity> policyCaptor =
+                ArgumentCaptor.forClass(WorkflowMonitoringPolicyEntity.class);
+        verify(workflowMonitoringPolicyMapper).upsert(policyCaptor.capture());
+        assertThat(policyCaptor.getValue().getWorkflowDefinitionId()).isEqualTo(101L);
+        assertThat(policyCaptor.getValue().getSoftRuntimeSeconds()).isEqualTo(1200);
+        verify(workflowDefinitionMapper, never()).selectLatestByCode("tenant-a", "WF_DAILY");
+    }
+
     private static TenantConfigPackageExcelApplyService.ApplyContext context() {
         return new TenantConfigPackageExcelApplyService.ApplyContext("tenant-a", "tester", "test", "trace-1");
     }

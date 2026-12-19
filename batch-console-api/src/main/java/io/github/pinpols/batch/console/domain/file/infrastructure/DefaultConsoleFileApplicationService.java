@@ -25,11 +25,14 @@ import io.github.pinpols.batch.common.utils.JsonUtils;
 import io.github.pinpols.batch.console.application.contract.response.file.ConsolePresignDownloadResponse;
 import io.github.pinpols.batch.console.domain.file.application.ConsoleFileApplicationService;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.ArchiveFileRequest;
+import io.github.pinpols.batch.console.domain.file.application.contract.request.ConsoleFileCompleteChunksRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.ConsoleFileUploadBindingRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.DeleteFileRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.FileArrivalGroupActionRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.PresignDownloadFileRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.RedispatchFileRequest;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileChunkUploadResponse;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileChunksStatusResponse;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileOperationResponse;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFilePresignUploadResponse;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileUploadTargetResponse;
@@ -283,38 +286,78 @@ public class DefaultConsoleFileApplicationService implements ConsoleFileApplicat
     public ConsoleFileOperationResponse uploadContent(
             String tenantId, Long fileId, MultipartFile file, String idempotencyKey) {
         String resolvedTenantId = tenantGuard.resolveTenant(tenantId);
-        if (fileId == null) {
-            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.file.id_required");
-        }
         if (file == null || file.isEmpty()) {
             throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.file.content_required");
+        }
+        FileRecordStorageView fileRecord = requireObjectStoreFileRecord(resolvedTenantId, fileId);
+        return uploadStoredContent(fileRecord, file);
+    }
+
+    @Override
+    public ConsoleFileChunksStatusResponse listUploadedChunks(String tenantId, Long fileId) {
+        String resolvedTenantId = tenantGuard.resolveTenant(tenantId);
+        FileRecordStorageView fileRecord = requireObjectStoreFileRecord(resolvedTenantId, fileId);
+        ConsoleFileChunkUploadSupport.ChunkStorageTarget target = new ConsoleFileChunkUploadSupport.ChunkStorageTarget(
+                objectStore, resolveBucket(fileRecord), resolvedTenantId, fileId);
+        return ConsoleFileChunkUploadSupport.listUploadedChunks(target);
+    }
+
+    @Override
+    public ConsoleFileChunkUploadResponse uploadChunk(
+            String tenantId, Long fileId, int chunkIndex, int totalChunks, MultipartFile chunk) {
+        String resolvedTenantId = tenantGuard.resolveTenant(tenantId);
+        FileRecordStorageView fileRecord = requireObjectStoreFileRecord(resolvedTenantId, fileId);
+        ConsoleFileChunkUploadSupport.ChunkStorageTarget target = new ConsoleFileChunkUploadSupport.ChunkStorageTarget(
+                objectStore, resolveBucket(fileRecord), resolvedTenantId, fileId);
+        return ConsoleFileChunkUploadSupport.uploadChunk(target, chunkIndex, totalChunks, chunk);
+    }
+
+    @Override
+    public ConsoleFileOperationResponse completeChunks(
+            String tenantId, Long fileId, ConsoleFileCompleteChunksRequest request) {
+        String resolvedTenantId = tenantGuard.resolveTenant(tenantId);
+        if (request == null || request.totalChunks() == null) {
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.file.content_required");
+        }
+        FileRecordStorageView fileRecord = requireObjectStoreFileRecord(resolvedTenantId, fileId);
+        ConsoleFileChunkUploadSupport.ChunkStorageTarget target = new ConsoleFileChunkUploadSupport.ChunkStorageTarget(
+                objectStore, resolveBucket(fileRecord), resolvedTenantId, fileId);
+        String contentType = EmptyValues.hasText(request.contentType()) ? request.contentType() : fileRecord.mimeType();
+        return ConsoleFileChunkUploadSupport.completeChunks(
+                target, fileRecord.storagePath(), request.totalChunks(), contentType);
+    }
+
+    private FileRecordStorageView requireObjectStoreFileRecord(String resolvedTenantId, Long fileId) {
+        if (fileId == null) {
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.file.id_required");
         }
         FileRecordStorageView fileRecord = fileRecordMapper.selectFileRecordById(resolvedTenantId, fileId);
         if (fileRecord == null) {
             throw BizException.of(ResultCode.NOT_FOUND, "error.file.record_not_found");
         }
-        return uploadStoredContent(fileRecord, file);
-    }
-
-    private ConsoleFileOperationResponse uploadStoredContent(FileRecordStorageView fileRecord, MultipartFile file) {
-        String storageType = fileRecord.storageType();
-        if ("LOCAL".equalsIgnoreCase(storageType)) {
+        if ("LOCAL".equalsIgnoreCase(fileRecord.storageType())) {
             throw BizException.of(
                     ResultCode.STATE_CONFLICT,
                     ResultCode.STATE_CONFLICT.detailKey(),
                     "content upload requires object-store backed file record");
         }
-        String storagePath = fileRecord.storagePath();
-        if (!EmptyValues.hasText(storagePath)) {
+        if (!EmptyValues.hasText(fileRecord.storagePath())) {
             throw BizException.of(ResultCode.STATE_CONFLICT, "error.file.storage_path_missing");
         }
-        String bucket = fileRecord.storageBucket();
-        if (!EmptyValues.hasText(bucket)) {
-            bucket = s3StorageProperties.getBucket();
-        }
+        return fileRecord;
+    }
+
+    private String resolveBucket(FileRecordStorageView fileRecord) {
+        return EmptyValues.hasText(fileRecord.storageBucket())
+                ? fileRecord.storageBucket()
+                : s3StorageProperties.getBucket();
+    }
+
+    private ConsoleFileOperationResponse uploadStoredContent(FileRecordStorageView fileRecord, MultipartFile file) {
+        String bucket = resolveBucket(fileRecord);
         String contentType = resolveUploadContentType(fileRecord, file);
         try (InputStream inputStream = file.getInputStream()) {
-            objectStore.put(bucket, storagePath, inputStream, file.getSize(), contentType);
+            objectStore.put(bucket, fileRecord.storagePath(), inputStream, file.getSize(), contentType);
             return new ConsoleFileOperationResponse("UPLOADED");
         } catch (IOException exception) {
             throw new IllegalStateException("failed to open upload stream", exception);

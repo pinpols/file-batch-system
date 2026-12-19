@@ -2,13 +2,17 @@ package io.github.pinpols.batch.console.domain.file.web;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +30,8 @@ import io.github.pinpols.batch.common.dto.ResponseMeta;
 import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
 import io.github.pinpols.batch.console.application.contract.response.file.ConsolePresignDownloadResponse;
 import io.github.pinpols.batch.console.domain.file.application.ConsoleFileApplicationService;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileChunkUploadResponse;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileChunksStatusResponse;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileOperationResponse;
 import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 import io.github.pinpols.batch.console.support.web.ConsoleApiExceptionHandler;
@@ -124,6 +130,44 @@ class ConsoleFileControllerTest {
                         }))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.status").value("UPLOADED"));
+    }
+
+    @Test
+    @DisplayName("分片状态查询、单片上传与合并接口返回统一成功响应")
+    void shouldExposeChunkedUploadEndpoints() throws Exception {
+        when(applicationService.listUploadedChunks("t1", 9L))
+                .thenReturn(new ConsoleFileChunksStatusResponse(9L, List.of(0, 1)));
+        when(applicationService.uploadChunk(eq("t1"), eq(9L), eq(2), eq(3), any()))
+                .thenReturn(new ConsoleFileChunkUploadResponse(9L, 2, 4L, "CHUNK_UPLOADED"));
+        when(applicationService.completeChunks(eq("t1"), eq(9L), any()))
+                .thenReturn(new ConsoleFileOperationResponse("UPLOADED"));
+
+        mockMvc.perform(get("/api/console/files/{fileId}/chunks", 9L).param("tenantId", "t1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.uploadedChunks[0]").value(0));
+
+        MockMultipartFile chunk = new MockMultipartFile("file", "part2", "application/octet-stream", "data".getBytes());
+        mockMvc.perform(multipart("/api/console/files/{fileId}/chunks/{chunkIndex}", 9L, 2)
+                        .file(chunk)
+                        .param("tenantId", "t1")
+                        .param("totalChunks", "3")
+                        .header(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, "idem-chunk-2")
+                        .with(request -> {
+                            request.setMethod("PUT");
+                            return request;
+                        }))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.chunkIndex").value(2));
+
+        mockMvc.perform(post("/api/console/files/{fileId}/chunks/complete", 9L)
+                        .param("tenantId", "t1")
+                        .header(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER, "idem-chunk-done")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                    {"totalChunks":3,"contentType":"text/csv"}
+                    """))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("UPLOADED"));
     }
 }

@@ -3,6 +3,7 @@ package io.github.pinpols.batch.orchestrator.application.trigger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -75,6 +76,7 @@ class TriggerLaunchConsumerTest {
         TriggerConsumerProperties properties = new TriggerConsumerProperties();
         properties.getErrorHandler().setRetryBackoffMs(1234L);
         when(gracefulShutdown.isDraining()).thenReturn(false);
+        lenient().when(gracefulShutdown.tryEnterLaunch()).thenReturn(true);
         consumer = new TriggerLaunchConsumer(
                 launchApplicationService,
                 gracefulShutdown,
@@ -216,6 +218,21 @@ class TriggerLaunchConsumerTest {
         when(gracefulShutdown.isDraining()).thenReturn(true);
 
         consumer.consume(consumerRecord(sampleEnvelope("tenant-a", "req-drain")), ack);
+
+        verify(launchApplicationService, never()).launchFromTrustedQueue(any());
+        verify(ack, never()).acknowledge();
+        verify(ack).nack(Duration.ofMillis(1234L));
+        assertThat(meterRegistry.counter("batch.trigger.launch.deferred.total").count())
+                .isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("解析报文期间并发进入排空时，原子准入 tryEnterLaunch 拒绝并延迟重投，绝不发起启动")
+    void consume_concurrentDrainBeforeAtomicAdmissionNacksWithoutLaunching() {
+        when(gracefulShutdown.isDraining()).thenReturn(false);
+        when(gracefulShutdown.tryEnterLaunch()).thenReturn(false);
+
+        consumer.consume(consumerRecord(sampleEnvelope("tenant-a", "req-drain-race")), ack);
 
         verify(launchApplicationService, never()).launchFromTrustedQueue(any());
         verify(ack, never()).acknowledge();

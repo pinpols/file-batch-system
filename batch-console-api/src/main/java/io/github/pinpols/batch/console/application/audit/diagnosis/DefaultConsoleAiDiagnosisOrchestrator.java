@@ -50,6 +50,7 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
     private final DiagnosisRankingValidator rankingValidator;
     private final Clock clock;
     private final ConsoleAiDiagnosisMetrics metrics;
+    private final ConsoleAiDiagnosisSnapshotRegistry snapshotRegistry;
 
     public DefaultConsoleAiDiagnosisOrchestrator(
             DiagnosisAuthorizationPort authorizationPort,
@@ -71,7 +72,8 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
                 rankingPort,
                 rankingValidator,
                 clock,
-                ConsoleAiDiagnosisMetrics.NOOP);
+                ConsoleAiDiagnosisMetrics.NOOP,
+                ConsoleAiDiagnosisSnapshotRegistry.NOOP);
     }
 
     public DefaultConsoleAiDiagnosisOrchestrator(
@@ -85,6 +87,32 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
             DiagnosisRankingValidator rankingValidator,
             Clock clock,
             ConsoleAiDiagnosisMetrics metrics) {
+        this(
+                authorizationPort,
+                factCollector,
+                ruleEvaluator,
+                knowledgeMatcher,
+                projectionBuilder,
+                outboundGate,
+                rankingPort,
+                rankingValidator,
+                clock,
+                metrics,
+                ConsoleAiDiagnosisSnapshotRegistry.NOOP);
+    }
+
+    public DefaultConsoleAiDiagnosisOrchestrator(
+            DiagnosisAuthorizationPort authorizationPort,
+            DiagnosisFactCollector factCollector,
+            DiagnosisRuleEvaluator ruleEvaluator,
+            DiagnosisKnowledgeMatcher knowledgeMatcher,
+            DiagnosisProjectionBuilder projectionBuilder,
+            DiagnosisOutboundGate outboundGate,
+            DiagnosisRankingPort rankingPort,
+            DiagnosisRankingValidator rankingValidator,
+            Clock clock,
+            ConsoleAiDiagnosisMetrics metrics,
+            ConsoleAiDiagnosisSnapshotRegistry snapshotRegistry) {
         this.authorizationPort = Objects.requireNonNull(authorizationPort, "authorizationPort must not be null");
         this.factCollector = Objects.requireNonNull(factCollector, "factCollector must not be null");
         this.ruleEvaluator = Objects.requireNonNull(ruleEvaluator, "ruleEvaluator must not be null");
@@ -95,6 +123,7 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
         this.rankingValidator = Objects.requireNonNull(rankingValidator, "rankingValidator must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.metrics = metrics == null ? ConsoleAiDiagnosisMetrics.NOOP : metrics;
+        this.snapshotRegistry = snapshotRegistry == null ? ConsoleAiDiagnosisSnapshotRegistry.NOOP : snapshotRegistry;
     }
 
     @Override
@@ -102,6 +131,7 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
         Objects.requireNonNull(request, "request must not be null");
         long startNanos = System.nanoTime();
         DiagnosisOutcome outcome = factsOutcome(collectBaseline(request));
+        snapshotRegistry.recordOutcome(request.tenantId(), outcome);
         metrics.recordOutcome(request.scenario(), false, outcome, elapsedSince(startNanos));
         return outcome;
     }
@@ -114,6 +144,7 @@ public final class DefaultConsoleAiDiagnosisOrchestrator implements ConsoleAiDia
         }
         long startNanos = System.nanoTime();
         DiagnosisOutcome outcome = rankedOutcome(request, collectBaseline(request));
+        snapshotRegistry.recordOutcome(request.tenantId(), outcome);
         metrics.recordOutcome(request.scenario(), true, outcome, elapsedSince(startNanos));
         return outcome;
     }

@@ -3,6 +3,7 @@ package io.github.pinpols.batch.common.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -120,5 +121,26 @@ class OpenPgpCryptoSupportTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> OpenPgpCryptoSupport.decrypt(new byte[] {1, 2, 3}, armoredPrivateKey, PASSPHRASE))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("R3: 流式加解密支持大文件往返且无需整文件读入内存（二进制与 ASCII Armor）")
+    void shouldStreamEncryptAndDecryptLargePayloadInBothFormats() throws Exception {
+        byte[] largePayload = new byte[2 * 1024 * 1024];
+        for (int i = 0; i < largePayload.length; i++) {
+            largePayload[i] = (byte) (i * 31 + 7);
+        }
+
+        for (boolean armor : new boolean[] {false, true}) {
+            ByteArrayOutputStream cipherOut = new ByteArrayOutputStream();
+            OpenPgpCryptoSupport.encryptStream(
+                    new ByteArrayInputStream(largePayload), cipherOut, armoredPublicKey, armor, "large-export.csv");
+
+            ByteArrayOutputStream plainOut = new ByteArrayOutputStream();
+            OpenPgpCryptoSupport.decryptStream(
+                    new ByteArrayInputStream(cipherOut.toByteArray()), plainOut, armoredPrivateKey, PASSPHRASE);
+
+            assertThat(plainOut.toByteArray()).isEqualTo(largePayload);
+        }
     }
 }
