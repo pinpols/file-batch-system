@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis;
+package io.github.pinpols.batch.console.domain.audit.infrastructure.ai;
 
 import java.time.Duration;
 import java.time.Instant;

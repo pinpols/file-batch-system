@@ -42,7 +42,6 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.Diagnosis
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceSnapshot;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiDiagnosisFeedbackEntity;
-import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.RedisDiagnosisSnapshotFactStore;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiAuditLogMapper;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiDiagnosisFeedbackMapper;
 import io.github.pinpols.batch.console.domain.audit.view.ConsoleAiAuditDecisionCountView;

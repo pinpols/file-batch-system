@@ -43,8 +43,8 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisProj
 import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRuleEvaluator;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.ConsoleAiCostService;
+import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.RedisDiagnosisSnapshotFactStore;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
-import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.RedisDiagnosisSnapshotFactStore;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.github.pinpols.batch.console.domain.audit.support.ConsoleAiAuditService;
