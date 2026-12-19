@@ -189,7 +189,7 @@ class S3ObjectStoreExceptionMappingTest {
         when(s3Client.uploadPart(any(UploadPartRequest.class), any(RequestBody.class)))
                 .thenThrow(new RuntimeException("part failed"));
         when(s3Client.abortMultipartUpload(any(AbortMultipartUploadRequest.class)))
-                .thenThrow(new RuntimeException("abort failed"));
+                .thenThrow(new RuntimeException("abort failed\nforged-exception"));
 
         Logger logger = (Logger) LoggerFactory.getLogger(S3ObjectStore.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -202,11 +202,16 @@ class S3ObjectStoreExceptionMappingTest {
                     .isInstanceOf(ObjectStoreException.class);
 
             assertThat(appender.list)
-                    .anySatisfy(event -> assertThat(event.getFormattedMessage())
-                            .contains("s3 multipart abort failed")
-                            .contains("upload-1_forged-line")
-                            .doesNotContain("\n")
-                            .doesNotContain("\r"));
+                    .filteredOn(event -> event.getFormattedMessage().contains("s3 multipart abort failed"))
+                    .singleElement()
+                    .satisfies(event -> {
+                        assertThat(event.getFormattedMessage())
+                                .contains("upload-1_forged-line")
+                                .contains("RuntimeException: abort failed forged-exception")
+                                .doesNotContain("\n")
+                                .doesNotContain("\r");
+                        assertThat(event.getThrowableProxy()).isNull();
+                    });
         } finally {
             logger.detachAppender(appender);
             appender.stop();

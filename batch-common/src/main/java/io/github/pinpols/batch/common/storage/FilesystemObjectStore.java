@@ -30,6 +30,7 @@ import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 
 import io.github.pinpols.batch.common.logging.LogSanitizer;
+import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.OwnerOnlyFiles;
 
@@ -432,7 +433,10 @@ public class FilesystemObjectStore implements BatchObjectStore {
         try {
             Files.deleteIfExists(temp);
         } catch (IOException ignored) {
-            log.warn("filesystem object store failed to cleanup temp file: {}", LogSanitizer.value(temp), ignored);
+            log.warn(
+                    "filesystem object store failed to cleanup temp file: {}, cause={}",
+                    LogSanitizer.value(temp),
+                    SwallowedExceptionLogger.summary(ignored));
         }
     }
 

@@ -347,12 +347,15 @@ class FilesystemObjectStoreTest {
                     .isInstanceOf(ObjectStoreException.class)
                     .hasMessageContaining("requires atomic move");
 
-            assertThat(appender.list)
-                    .anySatisfy(event -> assertThat(event.getFormattedMessage())
-                            .contains("failed to cleanup temp file")
-                            .contains("dest/evil_forged.txt")
-                            .doesNotContain("\n")
-                            .doesNotContain("\r"));
+            assertThat(appender.list).anySatisfy(event -> {
+                assertThat(event.getFormattedMessage())
+                        .contains("failed to cleanup temp file")
+                        .contains("dest/evil_forged.txt")
+                        .contains("AccessDeniedException")
+                        .doesNotContain("\n")
+                        .doesNotContain("\r");
+                assertThat(event.getThrowableProxy()).isNull();
+            });
         } finally {
             logger.detachAppender(appender);
             appender.stop();

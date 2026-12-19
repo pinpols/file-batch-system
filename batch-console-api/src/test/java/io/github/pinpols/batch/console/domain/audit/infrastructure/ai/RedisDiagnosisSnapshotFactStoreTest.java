@@ -58,7 +58,9 @@ class RedisDiagnosisSnapshotFactStoreTest {
     @Test
     @DisplayName("写入失败时吞掉异常并输出净化后的 Redis key")
     void shouldSwallowFailureAndSanitizeKey_whenPersistingFails() {
-        doThrow(new RuntimeException("redis down")).when(valueOps).set(anyString(), anyString(), any(Duration.class));
+        doThrow(new RuntimeException("redis down\nforged-exception"))
+                .when(valueOps)
+                .set(anyString(), anyString(), any(Duration.class));
         ConsoleAiDiagnosisSnapshotRegistry.ExecutionFact fact = new ConsoleAiDiagnosisSnapshotRegistry.ExecutionFact(
                 true, false, Instant.now().plusSeconds(60));
 
@@ -68,26 +70,34 @@ class RedisDiagnosisSnapshotFactStoreTest {
         assertThat(singleLogMessage())
                 .contains("key=")
                 .contains("snapshot-1_forged-line")
+                .contains("RuntimeException: redis down forged-exception")
                 .doesNotContain("\n")
                 .doesNotContain("\r");
+        assertThat(singleLogEvent().getThrowableProxy()).isNull();
     }
 
     @Test
     @DisplayName("读取失败时返回空并输出净化后的 Redis key")
     void shouldReturnEmptyAndSanitizeKey_whenReadingFails() {
-        when(valueOps.get(anyString())).thenThrow(new RuntimeException("redis down"));
+        when(valueOps.get(anyString())).thenThrow(new RuntimeException("redis down\nforged-exception"));
 
         assertThat(store.find(KEY_WITH_NEWLINE)).isEmpty();
 
         assertThat(singleLogMessage())
                 .contains("key=")
                 .contains("snapshot-1_forged-line")
+                .contains("RuntimeException: redis down forged-exception")
                 .doesNotContain("\n")
                 .doesNotContain("\r");
+        assertThat(singleLogEvent().getThrowableProxy()).isNull();
+    }
+
+    private ILoggingEvent singleLogEvent() {
+        assertThat(appender.list).hasSize(1);
+        return appender.list.get(0);
     }
 
     private String singleLogMessage() {
-        assertThat(appender.list).hasSize(1);
-        return appender.list.get(0).getFormattedMessage();
+        return singleLogEvent().getFormattedMessage();
     }
 }

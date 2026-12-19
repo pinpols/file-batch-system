@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import io.github.pinpols.batch.common.config.S3StorageProperties;
 import io.github.pinpols.batch.common.logging.LogSanitizer;
+import io.github.pinpols.batch.common.logging.SwallowedExceptionLogger;
 import io.github.pinpols.batch.common.utils.EmptyValues;
 import io.github.pinpols.batch.common.utils.S3BucketSupport;
 
@@ -385,11 +386,11 @@ public class S3ObjectStore implements BatchObjectStore {
                     .build());
         } catch (Exception abortEx) {
             log.warn(
-                    "s3 multipart abort failed: bucket={}, key={}, uploadId={}",
+                    "s3 multipart abort failed: bucket={}, key={}, uploadId={}, cause={}",
                     LogSanitizer.value(bucket),
                     LogSanitizer.value(key),
                     LogSanitizer.value(uploadId),
-                    abortEx);
+                    SwallowedExceptionLogger.summary(abortEx));
         }
     }
 
