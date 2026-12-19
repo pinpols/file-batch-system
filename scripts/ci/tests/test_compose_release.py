@@ -576,7 +576,13 @@ class ComposeReleaseStagedRolloutTest(unittest.TestCase):
             self.assertEqual(p1.returncode, 0, msg=p1.stdout + p1.stderr)
             log_file.write_text("", encoding="utf-8")
 
-            canary_env = dict(env, BATCH_RELEASE_MODE="CANARY", BATCH_RELEASE_ALLOW_AUTO_ROLLBACK="1")
+            canary_env = dict(
+                env,
+                BATCH_RELEASE_MODE="CANARY",
+                BATCH_RELEASE_ALLOW_AUTO_ROLLBACK="1",
+                BATCH_RELEASE_PRE_MIGRATE="1",
+                BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL="http://127.0.0.1:1",
+            )
             p2 = subprocess.run(
                 ["bash", str(COMPOSE_RELEASE), "deploy", str(manifest_v2), "staging"],
                 env=canary_env,
@@ -587,10 +593,14 @@ class ComposeReleaseStagedRolloutTest(unittest.TestCase):
             self.assertNotEqual(p2.returncode, 0)
             self.assertIn("CANARY mode refuses automatic full promotion", p2.stderr)
 
+            lines = log_file.read_text(encoding="utf-8").splitlines() if log_file.exists() else []
+            self.assertFalse(any(" run --rm " in line for line in lines), msg=f"unexpected pre-migration: {lines}")
+            self.assertFalse(any(" up -d " in line for line in lines), msg=f"unexpected rollout: {lines}")
             state = json.loads((tmp / "state/staging/release-state.json").read_text(encoding="utf-8"))
             self.assertEqual(state["state"], "PAUSED")
             self.assertEqual(state["failedStage"], "VERIFYING")
             states_seen = [entry["to"] for entry in state["history"]]
+            self.assertNotIn("MIGRATING", states_seen)
             self.assertNotIn("ROLLING_BACK", states_seen)
             self.assertNotIn("RECOVERY_REQUIRED", states_seen)
             stable = json.loads((tmp / "state/staging/stable.json").read_text(encoding="utf-8"))

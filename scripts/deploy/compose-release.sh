@@ -557,7 +557,22 @@ activate_manifest() {
   local failure_reason=""
   local skip_auto_rollback=false
 
-  if [[ "$track_state" == true ]]; then
+  if [[ "$release_mode" == "CANARY" ]]; then
+    local canary_verified="${BATCH_RELEASE_CANARY_VERIFIED:-0}"
+    local canary_evidence="${BATCH_RELEASE_CANARY_EVIDENCE_FILE:-}"
+    if [[ "$canary_verified" != "1" || -z "$canary_evidence" || ! -s "$canary_evidence" ]]; then
+      if [[ "$track_state" == true ]]; then
+        state_transition "$state_file" "CANARY" "canary mode entered"
+        state_transition "$state_file" "VERIFYING" "awaiting canary verification evidence before full promotion"
+      fi
+      echo "ERROR: CANARY mode refuses automatic full promotion without explicit canary verification evidence (set BATCH_RELEASE_CANARY_VERIFIED=1 and a non-empty BATCH_RELEASE_CANARY_EVIDENCE_FILE)" >&2
+      rollout_ok=false
+      skip_auto_rollback=true
+      failure_reason="canary verification evidence missing; refusing automatic full promotion"
+    fi
+  fi
+
+  if [[ "$rollout_ok" == true && "$track_state" == true ]]; then
     case "$release_mode" in
       COORDINATED)
         state_transition "$state_file" "QUIESCING" "coordinated release quiescing entrypoints"
@@ -570,7 +585,7 @@ activate_manifest() {
     esac
   fi
 
-  if [[ "$allow_rollback" == true ]]; then
+  if [[ "$rollout_ok" == true && "$allow_rollback" == true ]]; then
     if [[ "$release_mode" == "COORDINATED" || "$release_mode" == "MAINTENANCE" ]] && [[ -z "${BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL:-}" ]]; then
       echo "ERROR: $release_mode mode requires BATCH_RELEASE_DRAIN_ORCHESTRATOR_URL to quiesce and drain orchestrator" >&2
       rollout_ok=false
@@ -592,20 +607,10 @@ activate_manifest() {
     fi
   fi
 
-  if [[ "$rollout_ok" == true ]]; then
-    if [[ "$release_mode" == "CANARY" ]]; then
-      if [[ "$track_state" == true ]]; then
-        state_transition "$state_file" "CANARY" "canary mode entered"
-        state_transition "$state_file" "VERIFYING" "awaiting canary verification evidence before full promotion"
-      fi
-      local canary_verified="${BATCH_RELEASE_CANARY_VERIFIED:-0}"
-      local canary_evidence="${BATCH_RELEASE_CANARY_EVIDENCE_FILE:-}"
-      if [[ "$canary_verified" != "1" || -z "$canary_evidence" || ! -s "$canary_evidence" ]]; then
-        echo "ERROR: CANARY mode refuses automatic full promotion without explicit canary verification evidence (set BATCH_RELEASE_CANARY_VERIFIED=1 and a non-empty BATCH_RELEASE_CANARY_EVIDENCE_FILE)" >&2
-        rollout_ok=false
-        skip_auto_rollback=true
-        failure_reason="canary verification evidence missing; refusing automatic full promotion"
-      fi
+  if [[ "$rollout_ok" == true && "$release_mode" == "CANARY" ]]; then
+    if [[ "$track_state" == true ]]; then
+      state_transition "$state_file" "CANARY" "canary mode entered"
+      state_transition "$state_file" "VERIFYING" "canary verification evidence confirmed before full promotion"
     fi
   fi
 
