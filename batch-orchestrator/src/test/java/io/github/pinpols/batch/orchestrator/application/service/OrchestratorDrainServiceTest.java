@@ -53,4 +53,19 @@ class OrchestratorDrainServiceTest {
         assertThat(disabled.inFlightLaunches()).isZero();
         assertThat(disabled.drained()).isFalse();
     }
+
+    @Test
+    @DisplayName("原子准入 acquireLaunchAdmission 在未排空时登记在途，已排空时抛出状态冲突不污染计数")
+    void shouldAcquireLaunchAdmissionAtomicallyAndRejectWhenDraining() {
+        drainService.acquireLaunchAdmission();
+        assertThat(drainService.status().inFlightLaunches()).isEqualTo(1);
+
+        drainService.enable();
+        assertThatThrownBy(() -> drainService.acquireLaunchAdmission()).isInstanceOf(BizException.class);
+        assertThat(drainService.status().inFlightLaunches()).isEqualTo(1);
+        assertThat(drainService.status().drained()).isFalse();
+
+        drainService.exitLaunch();
+        assertThat(drainService.status().drained()).isTrue();
+    }
 }

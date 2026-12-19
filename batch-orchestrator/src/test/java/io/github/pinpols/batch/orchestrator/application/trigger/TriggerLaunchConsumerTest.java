@@ -227,6 +227,21 @@ class TriggerLaunchConsumerTest {
     }
 
     @Test
+    @DisplayName("解析报文期间并发进入排空时，原子准入 tryEnterLaunch 拒绝并延迟重投，绝不发起启动")
+    void consume_concurrentDrainBeforeAtomicAdmissionNacksWithoutLaunching() {
+        when(gracefulShutdown.isDraining()).thenReturn(false);
+        when(gracefulShutdown.tryEnterLaunch()).thenReturn(false);
+
+        consumer.consume(consumerRecord(sampleEnvelope("tenant-a", "req-drain-race")), ack);
+
+        verify(launchApplicationService, never()).launchFromTrustedQueue(any());
+        verify(ack, never()).acknowledge();
+        verify(ack).nack(Duration.ofMillis(1234L));
+        assertThat(meterRegistry.counter("batch.trigger.launch.deferred.total").count())
+                .isEqualTo(1.0);
+    }
+
+    @Test
     @DisplayName("启动抛运行时异常时向监听器传播以便重试, 不确认消息")
     void consume_runtimeException_propagatesForListenerRetry() {
         LaunchEnvelope envelope = sampleEnvelope("tenant-a", "req-err");
