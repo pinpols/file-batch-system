@@ -1,5 +1,10 @@
 # 工程基线规范条款变化日志
 
+## 2026-12-19 前后端待办统一收口与历史归档
+
+- 将散落在后端 `todo-master.md`（原 1,541 行）、`hardening-backlog.md` 及前端 `docs/backlog/`、近期审查报告中的未闭环事项统一收口至 [`docs/plans/todo-master.md`](plans/todo-master.md) 单一视图，按「近期专项待联验 / 发布前目标环境验收 / 隔离容量与外部接入 / P3 微调 / 条件暂缓与不做」五组集中维护。
+- 将 2026-10 至 2026-12-17 全部已关闭批次与过程日志无损归档至 [`docs/archive/plans/todo-master-history-2026-12-19.md`](archive/plans/todo-master-history-2026-12-19.md)，同步更新历史锚点引用与配对前端 `docs/README.md`、`docs/backlog/` 引导口径。
+
 ## 2026-12-14 版本与启动留痕
 
 - 应用运行包写入 `Implementation-Build-SHA`：`scripts/local/build-apps.sh` 注入当前 commit（脏树追加 `-dirty`），`deploy/docker/Dockerfile.app` 把 `BUILD_REVISION` 透传给 Maven；未注入时保持 `unknown`，不得作为版本证据。

@@ -53,7 +53,7 @@
 
 精确命令、文件清单、退出码和本地日志入口见 `logs/verification/workflow/worker-pipeline-description-20261024-summary.json`；同目录的 `worker-pipeline-description-20261024-worker.log`、`worker-pipeline-description-20261024-guards.json`、`worker-pipeline-description-20261024-spotless.log` 分别保存测试、守护结果与格式首因。这些日志为本地忽略资产，不作为可随仓库分发的文档链接。首轮格式调用曾误用glob参数，已改为插件支持的正则后得到上述有效失败；不把工具调用错误当作代码缺陷。
 
-运行数据库与服务未变更；未提交、推送、建立PR或执行完整CI/SIM/staging验收。新增发现登记到[当前待办总表](../plans/todo-master.md#workerpipeline描述漂移核查2026-10-24)，原数据库专项与正式验收状态不因本次说明修正改变。
+运行数据库与服务未变更；未提交、推送、建立PR或执行完整CI/SIM/staging验收。新增发现登记到[历史待办归档](../archive/plans/todo-master-history-2026-12-19.md#workerpipeline描述漂移核查2026-10-24)，原数据库专项与正式验收状态不因本次说明修正改变。
 
 
 ## 后续摘要键与格式修复（2026-10-24）
