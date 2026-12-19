@@ -27,5 +27,6 @@
 | [rework-classification-2026-04-25.md](rework-classification-2026-04-25.md) | 历史实施方案与过程的原始正文；按原日期追溯 |
 | [scalability-fix-plan-2026-04-09.md](scalability-fix-plan-2026-04-09.md) | 历史实施方案与过程的原始正文；按原日期追溯 |
 | [sdk-fix-execution-plan-2026-06-02.md](sdk-fix-execution-plan-2026-06-02.md) | 历史实施方案与过程的原始正文；按原日期追溯 |
+| [todo-master-history-2026-12-19.md](todo-master-history-2026-12-19.md) | 2026-10 至 2026-12-17 待办总表历史已关闭批次与过程记录无损归档 |
 | [worker-batch-consumption-plan-2026-06-23.md](worker-batch-consumption-plan-2026-06-23.md) | 历史实施方案与过程的原始正文；按原日期追溯 |
 | [worker-throughput-benchmark-plan-2026-06-07.md](worker-throughput-benchmark-plan-2026-06-07.md) | 历史实施方案与过程的原始正文；按原日期追溯 |
