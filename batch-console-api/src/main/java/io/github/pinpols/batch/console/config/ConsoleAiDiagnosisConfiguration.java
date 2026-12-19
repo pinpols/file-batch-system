@@ -10,6 +10,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -43,6 +44,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.DiagnosisRule
 import io.github.pinpols.batch.console.domain.audit.diagnosis.validator.DiagnosisRankingValidator;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.ConsoleAiCostService;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.DisabledDiagnosisRankingAdapter;
+import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.RedisDiagnosisSnapshotFactStore;
 import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.SpringAiDiagnosisRankingAdapter;
 import io.github.pinpols.batch.console.domain.audit.service.ConsoleAiAuthorizationService;
 import io.github.pinpols.batch.console.domain.audit.support.ConsoleAiAuditService;
@@ -299,9 +301,14 @@ public class ConsoleAiDiagnosisConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(ConsoleAiDiagnosisSnapshotRegistry.class)
-    public ConsoleAiDiagnosisSnapshotRegistry consoleAiDiagnosisSnapshotRegistry(ObjectProvider<Clock> clockProvider) {
+    public ConsoleAiDiagnosisSnapshotRegistry consoleAiDiagnosisSnapshotRegistry(
+            ObjectProvider<Clock> clockProvider, ObjectProvider<StringRedisTemplate> redisTemplateProvider) {
         Clock effectiveClock = clockProvider.getIfAvailable(Clock::systemUTC);
-        return new ConsoleAiDiagnosisSnapshotRegistry(effectiveClock);
+        StringRedisTemplate redisTemplate =
+                redisTemplateProvider == null ? null : redisTemplateProvider.getIfAvailable();
+        ConsoleAiDiagnosisSnapshotRegistry.SharedStore sharedStore =
+                redisTemplate == null ? null : new RedisDiagnosisSnapshotFactStore(redisTemplate);
+        return new ConsoleAiDiagnosisSnapshotRegistry(effectiveClock, sharedStore);
     }
 
     @Bean

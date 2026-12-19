@@ -3,7 +3,9 @@ package io.github.pinpols.batch.console.domain.audit.infrastructure.ai;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -12,16 +14,20 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
 import io.github.pinpols.batch.common.enums.ResultCode;
 import io.github.pinpols.batch.common.exception.BizException;
@@ -36,6 +42,7 @@ import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.Diagnosis
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.DiagnosisTargetType;
 import io.github.pinpols.batch.console.domain.audit.diagnosis.contract.EvidenceSnapshot;
 import io.github.pinpols.batch.console.domain.audit.entity.ConsoleAiDiagnosisFeedbackEntity;
+import io.github.pinpols.batch.console.domain.audit.infrastructure.ai.diagnosis.RedisDiagnosisSnapshotFactStore;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiAuditLogMapper;
 import io.github.pinpols.batch.console.domain.audit.mapper.ConsoleAiDiagnosisFeedbackMapper;
 import io.github.pinpols.batch.console.domain.audit.view.ConsoleAiAuditDecisionCountView;
@@ -246,5 +253,62 @@ class ConsoleAiDiagnosisGovernanceServiceTest {
         assertThat(saved.get(0).isDegraded()).isTrue();
         assertThat(saved.get(1).isModelInvoked()).isFalse();
         assertThat(saved.get(1).isDegraded()).isFalse();
+    }
+
+    @Test
+    @DisplayName("R5-followup: 多副本部署下节点 A 登记的诊断快照执行事实经 Redis 共享给节点 B 反馈治理服务")
+    void shouldShareAuthoritativeSnapshotExecutionFactsAcrossReplicasViaRedis() {
+        ConcurrentHashMap<String, String> redisBacking = new ConcurrentHashMap<>();
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        doAnswer(inv -> {
+                    redisBacking.put(inv.getArgument(0), inv.getArgument(1));
+                    return null;
+                })
+                .when(valueOps)
+                .set(anyString(), anyString(), any(Duration.class));
+        when(valueOps.get(anyString())).thenAnswer(inv -> redisBacking.get(inv.getArgument(0)));
+
+        RedisDiagnosisSnapshotFactStore sharedStore = new RedisDiagnosisSnapshotFactStore(redisTemplate);
+        ConsoleAiDiagnosisSnapshotRegistry nodeARegistry =
+                new ConsoleAiDiagnosisSnapshotRegistry(FIXED_CLOCK, sharedStore);
+        ConsoleAiDiagnosisSnapshotRegistry nodeBRegistry =
+                new ConsoleAiDiagnosisSnapshotRegistry(FIXED_CLOCK, sharedStore);
+
+        EvidenceSnapshot serverSnapshot = new EvidenceSnapshot(
+                EvidenceSnapshot.CURRENT_SCHEMA_VERSION,
+                DiagnosisScenario.JOB_FAILED,
+                "S-multi-node-001",
+                NOW,
+                NOW.plusSeconds(60),
+                List.of(),
+                List.of(),
+                List.of());
+        nodeARegistry.recordOutcome(
+                "ta", new DiagnosisOutcome(serverSnapshot, List.of(), List.of(), false, null, true));
+
+        ConsoleAiDiagnosisFeedbackMapper feedbackMapper = mock(ConsoleAiDiagnosisFeedbackMapper.class);
+        ConsoleAiAuditLogMapper auditLogMapper = mock(ConsoleAiAuditLogMapper.class);
+        ConsoleAiDiagnosisGovernanceService nodeBService = new ConsoleAiDiagnosisGovernanceService(
+                feedbackMapper, auditLogMapper, providerOf(null), providerOf(FIXED_CLOCK), providerOf(nodeBRegistry));
+
+        // 节点 B 本地缓存为空，且客户端伪造相反标志，应从共享 Redis 读回节点 A 登记的 modelInvoked=true, degraded=false
+        ConsoleAiDiagnosisFeedbackRequest request = new ConsoleAiDiagnosisFeedbackRequest(
+                DiagnosisScenario.JOB_FAILED,
+                DiagnosisTargetType.JOB_INSTANCE,
+                "S-multi-node-001",
+                DiagnosisFeedbackRating.HELPFUL,
+                DiagnosisFeedbackReasonCode.ACCURATE_ROOT_CAUSE,
+                false,
+                true);
+        nodeBService.recordFeedback("ta", "op-1", Set.of(ConsoleRoles.ADMIN), request);
+
+        ArgumentCaptor<ConsoleAiDiagnosisFeedbackEntity> captor =
+                ArgumentCaptor.forClass(ConsoleAiDiagnosisFeedbackEntity.class);
+        verify(feedbackMapper).upsert(captor.capture());
+        assertThat(captor.getValue().isModelInvoked()).isTrue();
+        assertThat(captor.getValue().isDegraded()).isFalse();
     }
 }

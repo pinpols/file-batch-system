@@ -727,20 +727,13 @@ public class TenantConfigPackageExcelApplyService {
             if (mappedDefId != null) {
                 return mappedDefId;
             }
-        }
-        // 未在本包同步导入该工作流定义时，回退至租户内最新定义（与 applyWorkflow 定位策略保持一致），找不到再按显式版本查。
-        WorkflowDefinitionEntity latest = workflowDefinitionMapper.selectLatestByCode(tenantId, workflowCode);
-        if (latest != null) {
-            return latest.getId();
-        }
-        if (sourceVersion != null) {
+            // 未在本包同步导入该工作流定义时，严格按显式指定的 workflow_code + workflow_version 绑定，禁止静默漂移到其他版本。
             WorkflowDefinitionEntity exact =
                     workflowDefinitionMapper.selectByUniqueKey(tenantId, workflowCode, sourceVersion);
-            if (exact != null) {
-                return exact.getId();
-            }
+            return exact == null ? null : exact.getId();
         }
-        return null;
+        WorkflowDefinitionEntity latest = workflowDefinitionMapper.selectLatestByCode(tenantId, workflowCode);
+        return latest == null ? null : latest.getId();
     }
 
     private static <T> T valueOrExisting(

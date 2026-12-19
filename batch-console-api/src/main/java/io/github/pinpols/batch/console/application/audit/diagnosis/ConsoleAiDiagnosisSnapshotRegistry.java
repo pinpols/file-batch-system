@@ -30,18 +30,29 @@ public final class ConsoleAiDiagnosisSnapshotRegistry {
     private final Clock clock;
     private final Duration retention;
     private final int maxEntries;
+    private final SharedStore sharedStore;
     private final ConcurrentHashMap<String, ExecutionFact> entries = new ConcurrentHashMap<>();
     private final AtomicInteger opsSinceCleanup = new AtomicInteger(0);
 
     public ConsoleAiDiagnosisSnapshotRegistry(Clock clock) {
-        this(clock, DEFAULT_RETENTION, DEFAULT_MAX_ENTRIES);
+        this(clock, DEFAULT_RETENTION, DEFAULT_MAX_ENTRIES, null);
+    }
+
+    public ConsoleAiDiagnosisSnapshotRegistry(Clock clock, SharedStore sharedStore) {
+        this(clock, DEFAULT_RETENTION, DEFAULT_MAX_ENTRIES, sharedStore);
     }
 
     public ConsoleAiDiagnosisSnapshotRegistry(Clock clock, Duration retention, int maxEntries) {
+        this(clock, retention, maxEntries, null);
+    }
+
+    public ConsoleAiDiagnosisSnapshotRegistry(
+            Clock clock, Duration retention, int maxEntries, SharedStore sharedStore) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.retention =
                 retention == null || retention.isNegative() || retention.isZero() ? DEFAULT_RETENTION : retention;
         this.maxEntries = Math.max(0, maxEntries);
+        this.sharedStore = sharedStore;
     }
 
     public void recordOutcome(String tenantId, DiagnosisOutcome outcome) {
@@ -56,13 +67,10 @@ public final class ConsoleAiDiagnosisSnapshotRegistry {
         maybeCleanup(now);
         String key = entryKey(tenantId, outcome.snapshot().snapshotRef());
         ExecutionFact fact = new ExecutionFact(outcome.modelInvoked(), outcome.degraded(), now.plus(retention));
-        if (entries.size() >= maxEntries && !entries.containsKey(key)) {
-            evictExpired(now);
-            if (entries.size() >= maxEntries) {
-                return;
-            }
+        if (sharedStore != null) {
+            sharedStore.save(key, fact, retention);
         }
-        entries.put(key, fact);
+        putLocal(key, fact, now);
     }
 
     public Optional<ExecutionFact> find(String tenantId, String snapshotRef) {
@@ -70,16 +78,36 @@ public final class ConsoleAiDiagnosisSnapshotRegistry {
             return Optional.empty();
         }
         String key = entryKey(tenantId, snapshotRef);
-        ExecutionFact fact = entries.get(key);
-        if (fact == null) {
-            return Optional.empty();
-        }
         Instant now = Instant.now(clock);
-        if (now.isAfter(fact.expiresAt())) {
-            entries.remove(key, fact);
-            return Optional.empty();
+        ExecutionFact fact = entries.get(key);
+        if (fact != null) {
+            if (now.isAfter(fact.expiresAt())) {
+                entries.remove(key, fact);
+            } else {
+                return Optional.of(fact);
+            }
         }
-        return Optional.of(fact);
+        if (sharedStore != null) {
+            Optional<ExecutionFact> shared = sharedStore.find(key);
+            if (shared.isPresent()) {
+                ExecutionFact remoteFact = shared.get();
+                if (!now.isAfter(remoteFact.expiresAt())) {
+                    putLocal(key, remoteFact, now);
+                    return Optional.of(remoteFact);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private void putLocal(String key, ExecutionFact fact, Instant now) {
+        if (entries.size() >= maxEntries && !entries.containsKey(key)) {
+            evictExpired(now);
+            if (entries.size() >= maxEntries) {
+                return;
+            }
+        }
+        entries.put(key, fact);
     }
 
     private void maybeCleanup(Instant now) {
@@ -102,4 +130,11 @@ public final class ConsoleAiDiagnosisSnapshotRegistry {
     }
 
     public record ExecutionFact(boolean modelInvoked, boolean degraded, Instant expiresAt) {}
+
+    /** 多节点共享存储端口（如 Redis），允许跨副本共享快照执行事实。 */
+    public interface SharedStore {
+        void save(String key, ExecutionFact fact, Duration ttl);
+
+        Optional<ExecutionFact> find(String key);
+    }
 }
