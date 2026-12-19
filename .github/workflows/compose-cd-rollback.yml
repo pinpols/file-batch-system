@@ -23,12 +23,16 @@ on:
         description: Retained releaseId directory on host containing compose-release.sh (leave empty to auto-resolve from previous stable state)
         required: false
         type: string
+      expected_current_release_id:
+        description: Expected current stable releaseId on host before rollback (leave empty to skip version check)
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: compose-cd-rollback-${{ inputs.target_environment }}
+  group: compose-cd-env-${{ inputs.target_environment }}
   cancel-in-progress: false
 
 jobs:
@@ -45,6 +49,7 @@ jobs:
           CONFIRM_PHRASE: ${{ inputs.confirm_phrase }}
           CONFIRM_DB_ACK: ${{ inputs.confirm_db_irreversible_acknowledged }}
           RELEASE_BUNDLE_ID: ${{ inputs.release_bundle_id }}
+          EXPECTED_CURRENT_RELEASE_ID: ${{ inputs.expected_current_release_id }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
           DEPLOY_USER: ${{ secrets.DEPLOY_SSH_USER }}
@@ -72,6 +77,10 @@ jobs:
           }
           if [[ -n "$RELEASE_BUNDLE_ID" && ! "$RELEASE_BUNDLE_ID" =~ ^[A-Za-z0-9._-]{8,96}$ ]]; then
             echo "::error::Invalid release_bundle_id."
+            exit 2
+          fi
+          if [[ -n "$EXPECTED_CURRENT_RELEASE_ID" && ! "$EXPECTED_CURRENT_RELEASE_ID" =~ ^[A-Za-z0-9._-]{8,96}$ ]]; then
+            echo "::error::Invalid expected_current_release_id."
             exit 2
           fi
           is_normalized_absolute_path() {
@@ -104,6 +113,7 @@ jobs:
         env:
           TARGET_ENV: ${{ inputs.target_environment }}
           RELEASE_BUNDLE_ID: ${{ inputs.release_bundle_id }}
+          EXPECTED_CURRENT_RELEASE_ID: ${{ inputs.expected_current_release_id }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
           DEPLOY_USER: ${{ secrets.DEPLOY_SSH_USER }}
@@ -123,12 +133,13 @@ jobs:
           remote="$DEPLOY_USER@$DEPLOY_HOST"
           # shellcheck disable=SC2029
           ssh "${ssh_opts[@]}" "$remote" "bash -s" -- \
-            "$DEPLOY_ROOT" "$DEPLOY_ENV_FILE" "$TARGET_ENV" "$RELEASE_BUNDLE_ID" <<'REMOTE'
+            "$DEPLOY_ROOT" "$DEPLOY_ENV_FILE" "$TARGET_ENV" "$RELEASE_BUNDLE_ID" "$EXPECTED_CURRENT_RELEASE_ID" <<'REMOTE'
           set -euo pipefail
           deploy_root="$1"
           deploy_env_file="$2"
           target_env="$3"
           bundle_id="$4"
+          expected_current_release_id="$5"
           state_dir="$deploy_root/state/$target_env"
           if [[ -z "$bundle_id" ]]; then
             prev_manifest="$state_dir/previous.json"
@@ -147,6 +158,7 @@ jobs:
             BATCH_RELEASE_STATE_DIR="$deploy_root/state" \
             BATCH_RELEASE_COMPOSE_MODE=external \
             BATCH_RELEASE_PROJECT_NAME="batch-platform-$target_env" \
+            BATCH_RELEASE_EXPECTED_CURRENT_RELEASE_ID="$expected_current_release_id" \
             BATCH_RELEASE_FRONTEND_COMPOSE_FILE="$release_dir/frontend/docker-compose.yml" \
             BATCH_RELEASE_FRONTEND_DEPLOY_COMPOSE_FILE="$release_dir/frontend/docker-compose.deploy.yml" \
             bash "$release_dir/backend/scripts/deploy/compose-release.sh" rollback "$target_env"

@@ -76,11 +76,13 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     ),
     "ROLLING_BACK": frozenset({"ROLLED_BACK", "RECOVERY_REQUIRED"}),
     "FIXING_FORWARD": frozenset({"PRECHECK", "MIGRATING", "PROMOTING", "COMPLETED", "RECOVERY_REQUIRED"}),
-    "RECOVERY_REQUIRED": frozenset({"ROLLED_BACK", "FIXING_FORWARD", "COMPLETED", "CANCELLED"}),
-    "COMPLETED": frozenset(),
+    "RECOVERY_REQUIRED": frozenset({"ROLLED_BACK", "ROLLING_BACK", "FIXING_FORWARD", "COMPLETED", "CANCELLED"}),
+    "COMPLETED": frozenset({"ROLLING_BACK"}),
     "ROLLED_BACK": frozenset(),
     "CANCELLED": frozenset(),
 }
+
+ROLLBACK_ALLOWED_FROM = frozenset({"COMPLETED", "FAILED", "PAUSED", "RECOVERY_REQUIRED"})
 
 VALID_STATES = frozenset(ALLOWED_TRANSITIONS.keys())
 
@@ -207,6 +209,12 @@ def transition_state(
 
     if target in {"COMPLETED", "ROLLED_BACK", "CANCELLED"}:
         payload["lastCompletedStage"] = target
+    if current == "ROLLING_BACK" and target == "ROLLED_BACK":
+        payload["rollbackStatus"] = "SUCCEEDED"
+        if payload.get("rollbackToReleaseId"):
+            payload["releaseId"] = payload["rollbackToReleaseId"]
+    elif current == "ROLLING_BACK" and target == "RECOVERY_REQUIRED":
+        payload["rollbackStatus"] = "FAILED"
 
     payload["state"] = target
     payload["operator"] = actor
@@ -218,6 +226,44 @@ def transition_state(
             "to": target,
             "actor": actor,
             "note": note or (failure_reason or ""),
+        }
+    )
+    atomic_write_json(path, payload)
+    return payload
+
+
+def begin_rollback(
+    path: Path,
+    *,
+    target_release_id: str,
+    source_release_id: str | None = None,
+    operator: str | None = None,
+    note: str = "",
+) -> dict[str, Any]:
+    if not target_release_id or not target_release_id.strip():
+        raise ValueError("target_release_id must not be blank")
+    payload = load_state(path)
+    current = str(payload["state"])
+    if current not in ROLLBACK_ALLOWED_FROM:
+        raise RuntimeError(f"illegal release state transition: {current} -> ROLLING_BACK")
+
+    from_release = (source_release_id or str(payload.get("releaseId") or "")).strip() or None
+    to_release = target_release_id.strip()
+    now = utc_now()
+    actor = operator or default_operator()
+    payload["rollbackFromReleaseId"] = from_release
+    payload["rollbackToReleaseId"] = to_release
+    payload["rollbackStatus"] = "IN_PROGRESS"
+    payload["state"] = "ROLLING_BACK"
+    payload["operator"] = actor
+    payload["updatedAt"] = now
+    payload.setdefault("history", []).append(
+        {
+            "timestamp": now,
+            "from": current,
+            "to": "ROLLING_BACK",
+            "actor": actor,
+            "note": note or f"rollback {from_release or 'unknown'} -> {to_release}",
         }
     )
     atomic_write_json(path, payload)
@@ -259,6 +305,13 @@ def build_parser() -> argparse.ArgumentParser:
         p_cmd.add_argument("--state-file", required=True, type=Path)
         p_cmd.add_argument("--operator", default=None)
         p_cmd.add_argument("--note", default="")
+
+    p_rb = sub.add_parser("begin-rollback", help="Record rollback start from COMPLETED/FAILED/PAUSED/RECOVERY_REQUIRED")
+    p_rb.add_argument("--state-file", required=True, type=Path)
+    p_rb.add_argument("--target-release-id", required=True)
+    p_rb.add_argument("--source-release-id", default=None)
+    p_rb.add_argument("--operator", default=None)
+    p_rb.add_argument("--note", default="")
 
     p_status = sub.add_parser("status", help="Print current release state JSON")
     p_status.add_argument("--state-file", required=True, type=Path)
@@ -304,6 +357,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "mark-recovery":
             result = transition_state(
                 args.state_file, "RECOVERY_REQUIRED", operator=args.operator, note=args.note
+            )
+        elif args.command == "begin-rollback":
+            result = begin_rollback(
+                args.state_file,
+                target_release_id=args.target_release_id,
+                source_release_id=args.source_release_id,
+                operator=args.operator,
+                note=args.note,
             )
         elif args.command == "status":
             result = load_state(args.state_file)

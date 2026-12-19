@@ -80,6 +80,26 @@ class OrchestratorGracefulShutdownTest {
         assertThat(status.draining()).isTrue();
         assertThat(status.drainingSince()).isNotNull();
         assertThat(status.reason()).isEqualTo("manual");
+        assertThat(status.inFlightLaunches()).isZero();
+        assertThat(status.drained()).isTrue();
+    }
+
+    @Test
+    @DisplayName("存在在途 launch 时 drained 为 false,全部退出后 drained 才为 true")
+    void shouldTrackInFlightLaunchesAndDrainedFlag() {
+        shutdown.enterLaunch();
+        shutdown.startDraining("manual-enable");
+
+        OrchestratorGracefulShutdown.DrainStatus busy = shutdown.status();
+        assertThat(busy.draining()).isTrue();
+        assertThat(busy.inFlightLaunches()).isEqualTo(1);
+        assertThat(busy.drained()).isFalse();
+
+        shutdown.exitLaunch();
+        OrchestratorGracefulShutdown.DrainStatus done = shutdown.status();
+        assertThat(done.draining()).isTrue();
+        assertThat(done.inFlightLaunches()).isZero();
+        assertThat(done.drained()).isTrue();
     }
 
     @Test

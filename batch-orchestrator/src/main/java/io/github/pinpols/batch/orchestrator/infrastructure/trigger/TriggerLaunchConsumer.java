@@ -144,6 +144,7 @@ public class TriggerLaunchConsumer {
         BatchMdc.put(StructuredLogField.TRACE_ID, request.traceId());
         BatchMdc.put(StructuredLogField.REQUEST_ID, request.requestId());
         Timer.Sample consumeSample = Timer.start(meterRegistry);
+        gracefulShutdown.enterLaunch();
         try {
             LaunchResponse response = launchInTenantContext(tenantId, request);
             log.debug(
@@ -209,6 +210,7 @@ public class TriggerLaunchConsumer {
             counter(METRIC_FAILED, TENANT_TAG, tenantTag, REASON_KEY, "runtime").increment();
             throw ex;
         } finally {
+            gracefulShutdown.exitLaunch();
             consumeSample.stop(consumeTimer);
             BatchMdc.removeAll(
                     StructuredLogField.TENANT_ID, StructuredLogField.TRACE_ID, StructuredLogField.REQUEST_ID);
