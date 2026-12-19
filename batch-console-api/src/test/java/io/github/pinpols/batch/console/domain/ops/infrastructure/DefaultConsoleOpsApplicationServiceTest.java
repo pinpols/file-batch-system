@@ -7,15 +7,21 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
+import io.github.pinpols.batch.common.enums.FileDispatchStatus;
+import io.github.pinpols.batch.common.enums.FileReceiptStatus;
 import io.github.pinpols.batch.common.enums.JobInstanceStatus;
 import io.github.pinpols.batch.common.enums.WorkerRegistryStatus;
 import io.github.pinpols.batch.console.application.ops.DefaultConsoleOpsApplicationService;
+import io.github.pinpols.batch.console.domain.file.mapper.FileDispatchRecordMapper;
+import io.github.pinpols.batch.console.domain.file.query.FileDispatchRecordQuery;
 import io.github.pinpols.batch.console.domain.job.mapper.JobInstanceMapper;
 import io.github.pinpols.batch.console.domain.notification.mapper.AlertEventMapper;
 import io.github.pinpols.batch.console.domain.ops.mapper.ApprovalCommandMapper;
@@ -39,6 +45,9 @@ class DefaultConsoleOpsApplicationServiceTest {
         OutboxRetryLogMapper outboxRetryLogMapper = mock(OutboxRetryLogMapper.class);
         OutboxDeliveryLogMapper outboxDeliveryLogMapper = mock(OutboxDeliveryLogMapper.class);
         AlertEventMapper alertEventMapper = mock(AlertEventMapper.class);
+        FileDispatchRecordMapper fileDispatchRecordMapper = mock(FileDispatchRecordMapper.class);
+        BatchTimezoneProvider timezoneProvider = mock(BatchTimezoneProvider.class);
+        when(timezoneProvider.defaultZone()).thenReturn(ZoneId.of("Asia/Shanghai"));
         ConsoleQueryCacheService cacheService = mock(ConsoleQueryCacheService.class);
 
         when(tenantGuard.resolveTenant("tenant-a")).thenReturn("tenant-a");
@@ -50,6 +59,14 @@ class DefaultConsoleOpsApplicationServiceTest {
                 .thenReturn(2L);
         when(jobInstanceMapper.countByStatuses("tenant-a", List.of(JobInstanceStatus.RUNNING.code())))
                 .thenReturn(7L);
+        when(jobInstanceMapper.countByStatuses(
+                        "tenant-a", List.of(JobInstanceStatus.CREATED.code(), JobInstanceStatus.READY.code())))
+                .thenReturn(12L);
+        when(jobInstanceMapper.countByStatuses("tenant-a", List.of(JobInstanceStatus.WAITING.code())))
+                .thenReturn(4L);
+        when(fileDispatchRecordMapper.countByQuery(FileDispatchRecordQuery.ofDispatchAndReceiptStatus(
+                        "tenant-a", FileDispatchStatus.SENT.code(), FileReceiptStatus.PENDING.code())))
+                .thenReturn(2L);
         when(jobInstanceMapper.countByStatuses(
                         "tenant-a", List.of(JobInstanceStatus.FAILED.code(), JobInstanceStatus.PARTIAL_FAILED.code())))
                 .thenReturn(3L);
@@ -82,6 +99,8 @@ class DefaultConsoleOpsApplicationServiceTest {
                 outboxRetryLogMapper,
                 outboxDeliveryLogMapper,
                 alertEventMapper,
+                fileDispatchRecordMapper,
+                timezoneProvider,
                 cacheService);
 
         ConsoleOpsSummaryResponse response = service.summary("tenant-a");
@@ -91,6 +110,8 @@ class DefaultConsoleOpsApplicationServiceTest {
         assertThat(response.openAlerts()).isEqualTo(6L);
         assertThat(response.criticalAlerts()).isEqualTo(2L);
         assertThat(response.runningJobs()).isEqualTo(7L);
+        assertThat(response.notStartedJobs()).isEqualTo(12L);
+        assertThat(response.waitingJobs()).isEqualTo(4L);
         assertThat(response.failedJobs()).isEqualTo(3L);
         assertThat(response.slaBreaches()).isEqualTo(5L);
         assertThat(response.onlineWorkers()).isEqualTo(9L);
@@ -98,5 +119,8 @@ class DefaultConsoleOpsApplicationServiceTest {
         assertThat(response.offlineWorkers()).isEqualTo(3L);
         assertThat(response.outboxRetryBacklog()).isEqualTo(11L);
         assertThat(response.outboxDeliveryFailures()).isEqualTo(13L);
+        assertThat(response.sentPendingReceiptCount()).isEqualTo(2L);
+        assertThat(response.intakeDigest()).isNotNull();
+        assertThat(response.intakeDigest().backlogCount()).isEqualTo(23);
     }
 }

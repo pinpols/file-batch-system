@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.console.domain.ops.application;
+package io.github.pinpols.batch.console.domain.audit.diagnosis.rule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -7,7 +7,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import io.github.pinpols.batch.console.domain.ops.application.ConsoleRecoveryDecisionCatalog.RecoveryRule;
+import io.github.pinpols.batch.console.domain.audit.diagnosis.rule.ConsoleRecoveryDecisionCatalog.RecoveryRule;
 
 @DisplayName("确定性异常恢复决策目录（与前端共享 8 类规则）")
 class ConsoleRecoveryDecisionCatalogTest {

@@ -1,4 +1,4 @@
-package io.github.pinpols.batch.console.domain.ops.application;
+package io.github.pinpols.batch.console.domain.audit.diagnosis.rule;
 
 import java.util.ArrayList;
 import java.util.Comparator;

@@ -16949,6 +16949,18 @@ components:
         matchedKnowledgeRefs:
           type: array
           items: { type: string }
+        recoveryGuidance:
+          type: array
+          items:
+            type: object
+            required: [code, risk, forbidBlindRetry, verifyFirst, recommendedAction, impactScope]
+            properties:
+              code: { type: string }
+              risk: { type: string }
+              forbidBlindRetry: { type: boolean }
+              verifyFirst: { type: string }
+              recommendedAction: { type: string }
+              impactScope: { type: string }
         degraded: { type: boolean }
         degradationReason: { type: string, nullable: true }
         modelInvoked: { type: boolean }
@@ -20170,6 +20182,25 @@ components:
         outboxDeliveryFailures:
           type: integer
           format: int64
+        notStartedJobs:
+          type: integer
+          format: int64
+        waitingJobs:
+          type: integer
+          format: int64
+        sentPendingReceiptCount:
+          type: integer
+          format: int64
+        intakeDigest:
+          type: object
+          nullable: true
+          properties:
+            level: { type: string }
+            backlogCount: { type: integer }
+            estimatedDrainMinutes: { type: integer }
+            minutesToCutoff: { type: integer }
+            pressurePct: { type: integer }
+            suggestBackpressureReview: { type: boolean }
       required:
         - tenantId
         - pendingApprovals

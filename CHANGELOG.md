@@ -8,6 +8,9 @@
 
 ## [Unreleased]
 
+### Added
+- 接入运维摘要真实业务日指标与 AI 诊断确定性恢复指引：`ConsoleOpsSummaryResponse` 与 `DefaultConsoleOpsApplicationService` 新增 `notStartedJobs`、`waitingJobs`、`sentPendingReceiptCount` 与由 `IntakeDigestEstimator` 计算的 `intakeDigest`；`ConsoleAiDiagnosisHarnessResponse` 接入 `ConsoleRecoveryDecisionCatalog` 输出权威 `recoveryGuidance`；新增直接驱动生产类 `DispatchReceiptPollScheduler` 的 A20 跨日待回执与重发 attempt 隔离验收测试，并同步更新 OpenAPI。
+
 ### Changed
 - 重构 Console AI 分层防御与核心组件并补齐文档站两层鉴权：`ConsoleAiPromptGuard` 拆分为责任链 + 外置 `ai-guard-rules.yml` 规则集 + 基于 `EmbeddingModel` 的轻量语义路由兜底（`EmbeddingConsoleAiSemanticScopeMatcher`），放宽已核验绑定对象口语排障与 401/403 报错堆栈同时堵住伪造附件注入与 JSON/YAML 带引号凭据赋值；`ConsoleAiObjectContextResolver` 改用 `AiObjectContextProvider` 策略注册表，`ConsoleAiRetrievalPolicy` 拆分为 `ConsoleAiRetrievalRouter` 与 `ConsoleAiBudgetTrimmer`，`ConsoleAiTools` 引入 `AiToolExecutionConfig` 与模板方法，`DefaultConsoleAiApplicationService` 剥离 `ConsoleAiConversationAccessCoordinator`；`ConsoleAiKnowledgeBase` 按平台/租户角色过滤平台运维语料，`DocsAccessPolicy` + `ConsoleAuthController.check` 落地 `/docs/*` 两层路径鉴权（未授权返回 `403`），同步更新 OpenAPI、安全设计与运维手册索引。
 - 完成 Launch 容量画像与 P0/P1/P2 优化（`BF-20261120-01`）：`LaunchPhaseMetrics` 与 `DefaultWorkflowRunLaunchService` 补齐 5 段根工作流计时；`TriggerApiAdmissionGuard` 新增准入等待耗时指标，Compose `app.yml`/`benchmark.yml` 参数化独立管理端口与 AIMD/排队预算配置；`JobInstanceMapper`/`WorkflowNodeRunMapper` 及调用链热路径补齐 `biz_date` 分区裁剪并将 `BatchBacklogMetricsScheduler` Outbox 重复键巡检间隔下调至 5 分钟（P2 A/B 实测吞吐 12.66 → 15.42–17.21/s），同步归档 `docs/verifications/launch-capacity-p0-p1-p2-2026-12-18.md`。

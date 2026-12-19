@@ -15,4 +15,17 @@ public record ConsoleOpsSummaryResponse(
         long drainingWorkers,
         long offlineWorkers,
         long outboxRetryBacklog,
-        long outboxDeliveryFailures) {}
+        long outboxDeliveryFailures,
+        long notStartedJobs,
+        long waitingJobs,
+        long sentPendingReceiptCount,
+        IntakeDigestSummary intakeDigest) {
+
+    public record IntakeDigestSummary(
+            String level,
+            int backlogCount,
+            int estimatedDrainMinutes,
+            int minutesToCutoff,
+            int pressurePct,
+            boolean suggestBackpressureReview) {}
+}
