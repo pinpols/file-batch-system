@@ -137,6 +137,11 @@ public class TriggerLaunchConsumer {
         if (request == null) {
             return;
         }
+        if (!gracefulShutdown.tryEnterLaunch()) {
+            counter(METRIC_DEFERRED).increment();
+            ack.nack(rateLimitBackoff);
+            return;
+        }
         String tenantId = request.tenantId() == null ? "unknown" : request.tenantId();
         String tenantTag = normalizeTenantTag(tenantId);
         // R3-P1-2：Kafka listener 入口注入 MDC，让 launch 失败的 ERROR 日志可按 tenant/trace 过滤。
@@ -144,7 +149,6 @@ public class TriggerLaunchConsumer {
         BatchMdc.put(StructuredLogField.TRACE_ID, request.traceId());
         BatchMdc.put(StructuredLogField.REQUEST_ID, request.requestId());
         Timer.Sample consumeSample = Timer.start(meterRegistry);
-        gracefulShutdown.enterLaunch();
         try {
             LaunchResponse response = launchInTenantContext(tenantId, request);
             log.debug(
