@@ -11729,6 +11729,110 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CommonResponseConsoleFileOperationResponse'
+  /api/console/files/{fileId}/chunks:
+    get:
+      tags: [Files]
+      summary: List uploaded chunk indices for resumable upload
+      operationId: listUploadedFileChunks
+      parameters:
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: tenantId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Uploaded chunk index list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleFileChunksStatusResponse'
+  /api/console/files/{fileId}/chunks/{chunkIndex}:
+    put:
+      tags: [Files]
+      summary: Upload a single file chunk (idempotent overwrite)
+      operationId: uploadFileChunk
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: chunkIndex
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+        - name: tenantId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: totalChunks
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Chunk upload result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleFileChunkUploadResponse'
+  /api/console/files/{fileId}/chunks/complete:
+    post:
+      tags: [Files]
+      summary: Merge uploaded chunks into the target object and clean up temporary parts
+      operationId: completeFileChunks
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: tenantId
+          in: query
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleFileCompleteChunksRequest'
+      responses:
+        '200':
+          description: Merge result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonResponseConsoleFileOperationResponse'
   /api/console/files/{fileId}/confirm-arrival:
     post:
       tags: [Files]
@@ -13583,6 +13687,56 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/ConsoleSseTicketResponse'
+    ConsoleFileCompleteChunksRequest:
+      type: object
+      required: [totalChunks]
+      properties:
+        totalChunks:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        contentType:
+          type: string
+          nullable: true
+    ConsoleFileChunksStatusResponse:
+      type: object
+      required: [fileId, uploadedChunks]
+      properties:
+        fileId:
+          type: integer
+          format: int64
+        uploadedChunks:
+          type: array
+          items:
+            type: integer
+    ConsoleFileChunkUploadResponse:
+      type: object
+      required: [fileId, chunkIndex, size, status]
+      properties:
+        fileId:
+          type: integer
+          format: int64
+        chunkIndex:
+          type: integer
+        size:
+          type: integer
+          format: int64
+        status:
+          type: string
+    CommonResponseConsoleFileChunksStatusResponse:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ConsoleFileChunksStatusResponse'
+    CommonResponseConsoleFileChunkUploadResponse:
+      allOf:
+        - $ref: '#/components/schemas/CommonResponseBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ConsoleFileChunkUploadResponse'
     CommonResponseConsoleFileOperationResponse:
       allOf:
         - $ref: '#/components/schemas/CommonResponseBase'
