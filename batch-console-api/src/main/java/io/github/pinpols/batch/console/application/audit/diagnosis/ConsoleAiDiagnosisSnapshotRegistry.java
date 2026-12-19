@@ -55,6 +55,10 @@ public final class ConsoleAiDiagnosisSnapshotRegistry {
         this.sharedStore = sharedStore;
     }
 
+    public boolean isEnabled() {
+        return maxEntries > 0;
+    }
+
     public void recordOutcome(String tenantId, DiagnosisOutcome outcome) {
         if (maxEntries == 0
                 || EmptyValues.isBlank(tenantId)

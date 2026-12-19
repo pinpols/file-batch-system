@@ -233,7 +233,7 @@ class ConsoleAiDiagnosisGovernanceServiceTest {
                 false);
         service.recordFeedback("ta", "op-1", Set.of(ConsoleRoles.ADMIN), forgedForKnown);
 
-        // 客户端伪造不存在的快照引用，强制落库 false/false
+        // 客户端伪造不存在或缓存缺失的快照引用，fail-closed 拒绝，避免以 false/false 写入污染治理统计
         ConsoleAiDiagnosisFeedbackRequest forgedUnknown = new ConsoleAiDiagnosisFeedbackRequest(
                 DiagnosisScenario.JOB_FAILED,
                 DiagnosisTargetType.JOB_INSTANCE,
@@ -242,16 +242,17 @@ class ConsoleAiDiagnosisGovernanceServiceTest {
                 DiagnosisFeedbackReasonCode.ACCURATE_ROOT_CAUSE,
                 true,
                 true);
-        service.recordFeedback("ta", "op-1", Set.of(ConsoleRoles.ADMIN), forgedUnknown);
+        assertThatThrownBy(() -> service.recordFeedback("ta", "op-1", Set.of(ConsoleRoles.ADMIN), forgedUnknown))
+                .isInstanceOf(BizException.class)
+                .extracting(ex -> ((BizException) ex).getCode())
+                .isEqualTo(ResultCode.INVALID_ARGUMENT);
 
         ArgumentCaptor<ConsoleAiDiagnosisFeedbackEntity> captor =
                 ArgumentCaptor.forClass(ConsoleAiDiagnosisFeedbackEntity.class);
-        verify(feedbackMapper, times(2)).upsert(captor.capture());
+        verify(feedbackMapper, times(1)).upsert(captor.capture());
         List<ConsoleAiDiagnosisFeedbackEntity> saved = captor.getAllValues();
         assertThat(saved.get(0).isModelInvoked()).isFalse();
         assertThat(saved.get(0).isDegraded()).isTrue();
-        assertThat(saved.get(1).isModelInvoked()).isFalse();
-        assertThat(saved.get(1).isDegraded()).isFalse();
     }
 
     @Test

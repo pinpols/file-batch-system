@@ -101,8 +101,12 @@ public class ConsoleAiDiagnosisGovernanceService implements ConsoleAiDiagnosisGo
         validateFeedbackContract(request, actorRoles);
         feedbackMapper.setTenantContext(tenantId);
         // R5: 模型调用与降级标志以服务端诊断快照登记记录为准，不信任客户端上报值，防止治理统计口径失真。
+        // 登记表启用时，未命中服务端快照（含缓存缺失、过期或伪造引用）严格 fail-closed 拒绝，避免以 false/false 写入造成统计偏差。
         ConsoleAiDiagnosisSnapshotRegistry.ExecutionFact serverFact =
                 snapshotRegistry.find(tenantId, request.snapshotRef()).orElse(null);
+        if (snapshotRegistry.isEnabled() && serverFact == null) {
+            throw BizException.of(ResultCode.INVALID_ARGUMENT, "error.common.invalid_argument");
+        }
         boolean authoritativeModelInvoked = serverFact != null && serverFact.modelInvoked();
         boolean authoritativeDegraded = serverFact != null && serverFact.degraded();
         ConsoleAiDiagnosisFeedbackEntity entity = ConsoleAiDiagnosisFeedbackEntity.builder()
