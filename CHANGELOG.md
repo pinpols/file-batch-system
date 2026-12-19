@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 接入运维摘要真实业务日指标与 AI 诊断确定性恢复指引：`ConsoleOpsSummaryResponse` 与 `DefaultConsoleOpsApplicationService` 新增 `activeBizDate`、`bizDateTotalJobs`（全状态实例计数，修复 O1 今日应办口径）、`notStartedJobs`、`waitingJobs`、`sentPendingReceiptCount` 与由 `IntakeDigestEstimator` 计算的 `intakeDigest`；`ConsoleAiDiagnosisHarnessResponse` 接入 `ConsoleRecoveryDecisionCatalog` 输出权威 `recoveryGuidance`；新增直接驱动生产类 `DispatchReceiptPollScheduler` 的 A20 跨日待回执与重发 attempt 隔离验收测试，并同步更新 OpenAPI。
 - 新增控制台文件人工入站分片上传与断点续传能力：`ConsoleFileController` 新增 `GET /api/console/files/{fileId}/chunks`、`PUT /api/console/files/{fileId}/chunks/{chunkIndex}` 与 `POST /api/console/files/{fileId}/chunks/complete` 端点；由 `ConsoleFileChunkUploadSupport` 基于统一 `BatchObjectStore` 暂存前缀实现多实例兼容的幂等单分片写入、一次列举校验缺片、按需懒打开流式合并落盘（`ChainedChunkInputStream`）与暂存清理，同步更新 OpenAPI 与协议变更记录。
 
 ### Changed

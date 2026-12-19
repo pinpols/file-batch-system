@@ -1,5 +1,7 @@
 package io.github.pinpols.batch.console.shared.view;
 
+import java.time.LocalDate;
+
 import lombok.Builder;
 
 @Builder
@@ -15,4 +17,19 @@ public record ConsoleOpsSummaryResponse(
         long drainingWorkers,
         long offlineWorkers,
         long outboxRetryBacklog,
-        long outboxDeliveryFailures) {}
+        long outboxDeliveryFailures,
+        long notStartedJobs,
+        long waitingJobs,
+        long sentPendingReceiptCount,
+        LocalDate activeBizDate,
+        long bizDateTotalJobs,
+        IntakeDigestSummary intakeDigest) {
+
+    public record IntakeDigestSummary(
+            String level,
+            int backlogCount,
+            int estimatedDrainMinutes,
+            int minutesToCutoff,
+            int pressurePct,
+            boolean suggestBackpressureReview) {}
+}

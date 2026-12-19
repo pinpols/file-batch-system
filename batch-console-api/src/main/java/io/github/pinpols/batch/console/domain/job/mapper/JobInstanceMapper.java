@@ -1,5 +1,7 @@
 package io.github.pinpols.batch.console.domain.job.mapper;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 import org.apache.ibatis.annotations.Param;
@@ -16,6 +18,13 @@ public interface JobInstanceMapper {
     long countByQuery(JobInstanceQuery query);
 
     long countByStatuses(@Param("tenantId") String tenantId, @Param("statuses") List<String> statuses);
+
+    long countByStatusesOnBizDate(
+            @Param("tenantId") String tenantId,
+            @Param("bizDate") LocalDate bizDate,
+            @Param("statuses") List<String> statuses);
+
+    Double selectRecentAvgDurationSeconds(@Param("tenantId") String tenantId, @Param("since") Instant since);
 
     long countSlaBreaches(@Param("tenantId") String tenantId, @Param("activeStatuses") List<String> activeStatuses);
 

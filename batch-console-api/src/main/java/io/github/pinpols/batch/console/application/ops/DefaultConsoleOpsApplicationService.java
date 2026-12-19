@@ -1,5 +1,11 @@
 package io.github.pinpols.batch.console.application.ops;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZonedDateTime;
+import java.util.Arrays;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -7,16 +13,27 @@ import org.springframework.transaction.annotation.Transactional;
 
 import lombok.RequiredArgsConstructor;
 
+import io.github.pinpols.batch.common.config.BatchTimezoneProvider;
+import io.github.pinpols.batch.common.enums.FileDispatchStatus;
+import io.github.pinpols.batch.common.enums.FileReceiptStatus;
 import io.github.pinpols.batch.common.enums.JobInstanceStatus;
 import io.github.pinpols.batch.common.enums.WorkerRegistryStatus;
+import io.github.pinpols.batch.common.time.BatchDateTimeSupport;
+import io.github.pinpols.batch.console.domain.file.mapper.FileDispatchRecordMapper;
+import io.github.pinpols.batch.console.domain.file.query.FileDispatchRecordQuery;
+import io.github.pinpols.batch.console.domain.job.mapper.BatchDayMapper;
 import io.github.pinpols.batch.console.domain.job.mapper.JobInstanceMapper;
+import io.github.pinpols.batch.console.domain.job.view.OpenBatchDayWindowView;
 import io.github.pinpols.batch.console.domain.notification.mapper.AlertEventMapper;
+import io.github.pinpols.batch.console.domain.ops.application.IntakeDigestEstimator;
+import io.github.pinpols.batch.console.domain.ops.application.IntakeDigestEstimator.DigestAssessment;
 import io.github.pinpols.batch.console.domain.ops.mapper.ApprovalCommandMapper;
 import io.github.pinpols.batch.console.domain.ops.mapper.OutboxDeliveryLogMapper;
 import io.github.pinpols.batch.console.domain.ops.mapper.OutboxRetryLogMapper;
 import io.github.pinpols.batch.console.domain.ops.mapper.WorkerRegistryMapper;
 import io.github.pinpols.batch.console.shared.query.TenantIdResolver;
 import io.github.pinpols.batch.console.shared.view.ConsoleOpsSummaryResponse;
+import io.github.pinpols.batch.console.shared.view.ConsoleOpsSummaryResponse.IntakeDigestSummary;
 import io.github.pinpols.batch.console.support.cache.ConsoleQueryCacheService;
 
 /**
@@ -38,6 +55,9 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
     private final OutboxRetryLogMapper outboxRetryLogMapper;
     private final OutboxDeliveryLogMapper outboxDeliveryLogMapper;
     private final AlertEventMapper alertEventMapper;
+    private final FileDispatchRecordMapper fileDispatchRecordMapper;
+    private final BatchDayMapper batchDayMapper;
+    private final BatchTimezoneProvider timezoneProvider;
     private final ConsoleQueryCacheService cacheService;
 
     /** 按租户聚合运维摘要指标。 */
@@ -58,8 +78,24 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
         long criticalAlerts = alertEventMapper.countBySeverityAndStatus(resolvedTenantId, "CRITICAL", "OPEN");
         AlertMetrics alerts = new AlertMetrics(openAlerts, criticalAlerts);
 
+        Instant nowUtc = BatchDateTimeSupport.utcNow();
+        OpenBatchDayWindowView openWindow = batchDayMapper.selectLatestOpenWindow(resolvedTenantId);
+        LocalDate activeBizDate = openWindow != null && openWindow.bizDate() != null
+                ? openWindow.bizDate()
+                : nowUtc.atZone(timezoneProvider.defaultZone()).toLocalDate();
+        List<String> allStatusCodes = Arrays.stream(JobInstanceStatus.values())
+                .map(JobInstanceStatus::code)
+                .toList();
+        long bizDateTotalJobs =
+                jobInstanceMapper.countByStatusesOnBizDate(resolvedTenantId, activeBizDate, allStatusCodes);
         long runningJobs =
                 jobInstanceMapper.countByStatuses(resolvedTenantId, List.of(JobInstanceStatus.RUNNING.code()));
+        long notStartedJobs = jobInstanceMapper.countByStatusesOnBizDate(
+                resolvedTenantId,
+                activeBizDate,
+                List.of(JobInstanceStatus.CREATED.code(), JobInstanceStatus.READY.code()));
+        long waitingJobs = jobInstanceMapper.countByStatusesOnBizDate(
+                resolvedTenantId, activeBizDate, List.of(JobInstanceStatus.WAITING.code()));
         long failedJobs = jobInstanceMapper.countByStatuses(
                 resolvedTenantId, List.of(JobInstanceStatus.FAILED.code(), JobInstanceStatus.PARTIAL_FAILED.code()));
         long slaBreaches = jobInstanceMapper.countSlaBreaches(
@@ -70,7 +106,8 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
                         JobInstanceStatus.READY.code(),
                         JobInstanceStatus.RUNNING.code(),
                         JobInstanceStatus.PARTIAL_FAILED.code()));
-        JobMetrics jobs = new JobMetrics(runningJobs, failedJobs, slaBreaches);
+        JobMetrics jobs = new JobMetrics(
+                activeBizDate, bizDateTotalJobs, runningJobs, notStartedJobs, waitingJobs, failedJobs, slaBreaches);
 
         long onlineWorkers = workerRegistryMapper.countByStatus(resolvedTenantId, WorkerRegistryStatus.ONLINE.code());
         long drainingWorkers =
@@ -86,8 +123,48 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
         long outboxDeliveryFailures = outboxDeliveryLogMapper.countByStatus(resolvedTenantId, "FAILED");
         OutboxMetrics outbox = new OutboxMetrics(outboxRetryBacklog, outboxDeliveryFailures);
 
-        OpsSummaryMetrics metrics = new OpsSummaryMetrics(pendingApprovals, alerts, jobs, workers, outbox);
+        long sentPendingReceiptCount =
+                fileDispatchRecordMapper.countByQuery(FileDispatchRecordQuery.ofDispatchAndReceiptStatus(
+                        resolvedTenantId, FileDispatchStatus.SENT.code(), FileReceiptStatus.PENDING.code()));
+
+        long onlineMaxConcurrentSlots =
+                workerRegistryMapper.sumMaxConcurrentByStatus(resolvedTenantId, WorkerRegistryStatus.ONLINE.code());
+        Double recentAvgSeconds =
+                jobInstanceMapper.selectRecentAvgDurationSeconds(resolvedTenantId, nowUtc.minus(Duration.ofDays(7)));
+        int avgJobMinutes = resolveAvgJobMinutes(recentAvgSeconds);
+        int minutesToCutoff = resolveMinutesToCutoff(nowUtc, openWindow);
+        int backlogCount = (int) Math.min(Integer.MAX_VALUE, runningJobs + notStartedJobs + waitingJobs);
+        int maxSlots = (int) Math.min(Integer.MAX_VALUE, onlineMaxConcurrentSlots);
+        DigestAssessment digest = IntakeDigestEstimator.assess(backlogCount, maxSlots, avgJobMinutes, minutesToCutoff);
+        IntakeDigestSummary intakeDigest = new IntakeDigestSummary(
+                digest.level().name(),
+                digest.backlogCount(),
+                digest.estimatedDrainMinutes(),
+                digest.minutesToCutoff(),
+                digest.pressurePct(),
+                digest.suggestBackpressureReview());
+
+        OpsSummaryMetrics metrics = new OpsSummaryMetrics(
+                pendingApprovals, alerts, jobs, workers, outbox, sentPendingReceiptCount, intakeDigest);
         return toResponse(resolvedTenantId, metrics);
+    }
+
+    private int resolveAvgJobMinutes(Double recentAvgSeconds) {
+        if (recentAvgSeconds == null || !Double.isFinite(recentAvgSeconds) || recentAvgSeconds <= 0.0) {
+            return 2;
+        }
+        return Math.max(1, (int) Math.ceil(recentAvgSeconds / 60.0));
+    }
+
+    private int resolveMinutesToCutoff(Instant nowUtc, OpenBatchDayWindowView openWindow) {
+        if (openWindow != null && openWindow.cutoffAt() != null) {
+            long diffSeconds = Duration.between(nowUtc, openWindow.cutoffAt()).getSeconds();
+            return (int) Math.max(0L, diffSeconds / 60L);
+        }
+        ZonedDateTime now = nowUtc.atZone(timezoneProvider.defaultZone());
+        ZonedDateTime cutoff = now.with(LocalTime.of(23, 0));
+        long diffSeconds = Duration.between(now, cutoff).getSeconds();
+        return (int) Math.max(0L, diffSeconds / 60L);
     }
 
     private ConsoleOpsSummaryResponse toResponse(String tenantId, OpsSummaryMetrics metrics) {
@@ -97,6 +174,8 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
                 .openAlerts(metrics.alerts().openAlerts())
                 .criticalAlerts(metrics.alerts().criticalAlerts())
                 .runningJobs(metrics.jobs().runningJobs())
+                .notStartedJobs(metrics.jobs().notStartedJobs())
+                .waitingJobs(metrics.jobs().waitingJobs())
                 .failedJobs(metrics.jobs().failedJobs())
                 .slaBreaches(metrics.jobs().slaBreaches())
                 .onlineWorkers(metrics.workers().onlineWorkers())
@@ -104,15 +183,32 @@ public class DefaultConsoleOpsApplicationService implements ConsoleOpsSummaryPor
                 .offlineWorkers(metrics.workers().offlineWorkers())
                 .outboxRetryBacklog(metrics.outbox().outboxRetryBacklog())
                 .outboxDeliveryFailures(metrics.outbox().outboxDeliveryFailures())
+                .sentPendingReceiptCount(metrics.sentPendingReceiptCount())
+                .activeBizDate(metrics.jobs().activeBizDate())
+                .bizDateTotalJobs(metrics.jobs().bizDateTotalJobs())
+                .intakeDigest(metrics.intakeDigest())
                 .build();
     }
 
     private record OpsSummaryMetrics(
-            long pendingApprovals, AlertMetrics alerts, JobMetrics jobs, WorkerMetrics workers, OutboxMetrics outbox) {}
+            long pendingApprovals,
+            AlertMetrics alerts,
+            JobMetrics jobs,
+            WorkerMetrics workers,
+            OutboxMetrics outbox,
+            long sentPendingReceiptCount,
+            IntakeDigestSummary intakeDigest) {}
 
     private record AlertMetrics(long openAlerts, long criticalAlerts) {}
 
-    private record JobMetrics(long runningJobs, long failedJobs, long slaBreaches) {}
+    private record JobMetrics(
+            LocalDate activeBizDate,
+            long bizDateTotalJobs,
+            long runningJobs,
+            long notStartedJobs,
+            long waitingJobs,
+            long failedJobs,
+            long slaBreaches) {}
 
     private record WorkerMetrics(long onlineWorkers, long drainingWorkers, long offlineWorkers) {}
 

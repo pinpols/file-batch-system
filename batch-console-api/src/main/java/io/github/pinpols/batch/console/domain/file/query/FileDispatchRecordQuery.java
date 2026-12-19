@@ -20,6 +20,12 @@ public record FileDispatchRecordQuery(
         return new FileDispatchRecordQuery(tenantId, null, fileId, null, null, null, null, null, null);
     }
 
+    /** 按租户与分发/回执状态精确统计分发记录（如 SENT + PENDING 待回执数）。 */
+    public static FileDispatchRecordQuery ofDispatchAndReceiptStatus(
+            String tenantId, String dispatchStatus, String receiptStatus) {
+        return new FileDispatchRecordQuery(tenantId, null, null, null, dispatchStatus, receiptStatus, null, null, null);
+    }
+
     public FileDispatchRecordQuery withoutPage() {
         return new FileDispatchRecordQuery(
                 tenantId, keyword, fileId, channelCode, dispatchStatus, receiptStatus, fromTime, toTime, null);

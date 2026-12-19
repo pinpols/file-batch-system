@@ -10,6 +10,7 @@ import io.github.pinpols.batch.console.domain.job.view.BatchDayJobSummaryView;
 import io.github.pinpols.batch.console.domain.job.view.BatchDayScheduledOccurrenceFireView;
 import io.github.pinpols.batch.console.domain.job.view.BatchDayScheduledOccurrenceView;
 import io.github.pinpols.batch.console.domain.job.view.BatchDayView;
+import io.github.pinpols.batch.console.domain.job.view.OpenBatchDayWindowView;
 
 public interface BatchDayMapper {
 
@@ -47,4 +48,6 @@ public interface BatchDayMapper {
             @Param("tenantId") String tenantId,
             @Param("calendarCode") String calendarCode,
             @Param("bizDate") LocalDate bizDate);
+
+    OpenBatchDayWindowView selectLatestOpenWindow(@Param("tenantId") String tenantId);
 }

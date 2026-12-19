@@ -242,4 +242,21 @@
           and ji.instance_status in ('FAILED', 'PARTIAL_FAILED')
         order by ji.job_code asc
     </select>
+    <resultMap id="openBatchDayWindowViewResultMap"
+               type="io.github.pinpols.batch.console.domain.job.view.OpenBatchDayWindowView">
+        <constructor>
+            <arg column="biz_date" javaType="java.time.LocalDate"/>
+            <arg column="cutoff_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectLatestOpenWindow" resultMap="openBatchDayWindowViewResultMap">
+        select bdi.biz_date,
+               bdi.cutoff_at
+        from batch.batch_day_instance bdi
+        where bdi.tenant_id = #{tenantId}
+          and bdi.day_status = 'OPEN'
+        order by bdi.biz_date desc, bdi.id desc
+        limit 1
+    </select>
 </mapper>
