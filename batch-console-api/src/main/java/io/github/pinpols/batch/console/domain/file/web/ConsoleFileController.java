@@ -23,11 +23,14 @@ import io.github.pinpols.batch.common.dto.CommonResponse;
 import io.github.pinpols.batch.console.application.contract.response.file.ConsolePresignDownloadResponse;
 import io.github.pinpols.batch.console.domain.file.application.ConsoleFileApplicationService;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.ArchiveFileRequest;
+import io.github.pinpols.batch.console.domain.file.application.contract.request.ConsoleFileCompleteChunksRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.ConsoleFileUploadBindingRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.DeleteFileRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.FileArrivalGroupActionRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.PresignDownloadFileRequest;
 import io.github.pinpols.batch.console.domain.file.application.contract.request.RedispatchFileRequest;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileChunkUploadResponse;
+import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileChunksStatusResponse;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileOperationResponse;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFilePresignUploadResponse;
 import io.github.pinpols.batch.console.domain.file.application.contract.response.ConsoleFileUploadTargetResponse;
@@ -36,6 +39,8 @@ import io.github.pinpols.batch.console.shared.web.ConsoleResponseFactory;
 import io.github.pinpols.batch.console.support.web.Idempotent;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 
 /**
  * 控制台文件治理 REST：归档、删除、重派、预签名下载、到达组操作（需幂等键）。
@@ -127,6 +132,36 @@ public class ConsoleFileController {
             @RequestParam("tenantId") String tenantId,
             @RequestParam("file") MultipartFile file) {
         return responseFactory.success(applicationService.uploadContent(tenantId, fileId, file, idempotencyKey));
+    }
+
+    /** 查询指定上传会话已落盘的分片序号，供前端断点续传跳过已上传分片。 */
+    @GetMapping("/{fileId}/chunks")
+    public CommonResponse<ConsoleFileChunksStatusResponse> listUploadedChunks(
+            @PathVariable Long fileId, @RequestParam("tenantId") String tenantId) {
+        return responseFactory.success(applicationService.listUploadedChunks(tenantId, fileId));
+    }
+
+    /** 上传单个文件分片（大文件分片上传，单分片幂等覆写）。 */
+    @PutMapping("/{fileId}/chunks/{chunkIndex}")
+    public CommonResponse<ConsoleFileChunkUploadResponse> uploadChunk(
+            @RequestHeader(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
+            @PathVariable Long fileId,
+            @PathVariable @Min(0) int chunkIndex,
+            @RequestParam("tenantId") String tenantId,
+            @RequestParam("totalChunks") @Min(1) @Max(10_000) int totalChunks,
+            @RequestParam("file") MultipartFile chunk) {
+        return responseFactory.success(
+                applicationService.uploadChunk(tenantId, fileId, chunkIndex, totalChunks, chunk));
+    }
+
+    /** 合并所有分片到目标对象路径并清理暂存分片。 */
+    @PostMapping("/{fileId}/chunks/complete")
+    public CommonResponse<ConsoleFileOperationResponse> completeChunks(
+            @RequestHeader(CommonConstants.DEFAULT_IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
+            @PathVariable Long fileId,
+            @RequestParam("tenantId") String tenantId,
+            @Valid @RequestBody ConsoleFileCompleteChunksRequest request) {
+        return responseFactory.success(applicationService.completeChunks(tenantId, fileId, request));
     }
 
     /** 租户确认文件已到达。 */
